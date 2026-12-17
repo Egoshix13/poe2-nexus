@@ -113,6 +113,11 @@ Hey Exiles! I wanted a single, ultra-lightweight tool built natively for **Path 
 - **Direct Windows Installer (`.exe` / `.msi`):** https://github.com/Egoshix13/poe2-nexus/releases/latest
 - **Source Code & Public CI Builds:** https://github.com/Egoshix13/poe2-nexus
 - **Discord Community (feedback, bugs, `.build` sharing):** https://discord.gg/SF8yBt2559
+- **Optional Support (funds Azure Windows code signing to remove SmartScreen + upcoming 24/7 Guild Bot):** https://ko-fi.com/egoshix · https://github.com/sponsors/Egoshix13
+
+### Coming Next (Public Roadmap)
+- **v1.2.0 (Free):** 1-click official GGG OAuth 2.1 sign-in (application submitted), DE/ES/RU/PT/KO stat parsers, WinGet package.
+- **Upcoming PoE2 Nexus Cloud & Guild Bot:** 24/7 Discord DM price/Blood Moon alerts (even while PC is off) + a **Conquerors Guild Discord Bot** for live citadel defense feeds! *(Core desktop app stays 100% free, GPLv3, zero ads forever.)*
 
 ### What's inside
 - **Instant Price Check (`Ctrl+E`)**: Captures Advanced Mods (`Ctrl+Alt+C`), shows Prefix/Suffix Tiers (`P·T1`/`S·T2`), roll perfection `%`, open affix count, clickable **sub-stat checkboxes with Min & Max bounds** (works across EN + FR game clients simultaneously), HTTP/2 + Brotli + 45s cache, and `<1ms` Alva instant pricing.

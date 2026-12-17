@@ -135,6 +135,7 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "www.craftofexile.com",
     "github.com",
     "discord.gg",
+    "ko-fi.com",
 ];
 
 #[derive(Debug, Serialize)]
@@ -179,7 +180,8 @@ pub fn validate_poe_external_url(raw: &str) -> Result<String, String> {
         let p = parsed.path();
         let allowed_repo = p.starts_with("/grindinggear/")
             || p == "/Egoshix13/poe2-nexus"
-            || p.starts_with("/Egoshix13/poe2-nexus/");
+            || p.starts_with("/Egoshix13/poe2-nexus/")
+            || (p == "/sponsors/Egoshix13" && parsed.query().is_none() && parsed.fragment().is_none());
         if !allowed_repo {
             return Err(
                 "Only official Grinding Gear Games or PoE2 Nexus GitHub URLs are permitted"
@@ -191,6 +193,11 @@ pub fn validate_poe_external_url(raw: &str) -> Result<String, String> {
         && (parsed.path() != "/SF8yBt2559" || parsed.query().is_some() || parsed.fragment().is_some())
     {
         return Err("Only the official PoE2 Nexus Discord invite URL is permitted".to_string());
+    }
+    if host == "ko-fi.com"
+        && (parsed.path() != "/egoshix" || parsed.query().is_some() || parsed.fragment().is_some())
+    {
+        return Err("Only the official PoE2 Nexus Ko-fi URL is permitted".to_string());
     }
     Ok(parsed.to_string())
 }
@@ -1081,11 +1088,18 @@ mod tests {
         assert!(validate_poe_external_url("https://www.poe2wiki.net/wiki/Divine_Orb").is_ok());
         assert!(validate_poe_external_url("https://www.craftofexile.com/?game=poe2").is_ok());
         assert!(validate_poe_external_url("https://discord.gg/SF8yBt2559").is_ok());
+        assert!(validate_poe_external_url("https://ko-fi.com/egoshix").is_ok());
+        assert!(validate_poe_external_url("https://github.com/sponsors/Egoshix13").is_ok());
 
         for bad in [
             "http://www.pathofexile.com/trade2",
             "https://evil.example/phish",
             "https://github.com/random/repo",
+            "https://github.com/sponsors/otheruser",
+            "https://github.com/sponsors/Egoshix13?x=1",
+            "https://ko-fi.com/otheruser",
+            "http://ko-fi.com/egoshix",
+            "https://ko-fi.com/egoshix?phish=1",
             "https://discord.gg/other-invite",
             "http://discord.gg/SF8yBt2559",
             "https://discord.gg/SF8yBt2559?phish=1",

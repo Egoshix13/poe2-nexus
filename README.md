@@ -10,9 +10,11 @@
 [![Latest Release](https://img.shields.io/github/v/release/Egoshix13/poe2-nexus?style=for-the-badge&color=c8a258&labelColor=0d0c10)](https://github.com/Egoshix13/poe2-nexus/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Egoshix13/poe2-nexus/total?style=for-the-badge&color=3db885&labelColor=0d0c10)](https://github.com/Egoshix13/poe2-nexus/releases)
 [![Discord](https://img.shields.io/badge/Discord-Join%20Community-5865F2?style=for-the-badge&logo=discord&logoColor=white&labelColor=0d0c10)](https://discord.gg/SF8yBt2559)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Project-e4c580?style=for-the-badge&logo=ko-fi&logoColor=0d0c10&labelColor=0d0c10)](https://ko-fi.com/egoshix)
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub-Sponsor-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white&labelColor=0d0c10)](https://github.com/sponsors/Egoshix13)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-e4c580?style=for-the-badge&labelColor=0d0c10)](LICENSE)
 
-[**Official Website**](https://poe2-nexus.voltautonome.workers.dev) · [**Download Windows Installer (`.exe` / `.msi`)**](https://github.com/Egoshix13/poe2-nexus/releases/latest) · [**Join Discord**](https://discord.gg/SF8yBt2559) · [**Version Française (`README.fr.md`)**](README.fr.md) · [**Security & GGG ToS**](SECURITY.md)
+[**Official Website**](https://poe2-nexus.voltautonome.workers.dev) · [**Download Windows Installer (`.exe` / `.msi`)**](https://github.com/Egoshix13/poe2-nexus/releases/latest) · [**Join Discord**](https://discord.gg/SF8yBt2559) · [**Support on Ko-fi**](https://ko-fi.com/egoshix) · [**Version Française (`README.fr.md`)**](README.fr.md) · [**Security & GGG ToS**](SECURITY.md)
 
 </div>
 
@@ -139,6 +141,28 @@ npm --workspace=@poe2-nexus/worker run db:migrate:remote
 npx wrangler secret put DISCORD_WEBHOOK_URL --cwd apps/worker
 npm --workspace=@poe2-nexus/worker run deploy
 ```
+
+---
+
+## Public Roadmap & Upcoming Cloud Bot
+
+The **desktop overlay is 100% free, GPLv3 open-source, and ad-free forever** — no paywalls on Price Check, War Map, Alva, or Waystone Radar. Here is what is coming next:
+
+- **Now Live (`v1.1.0` — Free):** Dual EN+FR `Ctrl+E` sub-stat Price Check, `<1ms` Waystone Hazard Radar, Conquerors War Map + Timelapse, Alva Spreads & Arbitrage, Regex Builder, native `.build` & `.filter`, in-app update checker.
+- **Coming Next (`v1.2.0` — Free):** Built-in 1-click **Official GGG OAuth 2.1 Sign-In** *(registration submitted)*, additional game client languages (`DE / ES / RU / PT / KO`), and official **WinGet** (`winget install Egoshix13.PoE2Nexus`).
+- **Upcoming — PoE2 Nexus Cloud & Guild Discord Bot *(Preview / Hype)*:**
+  - **24/7 Discord DM Alerts (even when your PC is off):** Instant pings when an Alva currency hits your target price, a Blood Moon ignites, or a watched citadel is attacked.
+  - **Conquerors Guild Discord Bot:** Dedicated live War Map defense feed for guilds — citadel attack alerts, frontline threat tracking, and guild capture logs directly inside your guild Discord.
+  - **90-Day Full-League History & Cloud Sync:** Exportable Alva CSV/JSON datasets and multi-PC preset sync.
+
+### Support Development (100% Optional & Transparent)
+
+PoE2 Nexus has **zero ads and zero Overwolf**. Community support directly funds infrastructure:
+- **Goal #1 (`€15/mo`):** Official **Azure Trusted Signing** code-signing certificate (eliminates Windows SmartScreen warnings) + custom `poe2nexus.gg` domain.
+- **Goal #2:** Hosting the **24/7 Discord Alerts & Conquerors Guild Bot** infrastructure on Cloudflare Workers + D1.
+- **Supporter Perks:** VIP `#supporters` Discord channel (roadmap voting priority), 48h early Beta builds, and optional Supporter credit on the website.
+
+👉 **[Support on Ko-fi (`ko-fi.com/egoshix`)](https://ko-fi.com/egoshix)** · **[GitHub Sponsors (`Egoshix13`)](https://github.com/sponsors/Egoshix13)**
 
 ---
 

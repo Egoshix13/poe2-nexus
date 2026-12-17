@@ -231,6 +231,17 @@ body {
   color: #ffffff;
 }
 
+.btn-sponsor {
+  background: rgba(234, 74, 170, 0.12);
+  border-color: rgba(234, 74, 170, 0.48);
+  color: #fbcfe8;
+}
+
+.btn-sponsor:hover {
+  background: rgba(234, 74, 170, 0.22);
+  color: #ffffff;
+}
+
 .ico {
   width: 15px;
   height: 15px;
@@ -974,6 +985,142 @@ h2 {
   color: var(--muted);
 }
 
+/* Roadmap & Transparent Support */
+.roadmap-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.rm-card {
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rm-card.rm-featured {
+  border-color: var(--border-gold);
+  background: linear-gradient(180deg, rgba(200, 162, 88, 0.08) 0%, rgba(16, 16, 20, 0.98) 55%);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+}
+
+.rm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rm-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 3px 8px;
+  border: 1px solid currentColor;
+}
+
+.rm-live {
+  color: var(--green);
+  background: rgba(61, 184, 133, 0.1);
+}
+
+.rm-next {
+  color: var(--blue);
+  background: rgba(91, 184, 232, 0.1);
+}
+
+.rm-hype {
+  color: var(--gold-hi);
+  background: rgba(200, 162, 88, 0.14);
+}
+
+.rm-tag {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+}
+
+.rm-tag-gold {
+  color: var(--gold);
+}
+
+.rm-card h3 {
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 16.5px;
+  color: var(--gold-pale);
+  line-height: 1.3;
+}
+
+.rm-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rm-list li {
+  display: flex;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.rm-list li::before {
+  content: '▸';
+  color: var(--gold);
+  flex-shrink: 0;
+}
+
+.support-card {
+  border: 1px solid var(--border-gold);
+  background: linear-gradient(135deg, rgba(200, 162, 88, 0.1), rgba(10, 10, 13, 0.98) 60%);
+  padding: 24px 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.support-copy {
+  max-width: 680px;
+}
+
+.support-kicker {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--gold);
+  margin-bottom: 6px;
+}
+
+.support-copy h3 {
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 19px;
+  color: var(--gold-pale);
+  margin-bottom: 6px;
+}
+
+.support-copy p {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.support-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 /* FAQ */
 .faq-wrap {
   max-width: 860px;
@@ -1090,7 +1237,8 @@ details p {
 /* Responsive */
 @media (max-width: 980px) {
   .hero-grid,
-  .feature-panel {
+  .feature-panel,
+  .roadmap-grid {
     grid-template-columns: 1fr;
   }
 
@@ -1189,8 +1337,19 @@ details p {
     grid-template-columns: 1fr;
   }
 
-  .cta-box {
-    padding: 24px 18px;
+  .cta-box,
+  .support-card {
+    padding: 22px 16px;
+  }
+
+  .support-actions,
+  .support-actions .btn-lg {
+    width: 100%;
+  }
+
+  .footer-links {
+    flex-wrap: wrap;
+    gap: 10px 14px;
   }
 
   .listing-row {

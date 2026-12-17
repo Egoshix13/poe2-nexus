@@ -29,7 +29,7 @@ Only the latest release on [`Egoshix13/poe2-nexus`](https://github.com/Egoshix13
 5. **Local Integrations & OAuth 2.1 PKCE Hardening**
    - **Confined Local File I/O (`poe2_fs.rs`):** `.build` and `.filter` filenames are strictly single-segment allowlisted (`[A-Za-z0-9 _\-().]`), canonicalized to stay inside `BuildPlanner/` or the PoE2 Documents root, size-capped (`512 KB` / `4 MB`), written atomically, with automatic `.nexus-backups/` snapshots before overwriting filters.
    - **Read-Only `Client.txt` Tailing:** Strictly read-only, bounded to the last `512 KB`, filename-verified (`Client.txt`).
-   - **Allowlisted Browser Launch (`trade2.rs`):** Win32 `ShellExecuteW` accepts exclusively `https://` URLs on official GGG (`pathofexile.com`, `pathofexile2.com`), PoE2 reference tools (`poe2db.tw`, `poe2wiki.net`, `craftofexile.com`), official Discord invite (`discord.gg/SF8yBt2559`), and official GitHub paths (`/grindinggear/`, `/Egoshix13/poe2-nexus`).
+   - **Allowlisted Browser Launch (`trade2.rs`):** Win32 `ShellExecuteW` accepts exclusively `https://` URLs on official GGG (`pathofexile.com`, `pathofexile2.com`), PoE2 reference tools (`poe2db.tw`, `poe2wiki.net`, `craftofexile.com`), official Discord invite (`discord.gg/SF8yBt2559`), official Ko-fi (`ko-fi.com/egoshix`), and official GitHub paths (`/grindinggear/`, `/Egoshix13/poe2-nexus`, `/sponsors/Egoshix13`).
    - **OAuth 2.1 PKCE + Windows DPAPI (`oauth.rs`):** OS CSPRNG (`getrandom`) `code_verifier` & `state`, RFC 7636 `S256` challenge, loopback-only `127.0.0.1` callback with 180s timeout and constant-time state verification, tokens encrypted at rest via **Windows DPAPI (`CryptProtectData`)**.
 
 ## Reporting a Vulnerability

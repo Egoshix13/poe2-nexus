@@ -16,7 +16,10 @@ export const BRAND = {
   githubUrl: 'https://github.com/Egoshix13/poe2-nexus',
   releasesUrl: 'https://github.com/Egoshix13/poe2-nexus/releases/latest',
   issuesUrl: 'https://github.com/Egoshix13/poe2-nexus/issues/new',
+  websiteUrl: 'https://poe2-nexus.voltautonome.workers.dev',
   discordUrl: 'https://discord.gg/SF8yBt2559',
+  kofiUrl: 'https://ko-fi.com/egoshix',
+  githubSponsorsUrl: 'https://github.com/sponsors/Egoshix13',
   defaultWorkerUrl: 'https://poe2-nexus-worker.voltautonome.workers.dev',
 } as const;
 
