@@ -154,6 +154,9 @@ export interface MatchedModFilter {
   enabled: boolean;
   min?: number;
   max?: number;
+  /** True when the item's mod polarity was inverted to match GGG's Trade2 stat (e.g. "reduced" -> "increased").
+   *  UI keeps intuitive positive values (`min: 12` = "at least 12% reduced"), while Trade2 receives `{ max: -12 }`. */
+  negated?: boolean;
   isPseudo?: boolean;
 }
 
@@ -353,7 +356,7 @@ function parseAdvancedModHeader(line: string): AdvancedModHeader | null {
   let kindOverride: ParsedClipboardMod['kind'] | undefined;
   if (headLow.includes('fractured') || headLow.includes('fractur')) kindOverride = 'fractured';
   else if (headLow.includes('desecrated') || headLow.includes('profan')) kindOverride = 'desecrated';
-  else if (generation === 'implicit') kindOverride = 'implicit';
+  else if (generation === 'implicit' || generation === 'corrupted') kindOverride = 'implicit';
   else if (generation === 'enchant') kindOverride = 'enchant';
   else if (generation === 'rune') kindOverride = 'rune';
 
@@ -831,7 +834,8 @@ export function normalizeStatTemplate(text: string): string {
   return text
     .toLowerCase()
     .replace(/[\u00A0\u202F]/g, ' ')
-    .replace(/\s*\(local\)\s*/g, ' ')
+    .replace(/[’‘]/g, "'")
+    .replace(/\s*\(local(?:e)?\)\s*/g, ' ')
     .replace(/\s*\(augmented\)\s*/g, ' ')
     .replace(/[+-]?\d+(?:\.\d+)?/g, '#')
     .replace(/\+#/g, '#')
@@ -870,11 +874,22 @@ function buildStrippedSignature(normTmpl: string): string {
 }
 
 function flipPolarityTemplate(normTmpl: string): string | null {
-  if (normTmpl.includes('reduced')) return normTmpl.replace(/\breduced\b/g, 'increased');
-  if (normTmpl.includes('increased')) return normTmpl.replace(/\bincreased\b/g, 'reduced');
-  if (normTmpl.includes('less')) return normTmpl.replace(/\bless\b/g, 'more');
-  if (normTmpl.includes('more')) return normTmpl.replace(/\bmore\b/g, 'less');
-  if (normTmpl.includes('réduit')) return normTmpl.replace(/réduit(e?s?)/g, 'augmenté$1');
+  // English polarity pairs (GGG stores hundreds of "reduced"/"less"/"slower" mods as negated "increased"/"more"/"faster" stats!)
+  if (/\breduced\b/.test(normTmpl)) return normTmpl.replace(/\breduced\b/g, 'increased');
+  if (/\bincreased\b/.test(normTmpl)) return normTmpl.replace(/\bincreased\b/g, 'reduced');
+  if (/\bless\b/.test(normTmpl)) return normTmpl.replace(/\bless\b/g, 'more');
+  if (/\bmore\b/.test(normTmpl)) return normTmpl.replace(/\bmore\b/g, 'less');
+  if (/\bslower\b/.test(normTmpl)) return normTmpl.replace(/\bslower\b/g, 'faster');
+  if (/\bfaster\b/.test(normTmpl)) return normTmpl.replace(/\bfaster\b/g, 'slower');
+  if (/\bshorter\b/.test(normTmpl)) return normTmpl.replace(/\bshorter\b/g, 'longer');
+  if (/\blonger\b/.test(normTmpl)) return normTmpl.replace(/\blonger\b/g, 'shorter');
+  // French GGG polarity pairs ("de réduction" <-> "d'augmentation", "réduit" <-> "augmenté", "de moins" <-> "de plus")
+  if (/\bde réduction\b/.test(normTmpl)) return normTmpl.replace(/\bde réduction\b/g, "d'augmentation");
+  if (/d'augmentation\b/.test(normTmpl)) return normTmpl.replace(/d'augmentation\b/g, 'de réduction');
+  if (/\bréduit(e?s?)\b/.test(normTmpl)) return normTmpl.replace(/\bréduit(e?s?)\b/g, 'augmenté$1');
+  if (/\baugmenté(e?s?)\b/.test(normTmpl)) return normTmpl.replace(/\baugmenté(e?s?)\b/g, 'réduit$1');
+  if (/\bde moins\b/.test(normTmpl)) return normTmpl.replace(/\bde moins\b/g, 'de plus');
+  if (/\bde plus\b/.test(normTmpl)) return normTmpl.replace(/\bde plus\b/g, 'de moins');
   return null;
 }
 
@@ -1039,6 +1054,7 @@ export function matchItemModsToTrade2Stats(
     }
 
     let matched: Trade2StatEntry | null = null;
+    let negated = false;
     if (index) {
       const preferredGroup = mod.kind === 'rune' ? 'rune' : mod.kind;
       matched =
@@ -1046,18 +1062,19 @@ export function matchItemModsToTrade2Stats(
         pickBestStatEntry(index.byGroupTemplate.get(`explicit:${tmpl}`), preferLocal) ||
         pickBestStatEntry(index.anyGroupTemplate.get(tmpl), preferLocal);
 
-      // Stage 2: Polarity flip (e.g. "reduced Attribute Requirements" <-> "increased Attribute Requirements")
-      if (!matched) {
-        const flipped = flipPolarityTemplate(tmpl);
-        if (flipped) {
-          matched =
-            pickBestStatEntry(index.byGroupTemplate.get(`${preferredGroup}:${flipped}`), preferLocal) ||
-            pickBestStatEntry(index.byGroupTemplate.get(`explicit:${flipped}`), preferLocal) ||
-            pickBestStatEntry(index.anyGroupTemplate.get(flipped), preferLocal);
+      // Stage 2: Polarity flip (e.g. "14% reduced Movement Speed Penalty" -> "#% increased Movement Speed Penalty" with negated sign!)
+      const flipped = !matched ? flipPolarityTemplate(tmpl) : null;
+      if (!matched && flipped) {
+        matched =
+          pickBestStatEntry(index.byGroupTemplate.get(`${preferredGroup}:${flipped}`), preferLocal) ||
+          pickBestStatEntry(index.byGroupTemplate.get(`explicit:${flipped}`), preferLocal) ||
+          pickBestStatEntry(index.anyGroupTemplate.get(flipped), preferLocal);
+        if (matched) {
+          negated = true;
         }
       }
 
-      // Stage 3: Stripped filler-word signature fallback (e.g. "Recover #% of Life on Kill" -> "Recover #% of maximum Life on Kill")
+      // Stage 3: Stripped filler-word signature fallback (direct first, then polarity-flipped!)
       if (!matched) {
         const sig = buildStrippedSignature(tmpl);
         if (sig.split(' ').length >= 3) {
@@ -1065,6 +1082,18 @@ export function matchItemModsToTrade2Stats(
           const preferred = candidates?.filter((c) => c.group === preferredGroup || c.group === 'explicit');
           matched =
             pickBestStatEntry(preferred && preferred.length > 0 ? preferred : candidates, preferLocal);
+        }
+      }
+      if (!matched && flipped) {
+        const flippedSig = buildStrippedSignature(flipped);
+        if (flippedSig.split(' ').length >= 3) {
+          const candidates = index.byStrippedSignature.get(flippedSig);
+          const preferred = candidates?.filter((c) => c.group === preferredGroup || c.group === 'explicit');
+          matched =
+            pickBestStatEntry(preferred && preferred.length > 0 ? preferred : candidates, preferLocal);
+          if (matched) {
+            negated = true;
+          }
         }
       }
     }
@@ -1096,6 +1125,7 @@ export function matchItemModsToTrade2Stats(
       rollValue,
       enabled: shouldAutoEnable,
       min: computeSmartMinRoll(rollValue),
+      ...(negated ? { negated: true } : {}),
     });
   }
 
@@ -1391,13 +1421,19 @@ export function buildAdvancedTrade2Payload(
     query.filters = filters;
   }
 
-  // STAT FILTERS (from GGG 9,447 live Trade2 stats!)
+  // STAT FILTERS (from GGG live Trade2 stats — negates & swaps min<->max for polarity-flipped stats!)
   const activeStats = opts.modFilters
     .filter((m) => m.enabled && m.statId)
     .map((m) => {
       const value: Record<string, number> = {};
-      if (m.min !== undefined && Number.isFinite(m.min)) value.min = m.min;
-      if (m.max !== undefined && Number.isFinite(m.max)) value.max = m.max;
+      if (m.negated) {
+        // e.g. "14% reduced Movement Speed Penalty" (min: 11, max: 16) -> Trade2 "increased" stat { min: -16, max: -11 }
+        if (m.min !== undefined && Number.isFinite(m.min)) value.max = -m.min;
+        if (m.max !== undefined && Number.isFinite(m.max)) value.min = -m.max;
+      } else {
+        if (m.min !== undefined && Number.isFinite(m.min)) value.min = m.min;
+        if (m.max !== undefined && Number.isFinite(m.max)) value.max = m.max;
+      }
       return {
         id: m.statId as string,
         ...(Object.keys(value).length > 0 ? { value } : {}),

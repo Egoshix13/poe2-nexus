@@ -494,4 +494,88 @@ test('v0.3.0 parses Ctrl+Alt+C advanced tiers, roll perfection, open affixes, wa
   const statsArr = (mmPayload.query as { stats: Array<{ filters: Array<{ value?: { min?: number; max?: number } }> }> }).stats;
   assert.equal(statsArr[0]?.filters[0]?.value?.min, 2);
   assert.equal(statsArr[0]?.filters[0]?.value?.max, 4);
+
+  // Polarity-flipped stats ("14% reduced Movement Speed Penalty..." -> GGG "increased" stat with negated max: -11!)
+  const polarityIdx = buildTrade2StatIndex([
+    {
+      id: 'explicit.stat_2590797182',
+      text: '#% increased Movement Speed Penalty from using Skills while moving',
+      group: 'explicit',
+    },
+    {
+      id: 'implicit.stat_2590797182',
+      text: '#% increased Movement Speed Penalty from using Skills while moving',
+      group: 'implicit',
+    },
+    {
+      id: 'explicit.stat_2590797182',
+      text: "#% d'Augmentation de Pénalité de Vitesse de déplacement lorsque vous utilisez des Aptitudes pendant le déplacement",
+      group: 'explicit',
+    },
+  ]);
+
+  const crossbowClip = [
+    'Item Class: Crossbows',
+    'Rarity: Rare',
+    'Viper Volley',
+    'Bombard Crossbow',
+    '--------',
+    'Item Level: 79',
+    '--------',
+    '14% reduced Movement Speed Penalty from using Skills while moving (implicit)',
+    '--------',
+    '14% reduced Movement Speed Penalty from using Skills while moving',
+  ].join('\n');
+  const parsedXbow = parsePoe2ClipboardItem(crossbowClip);
+  assert.ok(parsedXbow);
+  assert.equal(parsedXbow.tradeCategory, 'weapon.crossbow');
+
+  const xbowMods = matchItemModsToTrade2Stats(parsedXbow, polarityIdx);
+  assert.equal(xbowMods[0]?.statId, 'implicit.stat_2590797182');
+  assert.equal(xbowMods[0]?.negated, true);
+  assert.equal(xbowMods[0]?.min, 11);
+  assert.equal(xbowMods[1]?.statId, 'explicit.stat_2590797182');
+  assert.equal(xbowMods[1]?.negated, true);
+
+  const negPayload = buildAdvancedTrade2Payload(parsedXbow, {
+    listingMode: 'any',
+    useBaseType: false,
+    useCategory: true,
+    includeItemLevel: false,
+    includeSockets: false,
+    includeDps: false,
+    includeDefenses: false,
+    includeSpirit: false,
+    corruptedFilter: 'any',
+    collapseByAccount: true,
+    modFilters: [
+      { ...xbowMods[0]!, enabled: true, min: 12, max: 16 },
+      { ...xbowMods[1]!, enabled: true, min: 11, max: undefined },
+    ],
+  });
+  const negStats = (
+    negPayload.query as { stats: Array<{ filters: Array<{ id: string; value?: { min?: number; max?: number } }> }> }
+  ).stats[0].filters;
+  assert.equal(negStats[0]?.id, 'implicit.stat_2590797182');
+  assert.equal(negStats[0]?.value?.min, -16);
+  assert.equal(negStats[0]?.value?.max, -12);
+  assert.equal(negStats[1]?.id, 'explicit.stat_2590797182');
+  assert.equal(negStats[1]?.value?.min, undefined);
+  assert.equal(negStats[1]?.value?.max, -11);
+
+  // French "de Réduction" <-> "d'Augmentation" polarity flip + negation
+  const frXbow = parsePoe2ClipboardItem(
+    [
+      "Classe d'objet : Arbalètes",
+      'Rareté : Rare',
+      'Trait',
+      'Arbalète',
+      '--------',
+      '14% de Réduction de Pénalité de Vitesse de déplacement lorsque vous utilisez des Aptitudes pendant le déplacement',
+    ].join('\n')
+  );
+  assert.ok(frXbow);
+  const frXbowMods = matchItemModsToTrade2Stats(frXbow, polarityIdx);
+  assert.equal(frXbowMods[0]?.statId, 'explicit.stat_2590797182');
+  assert.equal(frXbowMods[0]?.negated, true);
 });

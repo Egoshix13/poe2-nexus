@@ -2,6 +2,17 @@
 
 All notable changes to **PoE2 Nexus** are documented in this file.
 
+## [1.1.3] — 2026-12-17 — Fix Polarity-Flipped Trade2 Stats (`reduced` / `less` / `de Réduction`)
+
+### Fixed
+- **Inverted-Polarity Trade2 Queries (`reduced` ↔ `increased`, `less` ↔ `more`, `slower` ↔ `faster`, FR `de Réduction` ↔ `d'Augmentation`):** GGG's Trade2 API stores hundreds of PoE2 `reduced`/`less` stats (such as *`14% reduced Movement Speed Penalty from using Skills while moving`* or *`reduced Attribute Requirements`*) as **negative values** on the corresponding `increased`/`more` stat ID. PoE2 Nexus now automatically marks polarity-flipped matches with `negated: true` and converts intuitive positive UI bounds (`Min: 12` = at least 12% reduced) into Trade2 `{ max: -12 }` (and `Max: 16` → `{ min: -16 }`), turning 0-result searches into 1,600–9,400+ live matches.
+- **French Apostrophe & Corrupted Implicit Handling:** Normalized curly apostrophes (`’` → `'`), French `(locale)` tags, and `{ Corrupted Modifier }` implicit headers.
+
+## [1.1.2] — 2026-12-17 — TopBar Support Pill & Sponsors
+
+### Added
+- Discreet golden **`♥ Support`** (Ko-fi) pill in the TopBar and **`♥ Sponsors`** button in Settings → About.
+
 ## [1.1.1] — 2026-12-17 — Modern Obsidian UI Overhaul & Community Support
 
 ### Changed
