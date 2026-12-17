@@ -10,7 +10,7 @@ All notable changes to **PoE2 Nexus** are documented in this file.
 - **First-Run Automatic Language Detection:** Automatically defaults to French on `fr-*` Windows systems and English worldwide (always overridable in 1 click).
 - **Automated Public Windows CI Release Pipeline:** GitHub Actions compiles NSIS (`.exe`) and MSI (`.msi`) installers publicly on `windows-latest`, runs full TS/Worker/Rust test suites, generates `SHA256SUMS.txt`, publishes GitHub Releases, and optionally signs with Azure Trusted Signing & announces on Discord.
 - **Standalone Landing Page (`apps/web`):** Bilingual EN/FR dark-gold product website ready for Cloudflare Pages / GitHub Pages with live GitHub Release version & download links, interactive feature tabs, and GGG ToS / SmartScreen FAQ.
-- **Open-Source Community Kit:** MIT `LICENSE`, English `README.md` + `README.fr.md`, GitHub Issue templates, `CONTRIBUTING.md`, WinGet manifest template, and `docs/LAUNCH_PLAYBOOK.md`.
+- **Open-Source Community Kit:** GNU GPLv3 `LICENSE`, English `README.md` + `README.fr.md`, GitHub Issue templates, `CONTRIBUTING.md`, WinGet manifest template, and `docs/LAUNCH_PLAYBOOK.md`.
 
 ### Changed
 - Updated GGG-compliant HTTP `User-Agent` to include official repository & maintainer contact (`egoshix30@gmail.com`).

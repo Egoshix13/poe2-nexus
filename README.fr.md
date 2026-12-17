@@ -10,7 +10,7 @@
 [![Dernière Release](https://img.shields.io/github/v/release/Egoshix13/poe2-nexus?style=for-the-badge&color=c8a258&labelColor=0d0c10)](https://github.com/Egoshix13/poe2-nexus/releases/latest)
 [![Téléchargements](https://img.shields.io/github/downloads/Egoshix13/poe2-nexus/total?style=for-the-badge&color=3db885&labelColor=0d0c10)](https://github.com/Egoshix13/poe2-nexus/releases)
 [![Discord](https://img.shields.io/badge/Discord-Rejoindre-5865F2?style=for-the-badge&logo=discord&logoColor=white&labelColor=0d0c10)](https://discord.gg/SF8yBt2559)
-[![Licence: MIT](https://img.shields.io/badge/Licence-MIT-e4c580?style=for-the-badge&labelColor=0d0c10)](LICENSE)
+[![Licence: GPL v3](https://img.shields.io/badge/Licence-GPLv3-e4c580?style=for-the-badge&labelColor=0d0c10)](LICENSE)
 
 [**Site Officiel**](https://poe2-nexus.voltautonome.workers.dev) · [**Télécharger l'Installateur Windows (`.exe` / `.msi`)**](https://github.com/Egoshix13/poe2-nexus/releases/latest) · [**Rejoindre le Discord**](https://discord.gg/SF8yBt2559) · [**English Version (`README.md`)**](README.md) · [**Sécurité & ToS GGG**](SECURITY.md)
 
@@ -64,3 +64,4 @@
 - **Discord :** <https://discord.gg/SF8yBt2559>
 - **Bugs & Suggestions :** [GitHub Issues](https://github.com/Egoshix13/poe2-nexus/issues)
 - **Contact :** `egoshix30@gmail.com`
+- **Licence & Droits d'auteur :** Copyright © 2026 **Egoshix13** & PoE2 Nexus Contributors — sous licence [**GNU GPLv3**](LICENSE) (copyleft open-source : toute redistribution modifiée doit rester libre et open-source sous GPLv3 avec attribution).

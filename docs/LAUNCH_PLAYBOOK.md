@@ -108,7 +108,7 @@ Séquence recommandée :
 ```markdown
 Hey Exiles! I wanted a single, ultra-lightweight tool built natively for **Path of Exile 2 (1.0 — Conquerors of Wraeclast)** without Electron RAM bloat, Overwolf, or ads — so I built **PoE2 Nexus** in Rust + Tauri v2 (~5.3 MB installer).
 
-### Download & Source (100% Open Source — MIT)
+### Download & Source (100% Open Source — GPLv3)
 - **Official Website & Interactive Preview:** https://poe2-nexus.voltautonome.workers.dev
 - **Direct Windows Installer (`.exe` / `.msi`):** https://github.com/Egoshix13/poe2-nexus/releases/latest
 - **Source Code & Public CI Builds:** https://github.com/Egoshix13/poe2-nexus

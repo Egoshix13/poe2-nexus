@@ -10,7 +10,7 @@ PublisherSupportUrl: https://github.com/Egoshix13/poe2-nexus/issues
 Author: Egoshix13
 PackageName: PoE2 Nexus
 PackageUrl: https://github.com/Egoshix13/poe2-nexus
-License: MIT
+License: GPL-3.0-or-later
 LicenseUrl: https://github.com/Egoshix13/poe2-nexus/blob/main/LICENSE
 Copyright: Copyright (c) 2026 Egoshix13 and PoE2 Nexus Contributors
 ShortDescription: 5 MB native Rust Command Center & In-Game Overlay for Path of Exile 2 (1.0)

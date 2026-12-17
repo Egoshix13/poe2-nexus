@@ -8,7 +8,7 @@
       navHotkeys: 'Hotkeys',
       navFaq: 'ToS & FAQ',
       navDownload: 'Download',
-      heroEyebrow: 'PATH OF EXILE 2 (1.0) · CONQUERORS OF WRAECLAST · MIT OPEN SOURCE',
+      heroEyebrow: 'PATH OF EXILE 2 (1.0) · CONQUERORS OF WRAECLAST · GPLv3 OPEN SOURCE',
       heroTitle: 'The <span class="gold">5 MB Native Rust</span> Command Center for Path of Exile 2',
       heroLead:
         'Zero Overwolf. Zero ads. Zero telemetry. Instant <strong>Ctrl+E</strong> sub-stat price checking, <strong>&lt;1ms Waystone Hazard Radar</strong>, live <strong>Conquerors War Map + Timelapse</strong>, and <strong>Alva Currency Exchange Arbitrage</strong> in one featherweight overlay.',
@@ -32,7 +32,7 @@
       statDict: 'Dual EN + FR GGG Stats',
       statAlva: 'Live Alva Markets Tracked',
       statTree: 'Official PoE2 1.0 Tree Nodes',
-      statFree: 'Free · MIT Open Source',
+      statFree: 'Free · GPLv3 Open Source',
       featKicker: 'ONE OVERLAY · EVERY ENDGAME WORKFLOW',
       featTitle: 'Built from scratch for Path of Exile 2 (1.0)',
       featSub:
@@ -50,7 +50,7 @@
       cmpRow1Nexus: '~5.3 MB native Rust (Tauri v2)',
       cmpRow1Other: '90–150 MB Electron / Overwolf',
       cmpRow2: 'Ads, Overwolf, Paid Tiers, Telemetry',
-      cmpRow2Nexus: 'Zero — 100% Free & MIT Open Source',
+      cmpRow2Nexus: 'Zero — 100% Free & GPLv3 Open Source',
       cmpRow2Other: 'Ads, subscriptions or background trackers',
       cmpRow3: 'Cross-Language Sub-Stat Price Check',
       cmpRow3Nexus: 'Dual EN+FR (18,897 stats) · Min & Max · Roll %',
@@ -85,7 +85,7 @@
         'Yes. PoE2 Nexus only queries official public read-only GGG APIs (web.poecdn.com & pathofexile.com/api/trade2). It performs zero memory reading, zero DLL injection, zero game-file modification, and zero gameplay macros. Pressing Ctrl+E reads the hovered item via standard clipboard copy (Ctrl+Alt+C / Ctrl+C), the exact same approach used by Awakened PoE Trade and Exiled Exchange 2.',
       faq2Q: 'Why does Windows SmartScreen warn when launching a new open-source .exe?',
       faq2A:
-        'Microsoft Defender SmartScreen flags brand-new independent open-source executables until signing reputation builds up. Every PoE2 Nexus installer is compiled transparently on public GitHub Actions directly from the open-source MIT repo, accompanied by SHA256SUMS.txt so anyone can verify or compile from source locally.',
+        'Microsoft Defender SmartScreen flags brand-new independent open-source executables until signing reputation builds up. Every PoE2 Nexus installer is compiled transparently on public GitHub Actions directly from the open-source GPLv3 repo, accompanied by SHA256SUMS.txt so anyone can verify or compile from source locally.',
       faq3Q: 'Can I play PoE2 in English while using PoE2 Nexus in French (or vice versa)?',
       faq3A:
         'Yes! PoE2 Nexus preloads both the English and French official GGG Trade2 stat dictionaries (~18,897 templates) simultaneously on startup, so every sub-stat checkbox and Min/Max filter matches 100% regardless of language combination.',
@@ -102,7 +102,7 @@
       navHotkeys: 'Raccourcis',
       navFaq: 'ToS & FAQ',
       navDownload: 'Télécharger',
-      heroEyebrow: 'PATH OF EXILE 2 (1.0) · CONQUERORS OF WRAECLAST · OPEN SOURCE MIT',
+      heroEyebrow: 'PATH OF EXILE 2 (1.0) · CONQUERORS OF WRAECLAST · OPEN SOURCE GPLv3',
       heroTitle: 'Le Command Center <span class="gold">Natif Rust 5 Mo</span> pour Path of Exile 2',
       heroLead:
         'Zéro Overwolf. Zéro pub. Zéro tracking. Price Check <strong>Ctrl+E</strong> avec sous-stats Min/Max, <strong>Radar Waystone &lt;1ms</strong>, <strong>War Map Conquerors + Timelapse</strong> et <strong>Arbitrage Alva</strong> dans un seul overlay ultra-léger.',
@@ -126,7 +126,7 @@
       statDict: 'Stats GGG EN + FR chargées',
       statAlva: 'Marchés Alva suivis en direct',
       statTree: 'Nœuds Arbre PoE2 1.0 officiel',
-      statFree: 'Gratuit · Licence MIT',
+      statFree: 'Gratuit · Licence GPLv3',
       featKicker: 'UN SEUL OVERLAY · TOUT VOTRE ENDGAME',
       featTitle: 'Conçu nativement pour Path of Exile 2 (1.0)',
       featSub:
@@ -144,7 +144,7 @@
       cmpRow1Nexus: '~5,3 Mo natif Rust (Tauri v2)',
       cmpRow1Other: '90–150 Mo Electron / Overwolf',
       cmpRow2: 'Pubs, Overwolf, Abonnements, Tracking',
-      cmpRow2Nexus: 'Zéro — 100 % Gratuit & Open Source MIT',
+      cmpRow2Nexus: 'Zéro — 100 % Gratuit & Open Source GPLv3',
       cmpRow2Other: 'Pubs, tiers payants ou télémétrie',
       cmpRow3: 'Price Check sous-stats multi-langues',
       cmpRow3Nexus: 'Double EN+FR (18 897 stats) · Min/Max · Roll %',
@@ -179,7 +179,7 @@
         'Oui. PoE2 Nexus interroge exclusivement les APIs publiques officielles GGG en lecture seule (web.poecdn.com & pathofexile.com/api/trade2). Zéro lecture mémoire, zéro injection DLL, zéro modification des fichiers du jeu, zéro macro gameplay. Ctrl+E utilise la copie presse-papiers standard (Ctrl+Alt+C / Ctrl+C), exactement comme Awakened PoE Trade et Exiled Exchange 2.',
       faq2Q: 'Pourquoi Windows SmartScreen avertit-il sur un nouvel exécutable open-source ?',
       faq2A:
-        'Microsoft Defender SmartScreen affiche un avertissement générique sur tout nouvel exécutable indépendant tant que la réputation de signature n’est pas établie. Chaque installateur PoE2 Nexus est compilé publiquement via GitHub Actions depuis ce dépôt open-source MIT avec fichier SHA256SUMS.txt vérifiable.',
+        'Microsoft Defender SmartScreen affiche un avertissement générique sur tout nouvel exécutable indépendant tant que la réputation de signature n’est pas établie. Chaque installateur PoE2 Nexus est compilé publiquement via GitHub Actions depuis ce dépôt open-source GPLv3 avec fichier SHA256SUMS.txt vérifiable.',
       faq3Q: 'Puis-je jouer à PoE2 en anglais avec l’application en français (ou inversement) ?',
       faq3A:
         'Oui ! PoE2 Nexus précharge simultanément les dictionnaires officiels GGG anglais et français (~18 897 stats) au démarrage : toutes les cases de sous-stats et bornes Min/Max fonctionnent à 100 % quelle que soit la combinaison.',
