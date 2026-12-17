@@ -335,12 +335,14 @@ function parseFirstNumber(raw: string): number | undefined {
 }
 
 function stripLeadingPrefix(line: string, prefixes: readonly string[]): string | null {
+  const normLine = line.replace(/[’‘]/g, "'").toLowerCase();
   for (const p of prefixes) {
-    if (line.startsWith(p)) return line.slice(p.length).trim();
+    const normP = p.replace(/[’‘]/g, "'").toLowerCase();
+    if (normLine.startsWith(normP)) return line.slice(p.length).trim();
     // Support French PoE2 client typography with a space before the colon (e.g. "Rareté : Rare")
-    if (p.endsWith(':')) {
-      const base = p.slice(0, -1);
-      if (line.startsWith(base)) {
+    if (normP.endsWith(':')) {
+      const base = normP.slice(0, -1);
+      if (normLine.startsWith(base)) {
         const rest = line.slice(base.length);
         const m = /^\s*:\s*(.*)$/.exec(rest);
         if (m) return m[1].trim();
@@ -468,12 +470,12 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
     .replace(/[\u00A0\u202F]/g, ' ')
     .trim();
   const hasHeader =
-    /^(?:Item Class|Rarity|Classe d'objet|Rareté)\s*:/im.test(normalized);
+    /^(?:Item Class|Rarity|Classe d['’]objet|Rareté)\s*:/im.test(normalized);
   if (!hasHeader) {
     return null;
   }
 
-  const clientLocale: 'en' | 'fr' = /^(?:Classe d'objet|Rareté)\s*:/im.test(normalized)
+  const clientLocale: 'en' | 'fr' = /^(?:Classe d['’]objet|Rareté)\s*:/im.test(normalized)
     ? 'fr'
     : 'en';
 
@@ -515,6 +517,14 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
     baseType = titleLines[0];
   }
 
+  // Strip quality prefix/suffix from Normal item baseType (e.g. "Superior Heavy Crossbow" -> "Heavy Crossbow")
+  if (rarity === 'Normal' && baseType) {
+    baseType = baseType
+      .replace(/^Superior\s+/i, '')
+      .replace(/\s+de qualité supérieure$/i, '')
+      .trim();
+  }
+
   let stackSize: { current: number; max: number } | undefined;
   let itemLevel: number | undefined;
   let areaLevel: number | undefined;
@@ -535,6 +545,8 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
   let elemAvg = 0;
   let chaosAvg = 0;
   const mods: ParsedClipboardMod[] = [];
+  const modAdvGroupIds: Array<number | undefined> = [];
+  let advGroupSeq = 0;
 
   for (let sIdx = 1; sIdx < sections.length; sIdx++) {
     const sec = sections[sIdx];
@@ -558,19 +570,20 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
     }
 
     let consumedAsMeta = false;
-    let pendingAdv: AdvancedModHeader | null = null;
+    let pendingAdv: (AdvancedModHeader & { groupId: number }) | null = null;
     const sectionHasTaggedMod = sec.some((l) =>
       /\((?:implicit|implicite|enchant|enchantement|rune|augment|augmentée?|desecrated|profanée?|fractured|fracturée?)\)$/i.test(
         l
       )
     );
-    const modCandidates: Array<ParsedClipboardMod & { _untagged?: boolean }> = [];
+    const modCandidates: Array<ParsedClipboardMod & { _untagged?: boolean; _advGroupId?: number }> = [];
 
     for (const line of sec) {
       if (line.startsWith('{') && line.endsWith('}')) {
         const adv = parseAdvancedModHeader(line);
         if (adv) {
-          pendingAdv = adv;
+          advGroupSeq += 1;
+          pendingAdv = { ...adv, groupId: advGroupSeq };
           continue;
         }
       }
@@ -780,6 +793,7 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
           tags: pendingAdv?.tags,
           rollRange,
           _untagged: !isTaggedSuffix && !pendingAdv,
+          _advGroupId: pendingAdv?.groupId,
         });
       };
 
@@ -819,8 +833,9 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
       }
     }
 
-    for (const { _untagged: _drop, ...cleanMod } of modCandidates) {
+    for (const { _untagged: _drop, _advGroupId, ...cleanMod } of modCandidates) {
       mods.push(cleanMod);
+      modAdvGroupIds.push(_advGroupId);
     }
   }
 
@@ -867,7 +882,7 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
 
     for (let i = 0; i < mods.length; i++) {
       const m = mods[i];
-      const modKey = `${m.generation}:${m.modName ?? i}`;
+      const modKey = `${m.generation}:${m.modName ?? (modAdvGroupIds[i] !== undefined ? `grp:${modAdvGroupIds[i]}` : i)}`;
       if (m.generation === 'prefix') seenPrefixMods.add(modKey);
       else if (m.generation === 'suffix') seenSuffixMods.add(modKey);
       if (m.tier && !countedTiers.has(modKey)) {
@@ -990,27 +1005,41 @@ function buildStrippedSignature(normTmpl: string): string {
 }
 
 function flipPolarityTemplate(normTmpl: string): string | null {
+  const tryFlip = (re: RegExp, repl: string): string | null => {
+    const out = normTmpl.replace(re, repl);
+    return out !== normTmpl ? out : null;
+  };
   // English polarity pairs (GGG stores hundreds of "reduced"/"less"/"slower"/"shorter"/"lower"/"fewer" mods as negated stats!)
-  if (/\breduced\b/.test(normTmpl)) return normTmpl.replace(/\breduced\b/g, 'increased');
-  if (/\bincreased\b/.test(normTmpl)) return normTmpl.replace(/\bincreased\b/g, 'reduced');
-  if (/\bless\b/.test(normTmpl)) return normTmpl.replace(/\bless\b/g, 'more');
-  if (/\bmore\b/.test(normTmpl)) return normTmpl.replace(/\bmore\b/g, 'less');
-  if (/\bslower\b/.test(normTmpl)) return normTmpl.replace(/\bslower\b/g, 'faster');
-  if (/\bfaster\b/.test(normTmpl)) return normTmpl.replace(/\bfaster\b/g, 'slower');
-  if (/\bshorter\b/.test(normTmpl)) return normTmpl.replace(/\bshorter\b/g, 'longer');
-  if (/\blonger\b/.test(normTmpl)) return normTmpl.replace(/\blonger\b/g, 'shorter');
-  if (/\blower\b/.test(normTmpl)) return normTmpl.replace(/\blower\b/g, 'higher');
-  if (/\bhigher\b/.test(normTmpl)) return normTmpl.replace(/\bhigher\b/g, 'lower');
-  if (/\bfewer\b/.test(normTmpl)) return normTmpl.replace(/\bfewer\b/g, 'more');
-  // French GGG polarity pairs ("de réduction" <-> "d'augmentation", "réduit" <-> "augmenté", "de moins" <-> "de plus")
-  if (/\bde réduction\b/.test(normTmpl)) return normTmpl.replace(/\bde réduction\b/g, "d'augmentation");
-  if (/d'augmentation\b/.test(normTmpl)) return normTmpl.replace(/d'augmentation\b/g, 'de réduction');
-  if (/\bréduit(e?s?)\b/.test(normTmpl)) return normTmpl.replace(/\bréduit(e?s?)\b/g, 'augmenté$1');
-  if (/\baugmenté(e?s?)\b/.test(normTmpl)) return normTmpl.replace(/\baugmenté(e?s?)\b/g, 'réduit$1');
-  if (/\bde moins\b/.test(normTmpl)) return normTmpl.replace(/\bde moins\b/g, 'de plus');
-  if (/\bde plus\b/.test(normTmpl)) return normTmpl.replace(/\bde plus\b/g, 'de moins');
-  if (/\bplus lent(e?s?)\b/.test(normTmpl)) return normTmpl.replace(/\bplus lent(e?s?)\b/g, 'plus rapide$1');
-  if (/\bplus court(e?s?)\b/.test(normTmpl)) return normTmpl.replace(/\bplus court(e?s?)\b/g, 'plus long$1');
+  const pairs: Array<[RegExp, string]> = [
+    [/\breduced\b/g, 'increased'],
+    [/\bincreased\b/g, 'reduced'],
+    [/\bless\b/g, 'more'],
+    [/\bmore\b/g, 'less'],
+    [/\bslower\b/g, 'faster'],
+    [/\bfaster\b/g, 'slower'],
+    [/\bshorter\b/g, 'longer'],
+    [/\blonger\b/g, 'shorter'],
+    [/\blower\b/g, 'higher'],
+    [/\bhigher\b/g, 'lower'],
+    [/\bfewer\b/g, 'more'],
+    // French GGG polarity pairs — Unicode-safe boundaries (JS \b breaks on accented chars like é!)
+    [/(^|[^a-zà-ÿ])de réduction(?=$|[^a-zà-ÿ])/g, "$1d'augmentation"],
+    [/(^|[^a-zà-ÿ])d'augmentation(?=$|[^a-zà-ÿ])/g, '$1de réduction'],
+    [/(^|[^a-zà-ÿ])réduit(e?s?)(?=$|[^a-zà-ÿ])/g, '$1augmenté$2'],
+    [/(^|[^a-zà-ÿ])augmenté(e?s?)(?=$|[^a-zà-ÿ])/g, '$1réduit$2'],
+    [/(^|[^a-zà-ÿ])de moins(?=$|[^a-zà-ÿ])/g, '$1de plus'],
+    [/(^|[^a-zà-ÿ])de plus(?=$|[^a-zà-ÿ])/g, '$1de moins'],
+    [/(^|[^a-zà-ÿ])plus lent(?:e)?(s?)(?=$|[^a-zà-ÿ])/g, '$1plus rapide$2'],
+    [/(^|[^a-zà-ÿ])plus rapide(s?)(?=$|[^a-zà-ÿ])/g, '$1plus lent$2'],
+    [/(^|[^a-zà-ÿ])plus courte(s?)(?=$|[^a-zà-ÿ])/g, '$1plus longue$2'],
+    [/(^|[^a-zà-ÿ])plus court(s?)(?=$|[^a-zà-ÿ])/g, '$1plus long$2'],
+    [/(^|[^a-zà-ÿ])plus longue(s?)(?=$|[^a-zà-ÿ])/g, '$1plus courte$2'],
+    [/(^|[^a-zà-ÿ])plus long(s?)(?=$|[^a-zà-ÿ])/g, '$1plus court$2'],
+  ];
+  for (const [re, repl] of pairs) {
+    const flipped = tryFlip(re, repl);
+    if (flipped) return flipped;
+  }
   return null;
 }
 
@@ -1324,9 +1353,16 @@ export function matchItemModsToTrade2Stats(
 
     const rollValue = extractModRollValue(effectiveText);
 
-    // Track elemental resistance for Pseudo Total Ele Res synthesis (EN + FR!)
+    // Track elemental resistance for Pseudo Total Ele Res synthesis (EN + FR, excluding minion/monster/ally lines!)
     const low = effectiveText.toLowerCase();
-    if (rollValue && rollValue > 0) {
+    const isNonPlayerResTarget =
+      /\b(?:minion|minions|monster|monsters|enem|allies|ally|totem|totems|companion|companions)\b/.test(
+        low
+      ) ||
+      /(?:^|[^a-zà-ÿ])(?:sbire|sbires|monstre|monstres|ennemi|ennemis|alli[ée]s?|totem|totems|compagnon|compagnons)(?=$|[^a-zà-ÿ])/.test(
+        low
+      );
+    if (!isNonPlayerResTarget && rollValue && rollValue > 0) {
       if (
         low.includes('to all elemental resistances') ||
         low.includes('à toutes les résistances élémentaires')
@@ -1593,6 +1629,9 @@ export function buildAdvancedTrade2Payload(
     if (opts.useBaseType && parsed.baseType && parsed.baseType !== parsed.name) {
       query.type = parsed.baseType;
     }
+  } else if (parsed.rarity === 'Magic' && opts.useCategory && parsed.tradeCategory) {
+    // Identified Magic items bundle prefix/suffix names into their single title line (e.g. "Sparking Heavy Crossbow of the Fox"),
+    // which GGG rejects with HTTP 400 Unknown item base type — rely on type_filters.category instead!
   } else if (opts.useBaseType && parsed.baseType) {
     query.type = parsed.baseType;
   }

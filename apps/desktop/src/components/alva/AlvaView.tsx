@@ -46,7 +46,7 @@ interface AlvaViewProps {
     refCurrency: CurrencyRef,
     direction: AlertDirection,
     threshold: number
-  ) => void;
+  ) => Promise<boolean> | void;
   onRemovePriceAlert: (id: string) => void;
   locale: Locale;
 }
@@ -143,7 +143,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
           ? selectedItem.priceInExalted
           : selectedItem.priceInChaos;
     setAlertThreshold(p ? Number(p.toPrecision(4)).toString() : '1');
-  }, [selectedItem?.itemId, refCurrency]);
+  }, [selectedItem?.itemId, league, refCurrency]);
 
   useEffect(() => {
     if (!selectedItem) return;
@@ -152,6 +152,9 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
     onLoadItemHistory(selectedItem.itemId)
       .then((pts) => {
         if (!cancelled) setItemHistory(pts);
+      })
+      .catch(() => {
+        if (!cancelled) setItemHistory([]);
       })
       .finally(() => {
         if (!cancelled) setHistoryLoading(false);
@@ -168,6 +171,13 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
     }
     return [...counts.entries()].sort((a, b) => b[1] - a[1]);
   }, [overview]);
+
+  // Reset category filter if selected category doesn't exist in the newly selected league
+  useEffect(() => {
+    if (category !== 'ALL' && !categories.some(([cat]) => cat === category)) {
+      setCategory('ALL');
+    }
+  }, [category, categories]);
 
   // 24h Market Movers (liquid >= 15 Div, realistic <= 400% move) — inspired by poe2scout & poe.ninja!
   const marketMovers = useMemo(() => {
@@ -357,7 +367,12 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Escape') setSearch('');
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setSearch('');
+                    (e.target as HTMLInputElement).blur();
+                  }
                 }}
                 placeholder={t.alva.searchPlaceholder}
                 className="nx-input h-7.5 w-48 pr-6 pl-8 text-[11px] placeholder:text-stone-500"
@@ -948,9 +963,14 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                       onClick={() => {
                         const v = Number(alertThreshold);
                         if (Number.isFinite(v) && v > 0) {
-                          onCreatePriceAlert(selectedItem.itemId, refCurrency, alertDir, v);
-                          setAlertSavedFlash(true);
-                          setTimeout(() => setAlertSavedFlash(false), 1800);
+                          void Promise.resolve(
+                            onCreatePriceAlert(selectedItem.itemId, refCurrency, alertDir, v)
+                          ).then((ok) => {
+                            if (ok !== false) {
+                              setAlertSavedFlash(true);
+                              window.setTimeout(() => setAlertSavedFlash(false), 1800);
+                            }
+                          });
                         }
                       }}
                       className="nx-btn-gold flex h-8 shrink-0 items-center gap-1 px-2.5 text-[10px] font-semibold tracking-wider uppercase"

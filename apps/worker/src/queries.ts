@@ -60,7 +60,7 @@ export async function queryCastlesHistory(
         `SELECT captured_at, ezomyte_count, maraketh_count, karui_count, total_commanders, castles_json
          FROM castle_snapshots
          WHERE league = ? AND captured_at >= ?
-         ORDER BY captured_at ASC
+         ORDER BY captured_at DESC
          LIMIT 288`
       )
       .bind(league, sinceIso)
@@ -94,9 +94,9 @@ export async function queryCastlesHistory(
       }>(),
   ]);
 
-  const rows = snapsRes.results || [];
+  const rows = [...(snapsRes.results || [])].reverse();
   // Downsample frames to at most 96 evenly-spaced timelapse frames for fast desktop payload
-  const step = Math.max(1, Math.floor(rows.length / 96));
+  const step = Math.max(1, Math.ceil(rows.length / 96));
   const frames: CastleHistoryFrame[] = [];
   const factionTimeline: FactionCountPoint[] = [];
 
@@ -190,12 +190,17 @@ export async function queryAlvaOverview(
       }>(),
     db
       .prepare(
-        `SELECT item_id, price_divine
-         FROM alva_item_hourly
-         WHERE league = ? AND hour_ts >= ? AND hour_ts <= ?
-         GROUP BY item_id`
+        `SELECT a.item_id, a.price_divine
+         FROM alva_item_hourly a
+         INNER JOIN (
+           SELECT item_id, MIN(hour_ts) AS min_ts
+           FROM alva_item_hourly
+           WHERE league = ? AND hour_ts >= ? AND hour_ts <= ?
+           GROUP BY item_id
+         ) m ON a.item_id = m.item_id AND a.hour_ts = m.min_ts
+         WHERE a.league = ?`
       )
-      .bind(league, since7dTs, since7dTs + 6 * 3600)
+      .bind(league, since7dTs, since7dTs + 6 * 3600, league)
       .all<{ item_id: string; price_divine: number }>(),
   ]);
 
@@ -228,15 +233,16 @@ export async function queryAlvaOverview(
   const since24hTs = latestHourTs - 24 * 3600;
   for (const [itemId, bucket] of byItem.entries()) {
     const latest = bucket.rows[bucket.rows.length - 1];
-    const earliest = bucket.rows[0];
     const meta = resolveFallbackItem(itemId);
 
-    const last24hRows = bucket.rows.filter((r) => r.hour_ts >= since24hTs);
+    // Strict 24h window (> since24hTs = 24 hourly buckets, not 25)
+    const last24hRows = bucket.rows.filter((r) => r.hour_ts > since24hTs);
+    const earliest24h = last24hRows[0];
     const volume24hDivine = last24hRows.reduce((acc, r) => acc + r.volume_divine, 0);
     const volumeUnits24h = last24hRows.reduce((acc, r) => acc + r.volume_units, 0);
     const change24hPct =
-      bucket.rows.length >= 2 && earliest.price_divine > 0
-        ? ((latest.price_divine - earliest.price_divine) / earliest.price_divine) * 100
+      last24hRows.length >= 2 && earliest24h && earliest24h.price_divine > 0
+        ? ((latest.price_divine - earliest24h.price_divine) / earliest24h.price_divine) * 100
         : null;
     const weekStart = weekStartMap.get(itemId);
     const change7dPct =
@@ -261,7 +267,7 @@ export async function queryAlvaOverview(
       change24hPct,
       change7dPct,
       pairCount: latest.pair_count,
-      sparkline: bucket.rows.map((r) => r.price_divine),
+      sparkline: (last24hRows.length > 0 ? last24hRows : bucket.rows).map((r) => r.price_divine),
     });
   }
 
@@ -290,8 +296,14 @@ export async function queryAlvaItemHistory(
   hours = 168
 ): Promise<{ league: string; itemId: string; points: AlvaItemHistoryPoint[] }> {
   const clampedHours = Math.max(1, Math.min(720, hours));
-  const latestTs = getLatestCompletedHourTs();
-  const sinceTs = latestTs - clampedHours * 3600;
+  const latestDigest = await db
+    .prepare(
+      `SELECT hour_ts FROM alva_hourly_digests WHERE league = ? ORDER BY hour_ts DESC LIMIT 1`
+    )
+    .bind(league)
+    .first<{ hour_ts: number }>();
+  const anchorTs = latestDigest?.hour_ts ?? getLatestCompletedHourTs();
+  const sinceTs = anchorTs - clampedHours * 3600;
 
   const res = await db
     .prepare(

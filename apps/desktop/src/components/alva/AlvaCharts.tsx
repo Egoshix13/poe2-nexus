@@ -44,10 +44,14 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
 }) => {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
+  React.useEffect(() => {
+    setHoverIdx(null);
+  }, [points]);
+
   if (points.length === 0) {
     return (
-      <div className="flex h-36 items-center justify-center border border-white/[0.08] bg-[#070708] font-mono-num text-[11px] text-stone-500">
-        NO HOURLY DATA
+      <div className="flex h-36 items-center justify-center rounded-xl border border-white/[0.06] bg-[#0b0d13] font-mono-num text-[11px] text-stone-500">
+        {locale === 'fr' ? 'AUCUNE DONNÉE HORAIRE' : 'NO HOURLY DATA'}
       </div>
     );
   }
@@ -89,7 +93,10 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
     .join(' ');
   const areaPath = `${linePath} L${coords[coords.length - 1].x.toFixed(1)},${padT + plotH} L${coords[0].x.toFixed(1)},${padT + plotH} Z`;
 
-  const active = hoverIdx !== null ? coords[hoverIdx] : coords[coords.length - 1];
+  const active =
+    hoverIdx !== null && hoverIdx >= 0 && hoverIdx < coords.length
+      ? coords[hoverIdx]
+      : coords[coords.length - 1];
   const barW = Math.max(2, Math.min(10, plotW / Math.max(1, points.length) - 2));
 
   return (

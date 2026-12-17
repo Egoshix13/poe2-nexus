@@ -120,9 +120,34 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
     if (!externalBuildToImport) return;
     setBuild(externalBuildToImport);
     setActiveFileName(null);
-    setStatusBanner(`Loaded "${externalBuildToImport.name}" — click Save to install in PoE2.`);
+    setStatusBanner(
+      locale === 'fr'
+        ? `« ${externalBuildToImport.name} » chargé — clique sur Sauvegarder pour l'installer dans PoE2.`
+        : `Loaded "${externalBuildToImport.name}" — click Save to install in PoE2.`
+    );
     onConsumedExternalBuild?.();
-  }, [externalBuildToImport, onConsumedExternalBuild]);
+  }, [externalBuildToImport, onConsumedExternalBuild, locale]);
+
+  // Translate numeric GGG OAuth skill hashes (e.g. "52") into official PoE2 PassiveSkills node IDs once tree loads
+  useEffect(() => {
+    if (!tree || !build.passives?.length) return;
+    const byId = new Map(tree.nodes.map((n) => [n.id, n]));
+    const bySkill = new Map(tree.nodes.map((n) => [n.skill, n]));
+    let changed = false;
+    const translated = build.passives.map((entry) => {
+      const rawId = typeof entry === 'string' ? entry : entry.id;
+      if (byId.has(rawId)) return entry;
+      const resolved = bySkill.get(rawId);
+      if (!resolved) return entry;
+      changed = true;
+      return typeof entry === 'string' ? resolved.id : { ...entry, id: resolved.id };
+    });
+    if (changed) {
+      setBuild((prev) => ({ ...prev, passives: translated }));
+    }
+  }, [tree, build.passives]);
+
+  const [supportDrafts, setSupportDrafts] = useState<Record<number, string>>({});
 
   const classes = tree?.classes?.length ? tree.classes : [...POE2_DEFAULT_CLASSES];
 
@@ -234,7 +259,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       const skillsToAdd = path.length > 0 ? path : [node.skill];
       for (const sk of skillsToAdd) {
         const pn = nodeBySkill.get(sk);
-        if (pn && !nextMap.has(pn.id)) {
+        if (pn && pn.kind !== 'classStart' && !nextMap.has(pn.id)) {
           nextMap.set(pn.id, { id: pn.id, weaponSet: weaponSetBrush });
         }
       }
@@ -717,18 +742,40 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                     <div className="mt-2">
                       <input
                         type="text"
-                        value={(sk.support_skills || [])
-                          .map((sup) => (typeof sup === 'string' ? sup : sup.id))
-                          .join(', ')}
-                        placeholder="Linked Supports (comma separated: Concentrated Effect, Martial Tempo...)"
+                        value={
+                          supportDrafts[idx] ??
+                          (sk.support_skills || [])
+                            .map((sup) => (typeof sup === 'string' ? sup : sup.id))
+                            .join(', ')
+                        }
+                        placeholder={
+                          locale === 'fr'
+                            ? 'Soutiens liés (séparés par virgule : Concentrated Effect, Martial Tempo...)'
+                            : 'Linked Supports (comma separated: Concentrated Effect, Martial Tempo...)'
+                        }
                         onChange={(e) => {
+                          setSupportDrafts((prev) => ({ ...prev, [idx]: e.target.value }));
+                        }}
+                        onBlur={(e) => {
+                          const existingById = new Map(
+                            (sk.support_skills || []).map((sup) => [
+                              typeof sup === 'string' ? sup : sup.id,
+                              sup,
+                            ])
+                          );
                           const supports = e.target.value
                             .split(',')
                             .map((x) => x.trim())
-                            .filter(Boolean);
+                            .filter(Boolean)
+                            .map((id) => existingById.get(id) ?? id);
                           const copy = [...normalizedSkills];
                           copy[idx] = { ...sk, support_skills: supports };
                           updateSkills(copy);
+                          setSupportDrafts((prev) => {
+                            const next = { ...prev };
+                            delete next[idx];
+                            return next;
+                          });
                         }}
                         className="nx-input h-7 w-full px-2 font-mono-num text-[11px] text-sky-200"
                       />

@@ -49,6 +49,33 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
   onTryDemoPriceCheck,
 }) => {
   const [wsProfile, setWsProfile] = useState<SavedWaystoneProfile>(() => loadWaystoneProfile());
+
+  React.useEffect(() => {
+    if (!open) return;
+    setWsProfile(loadWaystoneProfile());
+    const sync = () => setWsProfile(loadWaystoneProfile());
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          localStorage.setItem(ONBOARDING_STORAGE_KEY, '1');
+        } catch {
+          // ignore
+        }
+        onClose();
+      }
+    };
+    window.addEventListener('storage', sync);
+    window.addEventListener('nexus:waystone-profile-changed', sync);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('storage', sync);
+      window.removeEventListener('nexus:waystone-profile-changed', sync);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const isFr = settings.locale === 'fr';
@@ -300,8 +327,8 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
                 </div>
                 <p className="mt-2 text-[11.5px] leading-relaxed text-stone-400">
                   {isFr
-                    ? 'Ouvre l’overlay transparent par-dessus PoE2 (Alt+Shift+N, Échap pour fermer), suis les Lunes de Sang, installe des builds .build et vérifie tes filtres .filter.'
-                    : 'Pop open the transparent overlay right over PoE2 (Alt+Shift+N, ESC to hide), track Blood Moons, manage .build files, and audit .filter loot filters.'}
+                    ? `Ouvre l’overlay transparent par-dessus PoE2 (${settings.hotkeys.toggleOverlay}, Échap pour fermer), suis les Lunes de Sang, installe des builds .build et vérifie tes filtres .filter.`
+                    : `Pop open the transparent overlay right over PoE2 (${settings.hotkeys.toggleOverlay}, ESC to hide), track Blood Moons, manage .build files, and audit .filter loot filters.`}
                 </p>
               </div>
               <button

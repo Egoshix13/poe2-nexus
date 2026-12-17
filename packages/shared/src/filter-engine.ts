@@ -92,6 +92,7 @@ const VALID_EFFECT_COLORS = new Set([
   'Orange',
   'Pink',
   'Purple',
+  'None',
 ]);
 
 function extractQuotedTokens(rest: string): { exact: boolean; tokens: string[] } {
@@ -144,8 +145,10 @@ export function parseLootFilter(
   const blocks: FilterRuleBlock[] = [];
   const diagnostics: FilterLintDiagnostic[] = [];
   const referencedSounds = new Set<string>();
+  const normalizeSoundPath = (s: string) =>
+    s.replace(/\\/g, '/').replace(/^\.\//, '').trim().toLowerCase();
   const soundLookup = availableSounds
-    ? new Set(availableSounds.map((s) => s.toLowerCase()))
+    ? new Set(availableSounds.map(normalizeSoundPath))
     : null;
 
   let currentSection: string | undefined;
@@ -315,17 +318,19 @@ export function parseLootFilter(
         const file = tokens[0];
         if (file) {
           currentBlock.customSound = file;
-          referencedSounds.add(file);
-          if (
-            keyword === 'CustomAlertSound' &&
-            soundLookup &&
-            !soundLookup.has(file.toLowerCase())
-          ) {
-            diagnostics.push({
-              line: lineNum,
-              severity: 'warning',
-              message: `Custom sound "${file}" not found in Documents/My Games/Path of Exile 2/.`,
-            });
+          if (file.toLowerCase() !== 'none') {
+            referencedSounds.add(file);
+            if (
+              keyword === 'CustomAlertSound' &&
+              soundLookup &&
+              !soundLookup.has(normalizeSoundPath(file))
+            ) {
+              diagnostics.push({
+                line: lineNum,
+                severity: 'warning',
+                message: `Custom sound "${file}" not found in Documents/My Games/Path of Exile 2/.`,
+              });
+            }
           }
         }
         break;
@@ -370,9 +375,39 @@ export function parseLootFilter(
   };
 }
 
+function isActiveFilterEffect(val: string | undefined, kind: 'sound' | 'beam' | 'icon'): boolean {
+  if (!val) return false;
+  const first = val.trim().split(/\s+/)[0]?.replace(/^["']|["']$/g, '').toLowerCase() ?? '';
+  if (!first || first === 'none') return false;
+  if (kind === 'icon' && first === '-1') return false;
+  return true;
+}
+
+function blockAllowsSingleEndgameDrop(b: FilterRuleBlock): boolean {
+  // Skip rules restricted to large stacks (e.g. StackSize >= 10) or low campaign zones (AreaLevel < 65)
+  if (b.stackSize) {
+    const ss = /^(>=|>|=|==)?\s*(\d+)/.exec(b.stackSize.trim());
+    if (ss) {
+      const op = ss[1] || '==';
+      const n = Number(ss[2]);
+      if ((op === '>' && n >= 1) || ((op === '>=' || op === '=' || op === '==') && n > 1)) {
+        return false;
+      }
+    }
+  }
+  if (b.areaLevel) {
+    const al = /^(<=|<)\s*(\d+)/.exec(b.areaLevel.trim());
+    if (al) {
+      const n = Number(al[2]);
+      if (n < 65) return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Audit top valuable Alva Economy items against a parsed `.filter` file.
- * Checks whether high-value items are explicitly highlighted (Show + sound/beam) vs hidden or unmatched.
+ * Evaluates Continue style inheritance, ignores None/-1 resets, and filters single endgame drops cleanly.
  */
 export function analyzeFilterAgainstAlva(
   parsed: ParsedLootFilter,
@@ -388,15 +423,40 @@ export function analyzeFilterAgainstAlva(
   return candidates.map((item) => {
     const nameLower = item.name.toLowerCase();
     let matched: FilterRuleBlock | undefined;
+    let effectiveSound = false;
+    let effectiveCustomSound = false;
+    let effectiveBeam = false;
+    let effectiveIcon = false;
 
     for (const b of parsed.blocks) {
-      if (b.baseTypes.length === 0) continue;
-      const hit = b.baseTypes.some((bt) => {
-        const btLower = bt.toLowerCase();
-        return b.exactBaseType ? btLower === nameLower : nameLower.includes(btLower);
-      });
+      if (!blockAllowsSingleEndgameDrop(b)) continue;
+      let hit = false;
+      if (b.baseTypes.length > 0) {
+        hit = b.baseTypes.some((bt) => {
+          const btLower = bt.toLowerCase();
+          return b.exactBaseType ? btLower === nameLower : nameLower.includes(btLower);
+        });
+      } else if (b.classes.length > 0) {
+        // Fallback match for broad Class-only currency/rune/omen rules
+        const catLow = item.category.toLowerCase();
+        hit = b.classes.some((cl) => {
+          const clLow = cl.toLowerCase();
+          return (
+            (clLow.includes('currency') && catLow === 'currency') ||
+            (clLow.includes('omen') && catLow === 'omens') ||
+            (clLow.includes('rune') && catLow === 'runes') ||
+            (clLow.includes('soul core') && catLow === 'soul cores')
+          );
+        });
+      }
       if (hit) {
         matched = b;
+        if (b.alertSound !== undefined) effectiveSound = isActiveFilterEffect(b.alertSound, 'sound');
+        if (b.customSound !== undefined) {
+          effectiveCustomSound = isActiveFilterEffect(b.customSound, 'sound');
+        }
+        if (b.playEffect !== undefined) effectiveBeam = isActiveFilterEffect(b.playEffect, 'beam');
+        if (b.minimapIcon !== undefined) effectiveIcon = isActiveFilterEffect(b.minimapIcon, 'icon');
         if (!b.continueProcessing) break;
       }
     }
@@ -413,9 +473,7 @@ export function analyzeFilterAgainstAlva(
       };
     }
 
-    const hasSoundOrBeam = Boolean(
-      matched.alertSound || matched.customSound || matched.playEffect || matched.minimapIcon
-    );
+    const hasSoundOrBeam = effectiveSound || effectiveCustomSound || effectiveBeam || effectiveIcon;
 
     return {
       itemId: item.itemId,

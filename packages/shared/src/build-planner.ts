@@ -294,6 +294,8 @@ export function sanitizeBuildFilename(name: string): string {
     .trim()
     .replace(/\.build$/i, '')
     .replace(/[^A-Za-z0-9 _\-().]/g, '_')
+    .replace(/\.{2,}/g, '_')
+    .replace(/^\.+|\.+$/g, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 72);
@@ -410,7 +412,20 @@ export function parseBuildFileJson(raw: string): {
                     : typeof sub.name === 'string'
                       ? sub.name.trim()
                       : '';
-                return subId ? { id: subId } : null;
+                if (!subId) return null;
+                const supObj: BuildSupportObject = { id: subId };
+                if (
+                  typeof sub.level_interval === 'number' ||
+                  (Array.isArray(sub.level_interval) && sub.level_interval.length === 2)
+                ) {
+                  supObj.level_interval = sub.level_interval as [number, number] | number;
+                }
+                if (typeof sub.additional_text === 'string' && sub.additional_text.trim()) {
+                  supObj.additional_text = sub.additional_text.trim();
+                } else if (typeof sub.note === 'string' && sub.note.trim()) {
+                  supObj.additional_text = sub.note.trim();
+                }
+                return supObj;
               }
               return null;
             })
@@ -515,7 +530,15 @@ export function findShortestTreePath(
     }
     return arr;
   };
+  const blockedStarts = new Set<string>();
   for (const n of nodes) {
+    if (
+      (n.kind === 'classStart' || n.kind === 'ascStart') &&
+      !sourceSkills.has(n.skill) &&
+      n.skill !== targetSkill
+    ) {
+      blockedStarts.add(n.skill);
+    }
     const list = ensure(n.skill);
     for (const to of n.out) {
       list.push(to);
@@ -548,7 +571,7 @@ export function findShortestTreePath(
       return path.reverse();
     }
     for (const next of adjacency.get(cur) || []) {
-      if (!visited.has(next)) {
+      if (!visited.has(next) && !blockedStarts.has(next)) {
         visited.add(next);
         parent.set(next, cur);
         queue.push(next);
@@ -596,8 +619,8 @@ export function summarizeBuildPassives(
         const label = pctMatch[2].trim();
         const key = `%:${label.toLowerCase()}`;
         const cur = statTotals.get(key);
-        if (cur) cur.value += val;
-        else statTotals.set(key, { label, value: val, isPercent: true });
+        if (cur) cur.value = Number((cur.value + val).toFixed(2));
+        else statTotals.set(key, { label, value: Number(val.toFixed(2)), isPercent: true });
         continue;
       }
       const flatMatch = /^\+(\d+(?:\.\d+)?)\s+to\s+(.+)$/i.exec(cleaned);
@@ -609,8 +632,8 @@ export function summarizeBuildPassives(
         if (label.toLowerCase() === 'intelligence' && !node.int) attributes.int += val;
         const key = `+:${label.toLowerCase()}`;
         const cur = statTotals.get(key);
-        if (cur) cur.value += val;
-        else statTotals.set(key, { label, value: val, isPercent: false });
+        if (cur) cur.value = Number((cur.value + val).toFixed(2));
+        else statTotals.set(key, { label, value: Number(val.toFixed(2)), isPercent: false });
       }
     }
   }

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  BRAND,
   analyzeFilterAgainstAlva,
   generateAlvaOverrideSnippet,
   getDictionary,
@@ -24,6 +25,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import {
+  isTauriRuntime,
   listLocalFilterSounds,
   listLocalFilters,
   pushPoeCloudFilter,
@@ -119,6 +121,10 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
   }, [poe2DocsPath]);
 
   useEffect(() => {
+    setActiveFileName(null);
+    setRawText('');
+    activeFileRef.current = null;
+    rawTextRef.current = '';
     void loadDirectory();
   }, [loadDirectory]);
 
@@ -138,7 +144,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
   };
 
   const parsed = useMemo(
-    () => parseLootFilter(rawText, sounds.length > 0 ? sounds : undefined),
+    () => parseLootFilter(rawText, isTauriRuntime() ? sounds : undefined),
     [rawText, sounds]
   );
 
@@ -178,6 +184,8 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
     const contentToSave = textOverride ?? rawText;
     try {
       const res = await saveLocalFilter(poe2DocsPath, file, contentToSave);
+      setActiveFileName(file);
+      activeFileRef.current = file;
       setBanner(
         res.backupPath
           ? `${t.filters.backupCreated} (${file})`
@@ -190,7 +198,13 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
   };
 
   const handleInjectAlvaOverride = async () => {
-    const updated = `${overrideSnippet}\n${rawText}`;
+    if (!alvaOverview || alvaAudit.length === 0) return;
+    // Replace any previously injected PoE2 Nexus Alva Override block instead of stacking duplicates
+    const cleaned = rawText.replace(
+      /^# === PoE2 Nexus — Live Alva Economy Override[\s\S]*?(?=\n(?:Show|Hide|Minimal|# VERSION:|# TYPE:|# ---)|$)\n*/m,
+      ''
+    );
+    const updated = `${overrideSnippet}\n${cleaned.trimStart()}`;
     setRawText(updated);
     await handleSave(updated);
   };
@@ -200,7 +214,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
     try {
       await pushPoeCloudFilter(
         activeFileName.replace(/\.filter$/i, ''),
-        'Synced from PoE2 Nexus v0.2',
+        `Synced from PoE2 Nexus v${BRAND.version}`,
         rawText
       );
       setBanner(`Pushed "${activeFileName}" to your Path of Exile 2 account cloud filters.`);
@@ -525,8 +539,9 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                   </button>
                   <button
                     type="button"
+                    disabled={!alvaOverview || alvaAudit.length === 0}
                     onClick={() => void handleInjectAlvaOverride()}
-                    className="nx-btn-gold flex h-6.5 items-center gap-1 px-2.5 text-[10px] font-semibold uppercase"
+                    className="nx-btn-gold flex h-6.5 items-center gap-1 px-2.5 text-[10px] font-semibold uppercase disabled:opacity-40"
                   >
                     <Sparkles className="h-3 w-3" />
                     {t.filters.injectAlva}

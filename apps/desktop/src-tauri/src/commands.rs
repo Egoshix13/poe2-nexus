@@ -297,6 +297,37 @@ pub fn set_hud_visible(app: AppHandle, visible: bool, locked: bool) {
 }
 
 #[tauri::command]
+pub fn save_hud_position(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    x: i32,
+    y: i32,
+) -> Result<(), String> {
+    let safe_x = x.clamp(-3840, 7680);
+    let safe_y = y.clamp(-2160, 4320);
+
+    let updated_settings = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let Some(raw) = db::get_kv(&conn, "app_settings")? else {
+            return Ok(());
+        };
+        let mut settings: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+        if let Some(hud) = settings.get_mut("hud").and_then(|v| v.as_object_mut()) {
+            hud.insert("x".to_string(), Value::from(safe_x));
+            hud.insert("y".to_string(), Value::from(safe_y));
+        } else {
+            return Ok(());
+        }
+        let serialized = serde_json::to_string(&settings).map_err(|e| e.to_string())?;
+        db::set_kv(&conn, "app_settings", &serialized)?;
+        settings
+    };
+
+    let _ = app.emit("nexus://settings-updated", &updated_settings);
+    Ok(())
+}
+
+#[tauri::command]
 pub fn hide_toast_window(app: AppHandle) {
     if let Some(win) = app.get_webview_window("toast") {
         let _ = win.hide();

@@ -6,32 +6,55 @@ import { playAlertChime } from '../lib/sound';
 
 export const ToastWindow: React.FC = () => {
   const [toasts, setToasts] = useState<AlertNotification[]>([]);
+  const hadToastRef = React.useRef(false);
 
   useEffect(() => {
+    if (toasts.length > 0) {
+      hadToastRef.current = true;
+    } else if (hadToastRef.current) {
+      hadToastRef.current = false;
+      void hideToastWindow();
+    }
+  }, [toasts.length]);
+
+  useEffect(() => {
+    let disposed = false;
     let soundEnabled = true;
+    const timers = new Map<string, number>();
+
     void loadSettings().then((s) => {
-      soundEnabled = s.soundEnabled;
+      if (!disposed) soundEnabled = s.soundEnabled;
     });
 
     const unsubs: (() => void)[] = [];
-    void subscribeTauriEvent<AppSettings>('nexus://settings-updated', (s) => {
-      if (s) soundEnabled = s.soundEnabled;
-    }).then((fn) => unsubs.push(fn));
+    const register = <T,>(ev: string, fn: (payload: T) => void) => {
+      void subscribeTauriEvent<T>(ev, fn).then((unsub) => {
+        if (disposed) unsub();
+        else unsubs.push(unsub);
+      });
+    };
 
-    void subscribeTauriEvent<AlertNotification>('nexus://toast', (notif) => {
+    register<AppSettings>('nexus://settings-updated', (s) => {
+      if (s) soundEnabled = s.soundEnabled;
+    });
+
+    register<AlertNotification>('nexus://toast', (notif) => {
       if (!notif) return;
       if (soundEnabled) playAlertChime(notif.severity);
       setToasts((prev) => [notif, ...prev.filter((x) => x.id !== notif.id)].slice(0, 4));
-      window.setTimeout(() => {
-        setToasts((prev) => {
-          const next = prev.filter((x) => x.id !== notif.id);
-          if (next.length === 0) void hideToastWindow();
-          return next;
-        });
+      const existing = timers.get(notif.id);
+      if (existing) window.clearTimeout(existing);
+      const tId = window.setTimeout(() => {
+        timers.delete(notif.id);
+        setToasts((prev) => prev.filter((x) => x.id !== notif.id));
       }, 6500);
-    }).then((fn) => unsubs.push(fn));
+      timers.set(notif.id, tId);
+    });
 
     return () => {
+      disposed = true;
+      timers.forEach((tId) => window.clearTimeout(tId));
+      timers.clear();
       unsubs.forEach((fn) => fn());
     };
   }, []);

@@ -369,20 +369,30 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = ({
     }
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    e.preventDefault();
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    const before = screenToWorld(sx, sy);
-    const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
-    const nextZoom = Math.max(0.016, Math.min(0.32, camRef.current.zoom * factor));
-    camRef.current.zoom = nextZoom;
-    camRef.current.x = before.wx - (sx - size.width / 2) / nextZoom;
-    camRef.current.y = before.wy - (sy - size.height / 2) / nextZoom;
-    setRenderTick((t) => t + 1);
-  };
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const s = sizeRef.current;
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const cam = camRef.current;
+      const beforeWx = cam.x + (sx - s.width / 2) / cam.zoom;
+      const beforeWy = cam.y + (sy - s.height / 2) / cam.zoom;
+      const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+      const nextZoom = Math.max(0.016, Math.min(0.32, cam.zoom * factor));
+      camRef.current.zoom = nextZoom;
+      camRef.current.x = beforeWx - (sx - s.width / 2) / nextZoom;
+      camRef.current.y = beforeWy - (sy - s.height / 2) / nextZoom;
+      setRenderTick((t) => t + 1);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
 
   const adjustZoom = (mult: number) => {
     camRef.current.zoom = Math.max(0.016, Math.min(0.32, camRef.current.zoom * mult));
@@ -405,7 +415,6 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = ({
           dragRef.current.active = false;
           setHovered(null);
         }}
-        onWheel={handleWheel}
         className="block h-full w-full cursor-grab active:cursor-grabbing"
       />
 

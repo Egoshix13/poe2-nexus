@@ -209,6 +209,7 @@ pub fn run() {
             commands::hide_overlay,
             commands::toggle_overlay,
             commands::set_hud_visible,
+            commands::save_hud_position,
             commands::hide_toast_window,
             commands::focus_main_window,
             commands::detect_poe2_paths,

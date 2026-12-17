@@ -61,7 +61,10 @@ export const AccountView: React.FC<AccountViewProps> = ({
     encryptedStorage: 'Windows DPAPI (CryptProtectData)',
   });
   const [clientId, setClientId] = useState(settings.oauthClientId);
-  const [redirectPort, setRedirectPort] = useState(settings.oauthRedirectPort || 48291);
+  const [redirectPortStr, setRedirectPortStr] = useState(
+    String(settings.oauthRedirectPort || 48291)
+  );
+  const redirectPort = Math.max(1024, Math.min(65535, Number(redirectPortStr) || 48291));
   const [connecting, setConnecting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
@@ -73,7 +76,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
 
   useEffect(() => {
     setClientId(settings.oauthClientId);
-    setRedirectPort(settings.oauthRedirectPort || 48291);
+    setRedirectPortStr(String(settings.oauthRedirectPort || 48291));
   }, [settings.oauthClientId, settings.oauthRedirectPort]);
 
   const refreshAll = useCallback(async () => {
@@ -183,9 +186,20 @@ export const AccountView: React.FC<AccountViewProps> = ({
       return;
     }
     try {
-      const safeName = `${f.filter_name.replace(/[^A-Za-z0-9 _\-().]/g, '_')}.filter`;
+      const cleaned = f.filter_name
+        .trim()
+        .replace(/\.filter$/i, '')
+        .replace(/[^A-Za-z0-9 _\-().]/g, '_')
+        .replace(/\.{2,}/g, '_')
+        .replace(/^\.+|\.+$/g, '')
+        .slice(0, 80);
+      const safeName = `${cleaned || 'poe2_cloud_filter'}.filter`;
       await saveLocalFilter(settings.poe2DocsPath, safeName, f.filter);
-      setBanner(`Installed cloud filter "${safeName}" into your local PoE2 folder.`);
+      setBanner(
+        locale === 'fr'
+          ? `Filtre cloud « ${safeName} » installé dans ton dossier PoE2 local.`
+          : `Installed cloud filter "${safeName}" into your local PoE2 folder.`
+      );
     } catch (err) {
       setBanner(String(err));
     }
@@ -258,8 +272,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 type="number"
                 min={1024}
                 max={65535}
-                value={redirectPort}
-                onChange={(e) => setRedirectPort(Number(e.target.value) || 48291)}
+                value={redirectPortStr}
+                onChange={(e) => setRedirectPortStr(e.target.value)}
+                onBlur={() => setRedirectPortStr(String(redirectPort))}
                 className="nx-input h-8 w-full px-2.5 font-mono-num text-xs"
               />
             </label>

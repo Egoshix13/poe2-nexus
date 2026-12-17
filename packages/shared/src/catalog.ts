@@ -26,7 +26,9 @@ interface RawCatalogFile {
 const catalogData = rawCatalog as RawCatalogFile;
 
 export function resolveCatalogItem(metadataId: string): CatalogItem {
-  const hit = catalogData.items[metadataId];
+  const hit = Object.prototype.hasOwnProperty.call(catalogData.items, metadataId)
+    ? catalogData.items[metadataId]
+    : undefined;
   if (hit) {
     return {
       id: metadataId,

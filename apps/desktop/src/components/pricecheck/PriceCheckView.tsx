@@ -172,17 +172,27 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
   const [tradeError, setTradeError] = useState<string | null>(null);
   const activeReqTokenRef = React.useRef('');
 
+  const [wsProfileTick, setWsProfileTick] = useState(0);
+
   useEffect(() => {
+    let disposed = false;
     let unsub: (() => void) | null = null;
     void subscribeTauriEvent<Trade2SearchProgressEvent>('nexus://trade2-search-progress', (ev) => {
       if (ev?.reqId && ev.reqId === activeReqTokenRef.current) {
         setTradeProgress(ev);
       }
     }).then((fn) => {
-      unsub = fn;
+      if (disposed) fn();
+      else unsub = fn;
     });
+    const onWsChange = () => setWsProfileTick((v) => v + 1);
+    window.addEventListener('storage', onWsChange);
+    window.addEventListener('nexus:waystone-profile-changed', onWsChange);
     return () => {
+      disposed = true;
       if (unsub) unsub();
+      window.removeEventListener('storage', onWsChange);
+      window.removeEventListener('nexus:waystone-profile-changed', onWsChange);
     };
   }, []);
 
@@ -215,6 +225,15 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
     setTradeError(null);
   }, [incomingClipboard]);
 
+  // Cancel any in-flight Trade2 search and clear stale results when item or league changes
+  useEffect(() => {
+    activeReqTokenRef.current = '';
+    setTradeLoading(false);
+    setTradeProgress(null);
+    setTradeError(null);
+    setTradeResult(null);
+  }, [rawClip, league]);
+
   const parsedItem = useMemo(() => parsePoe2ClipboardItem(rawClip), [rawClip]);
 
   useEffect(() => {
@@ -224,8 +243,16 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
       return;
     }
     setExactRollMode(false);
-    setModFilters(matchItemModsToTrade2Stats(parsedItem, statIndex));
     setUseBaseType(parsedItem.rarity === 'Unique' || parsedItem.rarity === 'Normal');
+    setModFilters(matchItemModsToTrade2Stats(parsedItem, statIndex));
+  }, [parsedItem]);
+
+  useEffect(() => {
+    if (!parsedItem || !statIndex) return;
+    setModFilters((prev) => {
+      if (prev.length > 0 && prev.some((m) => m.statId !== null)) return prev;
+      return matchItemModsToTrade2Stats(parsedItem, statIndex);
+    });
   }, [parsedItem, statIndex]);
 
   const alvaMatch = useMemo(
@@ -237,7 +264,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
     if (!parsedItem) return null;
     const prof = loadWaystoneProfile();
     return evaluateWaystoneItem(parsedItem, prof.archetype, prof.fatalModIds);
-  }, [parsedItem]);
+  }, [parsedItem, wsProfileTick]);
 
   const researchLinks = useMemo(
     () => (parsedItem ? buildItemResearchLinks(parsedItem, locale) : null),
@@ -716,7 +743,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                           }}
                           className="h-3 w-3 shrink-0 accent-[#c8a258] disabled:opacity-30"
                         />
-                        {(m.generation || m.tier) && (
+                        {(m.generation === 'prefix' || m.generation === 'suffix' || m.tier) && (
                           <span
                             className={`shrink-0 border px-1 font-mono-num text-[8.5px] uppercase ${
                               m.tier === 1
@@ -724,8 +751,9 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                                 : 'border-white/12 bg-white/[0.04] text-stone-400'
                             }`}
                           >
-                            {m.generation === 'prefix' ? 'P' : m.generation === 'suffix' ? 'S' : ''}
-                            {m.tier ? `·T${m.tier}` : ''}
+                            {m.generation === 'prefix' || m.generation === 'suffix'
+                              ? `${m.generation === 'prefix' ? 'P' : 'S'}${m.tier ? `·T${m.tier}` : ''}`
+                              : `T${m.tier}`}
                           </span>
                         )}
                         <span

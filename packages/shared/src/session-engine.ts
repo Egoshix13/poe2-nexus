@@ -77,9 +77,9 @@ const LOG_PREFIX_RE = /^(\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2}:\d{2})\s+\d+\s+[0-9a-
 const GEN_AREA_RE = /^Generating level (\d+) area "([^"]+)" with seed (\d+)/i;
 const SCENE_SOURCE_RE = /^\[SCENE\]\s+Set Source \[([^\]]+)\]/i;
 const LOAD_SCREEN_RE = /^\[LOADING SCREEN\]\s+\(([^)]+)\)\s+Duration\s*=\s*([0-9.]+)\s+seconds/i;
-const WHISPER_RE = /^@(From|To)\s+(?:<[^>]+>\s+)?([^:]+):\s*(.*)$/;
-const SLAIN_RE = /^:\s+(.+?)\s+has been slain\.$/i;
-const LEVEL_UP_RE = /^:\s+(.+?)\s+\(([^)]+)\)\s+is now level\s+(\d+)/i;
+const WHISPER_RE = /^@(From|To|De|À)\s+(?:<[^>]+>\s+)?([^:]+):\s*(.*)$/;
+const SLAIN_RE = /^:\s+(.+?)\s+(?:has been slain|a été tuée?|a péri)\.$/i;
+const LEVEL_UP_RE = /^:\s+(.+?)\s+\(([^)]+)\)\s+(?:is now level|a atteint le niveau)\s+(\d+)/i;
 
 function parseLogTimestamp(ts: string): Date {
   // Format: "2026/12/17 16:21:10" (local machine time)
@@ -93,11 +93,17 @@ function isTownOrHideout(zoneName: string, areaId?: string): boolean {
   const a = (areaId || '').toLowerCase();
   return (
     z.includes('hideout') ||
+    z.includes('repaire') ||
     z.includes('encampment') ||
+    z.includes('campement') ||
     z.includes('refuge') ||
+    z.includes('caravan') ||
+    z.includes('caravane') ||
     z.includes('ziggurat') ||
+    z.includes('ziggourat') ||
     z === 'atlas' ||
     z === 'character select' ||
+    z === 'sélection de personnage' ||
     z === 'login' ||
     a.includes('hideout') ||
     a.includes('town')
@@ -129,7 +135,11 @@ function isTradeMessage(msg: string): boolean {
     m.includes('listed for') ||
     m.includes('stash tab') ||
     m.includes('want to buy') ||
-    m.includes('wtb')
+    m.includes('wtb') ||
+    m.includes('acheter votre') ||
+    m.includes('affiché pour') ||
+    m.includes('listé pour') ||
+    m.includes('onglet de réserve')
   );
 }
 
@@ -209,7 +219,8 @@ export function parseClientLogLines(rawChunk: string, nowMs = Date.now()): Clien
 
     const wh = WHISPER_RE.exec(body);
     if (wh) {
-      const direction = wh[1].toLowerCase() === 'from' ? 'in' : 'out';
+      const dirTok = wh[1].toLowerCase();
+      const direction = dirTok === 'from' || dirTok === 'de' ? 'in' : 'out';
       const player = wh[2].trim();
       const message = wh[3].trim();
       const isTrade = isTradeMessage(message);

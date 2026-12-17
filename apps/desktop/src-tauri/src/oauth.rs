@@ -180,6 +180,12 @@ fn load_vault(db_mutex: &Mutex<Connection>) -> Result<Option<StoredOAuthVault>, 
     Ok(Some(vault))
 }
 
+fn is_vault_expired(expires_at: &str, leeway_secs: i64) -> bool {
+    chrono::DateTime::parse_from_rfc3339(expires_at)
+        .map(|dt| dt.with_timezone(&Utc) <= Utc::now() + Duration::seconds(leeway_secs))
+        .unwrap_or(false)
+}
+
 pub fn get_oauth_status(db_mutex: &Mutex<Connection>) -> Result<OAuthStatusPayload, String> {
     let vault = load_vault(db_mutex).ok().flatten();
     let storage_label = if cfg!(target_os = "windows") {
@@ -188,15 +194,29 @@ pub fn get_oauth_status(db_mutex: &Mutex<Connection>) -> Result<OAuthStatusPaylo
         "Local Vault"
     };
     match vault {
-        Some(v) => Ok(OAuthStatusPayload {
-            connected: true,
-            account_name: v.account_name,
-            realm: v.realm,
-            guild: v.guild,
-            scopes: v.scopes,
-            expires_at: Some(v.expires_at),
-            encrypted_storage: storage_label,
-        }),
+        Some(v) => {
+            let expired_unrefreshable = is_vault_expired(&v.expires_at, 0) && v.refresh_token.is_none();
+            if expired_unrefreshable {
+                return Ok(OAuthStatusPayload {
+                    connected: false,
+                    account_name: v.account_name,
+                    realm: v.realm,
+                    guild: v.guild,
+                    scopes: Vec::new(),
+                    expires_at: Some(v.expires_at),
+                    encrypted_storage: storage_label,
+                });
+            }
+            Ok(OAuthStatusPayload {
+                connected: true,
+                account_name: v.account_name,
+                realm: v.realm,
+                guild: v.guild,
+                scopes: v.scopes,
+                expires_at: Some(v.expires_at),
+                encrypted_storage: storage_label,
+            })
+        }
         None => Ok(OAuthStatusPayload {
             connected: false,
             account_name: None,
@@ -261,42 +281,60 @@ pub async fn start_oauth_login(
     );
     trade2::open_poe_url(&auth_url)?;
 
-    let (mut socket, _) = tokio::time::timeout(
-        std::time::Duration::from_secs(180),
-        listener.accept(),
-    )
-    .await
-    .map_err(|_| "OAuth authorization timed out after 180 seconds".to_string())?
-    .map_err(|e| format!("OAuth callback accept error: {e}"))?;
+    // Loop under a single 180s deadline so browser speculative preconnects or /favicon.ico requests
+    // never abort the OAuth loopback flow before the actual /oauth/callback arrives.
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(180);
+    let (returned_error, returned_state, returned_code) = loop {
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            return Err("OAuth authorization timed out after 180 seconds".to_string());
+        }
+        let remaining = deadline.saturating_duration_since(now);
+        let (mut socket, _) = tokio::time::timeout(remaining, listener.accept())
+            .await
+            .map_err(|_| "OAuth authorization timed out after 180 seconds".to_string())?
+            .map_err(|e| format!("OAuth callback accept error: {e}"))?;
 
-    let mut req_buf = vec![0u8; 4096];
-    let n = socket
-        .read(&mut req_buf)
-        .await
-        .map_err(|e| format!("OAuth callback read error: {e}"))?;
-    let req_text = String::from_utf8_lossy(&req_buf[..n]);
-    let first_line = req_text.lines().next().unwrap_or("");
+        let mut req_buf = vec![0u8; 4096];
+        let read_res =
+            tokio::time::timeout(std::time::Duration::from_secs(5), socket.read(&mut req_buf)).await;
+        let n = match read_res {
+            Ok(Ok(bytes)) if bytes > 0 => bytes,
+            _ => continue,
+        };
 
-    let returned_error = parse_query_param(first_line, "error");
-    let returned_state = parse_query_param(first_line, "state").unwrap_or_default();
-    let returned_code = parse_query_param(first_line, "code");
+        let req_text = String::from_utf8_lossy(&req_buf[..n]);
+        let first_line = req_text.lines().next().unwrap_or("");
+        let req_path = first_line.split_whitespace().nth(1).unwrap_or("");
+        if !req_path.starts_with("/oauth/callback") {
+            let _ = socket
+                .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await;
+            continue;
+        }
 
-    let html_body = if returned_error.is_none()
-        && returned_code.is_some()
-        && constant_time_eq(&returned_state, &state)
-    {
-        "<!doctype html><html><body style=\"background:#070708;color:#e4c580;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;\"><div style=\"border:1px solid #c8a258;padding:24px 32px;text-align:center;\"><h2>PoE2 Nexus — Connected</h2><p style=\"color:#d6d3d1;\">Authorization received safely. You can close this browser tab.</p></div></body></html>"
-    } else {
-        "<!doctype html><html><body style=\"background:#070708;color:#f87171;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;\"><div style=\"border:1px solid #d94848;padding:24px 32px;text-align:center;\"><h2>PoE2 Nexus — Authorization Failed</h2><p style=\"color:#d6d3d1;\">State verification failed or access was denied.</p></div></body></html>"
+        let returned_error = parse_query_param(first_line, "error");
+        let returned_state = parse_query_param(first_line, "state").unwrap_or_default();
+        let returned_code = parse_query_param(first_line, "code");
+
+        let html_body = if returned_error.is_none()
+            && returned_code.is_some()
+            && constant_time_eq(&returned_state, &state)
+        {
+            "<!doctype html><html><body style=\"background:#070708;color:#e4c580;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;\"><div style=\"border:1px solid #c8a258;padding:24px 32px;text-align:center;\"><h2>PoE2 Nexus — Connected</h2><p style=\"color:#d6d3d1;\">Authorization received safely. You can close this browser tab.</p></div></body></html>"
+        } else {
+            "<!doctype html><html><body style=\"background:#070708;color:#f87171;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;\"><div style=\"border:1px solid #d94848;padding:24px 32px;text-align:center;\"><h2>PoE2 Nexus — Authorization Failed</h2><p style=\"color:#d6d3d1;\">State verification failed or access was denied.</p></div></body></html>"
+        };
+
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            html_body.len(),
+            html_body
+        );
+        let _ = socket.write_all(response.as_bytes()).await;
+        drop(socket);
+        break (returned_error, returned_state, returned_code);
     };
-
-    let response = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        html_body.len(),
-        html_body
-    );
-    let _ = socket.write_all(response.as_bytes()).await;
-    drop(socket);
     drop(listener);
 
     if let Some(err) = returned_error {
@@ -405,13 +443,68 @@ async fn fetch_authed_json(client: &Client, token: &str, api_path: &str) -> Resu
         .map_err(|e| format!("Invalid GGG API JSON: {e}"))
 }
 
+async fn get_valid_access_token(
+    client: &Client,
+    db_mutex: &Mutex<Connection>,
+) -> Result<String, String> {
+    let mut vault = load_vault(db_mutex)?
+        .ok_or_else(|| "Not connected to Path of Exile OAuth".to_string())?;
+
+    if !is_vault_expired(&vault.expires_at, 60) {
+        return Ok(vault.access_token);
+    }
+
+    let Some(refresh_tok) = vault.refresh_token.clone() else {
+        return Err("OAuth token expired — please reconnect your Path of Exile account".to_string());
+    };
+
+    let resp = client
+        .post(OAUTH_TOKEN_URL)
+        .form(&[
+            ("client_id", vault.client_id.as_str()),
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh_tok.as_str()),
+        ])
+        .send()
+        .await
+        .map_err(|e| format!("OAuth refresh network error: {e}"))?;
+
+    if !resp.status().is_success() {
+        return Err("OAuth session expired — please reconnect your Path of Exile account".to_string());
+    }
+    let json: Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("Invalid OAuth refresh JSON: {e}"))?;
+
+    let new_access = json
+        .get("access_token")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "Missing access_token in refresh response".to_string())?
+        .to_string();
+    let new_refresh = json
+        .get("refresh_token")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .or(vault.refresh_token);
+    let expires_in = json
+        .get("expires_in")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(28800);
+
+    vault.access_token = new_access.clone();
+    vault.refresh_token = new_refresh;
+    vault.expires_at = (Utc::now() + Duration::seconds(expires_in)).to_rfc3339();
+    save_vault(db_mutex, &vault)?;
+    Ok(new_access)
+}
+
 pub async fn fetch_poe_characters(
     client: &Client,
     db_mutex: &Mutex<Connection>,
 ) -> Result<Value, String> {
-    let vault = load_vault(db_mutex)?
-        .ok_or_else(|| "Not connected to Path of Exile OAuth".to_string())?;
-    fetch_authed_json(client, &vault.access_token, "/character/poe2").await
+    let token = get_valid_access_token(client, db_mutex).await?;
+    fetch_authed_json(client, &token, "/character/poe2").await
 }
 
 pub async fn fetch_poe_character_detail(
@@ -423,19 +516,17 @@ pub async fn fetch_poe_character_detail(
     if trimmed.is_empty() || trimmed.len() > 64 || trimmed.contains('/') || trimmed.contains("..") {
         return Err("Invalid character name".to_string());
     }
-    let vault = load_vault(db_mutex)?
-        .ok_or_else(|| "Not connected to Path of Exile OAuth".to_string())?;
+    let token = get_valid_access_token(client, db_mutex).await?;
     let path = format!("/character/poe2/{}", urlencoding::encode(trimmed));
-    fetch_authed_json(client, &vault.access_token, &path).await
+    fetch_authed_json(client, &token, &path).await
 }
 
 pub async fn fetch_poe_cloud_filters(
     client: &Client,
     db_mutex: &Mutex<Connection>,
 ) -> Result<Value, String> {
-    let vault = load_vault(db_mutex)?
-        .ok_or_else(|| "Not connected to Path of Exile OAuth".to_string())?;
-    fetch_authed_json(client, &vault.access_token, "/item-filter").await
+    let token = get_valid_access_token(client, db_mutex).await?;
+    fetch_authed_json(client, &token, "/item-filter").await
 }
 
 pub async fn push_poe_cloud_filter(
@@ -452,14 +543,13 @@ pub async fn push_poe_cloud_filter(
     if filter_text.len() > 4 * 1024 * 1024 {
         return Err("Filter text exceeds 4 MB limit".to_string());
     }
-    let vault = load_vault(db_mutex)?
-        .ok_or_else(|| "Not connected to Path of Exile OAuth".to_string())?;
+    let token = get_valid_access_token(client, db_mutex).await?;
 
     let payload = serde_json::json!({
         "filter_name": name,
         "realm": "poe2",
         "description": description.trim(),
-        "version": "0.2.0",
+        "version": "1.0.0",
         "type": "Normal",
         "public": false,
         "filter": filter_text
@@ -467,7 +557,7 @@ pub async fn push_poe_cloud_filter(
 
     let resp = client
         .post(format!("{GGG_API_BASE}/item-filter?validate=true"))
-        .bearer_auth(&vault.access_token)
+        .bearer_auth(&token)
         .json(&payload)
         .send()
         .await

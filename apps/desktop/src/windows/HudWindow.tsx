@@ -18,7 +18,7 @@ import {
   isTauriRuntime,
   listWatchedCastles,
   loadSettings,
-  saveSettings,
+  saveHudPosition,
   startDraggingCurrentWindow,
   subscribeTauriEvent,
 } from '../lib/bridge';
@@ -49,38 +49,69 @@ export const HudWindow: React.FC = () => {
     })();
 
     const unsubs: (() => void)[] = [];
-    void subscribeTauriEvent<CastlesSnapshot>('nexus://castles-updated', setSnapshot).then((fn) =>
-      unsubs.push(fn)
-    );
-    void subscribeTauriEvent<AppSettings>('nexus://settings-updated', (s) => {
-      setSettings(s);
-      setLocked(s.hud.locked);
-    }).then((fn) => unsubs.push(fn));
-    void subscribeTauriEvent<{ locked: boolean }>('nexus://hud-lock-changed', (p) => {
-      setLocked(p.locked);
-    }).then((fn) => unsubs.push(fn));
-    void subscribeTauriEvent<unknown>('nexus://watches-updated', () => {
-      void listWatchedCastles().then((w) => setWatchCount(w.length));
-    }).then((fn) => unsubs.push(fn));
+    const registerUnsub = (p: Promise<() => void>) => {
+      void p.then((fn) => {
+        if (!active) fn();
+        else unsubs.push(fn);
+      });
+    };
 
-    // Persist HUD (x, y) window coordinates whenever the user drags it to a new position
+    registerUnsub(
+      subscribeTauriEvent<CastlesSnapshot>('nexus://castles-updated', (snap) => {
+        if (!active) return;
+        if (snap.league === settingsRef.current.defaultWarLeague) {
+          setSnapshot(snap);
+        }
+      })
+    );
+    registerUnsub(
+      subscribeTauriEvent<AppSettings>('nexus://settings-updated', (s) => {
+        if (!active) return;
+        const prev = settingsRef.current;
+        const leagueOrWorkerChanged =
+          s.defaultWarLeague !== prev.defaultWarLeague || s.workerUrl !== prev.workerUrl;
+        setSettings(s);
+        setLocked(s.hud.locked);
+        if (leagueOrWorkerChanged) {
+          void fetchCastlesLatest(s.defaultWarLeague, s.workerUrl)
+            .then((snap) => {
+              if (active) setSnapshot(snap);
+            })
+            .catch(() => {});
+        }
+      })
+    );
+    registerUnsub(
+      subscribeTauriEvent<{ locked: boolean }>('nexus://hud-lock-changed', (p) => {
+        if (active) setLocked(p.locked);
+      })
+    );
+    registerUnsub(
+      subscribeTauriEvent<unknown>('nexus://watches-updated', () => {
+        void listWatchedCastles().then((w) => {
+          if (active) setWatchCount(w.length);
+        });
+      })
+    );
+
+    // Persist HUD (x, y) coordinates via lightweight saveHudPosition (never toggles HUD visibility or re-registers hotkeys!)
     let moveTimer: number | null = null;
     if (isTauriRuntime()) {
-      void getCurrentWindow()
-        .onMoved(({ payload }) => {
+      registerUnsub(
+        getCurrentWindow().onMoved(({ payload }) => {
           if (moveTimer) window.clearTimeout(moveTimer);
           moveTimer = window.setTimeout(() => {
+            if (!active) return;
             const cur = settingsRef.current;
             if (cur.hud.x === payload.x && cur.hud.y === payload.y) return;
-            const updated: AppSettings = {
+            settingsRef.current = {
               ...cur,
               hud: { ...cur.hud, x: payload.x, y: payload.y },
             };
-            settingsRef.current = updated;
-            void saveSettings(updated);
+            void saveHudPosition(payload.x, payload.y);
           }, 400);
         })
-        .then((fn) => unsubs.push(fn));
+      );
     }
 
     return () => {

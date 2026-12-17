@@ -452,6 +452,22 @@ export async function setHudVisible(visible: boolean, locked: boolean): Promise<
   }
 }
 
+export async function saveHudPosition(x: number, y: number): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('save_hud_position', { x, y });
+    return;
+  }
+  const saved = readLS<Partial<AppSettings>>(LS_SETTINGS, {});
+  const merged: AppSettings = {
+    ...DEFAULT_SETTINGS,
+    ...saved,
+    hotkeys: { ...DEFAULT_SETTINGS.hotkeys, ...(saved.hotkeys || {}) },
+    hud: { ...DEFAULT_SETTINGS.hud, ...(saved.hud || {}), x, y },
+  };
+  writeLS(LS_SETTINGS, merged);
+  window.dispatchEvent(new CustomEvent('nexus://settings-updated', { detail: merged }));
+}
+
 export async function hideToastWindow(): Promise<void> {
   if (isTauriRuntime()) {
     await invoke('hide_toast_window');

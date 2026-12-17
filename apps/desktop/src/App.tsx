@@ -55,7 +55,6 @@ import {
   savePriceAlert,
   saveSettings,
   saveWatchedCastle,
-  setHudVisible,
   showOverlay,
   subscribeTauriEvent,
   type ReleaseCheckResult,
@@ -142,31 +141,42 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
   // Monotonic request IDs prevent stale out-of-order responses overwriting newer league/timeframe selections
   const warReqIdRef = useRef(0);
   const alvaReqIdRef = useRef(0);
+  const warLeagueRef = useRef(warLeague);
+  warLeagueRef.current = warLeague;
+  const alvaLeagueRef = useRef(alvaLeague);
+  alvaLeagueRef.current = alvaLeague;
+  const alvaHoursRef = useRef(alvaHours);
+  alvaHoursRef.current = alvaHours;
+  const [bootstrapped, setBootstrapped] = useState(false);
 
-  // Bootstrap settings & local SQLite tables
+  // Bootstrap settings & local SQLite tables before initial network fetches (prevents cold-start race)
   useEffect(() => {
     let active = true;
     void (async () => {
-      const [s, w, pa, feed, oa] = await Promise.all([
-        loadSettings(),
-        listWatchedCastles(),
-        listPriceAlerts(),
-        listAlertFeed(),
-        getOAuthStatus().catch(() => ({
-          connected: false,
-          scopes: [],
-          encryptedStorage: 'Windows DPAPI',
-        })),
-      ]);
-      if (!active) return;
-      setSettings(s);
-      setWarLeague(s.defaultWarLeague);
-      setAlvaLeague(s.defaultAlvaLeague);
-      setRefCurrency(s.defaultCurrencyRef);
-      setWatches(w);
-      setPriceAlerts(pa);
-      setAlertFeed(feed);
-      setOAuthStatus(oa);
+      try {
+        const [s, w, pa, feed, oa] = await Promise.all([
+          loadSettings(),
+          listWatchedCastles(),
+          listPriceAlerts(),
+          listAlertFeed(),
+          getOAuthStatus().catch(() => ({
+            connected: false,
+            scopes: [],
+            encryptedStorage: 'Windows DPAPI',
+          })),
+        ]);
+        if (!active) return;
+        setSettings(s);
+        setWarLeague(s.defaultWarLeague);
+        setAlvaLeague(s.defaultAlvaLeague);
+        setRefCurrency(s.defaultCurrencyRef);
+        setWatches(w);
+        setPriceAlerts(pa);
+        setAlertFeed(feed);
+        setOAuthStatus(oa);
+      } finally {
+        if (active) setBootstrapped(true);
+      }
     })();
     return () => {
       active = false;
@@ -190,11 +200,22 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
     };
   }, [isOverlay]);
 
-  // ESC closes overlay cleanly
+  // ESC closes overlay cleanly (unless a child handled it or user is typing in an input)
   useEffect(() => {
     if (!isOverlay) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') void hideOverlay();
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      if (
+        activeEl &&
+        (activeEl.tagName === 'INPUT' ||
+          activeEl.tagName === 'TEXTAREA' ||
+          activeEl.tagName === 'SELECT')
+      ) {
+        activeEl.blur();
+        return;
+      }
+      void hideOverlay();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -234,13 +255,18 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
         const wantsAttack = matchedWatches.some((w) => w.notifyOnAttack);
         const wantsCapture = matchedWatches.some((w) => w.notifyOnCapture);
 
+        const isFr = settingsRef.current.locale === 'fr';
         if (ev.eventType === 'blood_moon_started' && wantsBloodMoon) {
           await emitNotification({
             id: `notif:${ev.id}`,
             kind: 'blood_moon',
             severity: 'critical',
-            title: `BLOOD MOON — CITADEL #${ev.castleIndex}`,
-            message: `${ev.league}: Blood Moon active at Citadel #${ev.castleIndex} (${ev.newFaction ?? ''})`,
+            title: isFr
+              ? `LUNE DE SANG — CITADELLE #${ev.castleIndex}`
+              : `BLOOD MOON — CITADEL #${ev.castleIndex}`,
+            message: isFr
+              ? `${ev.league} : Lune de Sang active sur la Citadelle #${ev.castleIndex} (${ev.newFaction ?? ''})`
+              : `${ev.league}: Blood Moon active at Citadel #${ev.castleIndex} (${ev.newFaction ?? ''})`,
             league: ev.league,
             timestamp: ev.timestamp,
           });
@@ -249,8 +275,12 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
             id: `notif:${ev.id}`,
             kind: 'under_attack',
             severity: 'warning',
-            title: `UNDER ATTACK — CITADEL #${ev.castleIndex}`,
-            message: `${ev.league}: Watched citadel #${ev.castleIndex} (${ev.newAccount ?? ''}) is under attack!`,
+            title: isFr
+              ? `SOUS ATTAQUE — CITADELLE #${ev.castleIndex}`
+              : `UNDER ATTACK — CITADEL #${ev.castleIndex}`,
+            message: isFr
+              ? `${ev.league} : Citadelle surveillée #${ev.castleIndex} (${ev.newAccount ?? ''}) attaquée !`
+              : `${ev.league}: Watched citadel #${ev.castleIndex} (${ev.newAccount ?? ''}) is under attack!`,
             league: ev.league,
             timestamp: ev.timestamp,
           });
@@ -259,8 +289,12 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
             id: `notif:${ev.id}`,
             kind: 'castle_captured',
             severity: 'warning',
-            title: `CITADEL CAPTURED — #${ev.castleIndex}`,
-            message: `${ev.newAccount ?? ev.newFaction} captured Citadel #${ev.castleIndex} (${ev.oldFaction ?? '?'} → ${ev.newFaction ?? '?'})`,
+            title: isFr
+              ? `CITADELLE CAPTURÉE — #${ev.castleIndex}`
+              : `CITADEL CAPTURED — #${ev.castleIndex}`,
+            message: isFr
+              ? `${ev.newAccount ?? ev.newFaction} a capturé la Citadelle #${ev.castleIndex} (${ev.oldFaction ?? '?'} → ${ev.newFaction ?? '?'})`
+              : `${ev.newAccount ?? ev.newFaction} captured Citadel #${ev.castleIndex} (${ev.oldFaction ?? '?'} → ${ev.newFaction ?? '?'})`,
             league: ev.league,
             timestamp: ev.timestamp,
           });
@@ -296,13 +330,21 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
         if (a.lastTriggeredAt === lastHourKey) continue;
 
         const meta = resolveCatalogItem(a.itemId);
+        const isFr = settingsRef.current.locale === 'fr';
         const name = getLocalizedItemName(meta, settingsRef.current.locale);
+        const dirLabel = isFr
+          ? a.direction === 'above'
+            ? 'au-dessus de'
+            : 'en dessous de'
+          : a.direction;
         await emitNotification({
           id: `price:${a.id}:${lastHourKey}`,
           kind: 'price_alert',
           severity: 'profit',
-          title: `ALVA ALERT — ${name}`,
-          message: `${name} hit ${formatPrice(price)} ${currencyLabel(a.refCurrency)} (${a.direction} ${a.threshold})`,
+          title: isFr ? `ALERTE ALVA — ${name}` : `ALVA ALERT — ${name}`,
+          message: isFr
+            ? `${name} a atteint ${formatPrice(price)} ${currencyLabel(a.refCurrency)} (${dirLabel} ${a.threshold})`
+            : `${name} hit ${formatPrice(price)} ${currencyLabel(a.refCurrency)} (${dirLabel} ${a.threshold})`,
           league: overview.league,
           timestamp: new Date().toISOString(),
         });
@@ -344,27 +386,61 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
         const overview = await fetchAlvaOverview(league, hours, workerUrl);
         if (reqId !== alvaReqIdRef.current) return;
         setAlvaOverview(overview);
-        void evaluatePriceAlerts(overview);
+        if (!isOverlay) {
+          void evaluatePriceAlerts(overview);
+        }
       } catch (err) {
         if (reqId === alvaReqIdRef.current) setAlvaError(String(err));
       } finally {
         if (reqId === alvaReqIdRef.current) setAlvaLoading(false);
       }
     },
-    [evaluatePriceAlerts]
+    [evaluatePriceAlerts, isOverlay]
   );
 
   useEffect(() => {
+    if (!bootstrapped) return;
     void loadWarData(warLeague, settings.workerUrl);
-  }, [warLeague, settings.workerUrl, loadWarData]);
+  }, [bootstrapped, warLeague, settings.workerUrl, loadWarData]);
 
   useEffect(() => {
+    if (!bootstrapped) return;
     void loadAlvaData(alvaLeague, alvaHours, settings.workerUrl);
-  }, [alvaLeague, alvaHours, settings.workerUrl, loadAlvaData]);
+  }, [bootstrapped, alvaLeague, alvaHours, settings.workerUrl, loadAlvaData]);
+
+  // Background hourly (15-min) Alva monitor in the main window so price alerts fire automatically
+  useEffect(() => {
+    if (isOverlay || !bootstrapped) return;
+    const interval = window.setInterval(() => {
+      void loadAlvaData(alvaLeagueRef.current, alvaHoursRef.current, settingsRef.current.workerUrl);
+      const alertLeagues = new Set(
+        priceAlertsRef.current
+          .filter((a) => a.enabled && a.league !== alvaLeagueRef.current)
+          .map((a) => a.league)
+      );
+      for (const extraLeague of alertLeagues) {
+        void fetchAlvaOverview(extraLeague, 12, settingsRef.current.workerUrl)
+          .then((ov) => evaluatePriceAlerts(ov))
+          .catch(() => {});
+      }
+    }, 15 * 60 * 1000);
+    return () => window.clearInterval(interval);
+  }, [isOverlay, bootstrapped, loadAlvaData, evaluatePriceAlerts]);
 
   useEffect(() => {
+    let disposed = false;
     const unsubs: (() => void)[] = [];
-    void subscribeTauriEvent<string>('nexus://overlay-tab', (tab) => {
+    const register = <T,>(eventName: string, handler: (payload: T) => void) => {
+      void subscribeTauriEvent<T>(eventName, handler).then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unsubs.push(fn);
+        }
+      });
+    };
+
+    register<string>('nexus://overlay-tab', (tab) => {
       if (
         tab === 'war-map' ||
         tab === 'alva' ||
@@ -378,31 +454,58 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
       ) {
         setActiveTab(tab);
       }
-    }).then((fn) => unsubs.push(fn));
+    });
 
-    void subscribeTauriEvent<string>('nexus://price-check-clipboard', (clipText) => {
+    // Store captured clipboard passively for PriceCheckView without hijacking active tab / unsaved edits!
+    register<string>('nexus://price-check-clipboard', (clipText) => {
       if (typeof clipText === 'string' && clipText.trim()) {
         setIncomingClipboard({ text: clipText, nonce: Date.now() + Math.random() });
-        setActiveTab('price-check');
       }
-    }).then((fn) => unsubs.push(fn));
+    });
 
-    void subscribeTauriEvent<CastlesSnapshot>('nexus://castles-updated', (snap) => {
-      if (snap && snap.league === warLeague) setCastlesSnap(snap);
-    }).then((fn) => unsubs.push(fn));
+    register<CastlesSnapshot>('nexus://castles-updated', (snap) => {
+      if (snap && snap.league === warLeagueRef.current) setCastlesSnap(snap);
+    });
 
-    void subscribeTauriEvent<CastleEvent[]>('nexus://castle-events', (evs) => {
-      if (Array.isArray(evs) && evs.length > 0) void evaluateCastleEvents(evs);
-    }).then((fn) => unsubs.push(fn));
+    // Evaluate live castle alerts ONLY in the main window (avoids double notifications with hidden overlay!)
+    register<CastleEvent[]>('nexus://castle-events', (evs) => {
+      if (!isOverlay && Array.isArray(evs) && evs.length > 0) void evaluateCastleEvents(evs);
+    });
 
-    void subscribeTauriEvent<AppSettings>('nexus://settings-updated', (next) => {
+    register<AppSettings>('nexus://settings-updated', (next) => {
       if (next) setSettings(next);
-    }).then((fn) => unsubs.push(fn));
+    });
+
+    // Cross-window state synchronization (keeps main & overlay in sync on watches, price alerts, feed)
+    register<unknown>('nexus://watches-updated', () => {
+      void listWatchedCastles()
+        .then((w) => {
+          if (!disposed) setWatches(w);
+        })
+        .catch(() => {});
+    });
+
+    register<unknown>('nexus://price-alerts-updated', () => {
+      void listPriceAlerts()
+        .then((pa) => {
+          if (!disposed) setPriceAlerts(pa);
+        })
+        .catch(() => {});
+    });
+
+    register<unknown>('nexus://alert-feed-updated', () => {
+      void listAlertFeed()
+        .then((feed) => {
+          if (!disposed) setAlertFeed(feed);
+        })
+        .catch(() => {});
+    });
 
     return () => {
+      disposed = true;
       unsubs.forEach((fn) => fn());
     };
-  }, [warLeague, evaluateCastleEvents]);
+  }, [isOverlay, evaluateCastleEvents]);
 
   const handleToggleWatchCastle = async (league: CoWLeague, castleIndex: number) => {
     const existing = watches.find(
@@ -469,19 +572,24 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
     currency: CurrencyRef,
     direction: AlertDirection,
     threshold: number
-  ) => {
-    const alert: PriceAlert = {
-      id: `palert:${Date.now()}:${Math.random().toString(36).slice(2, 7)}`,
-      league: alvaLeague,
-      itemId,
-      refCurrency: currency,
-      direction,
-      threshold,
-      enabled: true,
-      createdAt: new Date().toISOString(),
-    };
-    await savePriceAlert(alert);
-    setPriceAlerts((prev) => [alert, ...prev]);
+  ): Promise<boolean> => {
+    try {
+      const alert: PriceAlert = {
+        id: `palert:${Date.now()}:${Math.random().toString(36).slice(2, 7)}`,
+        league: alvaLeague,
+        itemId,
+        refCurrency: currency,
+        direction,
+        threshold,
+        enabled: true,
+        createdAt: new Date().toISOString(),
+      };
+      await savePriceAlert(alert);
+      setPriceAlerts((prev) => [alert, ...prev]);
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const handleSaveSettings = async (next: AppSettings): Promise<string[]> => {
@@ -495,7 +603,6 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
     const next: AppSettings = { ...settings, hud: { ...settings.hud, enabled: nextEnabled } };
     setSettings(next);
     await saveSettings(next);
-    await setHudVisible(nextEnabled, next.hud.locked);
   };
 
   const handleQuickLocaleToggle = async () => {
@@ -517,12 +624,12 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
     [alvaLeague, alvaHours, settings.workerUrl]
   );
 
-  const activeSource = activeTab === 'alva' ? alvaOverview?.source : castlesSnap?.source;
+  const activeSource = alvaOverview?.source ?? castlesSnap?.source;
 
   return (
     <div
-      className={`flex h-screen w-screen flex-col overflow-hidden border border-white/[0.08] bg-[#0b0c10] ${
-        isOverlay ? 'bg-[#0b0c10]/94 shadow-2xl backdrop-blur-xl' : ''
+      className={`flex h-screen w-screen flex-col overflow-hidden border border-white/[0.08] ${
+        isOverlay ? 'bg-[#0b0c10]/90 shadow-2xl backdrop-blur-xl' : 'bg-[#0b0c10]'
       }`}
     >
       <TopBar
@@ -559,6 +666,7 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
             onToggleWatchAccount={(l, acc) => void handleToggleWatchAccount(l, acc)}
             locale={settings.locale}
             externalFocusCastleIndex={externalFocusCastle}
+            onConsumedExternalFocus={() => setExternalFocusCastle(null)}
           />
         )}
 
@@ -576,9 +684,7 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
             onRefresh={() => void loadAlvaData(alvaLeague, alvaHours, settings.workerUrl)}
             onLoadItemHistory={handleLoadItemHistory}
             priceAlerts={priceAlerts}
-            onCreatePriceAlert={(id, cur, dir, thr) =>
-              void handleCreatePriceAlert(id, cur, dir, thr)
-            }
+            onCreatePriceAlert={handleCreatePriceAlert}
             onRemovePriceAlert={(id) => {
               void removePriceAlert(id);
               setPriceAlerts((prev) => prev.filter((a) => a.id !== id));

@@ -186,8 +186,9 @@ export function diffCastleSnapshots(
     if (!prev) continue;
 
     if (prev.faction !== next.faction || prev.account !== next.account || prev.captured !== next.captured) {
+      const capTs = next.captured || timestamp;
       events.push({
-        id: `${league}:${next.index}:captured:${next.captured}`,
+        id: `${league}:${next.index}:captured:${capTs}`,
         league,
         castleIndex: next.index,
         eventType: 'captured',
@@ -195,7 +196,7 @@ export function diffCastleSnapshots(
         newFaction: next.faction,
         oldAccount: prev.account,
         newAccount: next.account,
-        timestamp: next.captured || timestamp,
+        timestamp: capTs,
       });
     }
 

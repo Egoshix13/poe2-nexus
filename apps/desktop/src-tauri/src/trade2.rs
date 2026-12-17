@@ -6,11 +6,13 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Mutex,
 };
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
+
+static CAPTURE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 
 const TRADE2_LEAGUES_URL: &str = "https://www.pathofexile.com/api/trade2/data/leagues";
 const TRADE2_STATS_EN_URL: &str = "https://www.pathofexile.com/api/trade2/data/stats";
@@ -53,15 +55,14 @@ impl Trade2QueryCache {
         };
         if expired {
             self.entries.remove(key);
+            self.order.retain(|k| k != key);
             return None;
         }
         self.entries.get(key).map(|(_, v)| v.clone())
     }
 
     pub fn insert(&mut self, key: String, value: Value) {
-        if self.entries.contains_key(&key) {
-            self.order.retain(|k| k != &key);
-        }
+        self.order.retain(|k| k != &key);
         self.entries.insert(key.clone(), (Instant::now(), value));
         self.order.push_back(key);
 
@@ -335,12 +336,36 @@ pub fn get_cursor_screen_pos() -> Option<(i32, i32)> {
     }
 }
 
+/// Truncate a UTF-8 string to at most `max_bytes` without ever slicing inside a multi-byte character.
+pub fn truncate_utf8_to_bytes(text: &str, max_bytes: usize) -> &str {
+    if text.len() <= max_bytes {
+        return text;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+#[cfg(target_os = "windows")]
+struct ClipboardGuard;
+
+#[cfg(target_os = "windows")]
+impl Drop for ClipboardGuard {
+    fn drop(&mut self) {
+        unsafe {
+            windows_sys::Win32::System::DataExchange::CloseClipboard();
+        }
+    }
+}
+
 /// Read current UTF-16 text from the Windows clipboard (read-only, user-initiated).
 pub fn read_clipboard_text() -> Result<String, String> {
     #[cfg(target_os = "windows")]
     {
         use windows_sys::Win32::System::DataExchange::{
-            CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
+            GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
         };
         use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 
@@ -361,34 +386,26 @@ pub fn read_clipboard_text() -> Result<String, String> {
             if !opened {
                 return Err("Clipboard is currently locked by another process".to_string());
             }
+            let _guard = ClipboardGuard;
 
-            let result = (|| {
-                let handle = GetClipboardData(CF_UNICODETEXT);
-                if handle.is_null() {
-                    return Ok(String::new());
-                }
-                let raw_size = GlobalSize(handle);
-                if raw_size == 0 || raw_size > MAX_CLIPBOARD_BYTES * 2 {
-                    return Err("Clipboard text exceeds 64 KB safety limit".to_string());
-                }
-                let ptr = GlobalLock(handle) as *const u16;
-                if ptr.is_null() {
-                    return Err("Failed locking clipboard memory".to_string());
-                }
-                let max_u16 = raw_size / 2;
-                let slice = std::slice::from_raw_parts(ptr, max_u16);
-                let nul_pos = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
-                let text = String::from_utf16_lossy(&slice[..nul_pos]);
-                GlobalUnlock(handle);
-                if text.len() > MAX_CLIPBOARD_BYTES {
-                    Ok(text[..MAX_CLIPBOARD_BYTES].to_string())
-                } else {
-                    Ok(text)
-                }
-            })();
-
-            CloseClipboard();
-            result
+            let handle = GetClipboardData(CF_UNICODETEXT);
+            if handle.is_null() {
+                return Ok(String::new());
+            }
+            let raw_size = GlobalSize(handle);
+            if raw_size == 0 || raw_size > MAX_CLIPBOARD_BYTES * 2 {
+                return Err("Clipboard text exceeds 64 KB safety limit".to_string());
+            }
+            let ptr = GlobalLock(handle) as *const u16;
+            if ptr.is_null() {
+                return Err("Failed locking clipboard memory".to_string());
+            }
+            let max_u16 = raw_size / 2;
+            let slice = std::slice::from_raw_parts(ptr, max_u16);
+            let nul_pos = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
+            let text = String::from_utf16_lossy(&slice[..nul_pos]);
+            GlobalUnlock(handle);
+            Ok(truncate_utf8_to_bytes(&text, MAX_CLIPBOARD_BYTES).to_string())
         }
     }
 
@@ -402,8 +419,9 @@ pub fn read_clipboard_text() -> Result<String, String> {
 pub fn write_clipboard_text(text: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
+        use windows_sys::Win32::Foundation::GlobalFree;
         use windows_sys::Win32::System::DataExchange::{
-            CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+            EmptyClipboard, OpenClipboard, SetClipboardData,
         };
         use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 
@@ -424,26 +442,25 @@ pub fn write_clipboard_text(text: &str) -> Result<(), String> {
             if !opened {
                 return Err("Clipboard locked".to_string());
             }
+            let _guard = ClipboardGuard;
 
             EmptyClipboard();
             let hmem = GlobalAlloc(GMEM_MOVEABLE, byte_len);
             if hmem.is_null() {
-                CloseClipboard();
                 return Err("GlobalAlloc failed".to_string());
             }
             let dst = GlobalLock(hmem) as *mut u16;
             if dst.is_null() {
-                CloseClipboard();
+                GlobalFree(hmem);
                 return Err("GlobalLock failed".to_string());
             }
             std::ptr::copy_nonoverlapping(wide.as_ptr(), dst, wide.len());
             GlobalUnlock(hmem);
 
             if SetClipboardData(CF_UNICODETEXT, hmem).is_null() {
-                CloseClipboard();
+                GlobalFree(hmem);
                 return Err("SetClipboardData failed".to_string());
             }
-            CloseClipboard();
             Ok(())
         }
     }
@@ -534,10 +551,27 @@ fn send_item_copy_keystroke(include_alt: bool) {
 #[cfg(not(target_os = "windows"))]
 fn send_item_copy_keystroke(_include_alt: bool) {}
 
+struct CaptureInFlightGuard;
+
+impl Drop for CaptureInFlightGuard {
+    fn drop(&mut self) {
+        CAPTURE_IN_FLIGHT.store(false, Ordering::SeqCst);
+    }
+}
+
 /// Smart competitor-grade PoE2 item capture:
-/// - If PoE2 is foreground: saves clipboard -> sends single Ctrl+C -> polls up to 450ms -> restores user clipboard.
+/// - Single-flight protected so rapid Ctrl+E repeats never collide on Windows clipboard.
+/// - If PoE2 is foreground: saves clipboard -> sends single Ctrl+Alt+C -> polls up to 340ms -> restores user clipboard.
 /// - If PoE2 is not foreground: reads existing clipboard if it contains a valid PoE2 item.
 pub async fn capture_poe2_item_clipboard() -> Result<Option<String>, String> {
+    if CAPTURE_IN_FLIGHT
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Ok(None);
+    }
+    let _in_flight = CaptureInFlightGuard;
+
     tokio::task::spawn_blocking(|| {
         let in_game = is_poe2_foreground();
         let prev = read_clipboard_text().unwrap_or_default();
@@ -549,7 +583,6 @@ pub async fn capture_poe2_item_clipboard() -> Result<Option<String>, String> {
             return Ok(None);
         }
 
-        let should_restore = !is_poe2_item_text(&prev) && prev != CAPTURE_SENTINEL;
         let _ = write_clipboard_text(CAPTURE_SENTINEL);
         // Primary: Ctrl+Alt+C captures full Prefix/Suffix + Tiers + Roll ranges
         send_item_copy_keystroke(true);
@@ -569,16 +602,14 @@ pub async fn capture_poe2_item_clipboard() -> Result<Option<String>, String> {
             }
         }
 
-        // Restore user's original clipboard asynchronously so popup display & Trade2 query start immediately
-        if should_restore {
-            let prev_owned = prev;
-            std::thread::spawn(move || {
-                let _ = write_clipboard_text(&prev_owned);
-            });
+        // Restore user's previous clipboard synchronously before releasing single-flight guard:
+        // - Always restore non-item text (URLs, chat, notes)
+        // - Always restore previous PoE2 item if capture missed (never wipe with "")
+        // - Only clear sentinel if previous clipboard was empty and nothing was captured
+        if prev != CAPTURE_SENTINEL && (!is_poe2_item_text(&prev) || captured.is_none()) {
+            let _ = write_clipboard_text(&prev);
         } else if captured.is_none() {
-            std::thread::spawn(|| {
-                let _ = write_clipboard_text("");
-            });
+            let _ = write_clipboard_text("");
         }
 
         Ok(captured)
@@ -636,7 +667,12 @@ pub async fn load_or_fetch_trade2_stats(
                         .and_then(|v| v.as_i64())
                         .map(|ts| Utc::now().timestamp() - ts < 86400)
                         .unwrap_or(false);
-                    if fresh {
+                    let has_entries = val
+                        .get("entries")
+                        .and_then(|v| v.as_array())
+                        .map(|a| !a.is_empty())
+                        .unwrap_or(false);
+                    if fresh && has_entries {
                         return Ok(val);
                     }
                 }
@@ -674,6 +710,12 @@ pub async fn load_or_fetch_trade2_stats(
     let compacted = tokio::task::spawn_blocking(move || compact_trade2_stats(&bytes))
         .await
         .map_err(|e| format!("Stats parse task error: {e}"))??;
+
+    if compacted.is_empty() {
+        return Err(format!(
+            "Trade2 stats ({lang}) returned 0 entries — refusing to cache empty dictionary"
+        ));
+    }
 
     let payload = serde_json::json!({
         "locale": lang,
@@ -763,8 +805,29 @@ pub async fn fetch_trade2_leagues(client: &Client, worker_url: &str) -> Result<V
         .json()
         .await
         .map_err(|e| format!("Invalid Trade2 leagues JSON: {e}"))?;
+    let raw_list = body
+        .get("result")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let poe2_only: Vec<Value> = raw_list
+        .iter()
+        .filter(|entry| {
+            entry
+                .get("realm")
+                .and_then(|r| r.as_str())
+                .map(|r| r.eq_ignore_ascii_case("poe2"))
+                .unwrap_or(true)
+        })
+        .cloned()
+        .collect();
+    let leagues = if poe2_only.is_empty() {
+        raw_list
+    } else {
+        poe2_only
+    };
     Ok(serde_json::json!({
-        "leagues": body.get("result").cloned().unwrap_or(Value::Array(vec![]))
+        "leagues": leagues
     }))
 }
 
@@ -1205,10 +1268,19 @@ mod tests {
         assert_eq!(cache.get("k2").unwrap()["total"], 20);
         assert_eq!(cache.get("k3").unwrap()["total"], 30);
 
-        // TTL expiration
+        // TTL expiration also cleans up order queue so reinserted/newer items aren't prematurely evicted
         std::thread::sleep(Duration::from_millis(65));
         assert!(cache.get("k2").is_none());
         assert!(cache.get("k3").is_none());
+        assert_eq!(cache.order.len(), 0);
+
+        // Multi-byte UTF-8 truncation never panics on accented French / emoji characters
+        let fr = "Rareté : Épée à deux mains — 🔥";
+        for max_b in 0..=fr.len() + 2 {
+            let cut = truncate_utf8_to_bytes(fr, max_b);
+            assert!(cut.len() <= max_b);
+            assert!(fr.starts_with(cut));
+        }
     }
 
     #[test]

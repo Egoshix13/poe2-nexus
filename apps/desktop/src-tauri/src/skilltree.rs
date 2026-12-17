@@ -8,6 +8,7 @@ use std::sync::Mutex;
 const SKILLTREE_DATA_URL: &str =
     "https://raw.githubusercontent.com/grindinggear/poe2-skilltree-export/main/data.json";
 const SKILLTREE_CACHE_KEY: &str = "poe2_skilltree_compact_v1";
+const SKILLTREE_CACHE_TTL_SECS: i64 = 7 * 86400; // 7-day TTL so GGG skill tree patches propagate automatically
 const MAX_SKILLTREE_BYTES: usize = 14 * 1024 * 1024; // 14 MB cap
 
 #[derive(Debug, Serialize)]
@@ -239,7 +240,19 @@ pub async fn load_or_fetch_skilltree(
         if let Ok(conn) = db_mutex.lock() {
             if let Ok(Some(cached)) = db::get_kv(&conn, SKILLTREE_CACHE_KEY) {
                 if let Ok(val) = serde_json::from_str::<Value>(&cached) {
-                    return Ok(val);
+                    let has_nodes = val
+                        .get("nodes")
+                        .and_then(|v| v.as_array())
+                        .map(|a| !a.is_empty())
+                        .unwrap_or(false);
+                    let fresh = val
+                        .get("fetchedAtTs")
+                        .and_then(|v| v.as_i64())
+                        .map(|ts| chrono::Utc::now().timestamp() - ts < SKILLTREE_CACHE_TTL_SECS)
+                        .unwrap_or(false);
+                    if has_nodes && fresh {
+                        return Ok(val);
+                    }
                 }
             }
         }
@@ -270,13 +283,25 @@ pub async fn load_or_fetch_skilltree(
         .await
         .map_err(|e| format!("Skill tree parse task error: {e}"))??;
 
+    if compact.nodes.is_empty() {
+        return Err("Skill tree payload contained 0 nodes — refusing to cache".to_string());
+    }
+
+    let mut val = serde_json::to_value(&compact).map_err(|e| e.to_string())?;
+    if let Some(obj) = val.as_object_mut() {
+        obj.insert(
+            "fetchedAtTs".to_string(),
+            Value::from(chrono::Utc::now().timestamp()),
+        );
+    }
+
     let serialized =
-        serde_json::to_string(&compact).map_err(|e| format!("Skill tree serialize error: {e}"))?;
+        serde_json::to_string(&val).map_err(|e| format!("Skill tree serialize error: {e}"))?;
     if let Ok(conn) = db_mutex.lock() {
         let _ = db::set_kv(&conn, SKILLTREE_CACHE_KEY, &serialized);
     }
 
-    serde_json::to_value(compact).map_err(|e| e.to_string())
+    Ok(val)
 }
 
 #[cfg(test)]

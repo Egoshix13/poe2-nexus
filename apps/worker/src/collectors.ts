@@ -58,8 +58,15 @@ export async function syncCastlesForLeague(
     .bind(league)
     .first<{ last_update: string; castles_json: string }>();
 
-  if (prevRow && prevRow.last_update === lastUpdate) {
-    return { inserted: false, eventsCount: 0, lastUpdate };
+  if (prevRow) {
+    if (prevRow.last_update === lastUpdate) {
+      return { inserted: false, eventsCount: 0, lastUpdate };
+    }
+    const prevMs = Date.parse(prevRow.last_update);
+    const nextMs = Date.parse(lastUpdate);
+    if (Number.isFinite(prevMs) && Number.isFinite(nextMs) && nextMs <= prevMs) {
+      return { inserted: false, eventsCount: 0, lastUpdate };
+    }
   }
 
   const nowIso = new Date().toISOString();
@@ -247,7 +254,7 @@ export async function syncRecentAlvaHours(db: D1Database, maxCatchupHours = 3) {
     .prepare(`SELECT value FROM sync_state WHERE key = 'alva:last_hour_ts'`)
     .first<{ value: string }>();
 
-  const lastSynced = state ? Number(state.value) : targetHour - (maxCatchupHours - 1) * 3600;
+  const lastSynced = state ? Number(state.value) : targetHour - maxCatchupHours * 3600;
   const hoursToFetch: number[] = [];
   let cursor = Math.max(lastSynced + 3600, targetHour - (maxCatchupHours - 1) * 3600);
   while (cursor <= targetHour && hoursToFetch.length < maxCatchupHours) {
@@ -265,6 +272,8 @@ export async function syncRecentAlvaHours(db: D1Database, maxCatchupHours = 3) {
     } catch (err) {
       log('error', 'alva_sync_failed', { hourTs: h, error: String(err) });
       results.push({ ok: false, hourTs: h, error: String(err) });
+      // Stop advancing cursor past a failed hour so the next cron cleanly retries the missing hour
+      break;
     }
   }
   return results;

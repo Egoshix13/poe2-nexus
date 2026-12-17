@@ -354,8 +354,11 @@ export function evaluateWaystoneItem(
     const pack = /Monster Pack Size:\s*\+?(\d+)%|Taille des groupes de monstres\s*:\s*\+?(\d+)%/i.exec(line);
     if (pack) juice.packSizePct = Number(pack[1] || pack[2]);
 
-    const rareM = /Rare Monsters:\s*\+?(\d+)%|(\d+)% increased number of Rare Monsters/i.exec(line);
-    if (rareM) juice.rareMonstersPct = Number(rareM[1] || rareM[2]);
+    const rareM =
+      /Rare Monsters:\s*\+?(\d+)%|(\d+)% increased number of Rare Monsters|Monstres rares\s*:\s*\+?(\d+)%|(\d+)%\s+d'augmentation du nombre de monstres rares/i.exec(
+        line
+      );
+    if (rareM) juice.rareMonstersPct = Number(rareM[1] || rareM[2] || rareM[3] || rareM[4]);
 
     const rev = /Revives Available:\s*(\d+)|R[ée]surrections disponibles\s*:\s*(\d+)/i.exec(line);
     if (rev) juice.revives = Number(rev[1] || rev[2]);
@@ -366,9 +369,18 @@ export function evaluateWaystoneItem(
   const safeNotes: WaystoneHazardHit[] = [];
   const matchedIds = new Set<string>();
 
-  const candidateLines = [...parsed.mods.map((m) => m.text), ...rawLines];
+  // Skip the item header section (class/rarity/name/baseType) so rare Waystone titles never false-trigger hazards!
+  const sections = parsed.raw.split(/\n-{5,}\n/);
+  const bodyLines = sections
+    .slice(1)
+    .flatMap((s) => s.split('\n').map((l) => l.trim()).filter(Boolean));
+  const candidateLines = [...parsed.mods.map((m) => m.text), ...bodyLines];
   for (const line of candidateLines) {
-    if (!line || line.startsWith('{') || line.startsWith('Item Class:') || line.startsWith('Rarity:')) {
+    if (
+      !line ||
+      line.startsWith('{') ||
+      /^(?:Item Class|Rarity|Classe d'objet|Rareté)\s*:/i.test(line)
+    ) {
       continue;
     }
     for (const def of WAYSTONE_MOD_CATALOG) {
@@ -443,13 +455,43 @@ export interface GeneratedRegexResult {
 
 function buildNumberGtePattern(minVal: number): string {
   const n = Math.max(1, Math.floor(minVal));
+  if (n >= 1000) {
+    const thousands = Math.floor(n / 1000);
+    const hundreds = Math.floor((n % 1000) / 100);
+    const chunks: string[] = [];
+    if (hundreds === 0) {
+      chunks.push(`${thousands}\\d{3}`);
+    } else {
+      chunks.push(`${thousands}[${hundreds}-9]\\d\\d`);
+    }
+    if (thousands < 9) {
+      chunks.push(`[${thousands + 1}-9]\\d{3}`);
+    }
+    chunks.push('\\d{5}');
+    return `(${chunks.join('|')})`;
+  }
   if (n >= 100) {
     const hundreds = Math.floor(n / 100);
     const tens = Math.floor((n % 100) / 10);
-    if (tens === 0) {
-      return `([${hundreds}-9]\\d\\d|\\d{4})`;
+    const ones = n % 10;
+    const chunks: string[] = [];
+    if (tens === 0 && ones === 0) {
+      chunks.push(hundreds === 9 ? '9\\d\\d' : `[${hundreds}-9]\\d\\d`);
+    } else {
+      if (ones === 0) {
+        chunks.push(tens === 9 ? `${hundreds}9\\d` : `${hundreds}[${tens}-9]\\d`);
+      } else {
+        chunks.push(ones === 9 ? `${hundreds}${tens}9` : `${hundreds}${tens}[${ones}-9]`);
+        if (tens < 9) {
+          chunks.push(tens + 1 === 9 ? `${hundreds}9\\d` : `${hundreds}[${tens + 1}-9]\\d`);
+        }
+      }
+      if (hundreds < 9) {
+        chunks.push(hundreds + 1 === 9 ? '9\\d\\d' : `[${hundreds + 1}-9]\\d\\d`);
+      }
     }
-    return `(${hundreds}[${tens}-9]\\d|[${Math.min(9, hundreds + 1)}-9]\\d\\d|\\d{4})`;
+    chunks.push('\\d{4}');
+    return `(${chunks.join('|')})`;
   }
   if (n >= 10) {
     const tens = Math.floor(n / 10);
@@ -457,10 +499,10 @@ function buildNumberGtePattern(minVal: number): string {
     const nextTen = tens + 1;
     const chunks: string[] = [];
     if (ones === 0) {
-      chunks.push(`[${tens}-9]\\d`);
+      chunks.push(tens === 9 ? '9\\d' : `[${tens}-9]\\d`);
     } else {
       chunks.push(`${tens}[${ones}-9]`);
-      if (nextTen <= 9) chunks.push(`[${nextTen}-9]\\d`);
+      if (nextTen <= 9) chunks.push(nextTen === 9 ? '9\\d' : `[${nextTen}-9]\\d`);
     }
     chunks.push('\\d{3}');
     return `(${chunks.join('|')})`;
@@ -481,7 +523,9 @@ export function buildWaystoneRegex(opts: WaystoneRegexOptions): GeneratedRegexRe
   }
 
   if (opts.minTier && opts.minTier >= 2) {
-    if (opts.minTier >= 15) {
+    if (opts.minTier >= 16) {
+      parts.push(`"tier: 16"`);
+    } else if (opts.minTier === 15) {
       parts.push(`"tier: (1[5-6])"`);
     } else if (opts.minTier >= 10) {
       const ones = opts.minTier - 10;

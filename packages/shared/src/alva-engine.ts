@@ -505,6 +505,8 @@ export function buildAlvaOverview(
     let volumeUnits24h = 0;
     let first24hPrice: number | null = null;
     let first7dPrice: number | null = null;
+    let first7dHourTs: number | null = null;
+    let obs7dCount = 0;
     let lastSeenPrice: number | null = null;
     let lastStockHigh = 0;
     let lastStockLow = 0;
@@ -519,10 +521,14 @@ export function buildAlvaOverview(
       lastStockLow = rec.stockLow;
       lastPairCount = rec.pairCount;
 
-      if (hp.hourTs >= cutoff7d && first7dPrice === null) {
-        first7dPrice = rec.priceInDivine;
+      if (hp.hourTs >= cutoff7d) {
+        obs7dCount++;
+        if (first7dPrice === null) {
+          first7dPrice = rec.priceInDivine;
+          first7dHourTs = hp.hourTs;
+        }
       }
-      if (hp.hourTs >= cutoff24h) {
+      if (hp.hourTs > cutoff24h) {
         volume24hDivine += rec.volumeDivine;
         volumeUnits24h += rec.volumeUnits;
         if (first24hPrice === null) first24hPrice = rec.priceInDivine;
@@ -538,7 +544,11 @@ export function buildAlvaOverview(
         ? ((priceInDivine - first24hPrice) / first24hPrice) * 100
         : null;
     const change7dPct =
-      first7dPrice && first7dPrice > 0 && hourlyPriced.length >= 24
+      first7dPrice &&
+      first7dPrice > 0 &&
+      obs7dCount >= 2 &&
+      first7dHourTs !== null &&
+      first7dHourTs <= latest.hourTs - 48 * 3600
         ? ((priceInDivine - first7dPrice) / first7dPrice) * 100
         : null;
 

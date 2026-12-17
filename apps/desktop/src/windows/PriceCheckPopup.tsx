@@ -223,6 +223,7 @@ export const PriceCheckPopup: React.FC = () => {
 
   // ESC closes popup; blur auto-closes when unpinned (just like Exiled Exchange 2!)
   useEffect(() => {
+    let blurTimer: number | null = null;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         void hidePriceCheckWindow();
@@ -230,7 +231,8 @@ export const PriceCheckPopup: React.FC = () => {
     };
     const onBlur = () => {
       if (!pinnedRef.current) {
-        window.setTimeout(() => {
+        if (blurTimer) window.clearTimeout(blurTimer);
+        blurTimer = window.setTimeout(() => {
           if (!document.hasFocus() && !pinnedRef.current) {
             void hidePriceCheckWindow();
           }
@@ -240,6 +242,11 @@ export const PriceCheckPopup: React.FC = () => {
     window.addEventListener('keydown', onKey);
     window.addEventListener('blur', onBlur);
     return () => {
+      if (blurTimer) window.clearTimeout(blurTimer);
+      if (debounceRef.current) {
+        window.clearTimeout(debounceRef.current);
+        debounceRef.current = null;
+      }
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('blur', onBlur);
     };
@@ -317,33 +324,39 @@ export const PriceCheckPopup: React.FC = () => {
     []
   );
 
-  // If dual EN+FR stats finish loading while an item is already displayed, unlock checkboxes AND re-query!
+  const modFiltersRef = useRef(modFilters);
+  modFiltersRef.current = modFilters;
+
+  // If dual EN+FR stats finish loading while an item is already displayed, unlock checkboxes AND re-query once!
   useEffect(() => {
     if (!parsed || !statIndex) return;
-    setModFilters((prev) => {
-      if (prev.length > 0 && prev.some((m) => m.statId !== null)) return prev;
-      const matched = matchItemModsToTrade2Stats(parsed, statIndex);
-      if (matched.some((m) => m.enabled && m.statId)) {
-        const instantAlva = matchAlvaPriceCheck(parsed, alvaRef.current);
-        const prof = loadWaystoneProfile();
-        const wsCheck = evaluateWaystoneItem(parsed, prof.archetype, prof.fatalModIds);
-        if (!instantAlva && !(wsCheck.isWaystone && parsed.rarity !== 'Unique')) {
-          const cur = filterOptsRef.current;
-          window.setTimeout(() => {
-            void runTrade2Query(parsed, matched, {
-              mode: listingModeRef.current,
-              ...cur,
-            });
-          }, 0);
-        }
+    const curMods = modFiltersRef.current;
+    if (curMods.length > 0 && curMods.some((m) => m.statId !== null)) return;
+    const matched = matchItemModsToTrade2Stats(parsed, statIndex);
+    setModFilters(matched);
+    if (matched.some((m) => m.enabled && m.statId)) {
+      const instantAlva = matchAlvaPriceCheck(parsed, alvaRef.current);
+      const prof = loadWaystoneProfile();
+      const wsCheck = evaluateWaystoneItem(parsed, prof.archetype, prof.fatalModIds);
+      if (!instantAlva && !(wsCheck.isWaystone && parsed.rarity !== 'Unique')) {
+        void runTrade2Query(parsed, matched, {
+          mode: listingModeRef.current,
+          ...filterOptsRef.current,
+        });
       }
-      return matched;
-    });
+    }
   }, [parsed, statIndex, runTrade2Query]);
 
   const evaluateIncomingItemText = useCallback(
     (itemText: string, addToHistory = true) => {
       if (!itemText) return;
+      // Cancel any in-flight or debounced Trade2 query from the previous item so stale results never leak!
+      if (debounceRef.current) {
+        window.clearTimeout(debounceRef.current);
+        debounceRef.current = null;
+      }
+      activeReqTokenRef.current = '';
+      setLoading(false);
       setRawText(itemText);
       setTradeResult(null);
       setProgress(null);
@@ -428,44 +441,61 @@ export const PriceCheckPopup: React.FC = () => {
 
   // Listen for instant Ctrl+E item capture events from Rust
   useEffect(() => {
+    let disposed = false;
     const unsubs: (() => void)[] = [];
-    void subscribeTauriEvent<{ text: string; nonce: number }>('nexus://quick-price-check', (ev) => {
+    const register = <T,>(ev: string, fn: (payload: T) => void) => {
+      void subscribeTauriEvent<T>(ev, fn).then((unsub) => {
+        if (disposed) unsub();
+        else unsubs.push(unsub);
+      });
+    };
+
+    register<{ text: string; nonce: number }>('nexus://quick-price-check', (ev) => {
       if (!ev?.text) return;
       evaluateIncomingItemText(ev.text, true);
-    }).then((fn) => unsubs.push(fn));
+    });
 
-    void subscribeTauriEvent<AppSettings>('nexus://settings-updated', (s) => {
+    register<AppSettings>('nexus://settings-updated', (s) => {
       if (!s) return;
       const prev = settingsRef.current;
       setSettings(s);
       if (s.defaultAlvaLeague !== prev.defaultAlvaLeague || s.workerUrl !== prev.workerUrl) {
         void fetchAlvaOverview(s.defaultAlvaLeague, 12, s.workerUrl)
-          .then((ov) => setAlvaOverview(ov))
+          .then((ov) => {
+            if (!disposed) setAlvaOverview(ov);
+          })
           .catch(() => {});
       }
       if (!statIndexRef.current) {
         void fetchDualTrade2Stats(false)
           .then((stats) => {
-            if (stats.length > 0) {
+            if (!disposed && stats.length > 0) {
               setStatsCount(stats.length);
               setStatIndex(buildTrade2StatIndex(stats));
             }
           })
           .catch(() => {});
       }
-    }).then((fn) => unsubs.push(fn));
+    });
 
     const onStorage = () => setWaystoneProfile(loadWaystoneProfile());
     window.addEventListener('storage', onStorage);
-    unsubs.push(() => window.removeEventListener('storage', onStorage));
+    window.addEventListener('nexus:waystone-profile-changed', onStorage);
+    unsubs.push(() => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('nexus:waystone-profile-changed', onStorage);
+    });
 
-    void subscribeTauriEvent<Trade2SearchProgressEvent>('nexus://trade2-search-progress', (ev) => {
+    register<Trade2SearchProgressEvent>('nexus://trade2-search-progress', (ev) => {
       if (ev?.reqId && ev.reqId === activeReqTokenRef.current) {
         setProgress(ev);
       }
-    }).then((fn) => unsubs.push(fn));
+    });
 
-    return () => unsubs.forEach((u) => u());
+    return () => {
+      disposed = true;
+      unsubs.forEach((u) => u());
+    };
   }, [evaluateIncomingItemText]);
 
   // Zero-delay auto-requery on discrete toggles/checkboxes; 250ms debounce only on numeric Min typing
@@ -766,7 +796,13 @@ export const PriceCheckPopup: React.FC = () => {
                       : 'border-white/10 text-stone-500'
                   }`}
                 >
-                  {useBaseType ? 'Exact Base' : 'Any Class Base'}
+                  {useBaseType
+                    ? isFr
+                      ? 'Base exacte'
+                      : 'Exact Base'
+                    : isFr
+                      ? 'Toute base'
+                      : 'Any Class Base'}
                 </button>
               )}
 
@@ -869,18 +905,6 @@ export const PriceCheckPopup: React.FC = () => {
                 </button>
               )}
 
-              {parsed.areaLevel !== undefined && (
-                <span className="border border-[#c8a258]/40 bg-[#c8a258]/10 px-1.5 py-0.5 text-[#f2dfb3]">
-                  Area {parsed.areaLevel}
-                </span>
-              )}
-
-              {parsed.unidentified && (
-                <span className="border border-rose-500/45 bg-rose-950/35 px-1.5 py-0.5 text-rose-200 uppercase">
-                  {isFr ? 'Non identifié' : 'Unidentified'}
-                </span>
-              )}
-
               {parsed.rarity !== 'Currency' && (
                 <button
                   type="button"
@@ -903,10 +927,16 @@ export const PriceCheckPopup: React.FC = () => {
                   }`}
                 >
                   {corruptedFilter === 'any'
-                    ? 'Corr: Any'
+                    ? isFr
+                      ? 'Corr : Tous'
+                      : 'Corr: Any'
                     : corruptedFilter === 'yes'
-                      ? 'Corrupted'
-                      : 'Uncorrupted'}
+                      ? isFr
+                        ? 'Corrompu'
+                        : 'Corrupted'
+                      : isFr
+                        ? 'Non corrompu'
+                        : 'Uncorrupted'}
                 </button>
               )}
             </div>
@@ -1583,11 +1613,11 @@ export const PriceCheckPopup: React.FC = () => {
                         {copiedListingId === l.id ? (
                           <span className="flex items-center gap-0.5 font-semibold text-emerald-300">
                             <Check className="h-2.5 w-2.5" />
-                            COPIED
+                            {isFr ? 'COPIÉ' : 'COPIED'}
                           </span>
                         ) : (
                           <>
-                            {l.itemLevel && <span>i{l.itemLevel}</span>}
+                            {Boolean(l.itemLevel) && <span>i{l.itemLevel}</span>}
                             {l.corrupted && <span className="text-rose-400">C</span>}
                             <span className="max-w-[88px] truncate text-stone-500">{l.account}</span>
                             <span className="w-11 text-right text-stone-500">

@@ -38,6 +38,8 @@ import {
   evaluateWaystoneItem,
 } from '../waystone-regex.js';
 import { CORE_CURRENCY_IDS } from '../brand.js';
+import { resolveCatalogItem } from '../catalog.js';
+import { buildAlvaOverview } from '../alva-engine.js';
 import type { AlvaOverviewPayload } from '../types.js';
 
 test('build-planner parses, sanitizes, paths via BFS, and summarizes passives', () => {
@@ -811,4 +813,245 @@ test('v1.1.4 subtle bug sweep: Local vs Global, multi-line stats, decimals, Unid
   assert.ok(frPseudo);
   assert.equal(frPseudo.statId, 'pseudo.pseudo_total_elemental_resistance');
   assert.equal(frPseudo.rollValue, 77);
+});
+
+test('v1.1.6 full-app bug hunt regressions: FR polarity, Minion Res, Magic/Superior baseType, Waystones, FR Client.txt, Filter Continue/None, BuildPlanner BFS, Alva 24h/7d', () => {
+  // 1. Price check: French masculine singular "augmenté" polarity flip + Minion res excluded from player Pseudo Res
+  const idx = buildTrade2StatIndex([
+    { id: 'explicit.stat_fr_red', text: 'Temps de recharge réduit de #%', group: 'explicit' },
+    { id: 'explicit.stat_minion_res', text: 'Minions have +#% to all Elemental Resistances', group: 'explicit' },
+    { id: 'explicit.stat_fire_res', text: '+#% to Fire Resistance', group: 'explicit' },
+    { id: 'pseudo.pseudo_total_elemental_resistance', text: '+#% total Elemental Resistance', group: 'pseudo' },
+  ]);
+
+  const frAug = parsePoe2ClipboardItem(
+    [
+      "Classe d'objet : Baguettes",
+      'Rareté : Rare',
+      'Sceptre',
+      'Baguette',
+      '--------',
+      "Score d’évasion : 120",
+      'Block Chance: 25%',
+      '--------',
+      'Temps de recharge augmenté de 12%',
+    ].join('\n')
+  );
+  assert.ok(frAug);
+  assert.equal(frAug.defenses.evasion, 120);
+  assert.equal(frAug.defenses.block, 25);
+  const frAugMods = matchItemModsToTrade2Stats(frAug, idx);
+  assert.equal(frAugMods[0]?.statId, 'explicit.stat_fr_red');
+  assert.equal(frAugMods[0]?.negated, true);
+
+  // Minion All Elemental Resistance MUST NOT inflate player Pseudo Total Ele Res
+  const minionSceptre = parsePoe2ClipboardItem(
+    [
+      'Item Class: Sceptres',
+      'Rarity: Rare',
+      'Bone Call',
+      'Rattling Sceptre',
+      '--------',
+      'Minions have +28% to all Elemental Resistances',
+      '+20% to Fire Resistance',
+    ].join('\n')
+  );
+  assert.ok(minionSceptre);
+  const minionMods = matchItemModsToTrade2Stats(minionSceptre, idx);
+  assert.equal(minionMods.some((m) => m.isPseudo), false);
+
+  // Superior Normal baseType stripped & Magic identified item omits query.type when category is enabled
+  const supNorm = parsePoe2ClipboardItem(
+    ['Item Class: Crossbows', 'Rarity: Normal', 'Superior Heavy Crossbow', '--------', 'Quality: +14%'].join('\n')
+  );
+  assert.ok(supNorm);
+  assert.equal(supNorm.baseType, 'Heavy Crossbow');
+
+  const magicXbow = parsePoe2ClipboardItem(
+    ['Item Class: Crossbows', 'Rarity: Magic', 'Sparking Heavy Crossbow of the Fox', '--------', '+10% to Fire Resistance'].join(
+      '\n'
+    )
+  );
+  assert.ok(magicXbow);
+  const magicPayload = buildAdvancedTrade2Payload(magicXbow, {
+    listingMode: 'securable',
+    useBaseType: true,
+    useCategory: true,
+    includeItemLevel: false,
+    includeSockets: false,
+    includeDps: false,
+    includeDefenses: false,
+    includeSpirit: false,
+    corruptedFilter: 'any',
+    collapseByAccount: true,
+    modFilters: [],
+  });
+  assert.equal((magicPayload.query as Record<string, unknown>).type, undefined);
+
+  // Unnamed 2-line hybrid prefix under single { Prefix Modifier (Tier: 1) } counts as 1 prefix and 1x T1
+  const hybridItem = parsePoe2ClipboardItem(
+    [
+      'Item Class: Body Armours',
+      'Rarity: Rare',
+      'Soul Shell',
+      'Waxed Jacket',
+      '--------',
+      '{ Prefix Modifier (Tier: 1) — Defence, Life }',
+      '+40(35-45) to maximum Life',
+      '+30(25-35) to Armour',
+    ].join('\n')
+  );
+  assert.ok(hybridItem?.affixSummary);
+  assert.equal(hybridItem.affixSummary.prefixes, 1);
+  assert.equal(hybridItem.affixSummary.t1Count, 1);
+
+  // 2. Waystone regex: Tier 16 exact match, >= 950 / >= 1000 patterns, header exclusion from hazard scan, FR Rare Monsters
+  const wsT16 = buildWaystoneRegex({
+    excludeModIds: [],
+    minTier: 16,
+    minWaystoneDropPct: 950,
+    minRarityPct: 1000,
+    corruptedFilter: 'any',
+  });
+  assert.ok(wsT16.regex.includes('"tier: 16"'));
+  const wsDropPart = wsT16.parts.find((p) => p.includes('drop chance'));
+  const rarityPart = wsT16.parts.find((p) => p.includes('item rarity'));
+  assert.ok(wsDropPart);
+  assert.ok(rarityPart);
+  const wsDropRe = new RegExp(wsDropPart.replace(/^"|"$/g, ''), 'i');
+  const rarityRe = new RegExp(rarityPart.replace(/^"|"$/g, ''), 'i');
+  assert.equal(wsDropRe.test('waystone drop chance: +950%'), true);
+  assert.equal(wsDropRe.test('waystone drop chance: +949%'), false);
+  assert.equal(rarityRe.test('item rarity: +1050%'), true);
+  assert.equal(rarityRe.test('item rarity: +999%'), false);
+
+  const wsHeaderClip = parsePoe2ClipboardItem(
+    [
+      'Item Class: Waystones',
+      'Rarity: Rare',
+      'Temporal Chains',
+      'Waystone (Tier 15)',
+      '--------',
+      'Waystone Tier: 15',
+      'Monstres rares : +60%',
+      '--------',
+      'Area contains 2 additional Breaches',
+    ].join('\n')
+  );
+  assert.ok(wsHeaderClip);
+  const wsHazardHeader = evaluateWaystoneItem(wsHeaderClip, 'balanced', ['temp_chains']);
+  assert.equal(wsHazardHeader.fatalHits.length, 0);
+  assert.equal(wsHazardHeader.juice.rareMonstersPct, 60);
+
+  // 3. French Client.txt whisper, death, level-up & Repaire town detection
+  const frLog = [
+    '2026/12/17 19:00:00 10000 1a2b [INFO Client 1] [SCENE] Set Source [Repaire de la Côte]',
+    '2026/12/17 19:01:00 10001 1a2c [INFO Client 1] [SCENE] Set Source [Plaine de sang]',
+    '2026/12/17 19:02:00 10002 1a2d [INFO Client 1] @De Acheteur#1234: Bonjour, je voudrais acheter votre Divine Orb affiché pour 200 exalted dans Conquerors of Wraeclast.',
+    '2026/12/17 19:03:00 10003 1a2e [INFO Client 1] : Egoshix (Titan) a atteint le niveau 92 !',
+    '2026/12/17 19:04:00 10004 1a2f [INFO Client 1] : Egoshix a été tué.',
+  ].join('\n');
+  const frSummary = parseClientLogLines(frLog);
+  assert.equal(frSummary.whispers.length, 1);
+  assert.equal(frSummary.whispers[0].direction, 'in');
+  assert.equal(frSummary.whispers[0].isTrade, true);
+  assert.equal(frSummary.deathsCount, 1);
+  assert.equal(frSummary.levelUpsCount, 1);
+  const repaireZone = frSummary.recentZones.find((z) => z.zoneName === 'Repaire de la Côte');
+  const mapZone = frSummary.recentZones.find((z) => z.zoneName === 'Plaine de sang');
+  assert.equal(repaireZone?.isHideoutOrTown, true);
+  assert.equal(mapZone?.isHideoutOrTown, false);
+
+  // 4. Filter engine: PlayEffect None valid, CustomAlertSound "None" ignored, backslash sound match, Continue merging, StackSize>1 skipped
+  const filterSrc = [
+    'Show',
+    '    BaseType == "Divine Orb"',
+    '    StackSize >= 5',
+    '    PlayEffect Red',
+    'Show',
+    '    BaseType == "Divine Orb"',
+    '    PlayEffect Red',
+    '    CustomAlertSound "sounds\\chime.mp3" 300',
+    '    Continue',
+    'Show',
+    '    BaseType == "Divine Orb"',
+    '    PlayEffect None',
+    '    CustomAlertSound "None"',
+  ].join('\n');
+  const parsedFilter = parseLootFilter(filterSrc, ['sounds/chime.mp3']);
+  assert.equal(parsedFilter.diagnostics.length, 0);
+  const auditRows = analyzeFilterAgainstAlva(parsedFilter, [
+    {
+      itemId: CORE_CURRENCY_IDS.divine,
+      name: 'Divine Orb',
+      nameFr: 'Orbe divin',
+      category: 'Currency',
+      priceInDivine: 1,
+      priceInExalted: 200,
+      priceInChaos: 25,
+      volume24hDivine: 5000,
+      volume1hDivine: 500,
+      volumeUnits24h: 5000,
+      stockHigh: 300,
+      stockLow: 100,
+      change24hPct: 0,
+      change7dPct: null,
+      pairCount: 20,
+      sparkline: [1],
+    },
+  ]);
+  // StackSize>=5 block skipped; Continue block had PlayEffect Red which subsequent PlayEffect None cleared -> shown with no sound/beam!
+  assert.equal(auditRows[0]?.status, 'shown');
+  assert.equal(auditRows[0]?.hasSoundOrBeam, false);
+
+  // 5. BuildPlanner: traversal sanitization, BuildSupportObject preservation, classStart BFS block
+  const safeBuildFn = sanitizeBuildFilename('...evil..build...');
+  assert.equal(safeBuildFn.includes('..'), false);
+  assert.equal(safeBuildFn.startsWith('.'), false);
+  assert.equal(safeBuildFn.endsWith('.build'), true);
+  const parsedSupportBuild = parseBuildFileJson(
+    JSON.stringify({
+      name: 'Support Meta Test',
+      skills: [{ id: 'Spark', support_skills: [{ id: 'Arcane Surge', level_interval: [1, 20], additional_text: 'Act 1' }] }],
+    })
+  );
+  assert.ok(parsedSupportBuild.build);
+  const firstSkill = parsedSupportBuild.build.skills?.[0];
+  assert.ok(firstSkill && typeof firstSkill === 'object');
+  const supp = firstSkill.support_skills?.[0];
+  assert.equal(typeof supp, 'object');
+  assert.deepEqual((supp as { level_interval?: number[] }).level_interval, [1, 20]);
+
+  const bfsNodes: CompactTreeNode[] = [
+    { skill: '1', id: 'start_a', name: 'Start A', kind: 'normal', x: 0, y: 0, stats: [], out: ['2', '3'] },
+    { skill: '2', id: 'other_class', name: 'Other Class', kind: 'classStart', x: 1, y: 0, stats: [], out: ['4'] },
+    { skill: '3', id: 'bridge_1', name: 'Bridge 1', kind: 'normal', x: 0, y: 1, stats: [], out: ['5'] },
+    { skill: '5', id: 'bridge_2', name: 'Bridge 2', kind: 'normal', x: 1, y: 1, stats: [], out: ['4'] },
+    { skill: '4', id: 'target_node', name: 'Target', kind: 'notable', x: 2, y: 0, stats: [], out: [] },
+  ];
+  const path = findShortestTreePath(bfsNodes, new Set(['1']), '4');
+  assert.deepEqual(path, ['1', '3', '5', '4']);
+
+  // 6. Catalog prototype key safety + Alva 24h strict window & 7d >= 48h requirement
+  assert.equal(resolveCatalogItem('toString').id, 'toString');
+  const batches25 = Array.from({ length: 25 }, (_, i) => ({
+    hourTs: 1797400000 + i * 3600,
+    markets: [
+      {
+        league: 'Conquerors of Wraeclast',
+        market_id: `${CORE_CURRENCY_IDS.divine}|${CORE_CURRENCY_IDS.exalted}`,
+        market_pair: [CORE_CURRENCY_IDS.divine, CORE_CURRENCY_IDS.exalted] as [string, string],
+        volume_traded: { [CORE_CURRENCY_IDS.divine]: 10, [CORE_CURRENCY_IDS.exalted]: 2000 },
+        lowest_stock: { [CORE_CURRENCY_IDS.divine]: 20, [CORE_CURRENCY_IDS.exalted]: 4000 },
+        highest_stock: { [CORE_CURRENCY_IDS.divine]: 40, [CORE_CURRENCY_IDS.exalted]: 8000 },
+        lowest_ratio: { [CORE_CURRENCY_IDS.divine]: 1, [CORE_CURRENCY_IDS.exalted]: 195 },
+        highest_ratio: { [CORE_CURRENCY_IDS.divine]: 1, [CORE_CURRENCY_IDS.exalted]: 205 },
+      },
+    ],
+  }));
+  const ov25 = buildAlvaOverview('Conquerors of Wraeclast', batches25, 'direct');
+  const div25 = ov25.items.find((it) => it.itemId === CORE_CURRENCY_IDS.divine);
+  assert.ok(div25);
+  assert.equal(div25.volume24hDivine, 240); // Strictly 24 hours * 10 div = 240 (NOT 250!)
+  assert.equal(div25.change7dPct, null); // Only 25h of data (<48h) -> must NOT emit misleading 7d %!
 });

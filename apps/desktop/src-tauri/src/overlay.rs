@@ -1,4 +1,4 @@
-use crate::trade2;
+use crate::{db, trade2, AppState};
 use serde::Deserialize;
 use std::str::FromStr;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
@@ -124,11 +124,40 @@ pub fn set_hud_state(app: &AppHandle, visible: bool, locked: bool, x: Option<i32
 
 pub fn toggle_hud_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("hud") {
-        let visible = win.is_visible().unwrap_or(false);
-        if visible {
-            let _ = win.hide();
-        } else {
+        let was_visible = win.is_visible().unwrap_or(false);
+        let next_visible = !was_visible;
+        if next_visible {
             let _ = win.show();
+        } else {
+            let _ = win.hide();
+        }
+
+        // Persist the toggled HUD visibility in SQLite and notify all windows so TopBar/Settings stay in sync
+        if let Some(state) = app.try_state::<AppState>() {
+            let mut updated_settings: Option<serde_json::Value> = None;
+            let mut locked = false;
+            if let Ok(conn) = state.db.lock() {
+                if let Ok(Some(raw)) = db::get_kv(&conn, "app_settings") {
+                    if let Ok(mut settings) = serde_json::from_str::<serde_json::Value>(&raw) {
+                        if let Some(hud) = settings.get_mut("hud").and_then(|v| v.as_object_mut()) {
+                            hud.insert("enabled".to_string(), serde_json::Value::Bool(next_visible));
+                            locked = hud.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
+                            if let Ok(serialized) = serde_json::to_string(&settings) {
+                                let _ = db::set_kv(&conn, "app_settings", &serialized);
+                            }
+                            updated_settings = Some(settings);
+                        }
+                    }
+                }
+            }
+            let _ = app.emit_to(
+                "hud",
+                "nexus://hud-lock-changed",
+                serde_json::json!({ "locked": locked, "visible": next_visible }),
+            );
+            if let Some(settings) = updated_settings {
+                let _ = app.emit("nexus://settings-updated", &settings);
+            }
         }
     }
 }
@@ -138,8 +167,18 @@ pub fn show_toast_notification(app: &AppHandle, notification: &serde_json::Value
         if let Ok(Some(monitor)) = win.primary_monitor() {
             let size = monitor.size();
             let pos = monitor.position();
-            let x = pos.x + (size.width as i32) - 404;
-            let y = pos.y + (size.height as i32) - 340;
+            let scale = monitor.scale_factor().max(1.0);
+            let win_size = win.outer_size().ok();
+            let win_w = win_size
+                .map(|s| s.width as i32)
+                .unwrap_or_else(|| (392.0 * scale).round() as i32);
+            let win_h = win_size
+                .map(|s| s.height as i32)
+                .unwrap_or_else(|| (300.0 * scale).round() as i32);
+            let margin_x = (16.0 * scale).round() as i32;
+            let margin_y = (48.0 * scale).round() as i32;
+            let x = (pos.x + (size.width as i32) - win_w - margin_x).max(pos.x + 8);
+            let y = (pos.y + (size.height as i32) - win_h - margin_y).max(pos.y + 8);
             let _ = win.set_position(PhysicalPosition::new(x, y));
         }
         let _ = win.set_ignore_cursor_events(true);

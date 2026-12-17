@@ -51,7 +51,8 @@ function validateWorkerUrlInput(raw: string): string | null {
     const isLocal =
       parsed.hostname === '127.0.0.1' ||
       parsed.hostname === 'localhost' ||
-      parsed.hostname === '::1';
+      parsed.hostname === '::1' ||
+      parsed.hostname === '[::1]';
     if (parsed.protocol === 'https:') return null;
     if (parsed.protocol === 'http:' && isLocal) return null;
     return 'Only HTTPS URLs (or http://localhost / http://127.0.0.1 for dev) are permitted.';
@@ -76,6 +77,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onReleaseInfoUpdate,
 }) => {
   const [draft, setDraft] = useState<AppSettings>(settings);
+  const lastSettingsRef = React.useRef<AppSettings>(settings);
   const [savedFlash, setSavedFlash] = useState(false);
   const [saveWarnings, setSaveWarnings] = useState<string[]>([]);
   const [workerTest, setWorkerTest] = useState<{
@@ -126,13 +128,37 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   )}`;
 
   useEffect(() => {
-    setDraft(settings);
+    const prev = lastSettingsRef.current;
+    lastSettingsRef.current = settings;
+    // Only sync fields the user hasn't locally modified (prevents HUD drag/quick-toggle from wiping form edits)
+    setDraft((cur) => {
+      const isClean = JSON.stringify(cur) === JSON.stringify(prev);
+      if (isClean) return settings;
+      return {
+        ...cur,
+        hud:
+          cur.hud.x === prev.hud.x && cur.hud.y === prev.hud.y && cur.hud.enabled === prev.hud.enabled
+            ? { ...cur.hud, x: settings.hud.x, y: settings.hud.y, enabled: settings.hud.enabled }
+            : cur.hud,
+      };
+    });
   }, [settings]);
 
   useEffect(() => {
-    void detectPoe2Paths(draft.poe2DocsPath, draft.clientLogPath)
-      .then(setDetectedPaths)
-      .catch(() => setDetectedPaths(null));
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void detectPoe2Paths(draft.poe2DocsPath, draft.clientLogPath)
+        .then((res) => {
+          if (active) setDetectedPaths(res);
+        })
+        .catch(() => {
+          if (active) setDetectedPaths(null);
+        });
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, [draft.poe2DocsPath, draft.clientLogPath]);
 
   const t = getDictionary(draft.locale);

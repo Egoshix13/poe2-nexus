@@ -654,6 +654,8 @@ pub fn aggregate_overview(
         let mut vol_units_24h = 0.0;
         let mut first_24h: Option<f64> = None;
         let mut first_7d: Option<f64> = None;
+        let mut first_7d_ts: Option<i64> = None;
+        let mut obs_7d_count = 0usize;
         let mut last_seen: Option<f64> = None;
         let mut last_sh = 0i64;
         let mut last_sl = 0i64;
@@ -668,10 +670,15 @@ pub fn aggregate_overview(
             last_sh = rec.stock_high;
             last_sl = rec.stock_low;
             last_pairs = rec.pair_count;
-            if *h_ts >= cutoff_7d && first_7d.is_none() {
-                first_7d = Some(rec.price_in_divine);
+            if *h_ts >= cutoff_7d {
+                obs_7d_count += 1;
+                if first_7d.is_none() {
+                    first_7d = Some(rec.price_in_divine);
+                    first_7d_ts = Some(*h_ts);
+                }
             }
-            if *h_ts >= cutoff_24h {
+            // Strict 24-hour window (> cutoff_24h includes exactly 24 hourly buckets, not 25)
+            if *h_ts > cutoff_24h {
                 vol_24h_div += rec.volume_divine;
                 vol_units_24h += rec.volume_units;
                 if first_24h.is_none() {
@@ -689,8 +696,12 @@ pub fn aggregate_overview(
             Some(f) if f > 0.0 && sparkline.len() >= 2 => Some(((price_div - f) / f) * 100.0),
             _ => None,
         };
-        let change_7d_pct = match first_7d {
-            Some(f) if f > 0.0 && hourly_priced.len() >= 24 => Some(((price_div - f) / f) * 100.0),
+        let change_7d_pct = match (first_7d, first_7d_ts) {
+            (Some(f), Some(ts))
+                if f > 0.0 && obs_7d_count >= 2 && ts <= latest_hour_ts - 48 * 3600 =>
+            {
+                Some(((price_div - f) / f) * 100.0)
+            }
             _ => None,
         };
 

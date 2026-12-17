@@ -243,6 +243,15 @@ pub fn save_castle_snapshot_and_diff(
         if prev_lu == last_update {
             return Ok(Vec::new());
         }
+        // Monotonic guard: ignore stale/out-of-order CDN edge snapshots so we never generate reversed capture events
+        if let (Ok(prev_dt), Ok(next_dt)) = (
+            chrono::DateTime::parse_from_rfc3339(prev_lu),
+            chrono::DateTime::parse_from_rfc3339(last_update),
+        ) {
+            if next_dt <= prev_dt {
+                return Ok(Vec::new());
+            }
+        }
     }
 
     let mut ezomyte = 0i64;
@@ -263,21 +272,26 @@ pub fn save_castle_snapshot_and_diff(
     let now_iso = chrono::Utc::now().to_rfc3339();
     let serialized = serde_json::to_string(castles).map_err(|e| e.to_string())?;
 
-    conn.execute(
-        "INSERT OR IGNORE INTO local_castle_snapshots (league, last_update, captured_at, ezomyte_count, maraketh_count, karui_count, total_commanders, castles_json)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![
-            league,
-            last_update,
-            now_iso,
-            ezomyte,
-            maraketh,
-            karui,
-            total_commanders,
-            serialized
-        ],
-    )
-    .map_err(|e| e.to_string())?;
+    let inserted = conn
+        .execute(
+            "INSERT OR IGNORE INTO local_castle_snapshots (league, last_update, captured_at, ezomyte_count, maraketh_count, karui_count, total_commanders, castles_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                league,
+                last_update,
+                now_iso,
+                ezomyte,
+                maraketh,
+                karui,
+                total_commanders,
+                serialized
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+
+    if inserted == 0 {
+        return Ok(Vec::new());
+    }
 
     let mut new_events = Vec::new();
     if let Some((_, prev_str)) = prev_json {
@@ -405,12 +419,13 @@ pub fn load_local_castle_history(
     hours: i64,
 ) -> Result<serde_json::Value, String> {
     let since = (chrono::Utc::now() - chrono::Duration::hours(hours.clamp(1, 720))).to_rfc3339();
+    // Query newest 120 snapshots DESC then reverse so timelapse always shows the most recent frames chronologically
     let mut stmt = conn
         .prepare(
             "SELECT captured_at, ezomyte_count, maraketh_count, karui_count, total_commanders, castles_json
              FROM local_castle_snapshots
              WHERE league = ?1 AND captured_at >= ?2
-             ORDER BY captured_at ASC
+             ORDER BY captured_at DESC
              LIMIT 120",
         )
         .map_err(|e| e.to_string())?;
@@ -446,6 +461,8 @@ pub fn load_local_castle_history(
             });
         }
     }
+    frames.reverse();
+    timeline.reverse();
 
     let mut ev_stmt = conn
         .prepare(
@@ -558,6 +575,10 @@ mod tests {
         assert!(types.contains(&"captured"));
         assert!(types.contains(&"blood_moon_started"));
         assert!(types.contains(&"under_attack_started"));
+
+        // Stale out-of-order CDN snapshot (older last_update) MUST be ignored without generating reversed events
+        let stale_ev = save_castle_snapshot_and_diff(&conn, "Conquerors of Wraeclast", "2026-12-16T09:00:00Z", &snap1).unwrap();
+        assert!(stale_ev.is_empty());
 
         let hist = load_local_castle_history(&conn, "Conquerors of Wraeclast", 24).unwrap();
         assert_eq!(hist["frames"].as_array().unwrap().len(), 2);

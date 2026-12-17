@@ -19,7 +19,7 @@ type WorkerRuntimeEnv = Env & {
   DISCORD_WEBHOOK_URL?: string;
 };
 
-const ITEM_ID_REGEX = /^Metadata\/Items\/[A-Za-z0-9_/-]{1,145}$/;
+const ITEM_ID_REGEX = /^Metadata\/Items\/[\p{L}\p{N}_/-]{1,145}$/u;
 const MIN_ADMIN_TOKEN_LENGTH = 24;
 
 function securityHeaders(env: WorkerRuntimeEnv): Record<string, string> {
@@ -136,7 +136,7 @@ async function withEdgeCache(
   if (fresh.status >= 200 && fresh.status < 300) {
     const cc = fresh.headers.get('Cache-Control') || '';
     if (cc.includes('public') && !cc.includes('no-store')) {
-      ctx.waitUntil(cache.put(cacheKey, fresh.clone()));
+      ctx.waitUntil(cache.put(cacheKey, fresh.clone()).catch(() => {}));
     }
   }
   const out = new Response(fresh.body, fresh);
@@ -181,27 +181,30 @@ export default {
       if (path === '/api/leagues') {
         if (request.method !== 'GET') return methodNotAllowed(env, 'GET, OPTIONS');
         return withEdgeCache(request, ctx, async () => {
-          const res = await fetch(GGG_ENDPOINTS.tradeLeagues, {
-            headers: { 'User-Agent': BRAND.userAgent, Accept: 'application/json' },
-            redirect: 'manual',
-            signal: AbortSignal.timeout(10_000),
-          });
-          if (!res.ok) {
-            return jsonResponse(
-              {
-                leagues: ALVA_LEAGUES.map((id) => ({ id, realm: 'poe2', text: id })),
-                fallback: true,
-              },
-              env,
-              200,
-              300
-            );
-          }
-          const raw = (await res.json()) as {
-            result?: Array<{ id: string; realm: string; text: string }>;
+          const fallbackPayload = {
+            leagues: ALVA_LEAGUES.map((id) => ({ id, realm: 'poe2', text: id })),
+            fallback: true,
           };
-          const poe2Only = (raw.result || []).filter((l) => l.realm === 'poe2');
-          return jsonResponse({ leagues: poe2Only, fallback: false }, env, 200, 1800);
+          try {
+            const res = await fetch(GGG_ENDPOINTS.tradeLeagues, {
+              headers: { 'User-Agent': BRAND.userAgent, Accept: 'application/json' },
+              redirect: 'manual',
+              signal: AbortSignal.timeout(10_000),
+            });
+            if (!res.ok) {
+              return jsonResponse(fallbackPayload, env, 200, 300);
+            }
+            const raw = (await res.json()) as {
+              result?: Array<{ id: string; realm: string; text: string }>;
+            };
+            const poe2Only = (raw.result || []).filter((l) => l.realm === 'poe2');
+            if (poe2Only.length === 0) {
+              return jsonResponse(fallbackPayload, env, 200, 300);
+            }
+            return jsonResponse({ leagues: poe2Only, fallback: false }, env, 200, 1800);
+          } catch {
+            return jsonResponse(fallbackPayload, env, 200, 300);
+          }
         });
       }
 

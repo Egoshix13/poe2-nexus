@@ -290,4 +290,97 @@ describe('poe2-nexus worker routes & security hardening', () => {
     expect(payload.embeds[0].description).not.toContain('@everyone');
     expect(payload.embeds[0].description).toContain('Blood Moon');
   });
+
+  it('accepts Unicode PoE2 itemIds (e.g. Mjölner) and computes strict 24h delta on 72h Alva windows', async () => {
+    const unicodeRes = await worker.fetch(
+      new Request(
+        `https://worker.test/api/alva/history?league=Conquerors%20of%20Wraeclast&itemId=${encodeURIComponent(
+          'Metadata/Items/Currency/RuneOlrothsLegacyMjölner'
+        )}`
+      ),
+      baseEnv,
+      createMockCtx()
+    );
+    expect(unicodeRes.status).toBe(200);
+
+    const latestTs = 1797600000;
+    const multiDayDb = {
+      prepare: (sql: string) => ({
+        bind: () => ({
+          first: async () =>
+            sql.includes('alva_hourly_digests')
+              ? {
+                  hour_ts: latestTs,
+                  exalted_per_divine: 200,
+                  chaos_per_divine: 25,
+                  exalted_per_chaos: 8,
+                  spreads_json: '[]',
+                  triangular_json: '[]',
+                }
+              : null,
+          all: async () =>
+            sql.includes('MIN(hour_ts)')
+              ? { results: [] }
+              : {
+                  results: [
+                    // 72h ago (price 10 -> should NOT be used for 24h change!)
+                    {
+                      hour_ts: latestTs - 72 * 3600,
+                      item_id: 'Metadata/Items/Currency/CurrencyAddModToRare',
+                      price_divine: 10,
+                      price_exalted: 2000,
+                      price_chaos: 250,
+                      volume_divine: 50,
+                      volume_units: 50,
+                      stock_high: 100,
+                      stock_low: 20,
+                      pair_count: 5,
+                    },
+                    // 12h ago (price 2 -> inside 24h window)
+                    {
+                      hour_ts: latestTs - 12 * 3600,
+                      item_id: 'Metadata/Items/Currency/CurrencyAddModToRare',
+                      price_divine: 2,
+                      price_exalted: 400,
+                      price_chaos: 50,
+                      volume_divine: 100,
+                      volume_units: 100,
+                      stock_high: 100,
+                      stock_low: 20,
+                      pair_count: 5,
+                    },
+                    // Latest (price 3 -> +50% over 24h, NOT -70% over 72h!)
+                    {
+                      hour_ts: latestTs,
+                      item_id: 'Metadata/Items/Currency/CurrencyAddModToRare',
+                      price_divine: 3,
+                      price_exalted: 600,
+                      price_chaos: 75,
+                      volume_divine: 200,
+                      volume_units: 200,
+                      stock_high: 100,
+                      stock_low: 20,
+                      pair_count: 5,
+                    },
+                  ],
+                },
+          run: async () => ({ success: true }),
+        }),
+      }),
+      batch: async () => [],
+    } as unknown as D1Database;
+
+    const ovRes = await worker.fetch(
+      new Request('https://worker.test/api/alva/overview?league=Conquerors%20of%20Wraeclast&hours=72'),
+      { DB: multiDayDb, ALLOWED_ORIGIN: '*' },
+      createMockCtx()
+    );
+    expect(ovRes.status).toBe(200);
+    const body = (await ovRes.json()) as {
+      items: Array<{ change24hPct: number | null; volume24hDivine: number; sparkline: number[] }>;
+    };
+    expect(body.items[0].volume24hDivine).toBe(300);
+    expect(body.items[0].change24hPct).toBeCloseTo(50, 4);
+    expect(body.items[0].sparkline).toEqual([2, 3]);
+  });
 });

@@ -56,6 +56,7 @@ interface WarMapViewProps {
   onToggleWatchAccount: (league: CoWLeague, account: string) => void;
   locale: Locale;
   externalFocusCastleIndex?: { index: number; nonce: number } | null;
+  onConsumedExternalFocus?: () => void;
 }
 
 export const WarMapView: React.FC<WarMapViewProps> = ({
@@ -73,6 +74,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
   onToggleWatchAccount,
   locale,
   externalFocusCastleIndex,
+  onConsumedExternalFocus,
 }) => {
   const t = getDictionary(locale);
   const [heatmap, setHeatmap] = useState<WarHeatmapMode>('factions');
@@ -97,13 +99,19 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
     if (!drawerOpen) setDrawerOpen(true);
   };
 
-  // External focus jump (e.g., clicked a watched citadel in Watchlist & Alerts)
+  const prevLeagueRef = React.useRef<CoWLeague>(league);
+
+  // External focus jump (e.g., clicked "Inspect on Map" in Watchlist & Alerts)
   useEffect(() => {
     if (!externalFocusCastleIndex) return;
     focusCastle(externalFocusCastleIndex.index);
+    onConsumedExternalFocus?.();
   }, [externalFocusCastleIndex]);
 
+  // Only reset selection/view on ACTUAL league switches (not on initial mount, which broke AlertsView jumps!)
   useEffect(() => {
+    if (prevLeagueRef.current === league) return;
+    prevLeagueRef.current = league;
     setSelectedCastleIndex(null);
     setFocusRequest(null);
     setFrameCursor(null);
@@ -125,6 +133,8 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
       } else if (e.key === '-') {
         setZoomSignal({ delta: -1, nonce: Date.now() + Math.random() });
       } else if (e.key === 'Escape' && selectedCastleIndex !== null) {
+        e.preventDefault();
+        e.stopPropagation();
         setSelectedCastleIndex(null);
       }
     };
@@ -132,7 +142,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [selectedCastleIndex]);
 
-  // Timelapse loop with adjustable speed
+  // Timelapse loop with adjustable speed — cleanly returns to LIVE mode (null) on completion!
   useEffect(() => {
     if (!isPlaying || frames.length < 2) return;
     const intervalMs = Math.round(720 / playSpeed);
@@ -140,14 +150,19 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
       setFrameCursor((prev) => {
         const cur = prev === null ? 0 : prev;
         if (cur >= frames.length - 1) {
-          setIsPlaying(false);
-          return frames.length - 1;
+          return null;
         }
         return cur + 1;
       });
     }, intervalMs);
     return () => window.clearInterval(timer);
   }, [isPlaying, frames.length, playSpeed]);
+
+  useEffect(() => {
+    if (isPlaying && frameCursor === null) {
+      setIsPlaying(false);
+    }
+  }, [isPlaying, frameCursor]);
 
   const activeCastles = useMemo(() => {
     if (frameCursor !== null && frames[frameCursor]) return frames[frameCursor].data;
@@ -250,7 +265,10 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                   if (e.key === 'Enter' && searchMatches.length > 0) {
                     focusCastle(searchMatches[0].index);
                   } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
                     setSearchQuery('');
+                    (e.target as HTMLInputElement).blur();
                   }
                 }}
                 placeholder={t.war.searchPlaceholder}

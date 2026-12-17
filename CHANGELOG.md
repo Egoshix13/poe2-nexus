@@ -2,6 +2,30 @@
 
 All notable changes to **PoE2 Nexus** are documented in this file.
 
+## [1.1.6] — 2026-12-17 — Scorched Battlefield War Map & Full-App Bug Hunt (50+ Fixes)
+
+### Added & Reworked
+- **Scorched Battlefield War Map ("Champ de Guerre"):** Replaced the ocean/world-map & astrolabe globe backdrop with a dark, visceral volcanic warzone — charred basalt terrain with `ridgedNoise2D` crags and trenches, 42 siege blast craters lit with 3D NW torchlight relief, smoldering crimson-amber fissures inside active battle zones, scorched no-man's-land frontlines, rolling battlefield smoke, 64 rising glowing embers, flickering stronghold brazier halos, and dual expanding Blood Moon/siege shockwave diamonds.
+
+### Fixed (Full-App Deep Bug Hunt — Frontend, Shared Engines, Rust Backend & Cloudflare Worker)
+- **P0 Crashes & Window Integrity:**
+  - Fixed Rust UTF-8 multi-byte clipboard truncation panic (e.g. French accented items / emojis) via char-boundary slicing + RAII `ClipboardGuard` and `GlobalFree` leak guards.
+  - Fixed transparent overlay/HUD/toast/pricecheck windows rendering opaque black due to CSS `background-color` on `html, body, #root`.
+  - Fixed `AlvaCharts` out-of-bounds crash when switching items/windows while hovering a candlestick/line chart.
+  - Fixed Mini-HUD drag vanishing bug via a dedicated lightweight `save_hud_position` IPC command (no longer toggles HUD visibility or re-registers hotkeys) and synced `Alt+H` / Tray HUD toggles to SQLite + all windows.
+- **Price Checker & Trade2:**
+  - Added single-flight clipboard capture guard (`CAPTURE_IN_FLIGHT`) and safe synchronous clipboard restore so rapid `Ctrl+E` presses never collide or wipe the previous PoE2 item.
+  - Fixed French polarity-flip regex boundaries (`augmenté` / `réduit` / `plus rapide` ↔ `plus lent`), excluded Minion/Monster/Ally resistances from player Pseudo Total Elemental Resistance, stripped `Superior` on Normal items, omitted invalid `query.type` on identified Magic items, deduplicated unnamed hybrid `{ Prefix Modifier }` tiers, and made `stripLeadingPrefix` case- and apostrophe-insensitive.
+  - Cancelled stale `Ctrl+E` debounce/requests when switching to Currency/Waystones, fixed StrictMode double Trade2 queries, removed duplicate `Area`/`Unidentified` chips, guarded empty Trade2 stats cache, filtered direct Trade2 leagues to `realm == "poe2"`, and fixed `Trade2QueryCache` expired `VecDeque` eviction.
+- **War Map, Alerts & Multi-Window Sync:**
+  - Fixed cold-start race gating initial loads on `bootstrapped`, stopped Overlay from firing duplicate alert chimes/toasts, added 15-min background Alva price-alert polling, fixed cross-window sync for watches/alerts/feed, fixed "Inspect on Map" cross-league focus, stopped 30×/sec canvas GPU reallocation on 125%/150% DPI displays, switched zoom wheels to native `{ passive: false }`, and fixed Toast DPI clipping.
+  - Fixed SQLite & D1 War Map timelapse queries (`ORDER BY captured_at DESC` + reverse) so 7d/30d windows always return the most recent snapshots, and added monotonic `last_update` guards so stale CDN edges never generate reversed capture events.
+- **Alva Economy, Filters, Build Planner, Waystones, Session Log, OAuth & Security:**
+  - Enforced strict 24h volume/delta windows across `alva-engine.ts`, Rust `alva.rs`, and Worker `queries.ts`, requiring >= 48h history before emitting `change7dPct` and deterministic `MIN(hour_ts)` 7d anchors; fell back cleanly to Direct GGG if Worker returns empty items.
+  - Relaxed local filename validation to support FilterBlade & Unicode filenames (`NeverSink's filter`, accents) while blocking Windows reserved device names (`CON`, `NUL`, `COM1..9`) and path traversal; scanned nested filter sound directories recursively; supported `PlayEffect None`, `Continue` style inheritance, and `StackSize > 1` filtering; made Alva override prepending idempotent.
+  - Added full French `Client.txt` parsing (`@De`/`@À`, `acheter votre`, `a été tué`, `a atteint le niveau`, `Repaire`), fixed Waystone Tier 16 & `>= 950`/`1000` regexes and header hazard false positives, fixed Build Planner support typing, OAuth passive hash translation, and `classStart` BFS shortcut prevention.
+  - Hardened OAuth loopback callback loop against browser preconnects / `/favicon.ico`, added `expires_at` checks + automatic `refresh_token` renewal, added 7-day TTL to skilltree cache, allowed Unicode `itemId`s (e.g. `Mjölner`) in Rust + Worker, and blocked IPv4-mapped IPv6 SSRF (`[::ffff:169.254.169.254]`).
+
 ## [1.1.5] — 2026-12-17 — Wraeclast Atlas Cartography War Map Overhaul
 
 ### Added & Improved

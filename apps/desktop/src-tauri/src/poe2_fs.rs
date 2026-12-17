@@ -87,12 +87,16 @@ pub fn resolve_poe2_docs_dir(override_dir: &str) -> Result<PathBuf, String> {
 }
 
 /// Strictly validate a single-segment filename with required extension (prevents path traversal).
+/// Supports FilterBlade / Unicode filenames (e.g. `NeverSink's filter - 1-REGULAR.filter`, `Filtre_Élite.filter`)
+/// while strictly rejecting traversal, invalid Windows characters, and reserved device names.
 pub fn validate_safe_filename(file_name: &str, required_ext: &str) -> Result<String, String> {
     let trimmed = file_name.trim();
-    if trimmed.is_empty() || trimmed.len() > 96 {
+    let char_len = trimmed.chars().count();
+    if char_len == 0 || char_len > 96 || trimmed.len() > 240 {
         return Err("Filename must be between 1 and 96 characters".to_string());
     }
-    if trimmed.contains('/')
+    if trimmed.starts_with('.')
+        || trimmed.contains('/')
         || trimmed.contains('\\')
         || trimmed.contains("..")
         || trimmed.contains(':')
@@ -106,10 +110,46 @@ pub fn validate_safe_filename(file_name: &str, required_ext: &str) -> Result<Str
     {
         return Err(format!("Filename must end with '{required_ext}'"));
     }
-    if !trimmed
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '_' | '-' | '.' | '(' | ')'))
-    {
+    let stem = &trimmed[..trimmed.len() - required_ext.len()];
+    let stem_trimmed = stem.trim();
+    if stem_trimmed.is_empty() || stem_trimmed.ends_with('.') {
+        return Err("Filename stem cannot be empty".to_string());
+    }
+    let stem_upper = stem_trimmed.split('.').next().unwrap_or("").to_ascii_uppercase();
+    if matches!(
+        stem_upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    ) {
+        return Err("Filename uses a reserved Windows device name".to_string());
+    }
+    if !trimmed.chars().all(|c| {
+        c.is_alphanumeric()
+            || matches!(
+                c,
+                ' ' | '_' | '-' | '.' | '(' | ')' | '\'' | '+' | '[' | ']' | ',' | '&'
+            )
+    }) {
         return Err("Filename contains unsupported characters".to_string());
     }
     Ok(trimmed.to_string())
@@ -231,12 +271,13 @@ pub fn list_local_builds(docs_override: &str) -> Result<Vec<LocalBuildSummary>, 
         let cleaned = raw.trim_start_matches('\u{feff}');
         let parsed = serde_json::from_str::<serde_json::Value>(cleaned).ok();
 
+        let fallback_name = &file_name[..file_name.len().saturating_sub(6)];
         let build_name = parsed
             .as_ref()
             .and_then(|v| v.get("name"))
             .and_then(|v| v.as_str())
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or(file_name.trim_end_matches(".build"))
+            .unwrap_or(fallback_name)
             .to_string();
 
         results.push(LocalBuildSummary {
@@ -347,7 +388,8 @@ pub fn list_local_filters(docs_override: &str) -> Result<Vec<LocalFilterSummary>
         if meta.len() as usize > MAX_FILTER_BYTES {
             continue;
         }
-        let content = fs::read_to_string(&path).unwrap_or_default();
+        let raw_content = fs::read_to_string(&path).unwrap_or_default();
+        let content = raw_content.trim_start_matches('\u{feff}');
         let mut version = None;
         let mut strictness = None;
         let mut author = None;
@@ -355,33 +397,28 @@ pub fn list_local_filters(docs_override: &str) -> Result<Vec<LocalFilterSummary>
 
         for line in content.lines() {
             let t = line.trim();
-            if t.starts_with("Show") || t.starts_with("Hide") || t.starts_with("Minimal") {
-                if t == "Show"
-                    || t == "Hide"
-                    || t == "Minimal"
-                    || t.starts_with("Show ")
-                    || t.starts_with("Hide ")
-                    || t.starts_with("Minimal ")
-                    || t.starts_with("Show#")
-                    || t.starts_with("Hide#")
-                {
-                    rule_count += 1;
+            let is_rule = ["Show", "Hide", "Minimal"].iter().any(|kw| {
+                t.strip_prefix(kw)
+                    .map(|rest| {
+                        rest.is_empty()
+                            || rest.starts_with('#')
+                            || rest.starts_with(char::is_whitespace)
+                    })
+                    .unwrap_or(false)
+            });
+            if is_rule {
+                rule_count += 1;
+            } else if let Some(comment) = t.strip_prefix('#') {
+                let c = comment.trim_start();
+                let upper = c.to_ascii_uppercase();
+                if version.is_none() && upper.starts_with("VERSION:") {
+                    version = Some(c["VERSION:".len()..].trim().to_string());
                 }
-            } else if t.starts_with('#') {
-                if version.is_none() {
-                    if let Some(rest) = t.strip_prefix("# VERSION:") {
-                        version = Some(rest.trim().to_string());
-                    }
+                if strictness.is_none() && upper.starts_with("TYPE:") {
+                    strictness = Some(c["TYPE:".len()..].trim().to_string());
                 }
-                if strictness.is_none() {
-                    if let Some(rest) = t.strip_prefix("# TYPE:") {
-                        strictness = Some(rest.trim().to_string());
-                    }
-                }
-                if author.is_none() {
-                    if let Some(rest) = t.strip_prefix("# AUTHOR:") {
-                        author = Some(rest.trim().to_string());
-                    }
+                if author.is_none() && upper.starts_with("AUTHOR:") {
+                    author = Some(c["AUTHOR:".len()..].trim().to_string());
                 }
             }
         }
@@ -400,26 +437,55 @@ pub fn list_local_filters(docs_override: &str) -> Result<Vec<LocalFilterSummary>
     Ok(results)
 }
 
+fn collect_sound_files_recursive(
+    dir: &Path,
+    rel_prefix: &str,
+    depth: usize,
+    out: &mut Vec<String>,
+) {
+    if depth > 3 || out.len() >= 1000 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let Some(name) = p.file_name().map(|n| n.to_string_lossy().to_string()) else {
+            continue;
+        };
+        if p.is_dir() {
+            if name.starts_with('.') || name.eq_ignore_ascii_case("BuildPlanner") {
+                continue;
+            }
+            let next_prefix = if rel_prefix.is_empty() {
+                name
+            } else {
+                format!("{rel_prefix}/{name}")
+            };
+            collect_sound_files_recursive(&p, &next_prefix, depth + 1, out);
+        } else if p.is_file() {
+            let lower = name.to_ascii_lowercase();
+            if lower.ends_with(".mp3") || lower.ends_with(".wav") || lower.ends_with(".ogg") {
+                let rel = if rel_prefix.is_empty() {
+                    name
+                } else {
+                    format!("{rel_prefix}/{name}")
+                };
+                out.push(rel);
+                if out.len() >= 1000 {
+                    break;
+                }
+            }
+        }
+    }
+}
+
 pub fn list_local_filter_sounds(docs_override: &str) -> Result<Vec<String>, String> {
     let docs_dir = resolve_poe2_docs_dir(docs_override)?;
     if !docs_dir.exists() {
         return Ok(Vec::new());
     }
     let mut sounds = Vec::new();
-    if let Ok(entries) = fs::read_dir(&docs_dir) {
-        for entry in entries.flatten() {
-            let p = entry.path();
-            if !p.is_file() {
-                continue;
-            }
-            if let Some(name) = p.file_name().map(|n| n.to_string_lossy().to_string()) {
-                let lower = name.to_ascii_lowercase();
-                if lower.ends_with(".mp3") || lower.ends_with(".wav") || lower.ends_with(".ogg") {
-                    sounds.push(name);
-                }
-            }
-        }
-    }
+    collect_sound_files_recursive(&docs_dir, "", 0, &mut sounds);
     sounds.sort();
     Ok(sounds)
 }
@@ -526,9 +592,12 @@ mod tests {
     fn filename_traversal_guard() {
         assert!(validate_safe_filename("My_Build (1).build", ".build").is_ok());
         assert!(validate_safe_filename("FilterBlade.filter", ".filter").is_ok());
+        assert!(validate_safe_filename("NeverSink's filter - 1-REGULAR.filter", ".filter").is_ok());
+        assert!(validate_safe_filename("Filtre_Élite [1.0]+Strict.filter", ".filter").is_ok());
 
         for bad in [
             "",
+            ".hidden.build",
             "../escape.build",
             "sub/dir.build",
             "sub\\dir.build",
@@ -536,6 +605,9 @@ mod tests {
             "wrong.json",
             "evil\0.build",
             "bad;cmd.filter",
+            "CON.build",
+            "NUL.build",
+            "COM1.build",
         ] {
             assert!(
                 validate_safe_filename(bad, ".build").is_err(),

@@ -65,6 +65,7 @@ export function loadWaystoneProfile(): SavedWaystoneProfile {
 export function saveWaystoneProfile(profile: SavedWaystoneProfile): void {
   try {
     localStorage.setItem(LS_WAYSTONE_PROFILE, JSON.stringify(profile));
+    window.dispatchEvent(new Event('nexus:waystone-profile-changed'));
   } catch {
     // ignore
   }
@@ -127,7 +128,22 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
   const initialProfile = useMemo(() => loadWaystoneProfile(), []);
   const [archetype, setArchetype] = useState<BuildArchetypeId>(initialProfile.archetype);
   const [excludeModIds, setExcludeModIds] = useState<string[]>(initialProfile.fatalModIds);
-  const [minTier, setMinTier] = useState<number>(15);
+  const [minTierStr, setMinTierStr] = useState<string>('15');
+  const minTier = Math.max(1, Math.min(16, Number(minTierStr) || 1));
+
+  React.useEffect(() => {
+    const sync = () => {
+      const p = loadWaystoneProfile();
+      setArchetype(p.archetype);
+      setExcludeModIds(p.fatalModIds);
+    };
+    window.addEventListener('storage', sync);
+    window.addEventListener('nexus:waystone-profile-changed', sync);
+    return () => {
+      window.removeEventListener('storage', sync);
+      window.removeEventListener('nexus:waystone-profile-changed', sync);
+    };
+  }, []);
   const [minDropPct, setMinDropPct] = useState<number>(0);
   const [minRarityPct, setMinRarityPct] = useState<number>(0);
   const [minPackPct, setMinPackPct] = useState<number>(0);
@@ -475,8 +491,9 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                       type="number"
                       min={1}
                       max={16}
-                      value={minTier}
-                      onChange={(e) => setMinTier(Math.max(1, Math.min(16, Number(e.target.value) || 1)))}
+                      value={minTierStr}
+                      onChange={(e) => setMinTierStr(e.target.value)}
+                      onBlur={() => setMinTierStr(String(minTier))}
                       className="nx-input h-7 w-full px-2 text-xs text-[#e4c580]"
                     />
                   </label>
@@ -676,7 +693,7 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
 
             <div className="space-y-2 border border-white/10 bg-[#0a0a0c] p-3.5 lg:col-span-4">
               <h2 className="font-mono-num text-[10px] font-semibold tracking-wider text-[#c8a258] uppercase">
-                {isFr ? 'Mes Presets Regex' : 'Saved Regex Presets'}
+                {isFr ? 'Mes Presets Regex' : 'Saved Regex Presets'} ({presets.length})
               </h2>
               {presets.map((p) => (
                 <div
@@ -687,13 +704,22 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                     <span className="truncate font-sans text-[11px] font-medium text-stone-200">
                       {p.name}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopy(p.regex, p.id)}
-                      className="border border-white/15 px-1.5 py-0.5 text-[9.5px] text-[#e4c580] hover:border-[#c8a258]"
-                    >
-                      {copiedId === p.id ? '✓' : 'Copy'}
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopy(p.regex, p.id)}
+                        className="border border-white/15 px-1.5 py-0.5 text-[9.5px] text-[#e4c580] hover:border-[#c8a258]"
+                      >
+                        {copiedId === p.id ? '✓' : isFr ? 'Copier' : 'Copy'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeletePreset(p.id)}
+                        className="p-0.5 text-stone-500 hover:text-rose-400"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
                   </div>
                   <div className="mt-1 truncate text-[9.5px] text-stone-500">{p.regex}</div>
                 </div>

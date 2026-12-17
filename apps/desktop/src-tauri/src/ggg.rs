@@ -10,7 +10,7 @@ const GITHUB_RELEASES_LATEST_URL: &str =
     "https://api.github.com/repos/Egoshix13/poe2-nexus/releases/latest";
 const GITHUB_RELEASES_PREFIX: &str = "https://github.com/Egoshix13/poe2-nexus/releases/";
 const USER_AGENT: &str =
-    "poe2-nexus/1.1.5 (contact: egoshix30@gmail.com; https://github.com/Egoshix13/poe2-nexus)";
+    "poe2-nexus/1.1.6 (contact: egoshix30@gmail.com; https://github.com/Egoshix13/poe2-nexus)";
 const CASTLES_BASE: &str = "https://web.poecdn.com/api/endgame-castles";
 const ALVA_BASE: &str = "https://web.poecdn.com/api/currency-exchange/poe2";
 
@@ -74,7 +74,7 @@ pub fn validate_item_id(item_id: &str) -> Result<(), String> {
     }
     if !item_id
         .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-'))
+        .all(|c| c.is_alphanumeric() || matches!(c, '/' | '_' | '-'))
     {
         return Err("Invalid characters in itemId".to_string());
     }
@@ -133,6 +133,20 @@ pub fn validate_worker_url(raw: &str) -> Result<Option<String>, String> {
             IpAddr::V6(v6) => {
                 if v6.is_unspecified() || v6.is_multicast() {
                     return Err("Worker URL target IPv6 is not allowed".to_string());
+                }
+                if let Some(v4) = v6.to_ipv4_mapped() {
+                    if v4.is_loopback()
+                        || v4.is_private()
+                        || v4.is_link_local()
+                        || v4.is_unspecified()
+                        || v4.is_multicast()
+                        || v4.is_broadcast()
+                    {
+                        return Err(
+                            "IPv4-mapped IPv6 private/loopback/metadata target is not allowed"
+                                .to_string(),
+                        );
+                    }
                 }
                 let seg0 = v6.segments()[0];
                 // Block fe80::/10 link-local and fc00::/7 ULA
@@ -362,10 +376,17 @@ pub async fn fetch_alva_data(
             urlencoding::encode(valid_league)
         );
         if let Ok(val) = fetch_bounded_json(client, &url, MAX_WORKER_JSON_BYTES).await {
-            return Ok(serde_json::json!({
-                "mode": "worker_overview",
-                "overview": val
-            }));
+            let has_items = val
+                .get("items")
+                .and_then(|i| i.as_array())
+                .map(|a| !a.is_empty())
+                .unwrap_or(false);
+            if has_items {
+                return Ok(serde_json::json!({
+                    "mode": "worker_overview",
+                    "overview": val
+                }));
+            }
         }
     }
 
@@ -592,6 +613,9 @@ mod tests {
             "https://192.168.1.50",
             "https://0.0.0.0",
             "https://[fe80::1]",
+            "https://[::ffff:169.254.169.254]",
+            "https://[::ffff:127.0.0.1]",
+            "https://[::ffff:10.0.0.1]",
             "https://example.com?foo=bar",
             "https://example.com#frag",
             "file:///C:/Windows/System32",
@@ -616,6 +640,7 @@ mod tests {
         assert!(validate_alva_league("Unknown").is_err());
 
         assert!(validate_item_id("Metadata/Items/Currency/CurrencyModValues").is_ok());
+        assert!(validate_item_id("Metadata/Items/Currency/RuneOlrothsLegacyMjölner").is_ok());
         assert!(validate_item_id("Metadata/Items/../etc/passwd").is_err());
         assert!(validate_item_id("CurrencyModValues").is_err());
         assert!(validate_item_id("Metadata/Items/Bad Space").is_err());
