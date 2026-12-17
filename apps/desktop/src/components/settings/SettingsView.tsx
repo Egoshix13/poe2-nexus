@@ -595,10 +595,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="button"
                   onClick={() => void openPoeUrl(BRAND.kofiUrl)}
                   title={`${BRAND.kofiUrl} — Help fund Windows SmartScreen signing & Cloud Bot`}
-                  className="flex h-7 items-center gap-1.5 border border-[#c8a258]/35 bg-[#c8a258]/[0.07] px-2.5 font-mono-num text-[10px] font-medium tracking-wider text-[#e4c580] uppercase transition-colors hover:border-[#e4c580]/70 hover:bg-[#c8a258]/18 hover:text-[#f6e6be]"
+                  className="flex h-7 items-center gap-1.5 rounded-lg border border-[#c8a258]/40 bg-[#c8a258]/[0.1] px-2.5 font-mono-num text-[10px] font-medium tracking-wider text-[#e4c580] uppercase transition-colors hover:border-[#e4c580]/70 hover:bg-[#c8a258]/20 hover:text-[#f6e6be]"
                 >
                   <Heart className="h-3 w-3 text-[#e4c580]" />
                   <span>{t.settings.supportButton}</span>
+                  <ExternalLink className="h-2.5 w-2.5 opacity-60" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void openPoeUrl(BRAND.githubSponsorsUrl)}
+                  title={BRAND.githubSponsorsUrl}
+                  className="flex h-7 items-center gap-1.5 rounded-lg border border-pink-400/35 bg-pink-500/[0.08] px-2.5 font-mono-num text-[10px] font-medium tracking-wider text-pink-200 uppercase transition-colors hover:border-pink-400/70 hover:bg-pink-500/18"
+                >
+                  <Heart className="h-3 w-3 text-pink-300" />
+                  <span>Sponsors</span>
                   <ExternalLink className="h-2.5 w-2.5 opacity-60" />
                 </button>
 

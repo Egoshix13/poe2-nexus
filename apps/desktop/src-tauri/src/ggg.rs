@@ -10,7 +10,7 @@ const GITHUB_RELEASES_LATEST_URL: &str =
     "https://api.github.com/repos/Egoshix13/poe2-nexus/releases/latest";
 const GITHUB_RELEASES_PREFIX: &str = "https://github.com/Egoshix13/poe2-nexus/releases/";
 const USER_AGENT: &str =
-    "poe2-nexus/1.1.1 (contact: egoshix30@gmail.com; https://github.com/Egoshix13/poe2-nexus)";
+    "poe2-nexus/1.1.2 (contact: egoshix30@gmail.com; https://github.com/Egoshix13/poe2-nexus)";
 const CASTLES_BASE: &str = "https://web.poecdn.com/api/endgame-castles";
 const ALVA_BASE: &str = "https://web.poecdn.com/api/currency-exchange/poe2";
 

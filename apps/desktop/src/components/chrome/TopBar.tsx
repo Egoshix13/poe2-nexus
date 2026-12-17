@@ -14,6 +14,7 @@ import {
   Coins,
   Compass,
   Eye,
+  Heart,
   HelpCircle,
   LayoutGrid,
   Minus,
@@ -205,6 +206,21 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span>v{releaseInfo.latestVersion}</span>
           </button>
         )}
+
+        {/* Discreet Golden Support Pill (Ko-fi — 100% optional, funds SmartScreen cert & Guild Bot) */}
+        <button
+          type="button"
+          onClick={() => void openPoeUrl(BRAND.kofiUrl)}
+          title={
+            locale === 'fr'
+              ? 'Soutenir PoE2 Nexus sur Ko-fi (Certificat SmartScreen & Bot Guilde 24/7)'
+              : 'Support PoE2 Nexus on Ko-fi (SmartScreen Signing & 24/7 Guild Bot)'
+          }
+          className="flex h-7.5 items-center gap-1.5 rounded-full border border-[#c8a258]/40 bg-[#c8a258]/12 px-2.5 text-[10.5px] font-medium text-[#f2dfb3] transition-colors hover:border-[#e4c580] hover:bg-[#c8a258]/22 hover:text-[#fff6dc]"
+        >
+          <Heart className="h-3.5 w-3.5 fill-[#e4c580]/30 text-[#e4c580]" />
+          <span className="hidden md:inline">{locale === 'fr' ? 'Soutenir' : 'Support'}</span>
+        </button>
 
         {/* Compact Utility Icon Group */}
         <div className="flex items-center gap-0.5 rounded-xl border border-white/[0.06] bg-[#141720] p-1">
