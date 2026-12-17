@@ -20,9 +20,12 @@ import {
   buildAdvancedTrade2Payload,
   buildTrade2SearchPayload,
   buildTrade2StatIndex,
+  computeSmartMinRoll,
+  extractModRollValue,
   matchAlvaPriceCheck,
   matchItemModsToTrade2Stats,
   parsePoe2ClipboardItem,
+  shouldPreferLocalForStat,
 } from '../price-check.js';
 import {
   buildTradeWhisperReplies,
@@ -578,4 +581,234 @@ test('v0.3.0 parses Ctrl+Alt+C advanced tiers, roll perfection, open affixes, wa
   const frXbowMods = matchItemModsToTrade2Stats(frXbow, polarityIdx);
   assert.equal(frXbowMods[0]?.statId, 'explicit.stat_2590797182');
   assert.equal(frXbowMods[0]?.negated, true);
+});
+
+test('v1.1.4 subtle bug sweep: Local vs Global, multi-line stats, decimals, Unidentified, FR pseudo/suffixes, Chaos DPS & Area Level', () => {
+  // 1. (Local) vs Global stat selection across Gloves, Quivers, Body Armours & Weapons
+  const locGlobIdx = buildTrade2StatIndex([
+    { id: 'explicit.stat_210067635', text: '#% increased Attack Speed (Local)', group: 'explicit' },
+    { id: 'explicit.stat_681332047', text: '#% increased Attack Speed', group: 'explicit' },
+    { id: 'explicit.stat_691932474', text: '# to Accuracy Rating (Local)', group: 'explicit' },
+    { id: 'explicit.stat_803737631', text: '# to Accuracy Rating', group: 'explicit' },
+    { id: 'explicit.stat_4052037485', text: '# to maximum Energy Shield (Local)', group: 'explicit' },
+    { id: 'explicit.stat_3489782002', text: '# to maximum Energy Shield', group: 'explicit' },
+    { id: 'explicit.stat_842299438', text: "Bolts fired by Crossbow Attacks have #% chance to not\nexpend Ammunition if you've Reloaded Recently", group: 'explicit' },
+    { id: 'implicit.stat_4041853756', text: 'Adds Irradiated to a Map \n# use remaining', group: 'implicit' },
+    { id: 'rune.stat_3909696841', text: 'Bonded: #% chance when collecting an Elemental Infusion to gain an\nadditional Elemental Infusion of the same type', group: 'rune' },
+    { id: 'explicit.stat_4231559485', text: '-# second to base Energy Shield Recharge delay', group: 'explicit' },
+    { id: 'explicit.stat_518292764', text: '#% to Critical Hit Chance', group: 'explicit' },
+    { id: 'skill.summon_skeleton_warrior', text: 'Grants Skill: Level # Skeletal Warrior Minion', group: 'skill' },
+    { id: 'sanctum.stat_12345', text: '#% increased Resolve', group: 'sanctum' },
+    { id: 'explicit.stat_12345', text: '#% increased Resolve', group: 'explicit' },
+    { id: 'pseudo.pseudo_total_elemental_resistance', text: '+#% aux Résistances élémentaires au total', group: 'pseudo' },
+    { id: 'explicit.stat_3372524247', text: '#% à la Résistance au Feu', group: 'explicit' },
+    { id: 'explicit.stat_4220027924', text: '#% à la Résistance au Froid', group: 'explicit' },
+  ]);
+
+  assert.equal(shouldPreferLocalForStat('weapon.crossbow', '#% increased attack speed'), true);
+  assert.equal(shouldPreferLocalForStat('armour.gloves', '#% increased attack speed'), false);
+  assert.equal(shouldPreferLocalForStat('armour.quiver', '#% increased attack speed'), false);
+  assert.equal(shouldPreferLocalForStat('armour.quiver', '# to maximum energy shield'), false);
+  assert.equal(shouldPreferLocalForStat('armour.chest', '# to maximum energy shield'), true);
+  assert.equal(shouldPreferLocalForStat('weapon.crossbow', '# to maximum energy shield'), false);
+
+  const gloves = parsePoe2ClipboardItem(
+    [
+      'Item Class: Gloves',
+      'Rarity: Rare',
+      'Fury Grip',
+      'Suede Bracers',
+      '--------',
+      '12% increased Attack Speed',
+      '+140 to Accuracy Rating',
+      '+42 to maximum Energy Shield',
+    ].join('\n')
+  );
+  assert.ok(gloves);
+  const gloveMods = matchItemModsToTrade2Stats(gloves, locGlobIdx);
+  assert.equal(gloveMods[0]?.statId, 'explicit.stat_681332047'); // GLOBAL Attack Speed on Gloves!
+  assert.equal(gloveMods[1]?.statId, 'explicit.stat_803737631'); // GLOBAL Accuracy on Gloves!
+  assert.equal(gloveMods[2]?.statId, 'explicit.stat_4052037485'); // LOCAL ES on Gloves!
+
+  const quiver = parsePoe2ClipboardItem(
+    [
+      'Item Class: Quivers',
+      'Rarity: Rare',
+      'Viper Barb',
+      'Volant Quiver',
+      '--------',
+      '10% increased Attack Speed',
+      '+35 to maximum Energy Shield',
+    ].join('\n')
+  );
+  assert.ok(quiver);
+  const quiverMods = matchItemModsToTrade2Stats(quiver, locGlobIdx);
+  assert.equal(quiverMods[0]?.statId, 'explicit.stat_681332047'); // GLOBAL Attack Speed on Quiver!
+  assert.equal(quiverMods[1]?.statId, 'explicit.stat_3489782002'); // GLOBAL ES on Quiver!
+
+  // 2. Multi-line PoE2 stats (2-line Crossbow explicit, 2-line Bonded Rune, 2-line Tablet implicit) + Chaos DPS + -# stat
+  const multiXbow = parsePoe2ClipboardItem(
+    [
+      'Item Class: Crossbows',
+      'Rarity: Rare',
+      'Chaos Bolt',
+      'Bombard Crossbow',
+      '--------',
+      'Physical Damage: 100-200',
+      'Chaos Damage: 50-150',
+      'Attacks per Second: 1.50',
+      '--------',
+      'Bonded: 20% chance when collecting an Elemental Infusion to gain an',
+      'additional Elemental Infusion of the same type (rune)',
+      '--------',
+      '15% increased Attack Speed',
+      '+4.67% to Critical Hit Chance',
+      '-0.5 second to base Energy Shield Recharge delay',
+      'Bolts fired by Crossbow Attacks have 25% chance to not',
+      "expend Ammunition if you've Reloaded Recently",
+    ].join('\n')
+  );
+  assert.ok(multiXbow);
+  assert.equal(multiXbow.clientLocale, 'en');
+  assert.equal(multiXbow.offense.totalDps, 375); // (150 phys + 100 chaos) * 1.5 = 375!
+  const multiMods = matchItemModsToTrade2Stats(multiXbow, locGlobIdx);
+  assert.equal(multiMods[0]?.statId, 'rune.stat_3909696841'); // 2-line Bonded Rune merged!
+  assert.equal(multiMods[0]?.kind, 'rune');
+  assert.equal(multiMods[1]?.statId, 'explicit.stat_210067635'); // LOCAL Attack Speed on Weapon!
+  assert.equal(multiMods[2]?.statId, 'explicit.stat_518292764'); // +4.67% Crit -> decimal min = 3.97!
+  assert.equal(multiMods[2]?.min, 3.97);
+  assert.equal(multiMods[3]?.statId, 'explicit.stat_4231559485'); // -# second matched!
+  assert.equal(multiMods[4]?.statId, 'explicit.stat_842299438'); // 2-line Crossbow mod merged!
+  assert.equal(multiMods[4]?.rollValue, 25);
+
+  const tablet = parsePoe2ClipboardItem(
+    [
+      'Item Class: Tablets',
+      'Rarity: Magic',
+      'Precursor Tablet',
+      '--------',
+      'Adds Irradiated to a Map',
+      '1 use remaining (implicit)',
+    ].join('\n')
+  );
+  assert.ok(tablet);
+  const tabletMods = matchItemModsToTrade2Stats(tablet, locGlobIdx);
+  assert.equal(tabletMods[0]?.statId, 'implicit.stat_4041853756');
+  assert.equal(tabletMods[0]?.kind, 'implicit');
+
+  // 3. Decimal rolls via computeSmartMinRoll never round UP above roll value!
+  assert.equal(computeSmartMinRoll(3), 3); // small integer exact
+  assert.equal(computeSmartMinRoll(4.67), 3.97); // decimal scales down cleanly
+  assert.equal(computeSmartMinRoll(0.8), 0.68); // <1 decimal NEVER rounds up to 1!
+  assert.equal(computeSmartMinRoll(100), 85);
+  assert.equal(computeSmartMinRoll(-18), undefined);
+
+  // 4. Unidentified Unique & Mirrored items + Djinn Barya Area Level + Grants Skill after Spirit
+  const unidUnique = parsePoe2ClipboardItem(
+    ['Item Class: Belts', 'Rarity: Unique', 'Heavy Belt', '--------', 'Item Level: 80', '--------', 'Unidentified'].join(
+      '\n'
+    )
+  );
+  assert.ok(unidUnique);
+  assert.equal(unidUnique.unidentified, true);
+  const unidPayload = buildAdvancedTrade2Payload(unidUnique, {
+    listingMode: 'securable',
+    useBaseType: true,
+    useCategory: true,
+    includeItemLevel: false,
+    includeSockets: false,
+    includeDps: false,
+    includeDefenses: false,
+    includeSpirit: false,
+    corruptedFilter: 'any',
+    collapseByAccount: true,
+    modFilters: [],
+  });
+  const unidQ = unidPayload.query as Record<string, unknown>;
+  assert.equal(unidQ.name, undefined); // MUST NOT send query.name = "Heavy Belt"!
+  assert.equal(unidQ.type, 'Heavy Belt');
+  const unidMisc = (unidQ.filters as Record<string, { filters: Record<string, { option: string }> }>).misc_filters
+    .filters;
+  assert.equal(unidMisc.identified.option, 'false');
+
+  const barya = parsePoe2ClipboardItem(
+    ['Item Class: Trial Coins', 'Rarity: Normal', 'Djinn Barya', '--------', 'Area Level: 80', '--------', 'Mirrored'].join(
+      '\n'
+    )
+  );
+  assert.ok(barya);
+  assert.equal(barya.tradeCategory, 'map.barya');
+  assert.equal(barya.areaLevel, 80);
+  assert.equal(barya.mirrored, true);
+  const baryaPayload = buildAdvancedTrade2Payload(barya, {
+    listingMode: 'any',
+    useBaseType: true,
+    useCategory: true,
+    includeItemLevel: false,
+    includeSockets: false,
+    includeDps: false,
+    includeDefenses: false,
+    includeSpirit: false,
+    corruptedFilter: 'any',
+    collapseByAccount: false,
+    modFilters: [],
+  });
+  const baryaMisc = (
+    (baryaPayload.query as Record<string, unknown>).filters as Record<
+      string,
+      { filters: Record<string, Record<string, unknown>> }
+    >
+  ).misc_filters.filters;
+  assert.equal(baryaMisc.area_level.min, 80);
+  assert.equal(baryaMisc.mirrored.option, 'true');
+
+  // Grants Skill kept after Spirit metadata + Sanctum Relic prefers sanctum group
+  const sceptre = parsePoe2ClipboardItem(
+    [
+      'Item Class: Sceptres',
+      'Rarity: Rare',
+      'Soul Branch',
+      'Rattling Sceptre',
+      '--------',
+      'Spirit: 100',
+      'Grants Skill: Level 18 Skeletal Warrior Minion',
+    ].join('\n')
+  );
+  assert.ok(sceptre);
+  const sceptreMods = matchItemModsToTrade2Stats(sceptre, locGlobIdx);
+  assert.equal(sceptreMods[0]?.statId, 'skill.summon_skeleton_warrior');
+  assert.equal(sceptreMods[0]?.rollValue, 18);
+
+  const relic = parsePoe2ClipboardItem(
+    ['Item Class: Relics', 'Rarity: Magic', 'Urn Relic', '--------', '15% increased Resolve'].join('\n')
+  );
+  assert.ok(relic);
+  assert.equal(relic.tradeCategory, 'sanctum.relic');
+  assert.equal(matchItemModsToTrade2Stats(relic, locGlobIdx)[0]?.statId, 'sanctum.stat_12345');
+
+  // 5. French PoE2 client: clientLocale='fr', (implicite)/(fracturée) stripping, FR Pseudo Res, FR Ajoute de # à #
+  assert.equal(extractModRollValue('Ajoute de 14 à 26 Dégâts de Feu aux Attaques'), 20);
+  assert.equal(extractModRollValue('Adds 1.5 to 3.5 Physical Damage'), 2.5);
+
+  const frFull = parsePoe2ClipboardItem(
+    [
+      "\uFEFFClasse d'objet : Armures de torse",
+      'Rareté : Rare',
+      'Carapace Astrale',
+      'Tunique en cuir',
+      '--------',
+      '+35% à la Résistance au Feu (implicite)',
+      '--------',
+      '+42% à la Résistance au Froid (fracturée)',
+    ].join('\n')
+  );
+  assert.ok(frFull);
+  assert.equal(frFull.clientLocale, 'fr');
+  assert.equal(frFull.mods[0]?.kind, 'implicit');
+  assert.equal(frFull.mods[1]?.kind, 'fractured');
+  const frFullMods = matchItemModsToTrade2Stats(frFull, locGlobIdx);
+  const frPseudo = frFullMods.find((m) => m.isPseudo);
+  assert.ok(frPseudo);
+  assert.equal(frPseudo.statId, 'pseudo.pseudo_total_elemental_resistance');
+  assert.equal(frPseudo.rollValue, 77);
 });

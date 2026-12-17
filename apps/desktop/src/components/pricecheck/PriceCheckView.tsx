@@ -6,6 +6,7 @@ import {
   buildItemResearchLinks,
   buildTrade2StatIndex,
   buildTradeWhisperReplies,
+  computeSmartMinRoll,
   evaluateWaystoneItem,
   getDictionary,
   getLocalizedItemName,
@@ -157,6 +158,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
   const [statIndex, setStatIndex] = useState<Trade2StatIndex | null>(null);
   const [statsCount, setStatsCount] = useState(0);
   const [modFilters, setModFilters] = useState<MatchedModFilter[]>([]);
+  const [exactRollMode, setExactRollMode] = useState(false);
 
   const [listingMode, setListingMode] = useState<Trade2ListingMode>('securable');
   const [useBaseType, setUseBaseType] = useState(true);
@@ -218,8 +220,10 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
   useEffect(() => {
     if (!parsedItem) {
       setModFilters([]);
+      setExactRollMode(false);
       return;
     }
+    setExactRollMode(false);
     setModFilters(matchItemModsToTrade2Stats(parsedItem, statIndex));
     setUseBaseType(parsedItem.rarity === 'Unique' || parsedItem.rarity === 'Normal');
   }, [parsedItem, statIndex]);
@@ -288,6 +292,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
       const res = await queryTrade2PriceCheck(league, payload, {
         reqId: reqToken,
         forceRefresh,
+        searchLocale: parsedItem.clientLocale,
       });
       if (reqToken !== activeReqTokenRef.current || res.superseded) return;
       setTradeResult(res);
@@ -560,6 +565,16 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                       iLvl {parsedItem.itemLevel}
                     </span>
                   )}
+                  {parsedItem.areaLevel !== undefined && (
+                    <span className="border border-[#c8a258]/40 bg-[#c8a258]/10 px-2 py-0.5 text-[#f2dfb3]">
+                      Area {parsedItem.areaLevel}
+                    </span>
+                  )}
+                  {parsedItem.unidentified && (
+                    <span className="border border-rose-500/45 bg-rose-950/35 px-2 py-0.5 text-rose-200 uppercase">
+                      {locale === 'fr' ? 'Non identifié' : 'Unidentified'}
+                    </span>
+                  )}
                   {parsedItem.quality !== undefined && (
                     <span className="border border-white/10 bg-white/[0.03] px-2 py-0.5 text-sky-300">
                       Q+{parsedItem.quality}%
@@ -614,9 +629,10 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() =>
-                            setModFilters(matchItemModsToTrade2Stats(parsedItem, statIndex))
-                          }
+                          onClick={() => {
+                            setExactRollMode(false);
+                            setModFilters(matchItemModsToTrade2Stats(parsedItem, statIndex));
+                          }}
                           className="border border-white/12 px-1.5 py-0.5 text-[8.5px] text-stone-300 hover:border-[#c8a258] hover:text-[#e4c580]"
                         >
                           Auto
@@ -640,6 +656,34 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                           className="border border-white/12 px-1.5 py-0.5 text-[8.5px] text-stone-300 hover:border-rose-400/60 hover:text-rose-200"
                         >
                           {locale === 'fr' ? 'Aucun' : 'None'}
+                        </button>
+                        <button
+                          type="button"
+                          title={
+                            locale === 'fr'
+                              ? 'Basculer entre tolérance -15 % (large) et valeur exacte du roll'
+                              : 'Toggle between -15% broad min roll and exact item roll'
+                          }
+                          onClick={() => {
+                            const nextExact = !exactRollMode;
+                            setExactRollMode(nextExact);
+                            setModFilters((prev) =>
+                              prev.map((m) => {
+                                if (!m.statId || m.rollValue === null || m.rollValue <= 0) return m;
+                                const minVal = nextExact
+                                  ? m.rollValue
+                                  : computeSmartMinRoll(m.rollValue, 0.85);
+                                return { ...m, min: minVal };
+                              })
+                            );
+                          }}
+                          className={`border px-1.5 py-0.5 text-[8.5px] ${
+                            exactRollMode
+                              ? 'border-[#c8a258] bg-[#c8a258]/20 text-[#f2dfb3]'
+                              : 'border-white/12 text-stone-400 hover:text-stone-200'
+                          }`}
+                        >
+                          {exactRollMode ? 'Exact' : '-15%'}
                         </button>
                       </div>
                     </div>
@@ -711,10 +755,23 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                           >
                             <input
                               type="number"
+                              step="any"
                               value={m.min ?? ''}
                               placeholder="min"
+                              title={
+                                m.negated
+                                  ? locale === 'fr'
+                                    ? 'Réduction minimale (inversée automatiquement pour GGG Trade2)'
+                                    : 'Minimum reduction (auto-inverted for GGG Trade2)'
+                                  : undefined
+                              }
                               onChange={(e) => {
-                                const val = e.target.value === '' ? undefined : Number(e.target.value);
+                                const raw = e.target.value;
+                                const parsedVal = raw === '' ? undefined : Number(raw);
+                                const val =
+                                  parsedVal !== undefined && Number.isFinite(parsedVal)
+                                    ? parsedVal
+                                    : undefined;
                                 const next = [...modFilters];
                                 next[idx] = { ...m, min: val, enabled: true };
                                 setModFilters(next);
@@ -723,10 +780,23 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                             />
                             <input
                               type="number"
+                              step="any"
                               value={m.max ?? ''}
                               placeholder="max"
+                              title={
+                                m.negated
+                                  ? locale === 'fr'
+                                    ? 'Réduction maximale (inversée automatiquement pour GGG Trade2)'
+                                    : 'Maximum reduction (auto-inverted for GGG Trade2)'
+                                  : undefined
+                              }
                               onChange={(e) => {
-                                const val = e.target.value === '' ? undefined : Number(e.target.value);
+                                const raw = e.target.value;
+                                const parsedVal = raw === '' ? undefined : Number(raw);
+                                const val =
+                                  parsedVal !== undefined && Number.isFinite(parsedVal)
+                                    ? parsedVal
+                                    : undefined;
                                 const next = [...modFilters];
                                 next[idx] = { ...m, max: val, enabled: true };
                                 setModFilters(next);

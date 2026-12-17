@@ -422,6 +422,7 @@ pub async fn query_trade2_price_check(
     query_payload: Value,
     req_id: Option<String>,
     force_refresh: Option<bool>,
+    search_locale: Option<String>,
 ) -> Result<Value, String> {
     trade2::query_trade2_price_check(
         &app,
@@ -432,6 +433,7 @@ pub async fn query_trade2_price_check(
         query_payload,
         req_id.as_deref(),
         force_refresh.unwrap_or(false),
+        search_locale.as_deref(),
     )
     .await
 }

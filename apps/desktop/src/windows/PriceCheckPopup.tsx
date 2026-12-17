@@ -6,6 +6,7 @@ import {
   buildAdvancedTrade2Payload,
   buildItemResearchLinks,
   buildTrade2StatIndex,
+  computeSmartMinRoll,
   evaluateWaystoneItem,
   getDefaultFatalIdsForArchetype,
   getLocalizedItemName,
@@ -176,6 +177,26 @@ export const PriceCheckPopup: React.FC = () => {
   statIndexRef.current = statIndex;
   const pinnedRef = useRef(pinned);
   pinnedRef.current = pinned;
+  const listingModeRef = useRef(listingMode);
+  listingModeRef.current = listingMode;
+  const filterOptsRef = useRef({
+    base: useBaseType,
+    ilvl: includeIlvl,
+    socks: includeSockets,
+    dps: includeDps,
+    def: includeDef,
+    spirit: includeSpirit,
+    corr: corruptedFilter,
+  });
+  filterOptsRef.current = {
+    base: useBaseType,
+    ilvl: includeIlvl,
+    socks: includeSockets,
+    dps: includeDps,
+    def: includeDef,
+    spirit: includeSpirit,
+    corr: corruptedFilter,
+  };
 
   // Warm up settings, Alva Exchange rates, and DUAL EN+FR GGG Trade2 stats in background
   useEffect(() => {
@@ -225,15 +246,6 @@ export const PriceCheckPopup: React.FC = () => {
   }, []);
 
   const parsed = useMemo(() => parsePoe2ClipboardItem(rawText), [rawText]);
-
-  // If dual EN+FR stats finish loading while an item is already displayed, unlock all checkboxes live!
-  useEffect(() => {
-    if (!parsed || !statIndex) return;
-    setModFilters((prev) => {
-      if (prev.length > 0 && prev.some((m) => m.statId !== null)) return prev;
-      return matchItemModsToTrade2Stats(parsed, statIndex);
-    });
-  }, [parsed, statIndex]);
 
   const alvaMatch = useMemo(
     () => (parsed ? matchAlvaPriceCheck(parsed, alvaOverview) : null),
@@ -291,6 +303,7 @@ export const PriceCheckPopup: React.FC = () => {
         const res = await queryTrade2PriceCheck(settingsRef.current.defaultAlvaLeague, payload, {
           reqId: reqToken,
           forceRefresh,
+          searchLocale: item.clientLocale,
         });
         if (reqToken !== activeReqTokenRef.current || res.superseded) return;
         setTradeResult(res);
@@ -303,6 +316,30 @@ export const PriceCheckPopup: React.FC = () => {
     },
     []
   );
+
+  // If dual EN+FR stats finish loading while an item is already displayed, unlock checkboxes AND re-query!
+  useEffect(() => {
+    if (!parsed || !statIndex) return;
+    setModFilters((prev) => {
+      if (prev.length > 0 && prev.some((m) => m.statId !== null)) return prev;
+      const matched = matchItemModsToTrade2Stats(parsed, statIndex);
+      if (matched.some((m) => m.enabled && m.statId)) {
+        const instantAlva = matchAlvaPriceCheck(parsed, alvaRef.current);
+        const prof = loadWaystoneProfile();
+        const wsCheck = evaluateWaystoneItem(parsed, prof.archetype, prof.fatalModIds);
+        if (!instantAlva && !(wsCheck.isWaystone && parsed.rarity !== 'Unique')) {
+          const cur = filterOptsRef.current;
+          window.setTimeout(() => {
+            void runTrade2Query(parsed, matched, {
+              mode: listingModeRef.current,
+              ...cur,
+            });
+          }, 0);
+        }
+      }
+      return matched;
+    });
+  }, [parsed, statIndex, runTrade2Query]);
 
   const evaluateIncomingItemText = useCallback(
     (itemText: string, addToHistory = true) => {
@@ -343,6 +380,7 @@ export const PriceCheckPopup: React.FC = () => {
       }
 
       const nextMods = matchItemModsToTrade2Stats(nextParsed, statIndexRef.current);
+      setExactRollMode(false);
       setModFilters(nextMods);
 
       const nextBase = nextParsed.rarity === 'Unique' || nextParsed.rarity === 'Normal';
@@ -373,9 +411,9 @@ export const PriceCheckPopup: React.FC = () => {
         return;
       }
 
-      // Otherwise auto-run live Trade2 search immediately!
+      // Otherwise auto-run live Trade2 search immediately using the user's selected listing mode!
       void runTrade2Query(nextParsed, nextMods, {
-        mode: 'securable',
+        mode: listingModeRef.current,
         base: nextBase,
         ilvl: nextIlvl,
         socks: nextSocks,
@@ -702,6 +740,18 @@ export const PriceCheckPopup: React.FC = () => {
 
             {/* Interactive Stat Chips */}
             <div className="mt-1.5 flex flex-wrap gap-1 font-mono-num text-[9.5px]">
+              {parsed.areaLevel !== undefined && (
+                <span className="border border-[#c8a258]/40 bg-[#c8a258]/10 px-1.5 py-0.5 text-[#f2dfb3]">
+                  Area {parsed.areaLevel}
+                </span>
+              )}
+
+              {parsed.unidentified && (
+                <span className="border border-rose-500/45 bg-rose-950/35 px-1.5 py-0.5 text-rose-200 uppercase">
+                  {isFr ? 'Non identifié' : 'Unidentified'}
+                </span>
+              )}
+
               {parsed.rarity !== 'Currency' && (
                 <button
                   type="button"
@@ -817,6 +867,18 @@ export const PriceCheckPopup: React.FC = () => {
                 >
                   {parsed.sockets}S
                 </button>
+              )}
+
+              {parsed.areaLevel !== undefined && (
+                <span className="border border-[#c8a258]/40 bg-[#c8a258]/10 px-1.5 py-0.5 text-[#f2dfb3]">
+                  Area {parsed.areaLevel}
+                </span>
+              )}
+
+              {parsed.unidentified && (
+                <span className="border border-rose-500/45 bg-rose-950/35 px-1.5 py-0.5 text-rose-200 uppercase">
+                  {isFr ? 'Non identifié' : 'Unidentified'}
+                </span>
               )}
 
               {parsed.rarity !== 'Currency' && (
@@ -1157,9 +1219,7 @@ export const PriceCheckPopup: React.FC = () => {
                           if (!m.statId || m.rollValue === null || m.rollValue <= 0) return m;
                           const minVal = nextExact
                             ? m.rollValue
-                            : m.rollValue <= 5
-                              ? m.rollValue
-                              : Math.max(1, Math.floor(m.rollValue * 0.85));
+                            : computeSmartMinRoll(m.rollValue, 0.85);
                           return { ...m, min: minVal };
                         });
                         setModFilters(next);
@@ -1274,9 +1334,18 @@ export const PriceCheckPopup: React.FC = () => {
                         >
                           <input
                             type="number"
+                            step="any"
                             value={m.min ?? ''}
                             placeholder="min"
-                            title={isFr ? 'Valeur min (clic droit pour vider)' : 'Min roll (right-click to clear)'}
+                            title={
+                              m.negated
+                                ? isFr
+                                  ? 'Réduction minimale (inversée automatiquement pour GGG Trade2 · clic droit pour vider)'
+                                  : 'Minimum reduction (auto-inverted for GGG Trade2 · right-click to clear)'
+                                : isFr
+                                  ? 'Valeur min (clic droit pour vider)'
+                                  : 'Min roll (right-click to clear)'
+                            }
                             onContextMenu={(e) => {
                               e.preventDefault();
                               const next = [...modFilters];
@@ -1285,7 +1354,12 @@ export const PriceCheckPopup: React.FC = () => {
                               scheduleRequery(next, undefined, 0);
                             }}
                             onChange={(e) => {
-                              const val = e.target.value === '' ? undefined : Number(e.target.value);
+                              const raw = e.target.value;
+                              const parsedVal = raw === '' ? undefined : Number(raw);
+                              const val =
+                                parsedVal !== undefined && Number.isFinite(parsedVal)
+                                  ? parsedVal
+                                  : undefined;
                               const next = [...modFilters];
                               next[idx] = { ...m, min: val, enabled: true };
                               setModFilters(next);
@@ -1295,9 +1369,18 @@ export const PriceCheckPopup: React.FC = () => {
                           />
                           <input
                             type="number"
+                            step="any"
                             value={m.max ?? ''}
                             placeholder="max"
-                            title={isFr ? 'Valeur max (clic droit pour vider)' : 'Max roll (right-click to clear)'}
+                            title={
+                              m.negated
+                                ? isFr
+                                  ? 'Réduction maximale (inversée automatiquement pour GGG Trade2 · clic droit pour vider)'
+                                  : 'Maximum reduction (auto-inverted for GGG Trade2 · right-click to clear)'
+                                : isFr
+                                  ? 'Valeur max (clic droit pour vider)'
+                                  : 'Max roll (right-click to clear)'
+                            }
                             onContextMenu={(e) => {
                               e.preventDefault();
                               const next = [...modFilters];
@@ -1306,7 +1389,12 @@ export const PriceCheckPopup: React.FC = () => {
                               scheduleRequery(next, undefined, 0);
                             }}
                             onChange={(e) => {
-                              const val = e.target.value === '' ? undefined : Number(e.target.value);
+                              const raw = e.target.value;
+                              const parsedVal = raw === '' ? undefined : Number(raw);
+                              const val =
+                                parsedVal !== undefined && Number.isFinite(parsedVal)
+                                  ? parsedVal
+                                  : undefined;
                               const next = [...modFilters];
                               next[idx] = { ...m, max: val, enabled: true };
                               setModFilters(next);

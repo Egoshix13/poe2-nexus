@@ -812,7 +812,7 @@ export async function fetchTrade2Leagues(workerUrl: string): Promise<PoeTradeLea
 export async function queryTrade2PriceCheck(
   league: string,
   queryPayload: Record<string, unknown>,
-  options?: { reqId?: string; forceRefresh?: boolean }
+  options?: { reqId?: string; forceRefresh?: boolean; searchLocale?: 'en' | 'fr' }
 ): Promise<Trade2PriceCheckResult> {
   if (isTauriRuntime()) {
     return await invoke<Trade2PriceCheckResult>('query_trade2_price_check', {
@@ -820,6 +820,7 @@ export async function queryTrade2PriceCheck(
       queryPayload,
       reqId: options?.reqId ?? null,
       forceRefresh: options?.forceRefresh ?? false,
+      searchLocale: options?.searchLocale ?? null,
     });
   }
   throw new Error('Live Trade2 queries require the native Windows PoE2 Nexus desktop app (CORS-free).');

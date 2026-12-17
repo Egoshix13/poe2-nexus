@@ -15,8 +15,8 @@ use tauri::{AppHandle, Emitter};
 const TRADE2_LEAGUES_URL: &str = "https://www.pathofexile.com/api/trade2/data/leagues";
 const TRADE2_STATS_EN_URL: &str = "https://www.pathofexile.com/api/trade2/data/stats";
 const TRADE2_STATS_FR_URL: &str = "https://fr.pathofexile.com/api/trade2/data/stats";
-const TRADE2_SEARCH_BASE: &str = "https://www.pathofexile.com/api/trade2/search/poe2";
-const TRADE2_FETCH_BASE: &str = "https://www.pathofexile.com/api/trade2/fetch";
+const TRADE2_HOST_EN: &str = "https://www.pathofexile.com";
+const TRADE2_HOST_FR: &str = "https://fr.pathofexile.com";
 const MAX_TRADE2_BYTES: usize = 2 * 1024 * 1024;
 const MAX_STATS_BYTES: usize = 6 * 1024 * 1024;
 const MAX_CLIPBOARD_BYTES: usize = 64 * 1024;
@@ -98,13 +98,32 @@ pub fn extract_ggg_error(bytes: &[u8]) -> Option<(i64, String)> {
     }
 }
 
+/// Pick the matching GGG Trade2 host based on the PoE2 game client language of the copied item.
+/// French client base types / Unique names are rejected by www.pathofexile.com (HTTP 400)
+/// but natively indexed by fr.pathofexile.com!
+pub fn trade2_host_for_locale(search_locale: Option<&str>) -> (&'static str, &'static str) {
+    if search_locale
+        .map(|s| s.eq_ignore_ascii_case("fr"))
+        .unwrap_or(false)
+    {
+        ("fr", TRADE2_HOST_FR)
+    } else {
+        ("en", TRADE2_HOST_EN)
+    }
+}
+
 /// When GGG rejects an unknown/localized `query.type`, safely broaden the query by dropping
-/// `query.type` ONLY if `query.filters.type_filters.filters.category` is present.
+/// `query.type` if EITHER `query.filters.type_filters.filters.category` OR `query.name` (Uniques) is present.
 pub fn strip_unknown_base_type(payload: &Value) -> Option<Value> {
     let q = payload.get("query")?.as_object()?;
     if !q.contains_key("type") {
         return None;
     }
+    let has_name = q
+        .get("name")
+        .and_then(|n| n.as_str())
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
     let has_category = q
         .get("filters")
         .and_then(|f| f.get("type_filters"))
@@ -114,7 +133,7 @@ pub fn strip_unknown_base_type(payload: &Value) -> Option<Value> {
         .and_then(|o| o.as_str())
         .map(|s| !s.is_empty())
         .unwrap_or(false);
-    if !has_category {
+    if !has_category && !has_name {
         return None;
     }
     let mut cloned = payload.clone();
@@ -238,7 +257,9 @@ pub fn open_poe_url(raw: &str) -> Result<(), String> {
 }
 
 pub fn is_poe2_item_text(text: &str) -> bool {
-    let normalized = text.replace(['\u{00A0}', '\u{202F}'], " ");
+    let normalized = text
+        .trim_start_matches('\u{feff}')
+        .replace(['\u{00A0}', '\u{202F}'], " ");
     let t = normalized.trim_start();
     let check_prefix = |label: &str| {
         t.strip_prefix(label)
@@ -789,6 +810,7 @@ pub async fn query_trade2_price_check(
     query_payload: Value,
     req_id: Option<&str>,
     force_refresh: bool,
+    search_locale: Option<&str>,
 ) -> Result<Value, String> {
     let valid_league = ggg::validate_alva_league(league)?;
     if !query_payload.is_object() {
@@ -799,7 +821,8 @@ pub async fn query_trade2_price_check(
         return Err("Trade2 query payload exceeds 24 KB limit".to_string());
     }
 
-    let cache_key = format!("{valid_league}::{body_str}");
+    let (host_lang, host_base) = trade2_host_for_locale(search_locale);
+    let cache_key = format!("{host_lang}::{valid_league}::{body_str}");
 
     // 1) Serve instant <1ms result from 45s TTL LRU cache (also protects GGG rate limit!)
     if !force_refresh {
@@ -818,7 +841,10 @@ pub async fn query_trade2_price_check(
     let my_seq = req_seq.fetch_add(1, Ordering::SeqCst) + 1;
     let t_start = Instant::now();
 
-    let search_url = format!("{TRADE2_SEARCH_BASE}/{}", urlencoding::encode(valid_league));
+    let search_url = format!(
+        "{host_base}/api/trade2/search/poe2/{}",
+        urlencoding::encode(valid_league)
+    );
     let (mut status, mut rate_limit, mut retry_after, mut bytes) =
         execute_trade2_search_post(client, &search_url, body_str).await?;
 
@@ -881,7 +907,7 @@ pub async fn query_trade2_price_check(
         .unwrap_or_default();
 
     let trade_url = format!(
-        "https://www.pathofexile.com/trade2/search/poe2/{}/{}",
+        "{host_base}/trade2/search/poe2/{}/{}",
         urlencoding::encode(valid_league),
         urlencoding::encode(query_id)
     );
@@ -942,7 +968,7 @@ pub async fn query_trade2_price_check(
 
     let t_fetch = Instant::now();
     let fetch_url = format!(
-        "{TRADE2_FETCH_BASE}/{}?query={}&realm=poe2",
+        "{host_base}/api/trade2/fetch/{}?query={}&realm=poe2",
         ids.join(","),
         urlencoding::encode(query_id)
     );
@@ -953,6 +979,17 @@ pub async fn query_trade2_price_check(
         .map_err(|e| format!("Trade2 fetch error: {e}"))?;
     let fetch_ms = t_fetch.elapsed().as_millis() as u64;
     let elapsed_ms = t_start.elapsed().as_millis() as u64;
+
+    if fetch_resp.status().as_u16() == 429 {
+        let retry = fetch_resp
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("30");
+        return Err(format!(
+            "GGG Trade2 fetch rate limit reached ({total} matches found) — retry after {retry}s"
+        ));
+    }
 
     if !fetch_resp.status().is_success() {
         return Ok(serde_json::json!({
@@ -1198,6 +1235,23 @@ mod tests {
             broadened["query"]["filters"]["type_filters"]["filters"]["category"]["option"],
             "weapon.twosword"
         );
+
+        // Unique with name (no category) -> safely strips unknown base type and keeps name
+        let unique_q = serde_json::json!({
+            "query": {
+                "name": "Headhunter",
+                "type": "Unknown Belt Base"
+            }
+        });
+        let broadened_u = strip_unknown_base_type(&unique_q).expect("should broaden unique");
+        assert!(broadened_u["query"].get("type").is_none());
+        assert_eq!(broadened_u["query"]["name"], "Headhunter");
+
+        // Locale host routing & BOM support
+        assert_eq!(trade2_host_for_locale(Some("fr")), ("fr", "https://fr.pathofexile.com"));
+        assert_eq!(trade2_host_for_locale(Some("en")), ("en", "https://www.pathofexile.com"));
+        assert_eq!(trade2_host_for_locale(None), ("en", "https://www.pathofexile.com"));
+        assert!(is_poe2_item_text("\u{feff}Classe d'objet : Armures de torse\nRareté : Rare"));
 
         // No category -> refuses to create unbounded wildcard query
         let without_cat = serde_json::json!({ "query": { "type": "Broad Greatsword" } });

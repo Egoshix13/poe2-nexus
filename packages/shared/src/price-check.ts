@@ -35,6 +35,8 @@ export interface ItemAffixSummary {
 
 export interface ParsedClipboardItem {
   raw: string;
+  /** Language of the PoE2 game client that produced this clipboard snippet (drives www vs fr Trade2 routing). */
+  clientLocale: 'en' | 'fr';
   itemClass: string;
   tradeCategory?: string;
   rarity: ItemRarity;
@@ -42,6 +44,7 @@ export interface ParsedClipboardItem {
   baseType: string;
   stackSize?: { current: number; max: number };
   itemLevel?: number;
+  areaLevel?: number;
   quality?: number;
   sockets?: number;
   gemLevel?: number;
@@ -51,6 +54,7 @@ export interface ParsedClipboardItem {
   corrupted: boolean;
   mirrored: boolean;
   unidentified: boolean;
+  sanctified?: boolean;
   defenses: {
     armour?: number;
     evasion?: number;
@@ -194,7 +198,7 @@ export interface AdvancedTrade2QueryOptions {
 }
 
 const ITEM_CLASS_TO_TRADE2_CATEGORY: Record<string, string> = {
-  // English
+  // English (verified against live GGG /api/trade2/data/filters)
   'amulets': 'accessory.amulet',
   'rings': 'accessory.ring',
   'belts': 'accessory.belt',
@@ -203,6 +207,9 @@ const ITEM_CLASS_TO_TRADE2_CATEGORY: Record<string, string> = {
   'gloves': 'armour.gloves',
   'helmets': 'armour.helmet',
   'shields': 'armour.shield',
+  'tower shields': 'armour.towershield',
+  'targes': 'armour.targe',
+  'crest shields': 'armour.crestshield',
   'bucklers': 'armour.buckler',
   'foci': 'armour.focus',
   'quivers': 'armour.quiver',
@@ -223,15 +230,29 @@ const ITEM_CLASS_TO_TRADE2_CATEGORY: Record<string, string> = {
   'staves': 'weapon.staff',
   'wands': 'weapon.wand',
   'talismans': 'weapon.talisman',
+  'fishing rods': 'weapon.rod',
+  'traps': 'weapon.trap',
   'jewels': 'jewel',
   'charms': 'flask.charm',
-  'life flasks': 'flask',
-  'mana flasks': 'flask',
+  'life flasks': 'flask.life',
+  'mana flasks': 'flask.mana',
   'waystones': 'map.waystone',
   'tablets': 'map.tablet',
+  'expedition logbooks': 'map.logbook',
+  'breachstones': 'map.breachstone',
+  'trial coins': 'map.barya',
+  'djinn barya': 'map.barya',
+  'inscribed ultimatums': 'map.ultimatum',
+  'pinnacle keys': 'map.bosskey',
+  'relics': 'sanctum.relic',
   'skill gems': 'gem.activegem',
   'support gems': 'gem.supportgem',
   'meta gems': 'gem.metagem',
+  'omens': 'currency.omen',
+  'runes': 'currency.rune',
+  'soul cores': 'currency.soulcore',
+  'idols': 'currency.idol',
+  'stackable currency': 'currency',
   // French
   'amulettes': 'accessory.amulet',
   'bagues': 'accessory.ring',
@@ -241,6 +262,8 @@ const ITEM_CLASS_TO_TRADE2_CATEGORY: Record<string, string> = {
   'gants': 'armour.gloves',
   'casques': 'armour.helmet',
   'boucliers': 'armour.shield',
+  'pavois': 'armour.towershield',
+  'écus': 'armour.crestshield',
   'bocles': 'armour.buckler',
   'focus': 'armour.focus',
   'carquois': 'armour.quiver',
@@ -259,10 +282,27 @@ const ITEM_CLASS_TO_TRADE2_CATEGORY: Record<string, string> = {
   'lances': 'weapon.spear',
   'bâtons': 'weapon.staff',
   'baguettes': 'weapon.wand',
+  'cannes à pêche': 'weapon.rod',
+  'pièges': 'weapon.trap',
   'joyaux': 'jewel',
   'charmes': 'flask.charm',
+  'flacons de vie': 'flask.life',
+  'flacons de mana': 'flask.mana',
   'pierres de voie': 'map.waystone',
   'tablettes': 'map.tablet',
+  "journaux d'expédition": 'map.logbook',
+  'pierres de brèche': 'map.breachstone',
+  "pièces d'épreuve": 'map.barya',
+  'ultimatums gravés': 'map.ultimatum',
+  'clés de sommet': 'map.bosskey',
+  'reliques': 'sanctum.relic',
+  "gemmes d'aptitude": 'gem.activegem',
+  'gemmes de soutien': 'gem.supportgem',
+  'gemmes de méta': 'gem.metagem',
+  'présages': 'currency.omen',
+  "noyaux d'âme": 'currency.soulcore',
+  'idoles': 'currency.idol',
+  'objets monétaires empilables': 'currency',
 };
 
 const RARITY_MAP: Record<string, ItemRarity> = {
@@ -421,8 +461,9 @@ function stripAndMeasureRollRanges(rawLine: string): {
  * weapon DPS, Q20 projections, defenses, stack size, and categorized modifiers.
  */
 export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | null {
-  // Normalize CRLF and French non-breaking spaces (\u00A0 / \u202F) used by the official PoE2 FR client
+  // Normalize BOM, CRLF and French non-breaking spaces (\u00A0 / \u202F) used by the official PoE2 FR client
   const normalized = rawText
+    .replace(/^\uFEFF/, '')
     .replace(/\r\n/g, '\n')
     .replace(/[\u00A0\u202F]/g, ' ')
     .trim();
@@ -431,6 +472,10 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
   if (!hasHeader) {
     return null;
   }
+
+  const clientLocale: 'en' | 'fr' = /^(?:Classe d'objet|Rareté)\s*:/im.test(normalized)
+    ? 'fr'
+    : 'en';
 
   const sections = normalized
     .split(/\n-{5,}\n/)
@@ -472,6 +517,7 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
 
   let stackSize: { current: number; max: number } | undefined;
   let itemLevel: number | undefined;
+  let areaLevel: number | undefined;
   let quality: number | undefined;
   let sockets: number | undefined;
   let gemLevel: number | undefined;
@@ -481,33 +527,44 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
   let corrupted = false;
   let mirrored = false;
   let unidentified = false;
+  let sanctified = false;
 
   const defenses: ParsedClipboardItem['defenses'] = {};
   const offense: ParsedClipboardItem['offense'] = {};
   let physAvg = 0;
   let elemAvg = 0;
+  let chaosAvg = 0;
   const mods: ParsedClipboardMod[] = [];
 
   for (let sIdx = 1; sIdx < sections.length; sIdx++) {
     const sec = sections[sIdx];
     const joined = sec.join('\n');
 
-    if (sec.length === 1 && /^(Corrupted|Corrompu)$/i.test(sec[0])) {
+    if (sec.length === 1 && /^(Corrupted|Corrompue?)$/i.test(sec[0])) {
       corrupted = true;
       continue;
     }
-    if (sec.length === 1 && /^(Mirrored|Reflété)$/i.test(sec[0])) {
+    if (sec.length === 1 && /^(Mirrored|Reflétée?)$/i.test(sec[0])) {
       mirrored = true;
       continue;
     }
-    if (sec.length === 1 && /^(Unidentified|Non identifié)$/i.test(sec[0])) {
+    if (sec.length === 1 && /^(Unidentified|Non identifiée?)$/i.test(sec[0])) {
       unidentified = true;
+      continue;
+    }
+    if (sec.length === 1 && /^(Sanctified|Sanctifiée?)$/i.test(sec[0])) {
+      sanctified = true;
       continue;
     }
 
     let consumedAsMeta = false;
     let pendingAdv: AdvancedModHeader | null = null;
-    const modCandidates: ParsedClipboardMod[] = [];
+    const sectionHasTaggedMod = sec.some((l) =>
+      /\((?:implicit|implicite|enchant|enchantement|rune|augment|augmentée?|desecrated|profanée?|fractured|fracturée?)\)$/i.test(
+        l
+      )
+    );
+    const modCandidates: Array<ParsedClipboardMod & { _untagged?: boolean }> = [];
 
     for (const line of sec) {
       if (line.startsWith('{') && line.endsWith('}')) {
@@ -517,16 +574,20 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
           continue;
         }
       }
-      if (/^(Corrupted|Corrompu)$/i.test(line)) {
+      if (/^(Corrupted|Corrompue?)$/i.test(line)) {
         corrupted = true;
         continue;
       }
-      if (/^(Mirrored|Reflété)$/i.test(line)) {
+      if (/^(Mirrored|Reflétée?)$/i.test(line)) {
         mirrored = true;
         continue;
       }
-      if (/^(Unidentified|Non identifié)$/i.test(line)) {
+      if (/^(Unidentified|Non identifiée?)$/i.test(line)) {
         unidentified = true;
+        continue;
+      }
+      if (/^(Sanctified|Sanctifiée?)$/i.test(line)) {
+        sanctified = true;
         continue;
       }
 
@@ -546,6 +607,13 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
       const ilvlRest = stripLeadingPrefix(line, ['Item Level:', "Niveau de l'objet:"]);
       if (ilvlRest !== null) {
         itemLevel = parseFirstNumber(ilvlRest);
+        consumedAsMeta = true;
+        continue;
+      }
+
+      const areaLvlRest = stripLeadingPrefix(line, ['Area Level:', 'Niveau de la zone:']);
+      if (areaLvlRest !== null) {
+        areaLevel = parseFirstNumber(areaLvlRest);
         consumedAsMeta = true;
         continue;
       }
@@ -614,7 +682,7 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
         continue;
       }
 
-      const blkRest = stripLeadingPrefix(line, ['Block chance:', 'Chances de blocage:']);
+      const blkRest = stripLeadingPrefix(line, ['Block chance:', 'Chances de blocage:', 'Chances de Bloquer:']);
       if (blkRest !== null) {
         defenses.block = parseFirstNumber(blkRest);
         consumedAsMeta = true;
@@ -644,6 +712,13 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
         continue;
       }
 
+      const chaosRest = stripLeadingPrefix(line, ['Chaos Damage:', 'Dégâts de chaos:']);
+      if (chaosRest !== null) {
+        chaosAvg += parseDamageAvg(chaosRest);
+        consumedAsMeta = true;
+        continue;
+      }
+
       const apsRest = stripLeadingPrefix(line, ['Attacks per Second:', 'Attaques par seconde:']);
       if (apsRest !== null) {
         offense.attacksPerSecond = parseFirstNumber(apsRest);
@@ -665,16 +740,37 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
         line.startsWith('Shift click ') ||
         line.startsWith('Can be socketed') ||
         line.startsWith('Requirements:') ||
+        line.startsWith('Reload Time:') ||
+        line.startsWith('Temps de rechargement') ||
         line.startsWith('Clic droit') ||
-        line.startsWith('Maj + clic')
+        line.startsWith('Maj + clic') ||
+        line.startsWith('Placez ') ||
+        line.startsWith('Hold Alt') ||
+        line.startsWith('Maintenez Alt')
       ) {
         consumedAsMeta = true;
         continue;
       }
 
-      const pushModLine = (rawModText: string, defaultKind: ParsedClipboardMod['kind']) => {
+      const pushModLine = (
+        rawModText: string,
+        defaultKind: ParsedClipboardMod['kind'],
+        isTaggedSuffix = false
+      ) => {
         const { cleanText, rollRange } = stripAndMeasureRollRanges(rawModText);
         const kind = pendingAdv?.kindOverride ?? defaultKind;
+        // If a multi-line implicit/rune/enchant/fractured/desecrated mod only puts "(rune)" on its final line,
+        // propagate its kind back to the immediately preceding untagged lines in this section.
+        if (isTaggedSuffix && !pendingAdv) {
+          for (let j = modCandidates.length - 1; j >= 0; j--) {
+            if (modCandidates[j]._untagged) {
+              modCandidates[j].kind = kind;
+              modCandidates[j]._untagged = false;
+            } else {
+              break;
+            }
+          }
+        }
         modCandidates.push({
           text: cleanText,
           kind,
@@ -683,37 +779,53 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
           modName: pendingAdv?.modName,
           tags: pendingAdv?.tags,
           rollRange,
+          _untagged: !isTaggedSuffix && !pendingAdv,
         });
       };
 
-      if (/\(implicit\)$/i.test(line)) {
-        pushModLine(line.replace(/\s*\(implicit\)$/i, '').trim(), 'implicit');
-      } else if (/\(enchant\)$/i.test(line)) {
-        pushModLine(line.replace(/\s*\(enchant\)$/i, '').trim(), 'enchant');
-      } else if (/\(rune\)$/i.test(line) || /\(augment\)$/i.test(line)) {
-        pushModLine(line.replace(/\s*\((?:rune|augment)\)$/i, '').trim(), 'rune');
-      } else if (/\(desecrated\)$/i.test(line)) {
-        pushModLine(line.replace(/\s*\(desecrated\)$/i, '').trim(), 'desecrated');
-      } else if (/\(fractured\)$/i.test(line)) {
-        pushModLine(line.replace(/\s*\(fractured\)$/i, '').trim(), 'fractured');
+      // Always capture Grants Skill lines even when preceded by Spirit/Damage metadata in the same section!
+      if (/^(?:Grants Skill|Conf[èe]re l'aptitude)\s*:/i.test(line)) {
+        pushModLine(line.replace(/\s*\((?:implicit|implicite)\)$/i, '').trim(), 'explicit', true);
+        continue;
+      }
+
+      if (/\((?:implicit|implicite)\)$/i.test(line)) {
+        pushModLine(line.replace(/\s*\((?:implicit|implicite)\)$/i, '').trim(), 'implicit', true);
+      } else if (/\((?:enchant|enchantement)\)$/i.test(line)) {
+        pushModLine(line.replace(/\s*\((?:enchant|enchantement)\)$/i, '').trim(), 'enchant', true);
+      } else if (/\((?:rune|augment|augmentée?)\)$/i.test(line)) {
+        pushModLine(line.replace(/\s*\((?:rune|augment|augmentée?)\)$/i, '').trim(), 'rune', true);
+      } else if (/\((?:desecrated|profanée?)\)$/i.test(line)) {
+        pushModLine(line.replace(/\s*\((?:desecrated|profanée?)\)$/i, '').trim(), 'desecrated', true);
+      } else if (/\((?:fractured|fracturée?)\)$/i.test(line)) {
+        pushModLine(line.replace(/\s*\((?:fractured|fracturée?)\)$/i, '').trim(), 'fractured', true);
       } else if (!consumedAsMeta && !joined.startsWith('Note:')) {
+        const isFlavorOrReminder =
+          line.startsWith('"') ||
+          line.startsWith('«') ||
+          (line.startsWith('(') && line.endsWith(')'));
         const looksLikeMod =
           Boolean(pendingAdv) ||
+          sectionHasTaggedMod ||
           /[0-9%+]/.test(line) ||
-          /Grants Skill|Cannot be|Always|Immune|Your |Enemies |Attacks |Spells |Area has |Players are |Monsters |Confère |Les joueurs |Les monstres /i.test(
+          /Grants Skill|Cannot be|Cannot |Always|Immune|Your |Enemies |Attacks |Spells |Area has |Players are |Monsters |Culling Strike|Coup de grâce|Allocates |Alloue |Bonded:|Adds |Ajoute |Confère |Les joueurs |Les monstres |Ne peut pas |Toujours /i.test(
             line
-          );
-        if (looksLikeMod) {
-          pushModLine(line, 'explicit');
+          ) ||
+          // Keep wrapped continuation lines of multi-line PoE2 stats (129 stats in GGG Trade2 contain \n!)
+          (modCandidates.length > 0 && !isFlavorOrReminder);
+        if (looksLikeMod && !isFlavorOrReminder) {
+          pushModLine(line, 'explicit', false);
         }
       }
     }
 
-    mods.push(...modCandidates);
+    for (const { _untagged: _drop, ...cleanMod } of modCandidates) {
+      mods.push(cleanMod);
+    }
   }
 
   const q = quality ?? 0;
-  if (offense.attacksPerSecond && (physAvg > 0 || elemAvg > 0)) {
+  if (offense.attacksPerSecond && (physAvg > 0 || elemAvg > 0 || chaosAvg > 0)) {
     const aps = offense.attacksPerSecond;
     if (physAvg > 0) {
       offense.physicalDps = Number((physAvg * aps).toFixed(1));
@@ -724,9 +836,10 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
     if (elemAvg > 0) {
       offense.elementalDps = Number((elemAvg * aps).toFixed(1));
     }
-    offense.totalDps = Number(((physAvg + elemAvg) * aps).toFixed(1));
+    offense.totalDps = Number(((physAvg + elemAvg + chaosAvg) * aps).toFixed(1));
     if (!corrupted && q < 20 && offense.q20PhysicalDps) {
-      offense.q20TotalDps = Number((offense.q20PhysicalDps + (offense.elementalDps ?? 0)).toFixed(1));
+      const nonPhysDps = (elemAvg + chaosAvg) * aps;
+      offense.q20TotalDps = Number((offense.q20PhysicalDps + nonPhysDps).toFixed(1));
     }
   }
 
@@ -793,6 +906,7 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
 
   return {
     raw: normalized,
+    clientLocale,
     itemClass,
     tradeCategory,
     rarity,
@@ -800,6 +914,7 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
     baseType,
     stackSize,
     itemLevel,
+    areaLevel,
     quality,
     sockets,
     gemLevel,
@@ -809,6 +924,7 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
     corrupted,
     mirrored,
     unidentified,
+    ...(sanctified ? { sanctified: true } : {}),
     defenses,
     offense,
     mods,
@@ -838,7 +954,7 @@ export function normalizeStatTemplate(text: string): string {
     .replace(/\s*\(local(?:e)?\)\s*/g, ' ')
     .replace(/\s*\(augmented\)\s*/g, ' ')
     .replace(/[+-]?\d+(?:\.\d+)?/g, '#')
-    .replace(/\+#/g, '#')
+    .replace(/[+-]#/g, '#')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -874,7 +990,7 @@ function buildStrippedSignature(normTmpl: string): string {
 }
 
 function flipPolarityTemplate(normTmpl: string): string | null {
-  // English polarity pairs (GGG stores hundreds of "reduced"/"less"/"slower" mods as negated "increased"/"more"/"faster" stats!)
+  // English polarity pairs (GGG stores hundreds of "reduced"/"less"/"slower"/"shorter"/"lower"/"fewer" mods as negated stats!)
   if (/\breduced\b/.test(normTmpl)) return normTmpl.replace(/\breduced\b/g, 'increased');
   if (/\bincreased\b/.test(normTmpl)) return normTmpl.replace(/\bincreased\b/g, 'reduced');
   if (/\bless\b/.test(normTmpl)) return normTmpl.replace(/\bless\b/g, 'more');
@@ -883,6 +999,9 @@ function flipPolarityTemplate(normTmpl: string): string | null {
   if (/\bfaster\b/.test(normTmpl)) return normTmpl.replace(/\bfaster\b/g, 'slower');
   if (/\bshorter\b/.test(normTmpl)) return normTmpl.replace(/\bshorter\b/g, 'longer');
   if (/\blonger\b/.test(normTmpl)) return normTmpl.replace(/\blonger\b/g, 'shorter');
+  if (/\blower\b/.test(normTmpl)) return normTmpl.replace(/\blower\b/g, 'higher');
+  if (/\bhigher\b/.test(normTmpl)) return normTmpl.replace(/\bhigher\b/g, 'lower');
+  if (/\bfewer\b/.test(normTmpl)) return normTmpl.replace(/\bfewer\b/g, 'more');
   // French GGG polarity pairs ("de réduction" <-> "d'augmentation", "réduit" <-> "augmenté", "de moins" <-> "de plus")
   if (/\bde réduction\b/.test(normTmpl)) return normTmpl.replace(/\bde réduction\b/g, "d'augmentation");
   if (/d'augmentation\b/.test(normTmpl)) return normTmpl.replace(/d'augmentation\b/g, 'de réduction');
@@ -890,13 +1009,20 @@ function flipPolarityTemplate(normTmpl: string): string | null {
   if (/\baugmenté(e?s?)\b/.test(normTmpl)) return normTmpl.replace(/\baugmenté(e?s?)\b/g, 'réduit$1');
   if (/\bde moins\b/.test(normTmpl)) return normTmpl.replace(/\bde moins\b/g, 'de plus');
   if (/\bde plus\b/.test(normTmpl)) return normTmpl.replace(/\bde plus\b/g, 'de moins');
+  if (/\bplus lent(e?s?)\b/.test(normTmpl)) return normTmpl.replace(/\bplus lent(e?s?)\b/g, 'plus rapide$1');
+  if (/\bplus court(e?s?)\b/.test(normTmpl)) return normTmpl.replace(/\bplus court(e?s?)\b/g, 'plus long$1');
   return null;
 }
 
 export function extractModRollValue(text: string): number | null {
   const nums = Array.from(text.matchAll(/[+-]?\d+(?:\.\d+)?/g)).map((m) => Number(m[0]));
   if (nums.length === 0) return null;
-  if (nums.length >= 2 && /adds\s+\d+\s+to\s+\d+|ajoute\s+\d+\s+à\s+\d+/i.test(text)) {
+  if (
+    nums.length >= 2 &&
+    /(?:adds|ajoute(?:\s+de)?|conf[èe]re(?:\s+de)?|infligent(?:\s+de)?|ont(?:\s+de)?)\s+[+-]?\d+(?:\.\d+)?\s+(?:to|à)\s+[+-]?\d+(?:\.\d+)?/i.test(
+      text
+    )
+  ) {
     return Number(((nums[0] + nums[1]) / 2).toFixed(1));
   }
   return nums[0];
@@ -941,19 +1067,27 @@ export function buildTrade2StatIndex(entries: readonly Trade2StatEntry[]): Trade
       const low = e.text.toLowerCase();
       if (
         !pseudoResId &&
-        (low.includes('total elemental resistance') || low.includes('résistance élémentaire totale'))
+        (e.id === 'pseudo.pseudo_total_elemental_resistance' ||
+          low.includes('total elemental resistance') ||
+          low.includes('résistances élémentaires au total') ||
+          low.includes('résistance élémentaire totale'))
       ) {
         pseudoResId = e.id;
       }
       if (
         !pseudoLifeId &&
-        (low.includes('total maximum life') || low.includes('vie maximale totale'))
+        (e.id === 'pseudo.pseudo_total_life' ||
+          low.includes('total maximum life') ||
+          low.includes('vie maxi au total') ||
+          low.includes('vie maximale totale'))
       ) {
         pseudoLifeId = e.id;
       }
       if (
         !pseudoAllAttrId &&
-        (low.includes('total to all attributes') || low.includes('total à tous les attributs'))
+        (e.id === 'pseudo.pseudo_total_all_attributes' ||
+          low.includes('total to all attributes') ||
+          low.includes('tous les attributs au total'))
       ) {
         pseudoAllAttrId = e.id;
       }
@@ -970,8 +1104,46 @@ export function buildTrade2StatIndex(entries: readonly Trade2StatEntry[]): Trade
   };
 }
 
-function isLocalItemCategory(cat?: string): boolean {
-  return Boolean(cat && (cat.startsWith('weapon.') || cat.startsWith('armour.')));
+/**
+ * Determine whether a stat with both `(Local)` and Global Trade2 variants should select `(Local)`.
+ * Verified against all 9 `(Local)` entries in live GGG `/api/trade2/data/stats` (EN + FR):
+ * - Weapon-local ONLY (`weapon.*`): Attack Speed, Accuracy Rating, Culling Strike
+ * - Armour/Shield-local ONLY (`armour.*` EXCEPT `armour.quiver`!): Armour, Evasion, Energy Shield, Block chance
+ * Gloves/Quivers with Attack Speed or Accuracy, Quivers with ES/EV, and Weapons with global Armour/ES/EV MUST use Global!
+ */
+export function shouldPreferLocalForStat(tradeCategory: string | undefined, normTmpl: string): boolean {
+  if (!tradeCategory) return false;
+  const isWeaponLocalStat =
+    normTmpl === '#% increased attack speed' ||
+    normTmpl === "#% d'augmentation de la vitesse d'attaque" ||
+    normTmpl === '# to accuracy rating' ||
+    normTmpl === '# au score de précision' ||
+    normTmpl === 'culling strike' ||
+    normTmpl === 'coup de grâce';
+
+  if (isWeaponLocalStat) {
+    return tradeCategory.startsWith('weapon.');
+  }
+
+  const isArmourLocalStat =
+    normTmpl === '# to armour' ||
+    normTmpl === "# à l'armure" ||
+    normTmpl === '#% increased armour' ||
+    normTmpl === "#% d'augmentation de l'armure" ||
+    normTmpl === '# to evasion rating' ||
+    normTmpl === "# au score d'évasion" ||
+    normTmpl === '#% increased evasion rating' ||
+    normTmpl === "#% d'augmentation du score d'évasion" ||
+    normTmpl === '# to maximum energy shield' ||
+    normTmpl === "# de bouclier d'énergie maximal" ||
+    normTmpl === '#% increased block chance' ||
+    normTmpl === "#% d'augmentation des chances de bloquer";
+
+  if (isArmourLocalStat) {
+    return tradeCategory.startsWith('armour.') && tradeCategory !== 'armour.quiver';
+  }
+
+  return false;
 }
 
 function pickBestStatEntry(
@@ -981,10 +1153,10 @@ function pickBestStatEntry(
   if (!candidates || candidates.length === 0) return null;
   if (candidates.length === 1) return candidates[0];
   if (preferLocal) {
-    const loc = candidates.find((c) => c.text.toLowerCase().includes('(local)'));
+    const loc = candidates.find((c) => c.text.toLowerCase().includes('(local'));
     if (loc) return loc;
   } else {
-    const glob = candidates.find((c) => !c.text.toLowerCase().includes('(local)'));
+    const glob = candidates.find((c) => !c.text.toLowerCase().includes('(local'));
     if (glob) return glob;
   }
   return candidates[0];
@@ -1002,21 +1174,98 @@ function isHighValueMod(text: string): boolean {
     low.includes('maximum life') ||
     low.includes('vie maximale') ||
     low.includes('maximum energy shield') ||
+    low.includes("bouclier d'énergie maximal") ||
     low.includes('critical') ||
     low.includes('critique') ||
     low.includes('attack speed') ||
+    low.includes("vitesse d'attaque") ||
     low.includes('cast speed') ||
+    low.includes("vitesse d'incantation") ||
     low.includes('rarity of items found') ||
+    low.includes('rareté des objets trouvés') ||
     low.includes('increased spell damage') ||
+    low.includes('dégâts des sorts') ||
     low.includes('increased physical damage') ||
-    low.includes('all elemental resistances')
+    low.includes('dégâts physiques') ||
+    low.includes('all elemental resistances') ||
+    low.includes('toutes les résistances élémentaires')
   );
 }
 
-function computeSmartMinRoll(val: number | null): number | undefined {
+/**
+ * Compute a Trade2 minimum roll filter with smart tolerance:
+ * - Small integers 1..5 (+3 Skills, +2 Arrows, +1 Charm Slot) stay exact.
+ * - Fractional / decimal rolls (+4.67% Crit, 0.8% Leech, 1.5% Regen) scale cleanly to 2 decimals without ever rounding UP!
+ * - Integers > 5 scale with floor(val * tolerance).
+ */
+export function computeSmartMinRoll(val: number | null, tolerance = 0.85): number | undefined {
   if (val === null || !Number.isFinite(val) || val <= 0) return undefined;
-  if (val <= 5) return val; // Exact match for +Levels / +Arrows / +Sockets
-  return Math.max(1, Math.floor(val * 0.85));
+  if (Number.isInteger(val) && val <= 5) return val;
+  if (!Number.isInteger(val)) {
+    return Number((val * tolerance).toFixed(2));
+  }
+  return Math.max(1, Math.floor(val * tolerance));
+}
+
+function resolveStatEntryForText(
+  text: string,
+  modKind: ParsedClipboardMod['kind'],
+  tradeCategory: string | undefined,
+  index: Trade2StatIndex
+): { matched: Trade2StatEntry | null; negated: boolean; tmpl: string } {
+  const tmpl = normalizeStatTemplate(text);
+  const preferLocal = shouldPreferLocalForStat(tradeCategory, tmpl);
+  const isSkillLine = /^(?:grants skill|conf[èe]re l'aptitude)\s*:/i.test(text);
+  const preferredGroup = isSkillLine
+    ? 'skill'
+    : tradeCategory === 'sanctum.relic' && modKind === 'explicit'
+      ? 'sanctum'
+      : modKind === 'rune'
+        ? 'rune'
+        : modKind;
+
+  let matched: Trade2StatEntry | null =
+    pickBestStatEntry(index.byGroupTemplate.get(`${preferredGroup}:${tmpl}`), preferLocal) ||
+    pickBestStatEntry(index.byGroupTemplate.get(`explicit:${tmpl}`), preferLocal) ||
+    pickBestStatEntry(index.anyGroupTemplate.get(tmpl), preferLocal);
+  let negated = false;
+
+  // Stage 2: Polarity flip (e.g. "14% reduced Movement Speed Penalty" -> "#% increased Movement Speed Penalty" with negated sign!)
+  const flipped = !matched ? flipPolarityTemplate(tmpl) : null;
+  if (!matched && flipped) {
+    const flippedLocal = shouldPreferLocalForStat(tradeCategory, flipped);
+    matched =
+      pickBestStatEntry(index.byGroupTemplate.get(`${preferredGroup}:${flipped}`), flippedLocal) ||
+      pickBestStatEntry(index.byGroupTemplate.get(`explicit:${flipped}`), flippedLocal) ||
+      pickBestStatEntry(index.anyGroupTemplate.get(flipped), flippedLocal);
+    if (matched) {
+      negated = true;
+    }
+  }
+
+  // Stage 3: Stripped filler-word signature fallback (direct first, then polarity-flipped!)
+  if (!matched) {
+    const sig = buildStrippedSignature(tmpl);
+    if (sig.split(' ').length >= 3) {
+      const candidates = index.byStrippedSignature.get(sig);
+      const preferred = candidates?.filter((c) => c.group === preferredGroup || c.group === 'explicit');
+      matched = pickBestStatEntry(preferred && preferred.length > 0 ? preferred : candidates, preferLocal);
+    }
+  }
+  if (!matched && flipped) {
+    const flippedSig = buildStrippedSignature(flipped);
+    if (flippedSig.split(' ').length >= 3) {
+      const flippedLocal = shouldPreferLocalForStat(tradeCategory, flipped);
+      const candidates = index.byStrippedSignature.get(flippedSig);
+      const preferred = candidates?.filter((c) => c.group === preferredGroup || c.group === 'explicit');
+      matched = pickBestStatEntry(preferred && preferred.length > 0 ? preferred : candidates, flippedLocal);
+      if (matched) {
+        negated = true;
+      }
+    }
+  }
+
+  return { matched, negated, tmpl };
 }
 
 /** Match every parsed item mod to GGG's live Trade2 stat IDs + synthesize Pseudo Total Elemental Res */
@@ -1024,7 +1273,6 @@ export function matchItemModsToTrade2Stats(
   parsed: ParsedClipboardItem,
   index: Trade2StatIndex | null
 ): MatchedModFilter[] {
-  const preferLocal = isLocalItemCategory(parsed.tradeCategory);
   const out: MatchedModFilter[] = [];
   let totalEleRes = 0;
   let eleResCount = 0;
@@ -1034,88 +1282,93 @@ export function matchItemModsToTrade2Stats(
 
   for (let i = 0; i < parsed.mods.length; i++) {
     const mod = parsed.mods[i];
-    const rollValue = extractModRollValue(mod.text);
-    const tmpl = normalizeStatTemplate(mod.text);
+    let effectiveText = mod.text;
+    let matched: Trade2StatEntry | null = null;
+    let negated = false;
+    let tmpl = normalizeStatTemplate(mod.text);
 
-    // Track elemental resistance for Pseudo Total Ele Res synthesis
-    const low = mod.text.toLowerCase();
+    if (index) {
+      const single = resolveStatEntryForText(mod.text, mod.kind, parsed.tradeCategory, index);
+      matched = single.matched;
+      negated = single.negated;
+      tmpl = single.tmpl;
+
+      // Multi-line GGG Trade2 stat merger (129 stats span 2..4 lines with \n, e.g. Crossbows, Tablets, Runes, Uniques!)
+      if (!matched) {
+        const maxSpan = Math.min(4, parsed.mods.length - i);
+        for (let span = 2; span <= maxSpan; span++) {
+          let sameKind = true;
+          const parts: string[] = [mod.text];
+          for (let k = 1; k < span; k++) {
+            const nextMod = parsed.mods[i + k];
+            if (nextMod.kind !== mod.kind) {
+              sameKind = false;
+              break;
+            }
+            parts.push(nextMod.text);
+          }
+          if (!sameKind) break;
+          const combined = parts.join(' ');
+          const multi = resolveStatEntryForText(combined, mod.kind, parsed.tradeCategory, index);
+          if (multi.matched) {
+            effectiveText = combined;
+            matched = multi.matched;
+            negated = multi.negated;
+            tmpl = multi.tmpl;
+            i += span - 1;
+            break;
+          }
+        }
+      }
+    }
+
+    const rollValue = extractModRollValue(effectiveText);
+
+    // Track elemental resistance for Pseudo Total Ele Res synthesis (EN + FR!)
+    const low = effectiveText.toLowerCase();
     if (rollValue && rollValue > 0) {
-      if (low.includes('to all elemental resistances')) {
+      if (
+        low.includes('to all elemental resistances') ||
+        low.includes('à toutes les résistances élémentaires')
+      ) {
         totalEleRes += rollValue * 3;
         eleResCount += 2;
       } else if (
         low.includes('to fire resistance') ||
         low.includes('to cold resistance') ||
-        low.includes('to lightning resistance')
+        low.includes('to lightning resistance') ||
+        low.includes('à la résistance au feu') ||
+        low.includes('à la résistance au froid') ||
+        low.includes('à la résistance à la foudre')
       ) {
         totalEleRes += rollValue;
         eleResCount += 1;
       }
     }
 
-    let matched: Trade2StatEntry | null = null;
-    let negated = false;
-    if (index) {
-      const preferredGroup = mod.kind === 'rune' ? 'rune' : mod.kind;
-      matched =
-        pickBestStatEntry(index.byGroupTemplate.get(`${preferredGroup}:${tmpl}`), preferLocal) ||
-        pickBestStatEntry(index.byGroupTemplate.get(`explicit:${tmpl}`), preferLocal) ||
-        pickBestStatEntry(index.anyGroupTemplate.get(tmpl), preferLocal);
-
-      // Stage 2: Polarity flip (e.g. "14% reduced Movement Speed Penalty" -> "#% increased Movement Speed Penalty" with negated sign!)
-      const flipped = !matched ? flipPolarityTemplate(tmpl) : null;
-      if (!matched && flipped) {
-        matched =
-          pickBestStatEntry(index.byGroupTemplate.get(`${preferredGroup}:${flipped}`), preferLocal) ||
-          pickBestStatEntry(index.byGroupTemplate.get(`explicit:${flipped}`), preferLocal) ||
-          pickBestStatEntry(index.anyGroupTemplate.get(flipped), preferLocal);
-        if (matched) {
-          negated = true;
-        }
-      }
-
-      // Stage 3: Stripped filler-word signature fallback (direct first, then polarity-flipped!)
-      if (!matched) {
-        const sig = buildStrippedSignature(tmpl);
-        if (sig.split(' ').length >= 3) {
-          const candidates = index.byStrippedSignature.get(sig);
-          const preferred = candidates?.filter((c) => c.group === preferredGroup || c.group === 'explicit');
-          matched =
-            pickBestStatEntry(preferred && preferred.length > 0 ? preferred : candidates, preferLocal);
-        }
-      }
-      if (!matched && flipped) {
-        const flippedSig = buildStrippedSignature(flipped);
-        if (flippedSig.split(' ').length >= 3) {
-          const candidates = index.byStrippedSignature.get(flippedSig);
-          const preferred = candidates?.filter((c) => c.group === preferredGroup || c.group === 'explicit');
-          matched =
-            pickBestStatEntry(preferred && preferred.length > 0 ? preferred : candidates, preferLocal);
-          if (matched) {
-            negated = true;
-          }
-        }
-      }
-    }
-
-    // Avoid auto-selecting local weapon DPS mods when weapon DPS filter is already active
+    // Avoid auto-selecting local weapon DPS mods when weapon DPS filter is already active (EN + FR)
     const isRedundantLocalWeaponMod =
       parsed.offense.totalDps !== undefined &&
-      (low.includes('increased physical damage') || low.includes('adds ') || low.includes('attack speed'));
+      (low.includes('increased physical damage') ||
+        low.includes("d'augmentation des dégâts physiques") ||
+        low.includes('adds ') ||
+        low.includes('ajoute ') ||
+        low.includes('attack speed') ||
+        low.includes("vitesse d'attaque"));
 
     const shouldAutoEnable =
       Boolean(matched) &&
       parsed.rarity !== 'Unique' &&
       !isRedundantLocalWeaponMod &&
       autoEnabledCount < maxAutoEnable &&
-      isHighValueMod(mod.text);
+      isHighValueMod(effectiveText);
 
     if (shouldAutoEnable) autoEnabledCount++;
 
     out.push({
       key: `mod:${i}:${matched?.id ?? tmpl}`,
       statId: matched?.id ?? null,
-      text: mod.text,
+      text: effectiveText,
       kind: mod.kind,
       generation: mod.generation,
       tier: mod.tier,
@@ -1211,8 +1464,10 @@ function currencyTagToExalted(
   if (c === 'divine' || c === 'div') return coreRates.exaltedPerDivine;
   if (c === 'chaos' || c === 'c') return coreRates.exaltedPerChaos;
   if (c === 'mirror') return coreRates.exaltedPerDivine * 800;
-  if (c === 'annul') return coreRates.exaltedPerDivine * 0.2;
-  if (c === 'alch' || c === 'regal' || c === 'vaal') return 0.35;
+  if (c === 'annul' || c === 'orb-of-annulment') return coreRates.exaltedPerDivine * 0.2;
+  if (c === 'alch' || c === 'alchemy' || c === 'regal' || c === 'vaal') return 0.35;
+  if (c === 'chance' || c === 'orb-of-chance') return 0.5;
+  if (c === 'aug' || c === 'transmute') return 0.05;
   return null;
 }
 
@@ -1328,7 +1583,12 @@ export function buildAdvancedTrade2Payload(
     status: { option: opts.listingMode },
   };
 
-  if (parsed.rarity === 'Unique' && parsed.name) {
+  if (parsed.unidentified) {
+    // Unidentified items only carry the base type (never a unique/rare title); sending query.name causes HTTP 400!
+    if (opts.useBaseType && parsed.baseType) {
+      query.type = parsed.baseType;
+    }
+  } else if (parsed.rarity === 'Unique' && parsed.name) {
     query.name = parsed.name;
     if (opts.useBaseType && parsed.baseType && parsed.baseType !== parsed.name) {
       query.type = parsed.baseType;
@@ -1341,7 +1601,7 @@ export function buildAdvancedTrade2Payload(
 
   // TYPE FILTERS (Note: PoE2 places ilvl & quality inside type_filters!)
   const typeFilters: Record<string, unknown> = {};
-  if (opts.useCategory && parsed.tradeCategory && parsed.rarity !== 'Unique') {
+  if (opts.useCategory && parsed.tradeCategory && (parsed.rarity !== 'Unique' || parsed.unidentified)) {
     typeFilters.category = { option: parsed.tradeCategory };
   }
   if (parsed.rarity === 'Unique') {
@@ -1398,10 +1658,18 @@ export function buildAdvancedTrade2Payload(
   } else if (opts.corruptedFilter === 'no') {
     miscFilters.corrupted = { option: 'false' };
   }
+  if (parsed.unidentified) {
+    miscFilters.identified = { option: 'false' };
+  }
   if (parsed.gemLevel && parsed.gemLevel >= 1) {
     miscFilters.gem_level = { min: parsed.gemLevel };
   }
-  if (parsed.rarity === 'Rare' || parsed.rarity === 'Magic' || parsed.rarity === 'Normal') {
+  if (parsed.areaLevel && parsed.areaLevel >= 1) {
+    miscFilters.area_level = { min: parsed.areaLevel };
+  }
+  if (parsed.mirrored) {
+    miscFilters.mirrored = { option: 'true' };
+  } else if (parsed.rarity === 'Rare' || parsed.rarity === 'Magic' || parsed.rarity === 'Normal') {
     miscFilters.mirrored = { option: 'false' };
   }
   if (Object.keys(miscFilters).length > 0) {

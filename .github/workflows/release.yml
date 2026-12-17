@@ -144,23 +144,25 @@ jobs:
       - name: Post release embed to Discord (secret webhook only)
         env:
           DISCORD_RELEASES_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           RELEASE_TAG: ${{ needs.build-and-publish.outputs.release_tag }}
           RELEASE_URL: ${{ needs.build-and-publish.outputs.release_url }}
         run: |
           node -e '
-            const url = (process.env.DISCORD_RELEASES_WEBHOOK || "").trim();
+            const url = (process.env.DISCORD_RELEASES_WEBHOOK || process.env.DISCORD_WEBHOOK_URL || "").trim();
             if (!url) {
-              console.log("DISCORD_RELEASES_WEBHOOK secret is not configured — skipping announcement.");
+              console.log("::warning::Neither DISCORD_RELEASES_WEBHOOK nor DISCORD_WEBHOOK_URL GitHub Actions secret is configured — skipping Discord release announcement.");
               process.exit(0);
             }
             const parsed = new URL(url);
-            const validHost = parsed.hostname === "discord.com" || parsed.hostname === "discordapp.com";
-            const validPath = /^\/api\/webhooks\/\d{15,25}\/[A-Za-z0-9_-]{20,128}$/.test(parsed.pathname);
-            if (parsed.protocol !== "https:" || !validHost || !validPath || parsed.search || parsed.hash) {
-              console.error("Invalid DISCORD_RELEASES_WEBHOOK format.");
+            const validHost = ["discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com"].includes(parsed.hostname);
+            const validPath = /^\/api\/(?:v\d+\/)?webhooks\/\d{15,25}\/[A-Za-z0-9_-]{20,128}$/.test(parsed.pathname);
+            const validQuery = !parsed.search || /^\?thread_id=\d{15,25}$/.test(parsed.search);
+            if (parsed.protocol !== "https:" || !validHost || !validPath || !validQuery || parsed.hash) {
+              console.error("Invalid Discord webhook URL format in GitHub Actions secret.");
               process.exit(1);
             }
-            const tag = (process.env.RELEASE_TAG || "v1.1.0").slice(0, 64);
+            const tag = (process.env.RELEASE_TAG || "v1.1.4").slice(0, 64);
             const releaseUrl = process.env.RELEASE_URL || `https://github.com/Egoshix13/poe2-nexus/releases/tag/${tag}`;
             const payload = {
               username: "PoE2 Nexus Releases",
@@ -181,12 +183,12 @@ jobs:
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(payload),
               redirect: "manual",
-            }).then((r) => {
+            }).then(async (r) => {
               if (!r.ok) {
                 console.error("Discord webhook returned HTTP", r.status);
                 process.exit(1);
               }
-              console.log("Discord release announcement posted.");
+              console.log("Discord release announcement posted (HTTP", r.status, ").");
             }).catch((err) => {
               console.error("Discord webhook error:", err.message);
               process.exit(1);

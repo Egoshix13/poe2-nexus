@@ -2,6 +2,18 @@
 
 All notable changes to **PoE2 Nexus** are documented in this file.
 
+## [1.1.4] — 2026-12-17 — Deep Price Checker & Trade2 Subtle-Bug Sweep
+
+### Fixed
+- **Strict `(Local)` vs Global Stat Selection (Gloves, Quivers, Shields & Weapons):** Replaced blanket weapon/armour local preference with exact GGG-verified rules for all 9 PoE2 `(Local)` stats — *Attack Speed*, *Accuracy Rating*, and *Culling Strike* now select `(Local)` **only** on `weapon.*`, while *Armour*, *Evasion*, *Energy Shield*, and *Block chance* select `(Local)` **only** on `armour.*` excluding `armour.quiver`. Live verification on Gloves Attack Speed `>= 10%`: went from **0** to **10,000+** results!
+- **Native French PoE2 Client Routing (`fr.pathofexile.com`):** Automatically detects French game client clipboards (`Classe d'objet:` / `Rareté:`) and routes Trade2 search, fetch, and browser links to `fr.pathofexile.com` so French Uniques & Exact Base searches succeed instead of returning HTTP 400 on `www.pathofexile.com`.
+- **129 Multi-Line (`\n`, up to 4 lines) PoE2 Stats:** Preserves wrapped mod continuation lines and backfills trailing `(implicit)` / `(rune)` / `(fractured)` / `(desecrated)` tags so multi-line Crossbow, Tablet, Bonded Rune, and Unique stats match cleanly.
+- **Decimal Roll Tolerance (`+4.67% Crit`, `0.8% Leech`):** Shared `computeSmartMinRoll()` keeps small integers (`1..5`) exact while scaling fractional rolls to 2 decimals without ever rounding up above the item's roll; added `step="any"` and `Number.isFinite` guards on `Min`/`Max` inputs.
+- **Unidentified & Mirrored Items:** Unidentified Uniques now query by `type` + `identified: false` (never invalid `query.name`), and Mirrored items no longer filter themselves out with `mirrored: false`.
+- **French Suffixes, French Pseudo Resistances & `Ajoute de # à #` Midpoints:** Added FR `(implicite)` / `(enchantement)` / `(fracturée)` / `(profanée)` stripping, exact GGG ID matching for `pseudo.pseudo_total_elemental_resistance` / `pseudo_total_life` / `pseudo_total_all_attributes`, FR Pseudo Ele Res synthesis, and decimal/FR damage range averaging.
+- **PoE2 1.0 Categories, Chaos Weapon DPS, `Grants Skill:` & `Area Level`:** Added missing Trade2 categories (`flask.life`/`mana`, `armour.towershield`/`targe`/`crestshield`, `map.barya`/`ultimatum`/`logbook`/`breachstone`/`bosskey`, `sanctum.relic`, `currency.omen`/`rune`/`soulcore`/`idol`), included `Chaos Damage:` in weapon DPS, preserved `Grants Skill:` after `Spirit:` metadata (`skill` stat group), normalized `-#` stats, and sent `misc_filters.area_level` for Baryas/Ultimatums/Logbooks.
+- **Popup & Rust Edge Cases:** Reset `Exact` roll toggle on new items, respected user's selected listing mode across checks, re-queried automatically when `statIndex` finishes loading on startup, reported HTTP `429` on Trade2 `/fetch` clearly, broadened unknown Unique base types by keeping `query.name`, and supported `DISCORD_WEBHOOK_URL` fallback + Forum `?thread_id=` in GitHub Release Discord announcements.
+
 ## [1.1.3] — 2026-12-17 — Fix Polarity-Flipped Trade2 Stats (`reduced` / `less` / `de Réduction`)
 
 ### Fixed
