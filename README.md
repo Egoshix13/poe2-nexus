@@ -6,12 +6,13 @@
 
 *No Overwolf · No Ads · No Telemetry · 100% Open Source · GGG Third-Party Policy Compliant*
 
+[![Website](https://img.shields.io/badge/Website-PoE2%20Nexus-c8a258?style=for-the-badge&labelColor=0d0c10)](https://poe2-nexus.voltautonome.workers.dev)
 [![Latest Release](https://img.shields.io/github/v/release/Egoshix13/poe2-nexus?style=for-the-badge&color=c8a258&labelColor=0d0c10)](https://github.com/Egoshix13/poe2-nexus/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Egoshix13/poe2-nexus/total?style=for-the-badge&color=3db885&labelColor=0d0c10)](https://github.com/Egoshix13/poe2-nexus/releases)
 [![Discord](https://img.shields.io/badge/Discord-Join%20Community-5865F2?style=for-the-badge&logo=discord&logoColor=white&labelColor=0d0c10)](https://discord.gg/SF8yBt2559)
 [![License: MIT](https://img.shields.io/badge/License-MIT-e4c580?style=for-the-badge&labelColor=0d0c10)](LICENSE)
 
-[**Download Windows Installer (`.exe` / `.msi`)**](https://github.com/Egoshix13/poe2-nexus/releases/latest) · [**Join Discord**](https://discord.gg/SF8yBt2559) · [**Version Française (`README.fr.md`)**](README.fr.md) · [**Security & GGG ToS**](SECURITY.md)
+[**Official Website**](https://poe2-nexus.voltautonome.workers.dev) · [**Download Windows Installer (`.exe` / `.msi`)**](https://github.com/Egoshix13/poe2-nexus/releases/latest) · [**Join Discord**](https://discord.gg/SF8yBt2559) · [**Version Française (`README.fr.md`)**](README.fr.md) · [**Security & GGG ToS**](SECURITY.md)
 
 </div>
 

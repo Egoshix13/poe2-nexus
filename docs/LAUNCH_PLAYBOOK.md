@@ -109,7 +109,8 @@ Séquence recommandée :
 Hey Exiles! I wanted a single, ultra-lightweight tool built natively for **Path of Exile 2 (1.0 — Conquerors of Wraeclast)** without Electron RAM bloat, Overwolf, or ads — so I built **PoE2 Nexus** in Rust + Tauri v2 (~5.3 MB installer).
 
 ### Download & Source (100% Open Source — MIT)
-- **GitHub & Windows Installer (`.exe` / `.msi`):** https://github.com/Egoshix13/poe2-nexus/releases/latest
+- **Official Website & Interactive Preview:** https://poe2-nexus.voltautonome.workers.dev
+- **Direct Windows Installer (`.exe` / `.msi`):** https://github.com/Egoshix13/poe2-nexus/releases/latest
 - **Source Code & Public CI Builds:** https://github.com/Egoshix13/poe2-nexus
 - **Discord Community (feedback, bugs, `.build` sharing):** https://discord.gg/SF8yBt2559
 
@@ -131,10 +132,10 @@ Happy to answer any questions and take feature requests in the comments!
 
 **Version EN :**
 > Hey [Name], huge fan of your PoE2 1.0 guides! I just released **PoE2 Nexus**, a free 5 MB open-source Rust overlay (no Overwolf, no ads) built specifically for PoE2 1.0: live `Ctrl+E` sub-stat price check + `<1ms` Waystone Hazard Radar + Conquerors War Map timelapse + Alva Spread/Arbitrage scanner.
-> Here's a 30s clip & the GitHub repo: https://github.com/Egoshix13/poe2-nexus
+> Here's the live website & GitHub repo: https://poe2-nexus.voltautonome.workers.dev · https://github.com/Egoshix13/poe2-nexus
 > If you ever do a "Best PoE2 1.0 Tools" or Alva currency video, I'd love your honest feedback!
 
 **Version FR :**
 > Salut [Nom], super taf sur tes vidéos PoE2 1.0 ! Je viens de sortir en open-source **PoE2 Nexus** (5 Mo natif en Rust, zéro Overwolf, zéro pub, bilingue FR/EN) : Price Check `Ctrl+E` avec sélection de sous-stats Min/Max, Radar Waystone `<1ms` + générateur Regex, War Map *Conquerors of Wraeclast* avec Timelapse, et Scanner de Spreads / Arbitrage Alva.
-> Repo + téléchargement : https://github.com/Egoshix13/poe2-nexus
+> Site + téléchargement : https://poe2-nexus.voltautonome.workers.dev · Repo : https://github.com/Egoshix13/poe2-nexus
 > Si ça t'intéresse de le tester ou de faire un retour, je suis preneur !
