@@ -2,6 +2,13 @@
 
 All notable changes to **PoE2 Nexus** are documented in this file.
 
+## [1.1.5] — 2026-12-17 — Wraeclast Atlas Cartography War Map Overhaul
+
+### Added & Improved
+- **Procedural Wraeclast Atlas Cartography Backdrop:** Replaced the empty dark void with an offscreen pre-baked obsidian-parchment Atlas world map sculpted organically around live Conquerors of Wraeclast citadels — featuring 3D NW hillshading, razor-sharp gradient-normalized golden coastlines & topographic elevation iso-contours, deep charted ocean bathymetry, and zero wireframe gridlines.
+- **Organic Faction Territories & Luminous Contested Borders:** Domain-warped faction territories follow natural coastlines and mountain passes with warm antique-gold contested frontier veins instead of flat geometric polygons.
+- **Map Device Astrolabe, Compass Rose & Ambient War Table Lighting:** Added world-anchored engraved brass Astrolabe rings with 5°/15°/30° tick marks, soft radial rhumb navigation lines, drifting atmospheric fog wisps, a beveled N/E/S/W cartographer's Compass Rose, curved supply roads with glowing frontline clash sparks, and ambient faction brazier light halos beneath every citadel.
+
 ## [1.1.4] — 2026-12-17 — Deep Price Checker & Trade2 Subtle-Bug Sweep
 
 ### Fixed
