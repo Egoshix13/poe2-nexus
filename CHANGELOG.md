@@ -2,6 +2,12 @@
 
 All notable changes to **PoE2 Nexus** are documented in this file.
 
+## [1.1.7] — 2026-12-17 — Viking Mountain War Map & Modern Obsidian Tools Overhaul
+
+### Added & Redesigned
+- **Viking / Nordic Mountain War Map Backdrop:** Replaced the volcanic ground with a clean, cinematic 4-layer Nordic alpine mountain panorama behind the strongholds — continuous fractal-ridged peaks with moonlit snow-dusted crests, non-overlapping directional cliff shadows, cold fjord mist between ranges, lower conifer silhouettes, gentle pan parallax, wind-swept snow flurries, and airy translucent faction territory washes.
+- **Unified Modern Obsidian UI across all 3 Tools Sub-Tabs (`Regex & Cheat Sheets`, `Build Planner`, `Loot Filters`):** Replaced legacy sharp wireframe layouts (`#070708`, `divide-y`, 0px borders) with breathable floating rounded obsidian-slate cards (`#11131a`, `rounded-2xl`, `border-white/[0.06]`), segmented pill toolbars, dark-native checkboxes (`color-scheme: dark`), and clean non-wrapping filter badges matching War Map, Alva, Price Check, and Settings.
+
 ## [1.1.6] — 2026-12-17 — Scorched Battlefield War Map & Full-App Bug Hunt (50+ Fixes)
 
 ### Added & Reworked

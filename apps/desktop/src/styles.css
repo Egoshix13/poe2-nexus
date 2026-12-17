@@ -10,6 +10,7 @@
 
 @layer base {
   :root {
+    color-scheme: dark;
     --nx-void: #0b0c10;
     --nx-surface: #11131a;
     --nx-elevated: #171a23;

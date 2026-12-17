@@ -87,17 +87,373 @@ function fbm2D(x: number, y: number): number {
   return sum;
 }
 
-function ridgedNoise2D(x: number, y: number): number {
+// Continuous multi-octave 1D ridged alpine profile for majestic, wide-angled Viking / Nordic mountains
+function hash1i(ix: number, seed: number): number {
+  let n = Math.imul(ix, 374761393) + Math.imul(seed, 668265263);
+  n = (n ^ (n >>> 13)) >>> 0;
+  n = Math.imul(n, 1274126177) >>> 0;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+
+function valueNoise1D(x: number, seed: number): number {
+  const ix = Math.floor(x);
+  const fx = x - ix;
+  const u = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
+  const a = hash1i(ix, seed);
+  const b = hash1i(ix + 1, seed);
+  return a + (b - a) * u;
+}
+
+function alpineRidge1D(x: number, seed: number): number {
   let sum = 0;
-  let amp = 0.55;
+  let amp = 0.56;
   let freq = 1;
-  for (let o = 0; o < 3; o++) {
-    const n = 1 - Math.abs(valueNoise2D(x * freq + o * 23.1, y * freq - o * 19.7) * 2 - 1);
-    sum += n * n * amp;
-    freq *= 2.15;
-    amp *= 0.46;
+  let weight = 1;
+  for (let o = 0; o < 5; o++) {
+    const raw = valueNoise1D(x * freq + o * 19.7, seed + o * 31);
+    let r = 1 - Math.abs(raw * 2 - 1);
+    r = r * r * weight;
+    weight = Math.max(0.22, Math.min(1, r * 1.45));
+    sum += r * amp;
+    freq *= 2.08;
+    amp *= 0.47;
   }
-  return sum;
+  return Math.max(0, Math.min(1.15, sum));
+}
+
+interface NordicRangeSpec {
+  seed: number;
+  baseYFrac: number; // valley baseline Y fraction
+  ampScale: number; // peak height scaled by min(h, w*0.65) so mountains stay wide & majestic!
+  freq: number; // horizontal mountain wave frequency (lower = wider sweeping massifs)
+  parallax: number;
+  rockTop: string;
+  rockMid: string;
+  rockBot: string;
+  shadowSlopeColor: string;
+  litSlopeColor: string;
+  snowThreshold: number; // height normalized (0..1) above which snowfields cling
+  snowAlpha: number;
+  crestGlow: string;
+  mistColor: string;
+  mistHeightFrac: number;
+  hasPines?: boolean;
+}
+
+const NORDIC_RANGES: readonly NordicRangeSpec[] = [
+  // Layer 1: Towering distant icy Jotunheim / fjord peaks fading into storm mist
+  {
+    seed: 17,
+    baseYFrac: 0.44,
+    ampScale: 0.36,
+    freq: 2.9,
+    parallax: 0.035,
+    rockTop: '#2e3e54',
+    rockMid: '#1d293a',
+    rockBot: '#131c29',
+    shadowSlopeColor: 'rgba(9, 14, 22, 0.38)',
+    litSlopeColor: 'rgba(182, 210, 238, 0.12)',
+    snowThreshold: 0.44,
+    snowAlpha: 0.34,
+    crestGlow: 'rgba(212, 230, 248, 0.28)',
+    mistColor: 'rgba(26, 38, 56, 0.68)',
+    mistHeightFrac: 0.22,
+  },
+  // Layer 2: Majestic rugged mid-distance Viking highland chain with wide glacial shoulders
+  {
+    seed: 43,
+    baseYFrac: 0.58,
+    ampScale: 0.33,
+    freq: 3.4,
+    parallax: 0.07,
+    rockTop: '#222f41',
+    rockMid: '#141d2a',
+    rockBot: '#0d131c',
+    shadowSlopeColor: 'rgba(7, 10, 17, 0.46)',
+    litSlopeColor: 'rgba(162, 190, 220, 0.10)',
+    snowThreshold: 0.50,
+    snowAlpha: 0.26,
+    crestGlow: 'rgba(190, 212, 236, 0.22)',
+    mistColor: 'rgba(20, 30, 45, 0.66)',
+    mistHeightFrac: 0.20,
+  },
+  // Layer 3: Sweeping dark iron-granite battlefield ridge right behind the citadels
+  {
+    seed: 79,
+    baseYFrac: 0.73,
+    ampScale: 0.28,
+    freq: 3.9,
+    parallax: 0.115,
+    rockTop: '#1b2432',
+    rockMid: '#101621',
+    rockBot: '#090d14',
+    shadowSlopeColor: 'rgba(5, 8, 13, 0.54)',
+    litSlopeColor: 'rgba(142, 168, 198, 0.08)',
+    snowThreshold: 0.58,
+    snowAlpha: 0.18,
+    crestGlow: 'rgba(168, 192, 218, 0.16)',
+    mistColor: 'rgba(14, 21, 32, 0.64)',
+    mistHeightFrac: 0.18,
+  },
+  // Layer 4: Foreground shadowed Viking foothills & jagged Nordic pine-forest treeline
+  {
+    seed: 131,
+    baseYFrac: 0.89,
+    ampScale: 0.19,
+    freq: 4.6,
+    parallax: 0.165,
+    rockTop: '#121822',
+    rockMid: '#0b0f16',
+    rockBot: '#06080d',
+    shadowSlopeColor: 'rgba(4, 6, 10, 0.62)',
+    litSlopeColor: 'rgba(110, 134, 162, 0.05)',
+    snowThreshold: 0.76,
+    snowAlpha: 0.07,
+    crestGlow: 'rgba(130, 154, 180, 0.10)',
+    mistColor: 'rgba(8, 12, 19, 0.70)',
+    mistHeightFrac: 0.16,
+    hasPines: true,
+  },
+];
+
+function drawVikingMountainPanorama(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  panX: number,
+  panY: number
+) {
+  // 1) Moody Nordic Storm-Night Sky & Pale Glacial Horizon Behind the Peaks
+  const sky = ctx.createLinearGradient(0, 0, 0, h);
+  sky.addColorStop(0, '#070a10');
+  sky.addColorStop(0.20, '#0d1522');
+  sky.addColorStop(0.46, '#1a273a');
+  sky.addColorStop(0.72, '#101723');
+  sky.addColorStop(1, '#06080d');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, h);
+
+  // Cold northern moon glow diffusing behind the left-center alpine summits
+  const moonX = w * 0.30 + panX * 0.018;
+  const moonY = h * 0.17 + panY * 0.012;
+  const moonR = Math.max(w, h) * 0.38;
+  const moonGlow = ctx.createRadialGradient(moonX, moonY, 6, moonX, moonY, moonR);
+  moonGlow.addColorStop(0, 'rgba(196, 222, 248, 0.15)');
+  moonGlow.addColorStop(0.30, 'rgba(126, 164, 204, 0.075)');
+  moonGlow.addColorStop(1, 'rgba(12, 18, 28, 0)');
+  ctx.fillStyle = moonGlow;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle horizontal cold Nordic storm-cloud bands in the upper sky
+  const cloudGlow = ctx.createRadialGradient(w * 0.72, h * 0.28, 12, w * 0.72, h * 0.28, Math.max(w, h) * 0.44);
+  cloudGlow.addColorStop(0, 'rgba(124, 158, 194, 0.085)');
+  cloudGlow.addColorStop(1, 'rgba(10, 15, 24, 0)');
+  ctx.fillStyle = cloudGlow;
+  ctx.fillRect(0, 0, w, h);
+
+  // Aspect-balanced reference height so mountain slopes stay naturally broad (never skinny spikes!)
+  const refH = Math.min(h, Math.max(360, w * 0.68));
+  const samples = Math.min(260, Math.max(120, Math.round(w / 6)));
+
+  // 2) Draw 4 Continuous Fractal-Ridged Viking Mountain Ranges
+  for (const spec of NORDIC_RANGES) {
+    const pxShift = Math.max(-w * 0.18, Math.min(w * 0.18, panX * spec.parallax));
+    const pyShift = Math.max(-h * 0.07, Math.min(h * 0.07, panY * spec.parallax * 0.55));
+    const baseY = h * spec.baseYFrac + pyShift;
+    const ampPx = refH * spec.ampScale;
+
+    const xs = new Float32Array(samples + 1);
+    const ys = new Float32Array(samples + 1);
+    const hs = new Float32Array(samples + 1);
+
+    for (let i = 0; i <= samples; i++) {
+      const u = i / samples;
+      const sx = u * w;
+      // Macro valley carving + multi-octave ridged alpine peaks
+      const sampleCoord = (u - pxShift / Math.max(1, w)) * spec.freq;
+      const macro =
+        0.58 +
+        0.42 *
+          Math.pow(
+            0.5 + 0.5 * Math.sin(sampleCoord * 1.45 + spec.seed * 0.55) * Math.cos(sampleCoord * 0.62 - 0.8),
+            1.15
+          );
+      const ridge = alpineRidge1D(sampleCoord, spec.seed);
+      const normH = Math.min(1.08, ridge * (0.48 + 0.52 * macro));
+      xs[i] = sx;
+      hs[i] = normH;
+      ys[i] = baseY - normH * ampPx;
+    }
+
+    // A) Main Mountain Massif Silhouette
+    const massifGrad = ctx.createLinearGradient(0, baseY - ampPx, 0, baseY + h * 0.18);
+    massifGrad.addColorStop(0, spec.rockTop);
+    massifGrad.addColorStop(0.55, spec.rockMid);
+    massifGrad.addColorStop(1, spec.rockBot);
+    ctx.fillStyle = massifGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    for (let i = 0; i <= samples; i++) {
+      ctx.lineTo(xs[i], ys[i]);
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fill();
+
+    // B) Directional Moonlit vs Shadowed Alpine Cliff Faces (carved along every natural summit & saddle!)
+    // Clip to the mountain body so sculpted cliff shadows & snowfields stay strictly inside the massif
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    for (let i = 0; i <= samples; i++) {
+      ctx.lineTo(xs[i], ys[i]);
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.clip();
+
+    // Carve clean, non-overlapping directional shadow gullies strictly on east-facing (falling) slopes
+    let segStart = 0;
+    let inFalling = false;
+    for (let i = 1; i <= samples; i++) {
+      const falling = i < samples && ys[i] > ys[i - 1] + 0.15;
+      if (falling && !inFalling) {
+        inFalling = true;
+        segStart = i - 1;
+      } else if ((!falling || i === samples) && inFalling) {
+        inFalling = false;
+        const segEnd = i;
+        if (segEnd - segStart >= 2) {
+          const dropY = baseY + h * 0.06;
+          const peakX = xs[segStart];
+          const peakY = ys[segStart];
+          const valX = xs[segEnd];
+          const spineX = peakX + (valX - peakX) * 0.22;
+          const spineMidY = peakY + (dropY - peakY) * 0.52;
+
+          const shGrad = ctx.createLinearGradient(peakX, peakY, valX, dropY);
+          shGrad.addColorStop(0, spec.shadowSlopeColor);
+          shGrad.addColorStop(1, 'rgba(6, 9, 15, 0.08)');
+          ctx.fillStyle = shGrad;
+          ctx.beginPath();
+          ctx.moveTo(peakX, peakY);
+          for (let k = segStart + 1; k <= segEnd; k++) {
+            ctx.lineTo(xs[k], ys[k]);
+          }
+          ctx.lineTo(valX, dropY);
+          ctx.lineTo(spineX, dropY);
+          ctx.lineTo(peakX + (valX - peakX) * 0.08, spineMidY);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    }
+
+    // C) Crisp Alpine Snowfields & Glacial Frost Ridges clinging to the highest windward crests
+    if (spec.snowAlpha > 0.05) {
+      let inSnow = false;
+      let s0 = 0;
+      for (let i = 0; i <= samples; i++) {
+        const snowy = i < samples && hs[i] >= spec.snowThreshold;
+        if (snowy && !inSnow) {
+          inSnow = true;
+          s0 = i;
+        } else if ((!snowy || i === samples) && inSnow) {
+          inSnow = false;
+          const s1 = i;
+          if (s1 - s0 >= 2) {
+            // Find summit inside this snowy crest
+            let topY = h;
+            let topX = xs[s0];
+            for (let k = s0; k <= s1; k++) {
+              if (ys[k] < topY) {
+                topY = ys[k];
+                topX = xs[k];
+              }
+            }
+            const snowDepth = Math.max(14, (baseY - topY) * 0.42);
+            const snowGrad = ctx.createLinearGradient(topX, topY, topX + 18, topY + snowDepth);
+            snowGrad.addColorStop(0, `rgba(222, 236, 250, ${spec.snowAlpha.toFixed(3)})`);
+            snowGrad.addColorStop(0.6, `rgba(182, 206, 232, ${(spec.snowAlpha * 0.42).toFixed(3)})`);
+            snowGrad.addColorStop(1, 'rgba(150, 180, 212, 0)');
+            ctx.fillStyle = snowGrad;
+            ctx.beginPath();
+            ctx.moveTo(xs[s0], ys[s0]);
+            for (let k = s0 + 1; k <= s1; k++) {
+              ctx.lineTo(xs[k], ys[k]);
+            }
+            // Jagged irregular lower snowline following alpine gullies
+            for (let k = s1; k >= s0; k--) {
+              const excess = Math.max(0, hs[k] - spec.snowThreshold);
+              const gully = 0.55 + 0.9 * valueNoise1D(k * 0.42, spec.seed + 701);
+              const drop = Math.min(snowDepth, excess * ampPx * 0.78 * gully);
+              ctx.lineTo(xs[k] - drop * 0.14, ys[k] + drop);
+            }
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+      }
+    }
+    ctx.restore();
+
+    // D) Fine Moonlit Rim Highlight tracing only sunlit (rising left-to-right) mountain ridges
+    ctx.strokeStyle = spec.crestGlow;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    let drawingRim = false;
+    for (let i = 1; i <= samples; i++) {
+      const litSlope = ys[i] <= ys[i - 1];
+      if (litSlope) {
+        if (!drawingRim) {
+          ctx.moveTo(xs[i - 1], ys[i - 1]);
+          drawingRim = true;
+        }
+        ctx.lineTo(xs[i], ys[i]);
+      } else {
+        drawingRim = false;
+      }
+    }
+    ctx.stroke();
+
+    // E) Subtle Jagged Nordic Conifer / Pine Forest Silhouette hugging the lowest foothill slopes
+    if (spec.hasPines) {
+      ctx.fillStyle = '#06080d';
+      const treeStep = 10;
+      const count = Math.ceil(w / treeStep);
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      for (let ti = 0; ti <= count; ti++) {
+        const tx = ti * treeStep;
+        const idx = Math.min(samples, Math.max(0, Math.round((tx / Math.max(1, w)) * samples)));
+        const groundY = Math.min(h - 4, ys[idx] + 8);
+        const treeH = (4 + hash1i(ti * 17, 991) * 11) * Math.min(1.15, refH / 640);
+        ctx.lineTo(tx - 3.5, groundY);
+        ctx.lineTo(tx, groundY - treeH);
+        ctx.lineTo(tx + 3.5, groundY);
+      }
+      ctx.lineTo(w, h);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // F) Cold Fjord / Alpine Valley Mist separating each receding mountain chain
+    const mistTop = baseY - refH * spec.mistHeightFrac;
+    const mistBot = baseY + refH * 0.14;
+    const mist = ctx.createLinearGradient(0, mistTop, 0, mistBot);
+    mist.addColorStop(0, 'rgba(18, 28, 42, 0)');
+    mist.addColorStop(0.62, spec.mistColor);
+    mist.addColorStop(1, 'rgba(7, 10, 16, 0)');
+    ctx.fillStyle = mist;
+    ctx.fillRect(0, mistTop, w, mistBot - mistTop);
+  }
+
+  // Ground shadowed dark Nordic valley basin along the bottom edge
+  const floor = ctx.createLinearGradient(0, h * 0.80, 0, h);
+  floor.addColorStop(0, 'rgba(6, 8, 13, 0)');
+  floor.addColorStop(1, 'rgba(4, 6, 10, 0.90)');
+  ctx.fillStyle = floor;
+  ctx.fillRect(0, h * 0.80, w, h * 0.20);
 }
 
 function interpolateColor(t: number, stops: [number, number, number][]): string {
@@ -258,12 +614,13 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
     [bounds, baseUnitPx, size.width, size.height]
   );
 
-  // Pre-baked procedural Scorched Wraeclast Battlefield terrain (charred basalt earth, rocky trenches,
-  // siege blast craters, smoldering ember fissures along live frontlines & war-banner sector territories).
-  // Computed once per league/castle update -> <0.5ms per frame during smooth pan & zoom!
-  const battlefieldCanvas = useMemo(() => {
-    if (typeof document === 'undefined') return null;
-    const pad = 20;
+  // Transparent world-space Faction Territory Banner Wash (lightweight & airy so the Viking mountains
+  // stay clearly visible right behind the strongholds!). Computed once per league/castle update.
+  const territoryCanvas = useMemo(() => {
+    if (typeof document === 'undefined' || !showTerritories || frontlinesOnly || castles.length === 0) {
+      return null;
+    }
+    const pad = 10;
     const minX = bounds.minX - pad;
     const maxX = bounds.maxX + pad;
     const minY = bounds.minY - pad;
@@ -271,8 +628,8 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
     const spanX = Math.max(1, maxX - minX);
     const spanY = Math.max(1, maxY - minY);
 
-    const vw = 820;
-    const vh = Math.max(390, Math.min(640, Math.round(vw * (spanY / spanX))));
+    const vw = 520;
+    const vh = Math.max(260, Math.min(420, Math.round(vw * (spanY / spanX))));
     const off = document.createElement('canvas');
     off.width = vw;
     off.height = vh;
@@ -280,91 +637,28 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
     if (!octx) return null;
 
     const img = octx.createImageData(vw, vh);
-    const heightMap = new Float32Array(vw * vh);
-    const fissureMap = new Float32Array(vw * vh);
-    const combatHeatMap = new Float32Array(vw * vh);
-    const nearestFaction = new Int8Array(vw * vh);
-    const borderScar = new Float32Array(vw * vh);
-    const dist1Arr = new Float32Array(vw * vh);
-
     const factionCode: Record<FactionName, number> = { Ezomyte: 1, Maraketh: 2, Karui: 3 };
     const codeToRgb: Record<number, [number, number, number]> = {
       1: FACTION_RGB.Ezomyte,
       2: FACTION_RGB.Maraketh,
       3: FACTION_RGB.Karui,
     };
-
-    // Pre-generate deterministic siege blast craters scattered across the battlefield & warfronts
-    const craters: Array<{ x: number; y: number; r: number; scorch: number }> = [];
-    for (let i = 0; i < 42; i++) {
-      const rx = hash2i(i * 19 + 3, 71);
-      const ry = hash2i(i * 29 + 11, 113);
-      const rr = 0.85 + hash2i(i * 43, 197) * 2.1;
-      craters.push({
-        x: minX + 4 + rx * Math.max(1, spanX - 8),
-        y: minY + 4 + ry * Math.max(1, spanY - 8),
-        r: rr,
-        scorch: 0.45 + hash2i(i * 7, 251) * 0.55,
-      });
-    }
-
-    // Identify hot combat anchors (frontline castles, Blood Moons, Under Attack strongholds)
-    const hotCastles = castles.filter(
-      (c) => frontlineSet.has(c.index) || isBloodMoonActive(c) || isUnderAttack(c)
-    );
-
-    const maxR = 6.6;
+    const maxR = 4.6;
     const maxRSq = maxR * maxR;
-    const showFacWash = showTerritories && !frontlinesOnly && castles.length > 0;
 
-    // Pass 1: Continuous battle-scarred volcanic ground, rocky escarpments, craters & combat heat
     for (let py = 0; py < vh; py++) {
       const wy = maxY - (py / (vh - 1)) * spanY;
       for (let px = 0; px < vw; px++) {
         const wx = minX + (px / (vw - 1)) * spanX;
-        const idx = py * vw + px;
+        const warpX = (fbm2D(wx * 0.16 + 3.1, wy * 0.16 - 2.4) - 0.5) * 1.1;
+        const warpY = (fbm2D(wx * 0.16 - 2.9, wy * 0.16 + 4.7) - 0.5) * 1.1;
+        const vwx = wx + warpX;
+        const vwy = wy + warpY;
 
-        const warpX = (fbm2D(wx * 0.14 + 5.2, wy * 0.14 - 2.8) - 0.5) * 1.9;
-        const warpY = (fbm2D(wx * 0.14 - 4.7, wy * 0.14 + 6.3) - 0.5) * 1.9;
-
-        // Cracked basalt escarpments + war-torn ridges across the entire screen (zero empty void!)
-        const rockBase = fbm2D((wx + warpX * 0.7) * 0.11 + 1.3, (wy + warpY * 0.7) * 0.11 - 2.1);
-        const crags = ridgedNoise2D((wx + warpX * 0.5) * 0.19 - 3.7, (wy + warpY * 0.5) * 0.19 + 4.2);
-        const fineGrit = valueNoise2D(wx * 0.85 + 9.1, wy * 0.85 - 6.4);
-
-        // Sharp tectonic / siege crack network
-        const crackWave = 1 - Math.abs(fbm2D((wx + warpX) * 0.24 + 12.1, (wy + warpY) * 0.24 - 8.4) * 2 - 1);
-        const fissure = Math.pow(Math.max(0, crackWave), 7);
-
-        let h = rockBase * 0.45 + crags * 0.42 + fineGrit * 0.13 - fissure * 0.24;
-
-        // Carve recessed siege blast craters with raised charred rims
-        for (let ci = 0; ci < craters.length; ci++) {
-          const cr = craters[ci];
-          const cdx = wx - cr.x;
-          const cdy = wy - cr.y;
-          const d2 = cdx * cdx + cdy * cdy;
-          const outer = cr.r * 1.45;
-          if (d2 < outer * outer) {
-            const u = Math.sqrt(d2) / cr.r;
-            if (u < 1) {
-              // Deep sunken crater pit
-              h -= (1 - u * u) * 0.28 * cr.scorch;
-            } else {
-              // Raised jagged blast rim
-              const rim = 1 - (u - 1) / 0.45;
-              h += rim * rim * 0.12 * cr.scorch;
-            }
-          }
-        }
-
-        // Faction territorial influence (organic warped Voronoi)
         let best1Sq = maxRSq;
         let best2Sq = maxRSq;
         let f1 = 0;
         let f2 = 0;
-        const vwx = wx + warpX * 0.42;
-        const vwy = wy + warpY * 0.42;
         for (let i = 0; i < castles.length; i++) {
           const c = castles[i];
           const dxv = vwx - c.block_x;
@@ -381,139 +675,40 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
           }
         }
 
-        // Combat heat field around live frontlines & sieges -> makes fissures & battle lines smolder!
-        let heat = 0;
-        for (let hi = 0; hi < hotCastles.length; hi++) {
-          const hc = hotCastles[hi];
-          const hdx = wx - hc.block_x;
-          const hdy = wy - hc.block_y;
-          const hd2 = hdx * hdx + hdy * hdy;
-          if (hd2 < 26) {
-            const boost = isBloodMoonActive(hc) ? 1.35 : isUnderAttack(hc) ? 1.15 : 0.72;
-            heat += Math.exp(-hd2 * 0.19) * boost;
-          }
-        }
-
+        if (f1 === 0) continue;
         const d1 = Math.sqrt(best1Sq);
-        let scar = 0;
-        if (f1 && f2 && f2 !== f1 && d1 < 3.6) {
+        const fade = Math.max(0, 1 - d1 / maxR);
+        const [fr, fg, fb] = codeToRgb[f1];
+
+        let r = fr;
+        let g = fg;
+        let b = fb;
+        let alpha = fade * fade * 0.15;
+
+        // Crisp subtle contested frontline border between rival faction territories
+        if (f2 && f2 !== f1 && d1 < 3.4) {
           const margin = Math.sqrt(best2Sq) - d1;
-          if (margin < 0.28) {
-            const near = Math.max(0, 1 - d1 / 3.6);
-            scar = (1 - margin / 0.28) * near * near;
-            heat = Math.max(heat, scar * 0.75);
+          if (margin < 0.22) {
+            const near = Math.max(0, 1 - d1 / 3.4);
+            const border = (1 - margin / 0.22) * near;
+            r = 228;
+            g = 186;
+            b = 112;
+            alpha = Math.max(alpha, border * 0.34);
           }
         }
 
-        heightMap[idx] = h;
-        fissureMap[idx] = fissure;
-        combatHeatMap[idx] = Math.min(1.2, heat);
-        nearestFaction[idx] = f1;
-        dist1Arr[idx] = d1;
-        borderScar[idx] = scar;
-      }
-    }
-
-    // Pass 2: Dark volcanic ash, 3D torchlight relief, smoldering ember cracks & war-zone banners
-    for (let py = 0; py < vh; py++) {
-      for (let px = 0; px < vw; px++) {
-        const idx = py * vw + px;
-        const h = heightMap[idx];
-        const fissure = fissureMap[idx];
-        const heat = combatHeatMap[idx];
-
-        const dhx =
-          (heightMap[py * vw + Math.min(vw - 1, px + 1)] -
-            heightMap[py * vw + Math.max(0, px - 1)]) *
-          0.5;
-        const dhy =
-          (heightMap[Math.min(vh - 1, py + 1) * vw + px] -
-            heightMap[Math.max(0, py - 1) * vw + px]) *
-          0.5;
-        // Directional NW warm war-fire hillshading over craggy stone & crater rims
-        const shade = Math.max(-0.34, Math.min(0.36, (-dhx - dhy) * 14.5));
-
-        // Base charred basalt & war-torn ash ground (deep charcoal-umber, zero blue ocean!)
-        const t = Math.max(0, Math.min(1, h));
-        let r = 13 + t * 23 + shade * 46;
-        let g = 11.5 + t * 19.5 + shade * 39;
-        let b = 12.5 + t * 18.5 + shade * 36;
-
-        // Subtle dry weathered stone ridge contour highlights (tactical relief, not an ocean coast)
-        const grad = Math.max(0.0028, Math.hypot(dhx, dhy));
-        for (const lvl of [0.46, 0.66]) {
-          const pxDist = Math.abs(h - lvl) / grad;
-          if (pxDist < 0.9) {
-            const ink = (1 - pxDist / 0.9) * 0.14;
-            r = r * (1 - ink) + 132 * ink;
-            g = g * (1 - ink) + 114 * ink;
-            b = b * (1 - ink) + 98 * ink;
-          }
-        }
-
-        // Brooding war-banner faction control wash across controlled battlefield sectors
-        if (showFacWash) {
-          const fc = nearestFaction[idx];
-          if (fc > 0) {
-            const [fr, fg, fb] = codeToRgb[fc];
-            const edgeFade = Math.max(0, 1 - dist1Arr[idx] / maxR);
-            const wash = Math.min(0.31, 0.035 + edgeFade * edgeFade * 0.25);
-            r = r * (1 - wash) + fr * wash;
-            g = g * (1 - wash) + fg * wash;
-            b = b * (1 - wash) + fb * wash;
-          }
-        }
-
-        // Scorched glowing no-man's-land frontline trench where rival factions clash!
-        const scar = borderScar[idx];
-        if (scar > 0 && showFacWash) {
-          const scorchDark = Math.min(0.55, scar * 0.55);
-          r *= 1 - scorchDark * 0.55;
-          g *= 1 - scorchDark * 0.72;
-          b *= 1 - scorchDark * 0.78;
-          const emberLine = Math.pow(scar, 2.0) * 0.44;
-          r = r * (1 - emberLine) + 216 * emberLine;
-          g = g * (1 - emberLine) + 74 * emberLine;
-          b = b * (1 - emberLine) + 34 * emberLine;
-        }
-
-        // Smoldering deep crimson-amber volcanic fissures burning inside active combat zones
-        if (fissure > 0.16) {
-          if (heat > 0.28) {
-            const glow = Math.min(0.82, fissure * Math.min(0.95, (heat - 0.18) * 0.95));
-            r = r * (1 - glow * 0.72) + 218 * glow * 0.72;
-            g = g * (1 - glow * 0.72) + (58 + glow * 72) * glow * 0.72;
-            b = b * (1 - glow * 0.72) + (20 + glow * 16) * glow * 0.72;
-          } else {
-            // Cold charred shadow rifts in peaceful outer wastelands
-            const dark = Math.min(0.58, fissure * 0.68);
-            r *= 1 - dark;
-            g *= 1 - dark;
-            b *= 1 - dark;
-          }
-        }
-
-        // Subtle warm ember ash glow under heavy siege zones
-        if (heat > 0.42) {
-          const hg = Math.min(0.13, (heat - 0.42) * 0.12);
-          r = r * (1 - hg) + 185 * hg;
-          g = g * (1 - hg) + 52 * hg;
-          b = b * (1 - hg) + 26 * hg;
-        }
-
-        // Gritty volcanic ash micro-grain
-        const grain = (hash2i(px * 3 + 7, py * 3 + 13) - 0.5) * 5.2;
-        const pIdx = idx * 4;
-        img.data[pIdx] = Math.max(0, Math.min(255, Math.round(r + grain)));
-        img.data[pIdx + 1] = Math.max(0, Math.min(255, Math.round(g + grain)));
-        img.data[pIdx + 2] = Math.max(0, Math.min(255, Math.round(b + grain)));
-        img.data[pIdx + 3] = 255;
+        const pIdx = (py * vw + px) * 4;
+        img.data[pIdx] = r;
+        img.data[pIdx + 1] = g;
+        img.data[pIdx + 2] = b;
+        img.data[pIdx + 3] = Math.min(255, Math.round(alpha * 255));
       }
     }
 
     octx.putImageData(img, 0, 0);
     return { canvas: off, minX, maxX, minY, maxY };
-  }, [castles, bounds, frontlineSet, showTerritories, frontlinesOnly]);
+  }, [castles, bounds, showTerritories, frontlinesOnly]);
 
   const watchedSets = useMemo(() => {
     const ids = new Set<number>();
@@ -688,43 +883,34 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      // 1) Deep charred obsidian-ash fallback outside the pre-baked battlefield canvas
-      ctx.fillStyle = '#0c0b0c';
-      ctx.fillRect(0, 0, size.width, size.height);
+      // 1) Viking / Nordic Jagged Mountain Panorama with subtle pan parallax
+      drawVikingMountainPanorama(ctx, size.width, size.height, viewport.offsetX, viewport.offsetY);
 
-      // 2) Pre-baked Procedural Scorched Battlefield Ground, Craters, Ember Fissures & War Territories
-      if (battlefieldCanvas) {
-        const tl = project(battlefieldCanvas.minX, battlefieldCanvas.maxY);
-        const br = project(battlefieldCanvas.maxX, battlefieldCanvas.minY);
+      // 2) Airy Translucent Faction Territory Banners & Contested Frontier Borders (keeps mountains crisp!)
+      if (territoryCanvas) {
+        const tl = project(territoryCanvas.minX, territoryCanvas.maxY);
+        const br = project(territoryCanvas.maxX, territoryCanvas.minY);
         ctx.save();
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(battlefieldCanvas.canvas, tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+        ctx.drawImage(territoryCanvas.canvas, tl.x, tl.y, br.x - tl.x, br.y - tl.y);
         ctx.restore();
       }
 
-      // 3) Live Battlefield Atmosphere — Rolling Battle Smoke Plumes & Warm Distant Siege Glow
+      // 3) Drifting Cold Nordic Highland Mist Clouds across the mountain valleys
       ctx.save();
-      const smokeT = timeMs * 0.000055;
-      for (let i = 0; i < 8; i++) {
+      const mistT = timeMs * 0.000045;
+      for (let i = 0; i < 6; i++) {
         const baseX = ((i * 239 + 61) % 997) / 997;
-        const baseY = ((i * 373 + 109) % 991) / 991;
-        const sx = ((baseX + smokeT * (0.5 + (i % 3) * 0.25)) % 1.3 - 0.15) * size.width;
-        const sy = (baseY + Math.sin(smokeT * 3 + i) * 0.04) * size.height;
-        const sr = Math.max(150, Math.min(size.width, size.height) * (0.24 + (i % 3) * 0.08));
-        const smoke = ctx.createRadialGradient(sx, sy, 8, sx, sy, sr);
-        if (i % 3 === 0) {
-          // Warm fire-lit battle haze
-          smoke.addColorStop(0, 'rgba(186, 68, 28, 0.065)');
-          smoke.addColorStop(0.5, 'rgba(62, 26, 18, 0.04)');
-          smoke.addColorStop(1, 'rgba(12, 10, 11, 0)');
-        } else {
-          // Dark drifting charcoal battlefield smoke
-          smoke.addColorStop(0, 'rgba(8, 7, 9, 0.24)');
-          smoke.addColorStop(0.55, 'rgba(18, 15, 16, 0.1)');
-          smoke.addColorStop(1, 'rgba(12, 10, 11, 0)');
-        }
-        ctx.fillStyle = smoke;
+        const baseY = 0.28 + ((i * 193 + 47) % 503) / 900;
+        const sx = (((baseX + mistT * (0.45 + (i % 3) * 0.22)) % 1.35) - 0.175) * size.width;
+        const sy = (baseY + Math.sin(mistT * 2.5 + i) * 0.025) * size.height;
+        const sr = Math.max(170, Math.min(size.width, size.height) * (0.24 + (i % 3) * 0.08));
+        const mistCloud = ctx.createRadialGradient(sx, sy, 8, sx, sy, sr);
+        mistCloud.addColorStop(0, 'rgba(136, 168, 202, 0.055)');
+        mistCloud.addColorStop(0.55, 'rgba(26, 38, 56, 0.035)');
+        mistCloud.addColorStop(1, 'rgba(10, 14, 22, 0)');
+        ctx.fillStyle = mistCloud;
         ctx.beginPath();
         ctx.arc(sx, sy, sr, 0, Math.PI * 2);
         ctx.fill();
@@ -980,51 +1166,39 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
         ctx.restore();
       }
 
-      // 6) Rising Glowing Battlefield Embers / War Sparks & Smoked-Iron Vignette
+      // 6) Wind-Swept Nordic Snow & Highland Ash Flurries + Deep Iron Vignette
       ctx.save();
-      const emberSpeed = timeMs * 0.000042;
-      for (let i = 0; i < 64; i++) {
+      const windSpeed = timeMs * 0.000038;
+      for (let i = 0; i < 56; i++) {
         const seedX = hash2i(i * 13 + 7, 31);
         const seedY = hash2i(i * 23 + 5, 97);
-        const spd = 0.55 + (i % 5) * 0.22;
-        const progY = (seedY - emberSpeed * spd + 10) % 1;
-        const sway = Math.sin(timeMs * 0.0018 + i * 2.1) * 18;
-        const ex = ((seedX + emberSpeed * spd * 0.38) % 1) * size.width + sway;
-        const ey = progY * size.height;
+        const spd = 0.55 + (i % 5) * 0.24;
+        const progY = (seedY + windSpeed * spd * 0.82) % 1;
+        const driftX = (seedX + windSpeed * spd * 1.15) % 1;
+        const sway = Math.sin(timeMs * 0.0014 + i * 2.3) * 14;
+        const sx = driftX * size.width + sway;
+        const sy = progY * size.height;
         const lifeAlpha = Math.sin(progY * Math.PI);
-        const flicker = 0.6 + 0.4 * Math.sin(timeMs * 0.008 + i * 3.7);
-        const alpha = lifeAlpha * flicker * (i % 4 === 0 ? 0.82 : 0.48);
-        const er = i % 7 === 0 ? 1.75 : 1.05;
+        const alpha = lifeAlpha * (i % 4 === 0 ? 0.42 : 0.22);
+        const sr = i % 6 === 0 ? 1.65 : 1.05;
 
-        if (i % 7 === 0) {
-          const eg = ctx.createRadialGradient(ex, ey, 0, ex, ey, er * 4);
-          eg.addColorStop(0, `rgba(255, 168, 66, ${(alpha * 0.6).toFixed(3)})`);
-          eg.addColorStop(1, 'rgba(235, 78, 28, 0)');
-          ctx.fillStyle = eg;
-          ctx.beginPath();
-          ctx.arc(ex, ey, er * 4, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.fillStyle =
-          i % 3 === 0
-            ? `rgba(255, 214, 134, ${alpha.toFixed(3)})`
-            : `rgba(246, 118, 48, ${alpha.toFixed(3)})`;
+        ctx.fillStyle = `rgba(208, 224, 242, ${alpha.toFixed(3)})`;
         ctx.beginPath();
-        ctx.arc(ex, ey, er, 0, Math.PI * 2);
+        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
 
       const vig = ctx.createRadialGradient(
         size.width * 0.5,
-        size.height * 0.5,
-        Math.min(size.width, size.height) * 0.34,
+        size.height * 0.48,
+        Math.min(size.width, size.height) * 0.36,
         size.width * 0.5,
-        size.height * 0.5,
-        Math.max(size.width, size.height) * 0.74
+        size.height * 0.48,
+        Math.max(size.width, size.height) * 0.76
       );
-      vig.addColorStop(0, 'rgba(8, 7, 8, 0)');
-      vig.addColorStop(1, 'rgba(5, 4, 5, 0.66)');
+      vig.addColorStop(0, 'rgba(7, 10, 16, 0)');
+      vig.addColorStop(1, 'rgba(4, 6, 10, 0.62)');
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, size.width, size.height);
 
@@ -1048,7 +1222,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
     matchingSet,
     watchedSets,
     maxCommanders,
-    battlefieldCanvas,
+    territoryCanvas,
     project,
     unproject,
   ]);
