@@ -42,29 +42,29 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
   const t = getDictionary(locale);
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-[#070708] text-xs">
-      {/* 38px Header Bar */}
-      <div className="flex h-[38px] shrink-0 items-center justify-between border-b border-white/[0.08] bg-[#0a0a0c] px-4">
+    <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden bg-[#0b0c10] p-4 text-xs">
+      {/* Clean Floating Header */}
+      <div className="flex shrink-0 items-center justify-between rounded-2xl border border-white/[0.06] bg-[#11131a] px-4 py-2.5">
         <div className="flex items-center gap-3">
-          <h1 className="font-display text-xs font-bold tracking-[0.14em] text-[#e4c580] uppercase">
+          <h1 className="font-display text-xs font-bold tracking-[0.12em] text-[#f2dfb3] uppercase">
             {t.alerts.title}
           </h1>
-          <span className="hidden text-[11px] text-stone-500 md:inline">{t.alerts.subtitle}</span>
+          <span className="hidden text-[11px] text-stone-400 md:inline">{t.alerts.subtitle}</span>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={onTestToast}
-            className="nx-btn-gold flex h-6.5 items-center gap-1.5 px-2.5 text-[10px] font-semibold tracking-wider uppercase"
+            className="nx-btn-gold flex h-7.5 items-center gap-1.5 px-3 text-[10.5px] font-semibold tracking-wider uppercase"
           >
-            <Sparkles className="h-3 w-3" />
+            <Sparkles className="h-3.5 w-3.5" />
             {t.alerts.testToast}
           </button>
           {feed.length > 0 && (
             <button
               type="button"
               onClick={onClearFeed}
-              className="nx-btn h-6.5 px-2.5 text-[10px] font-semibold tracking-wider uppercase hover:border-[#d94848] hover:text-rose-200"
+              className="nx-btn h-7.5 px-3 text-[10.5px] font-semibold tracking-wider uppercase hover:border-rose-500/60 hover:text-rose-200"
             >
               {t.alerts.clearFeed}
             </button>
@@ -72,15 +72,15 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
         </div>
       </div>
 
-      {/* 3-Column Edge-to-Edge Split */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-white/[0.08] lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+      {/* 3 Floating Rounded Columns */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3.5 lg:grid-cols-12">
         {/* Col 1: Watched Strongholds */}
-        <section className="flex min-h-0 flex-col overflow-hidden lg:col-span-4">
-          <div className="flex h-8 shrink-0 items-center justify-between border-b border-white/[0.08] bg-[#09090b] px-3.5 font-mono-num text-[10px] font-semibold tracking-widest text-[#c8a258] uppercase">
+        <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.06] bg-[#11131a] lg:col-span-4">
+          <div className="flex h-10 shrink-0 items-center justify-between border-b border-white/[0.06] bg-[#141720] px-4 font-mono-num text-[10.5px] font-semibold tracking-wider text-[#c8a258] uppercase">
             <span>{t.alerts.watchedStrongholds}</span>
-            <span className="text-stone-400">{watches.length}</span>
+            <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-stone-300">{watches.length}</span>
           </div>
-          <div className="min-h-0 flex-1 divide-y divide-white/[0.05] overflow-y-auto">
+          <div className="min-h-0 flex-1 divide-y divide-white/[0.04] overflow-y-auto">
             {watches.length === 0 ? (
               <div className="p-4 text-[11px] text-stone-500">{t.alerts.emptyWatches}</div>
             ) : (
@@ -155,12 +155,12 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
         </section>
 
         {/* Col 2: Alva Price Alerts */}
-        <section className="flex min-h-0 flex-col overflow-hidden lg:col-span-4">
-          <div className="flex h-8 shrink-0 items-center justify-between border-b border-white/[0.08] bg-[#09090b] px-3.5 font-mono-num text-[10px] font-semibold tracking-widest text-[#c8a258] uppercase">
+        <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.06] bg-[#11131a] lg:col-span-4">
+          <div className="flex h-10 shrink-0 items-center justify-between border-b border-white/[0.06] bg-[#141720] px-4 font-mono-num text-[10.5px] font-semibold tracking-wider text-[#c8a258] uppercase">
             <span>{t.alerts.priceAlerts}</span>
-            <span className="text-stone-400">{priceAlerts.length}</span>
+            <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-stone-300">{priceAlerts.length}</span>
           </div>
-          <div className="min-h-0 flex-1 divide-y divide-white/[0.05] overflow-y-auto">
+          <div className="min-h-0 flex-1 divide-y divide-white/[0.04] overflow-y-auto">
             {priceAlerts.length === 0 ? (
               <div className="p-4 text-[11px] text-stone-500">{t.alerts.emptyPriceAlerts}</div>
             ) : (
@@ -221,12 +221,12 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
         </section>
 
         {/* Col 3: Triggered Feed */}
-        <section className="flex min-h-0 flex-col overflow-hidden lg:col-span-4">
-          <div className="flex h-8 shrink-0 items-center justify-between border-b border-white/[0.08] bg-[#09090b] px-3.5 font-mono-num text-[10px] font-semibold tracking-widest text-[#c8a258] uppercase">
+        <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.06] bg-[#11131a] lg:col-span-4">
+          <div className="flex h-10 shrink-0 items-center justify-between border-b border-white/[0.06] bg-[#141720] px-4 font-mono-num text-[10.5px] font-semibold tracking-wider text-[#c8a258] uppercase">
             <span>{t.alerts.recentFeed}</span>
-            <span className="text-stone-400">{feed.length}</span>
+            <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-stone-300">{feed.length}</span>
           </div>
-          <div className="min-h-0 flex-1 divide-y divide-white/[0.05] overflow-y-auto">
+          <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2.5">
             {feed.length === 0 ? (
               <div className="p-4 text-[11px] text-stone-500">{t.alerts.emptyFeed}</div>
             ) : (

@@ -332,20 +332,20 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
   );
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-[#070708] text-xs">
-      {/* 38px Header Bar */}
-      <div className="flex h-[38px] shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0a0a0c] px-3">
-        <div className="flex items-center gap-2.5">
-          <h1 className="font-display text-xs font-bold tracking-[0.14em] text-[#e4c580] uppercase">
+    <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden bg-[#0b0c10] p-3.5 text-xs">
+      {/* Floating Rounded Header Bar */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.06] bg-[#11131a] px-3.5 py-2">
+        <div className="flex items-center gap-3">
+          <h1 className="font-display text-xs font-bold tracking-[0.1em] text-[#f2dfb3] uppercase">
             {t.priceCheck.title}
           </h1>
-          <div className="flex items-center border border-white/10 bg-[#070708]">
+          <div className="flex items-center gap-0.5 rounded-xl border border-white/[0.06] bg-[#0b0d13] p-0.5">
             <button
               type="button"
               onClick={() => setSubTab('price')}
-              className={`flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-semibold tracking-wider uppercase ${
+              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[10.5px] font-medium transition-all ${
                 subTab === 'price'
-                  ? 'bg-[#c8a258]/20 text-[#f2dfb3]'
+                  ? 'bg-[#c8a258]/20 text-[#f6e6be] ring-1 ring-[#c8a258]/35'
                   : 'text-stone-400 hover:text-stone-200'
               }`}
             >
@@ -355,15 +355,15 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
             <button
               type="button"
               onClick={() => setSubTab('session')}
-              className={`flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-semibold tracking-wider uppercase ${
+              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[10.5px] font-medium transition-all ${
                 subTab === 'session'
-                  ? 'bg-[#c8a258]/20 text-[#f2dfb3]'
+                  ? 'bg-[#c8a258]/20 text-[#f6e6be] ring-1 ring-[#c8a258]/35'
                   : 'text-stone-400 hover:text-stone-200'
               }`}
             >
               <Activity className="h-3 w-3" />
               {t.priceCheck.tabSession}
-              {logFound && <span className="h-1.5 w-1.5 bg-[#3db885]" />}
+              {logFound && <span className="h-1.5 w-1.5 rounded-full bg-[#3db885]" />}
             </button>
           </div>
         </div>
@@ -372,7 +372,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
           <select
             value={league}
             onChange={(e) => onLeagueChange(e.target.value as AlvaLeague)}
-            className="nx-select h-6.5 px-2 text-[11px]"
+            className="nx-select h-7.5 px-2.5 text-[11px]"
           >
             {ALVA_LEAGUES.map((l) => (
               <option key={l} value={l}>
@@ -388,7 +388,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                 onClick={() =>
                   void triggerQuickPriceCheck(rawClip.trim() || SAMPLE_RARE_WEAPON)
                 }
-                className="flex h-6.5 items-center gap-1 border border-[#c8a258]/40 bg-[#c8a258]/10 px-2.5 font-mono-num text-[10px] font-semibold text-[#f2dfb3] uppercase hover:bg-[#c8a258]/20"
+                className="nx-btn flex h-7.5 items-center gap-1.5 px-2.5 font-mono-num text-[10px] font-medium text-[#f2dfb3]"
               >
                 <Zap className="h-3 w-3 text-[#e4c580]" />
                 Popup (Ctrl+E)
@@ -396,9 +396,9 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
               <button
                 type="button"
                 onClick={() => void handleReadClipboard()}
-                className="nx-btn-gold flex h-6.5 items-center gap-1.5 px-3 text-[10px] font-semibold tracking-wider uppercase"
+                className="nx-btn-gold flex h-7.5 items-center gap-1.5 px-3 text-[10.5px] font-semibold tracking-wider uppercase"
               >
-                <Clipboard className="h-3 w-3" />
+                <Clipboard className="h-3.5 w-3.5" />
                 {t.priceCheck.readClipboard}
               </button>
             </div>
@@ -407,10 +407,10 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
               <button
                 type="button"
                 onClick={() => setAutoTail((v) => !v)}
-                className={`flex h-6.5 items-center gap-1 border px-2 font-mono-num text-[10px] uppercase ${
+                className={`flex h-7.5 items-center gap-1.5 rounded-lg border px-2.5 font-mono-num text-[10px] uppercase ${
                   autoTail
-                    ? 'border-[#3db885]/50 bg-[#3db885]/15 text-emerald-200'
-                    : 'border-white/10 text-stone-500'
+                    ? 'border-[#3db885]/45 bg-[#3db885]/15 text-emerald-200'
+                    : 'border-white/10 text-stone-400'
                 }`}
               >
                 <Clock className="h-3 w-3" />
@@ -419,7 +419,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
               <button
                 type="button"
                 onClick={() => void refreshClientLog()}
-                className="flex h-6.5 items-center gap-1 border border-white/12 px-2 text-[10px] text-stone-300 uppercase hover:border-[#c8a258]"
+                className="nx-btn flex h-7.5 items-center gap-1.5 px-2.5 text-[10px] text-stone-300 uppercase"
               >
                 <RefreshCw className={`h-3 w-3 ${logLoading ? 'animate-spin' : ''}`} />
                 {t.app.refresh}
@@ -431,9 +431,9 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
 
       {/* TAB 1: ITEM PRICE CHECK */}
       {subTab === 'price' && (
-        <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-white/[0.08] overflow-y-auto lg:grid-cols-12 lg:divide-x lg:divide-y-0">
-          {/* Left Column (5/12): Clipboard Input & PoE2 Item Card */}
-          <div className="flex flex-col space-y-3 p-4 lg:col-span-5">
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3.5 overflow-y-auto lg:grid-cols-12">
+          {/* Left Column (5/12): Floating Rounded Item Input & Card */}
+          <div className="flex flex-col space-y-3 rounded-2xl border border-white/[0.06] bg-[#11131a] p-4 lg:col-span-5">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono-num text-[10px] font-semibold tracking-wider text-[#c8a258] uppercase">
                 Clipboard Input (Ctrl+C in PoE2)
@@ -486,7 +486,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
             {/* Parsed PoE2 Item Tooltip Card */}
             {parsedItem && (
               <div
-                className={`border bg-[#0b0b0d] p-3.5 shadow-xl ${rarityBorderClass(parsedItem.rarity)}`}
+                className={`rounded-xl border bg-[#0b0d13] p-3.5 shadow-lg ${rarityBorderClass(parsedItem.rarity)}`}
               >
                 <div className="border-b border-white/10 pb-2 text-center">
                   <div className="font-mono-num text-[9px] tracking-widest text-stone-500 uppercase">
@@ -743,12 +743,12 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
             )}
           </div>
 
-          {/* Right Column (7/12): Waystone Radar + Alva Valuation + Live Trade2 Results */}
-          <div className="flex flex-col space-y-4 p-4 lg:col-span-7">
+          {/* Right Column (7/12): Floating Rounded Valuation & Live Trade2 Card */}
+          <div className="flex flex-col space-y-4 rounded-2xl border border-white/[0.06] bg-[#11131a] p-4 lg:col-span-7">
             {/* Instant Waystone Hazard Radar */}
             {waystoneEval?.isWaystone && (
               <div
-                className={`border p-4 font-mono-num ${
+                className={`rounded-xl border p-4 font-mono-num ${
                   waystoneEval.verdict === 'rippy'
                     ? 'border-rose-500/50 bg-rose-950/25'
                     : waystoneEval.verdict === 'caution'

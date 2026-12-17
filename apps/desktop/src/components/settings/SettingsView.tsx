@@ -184,19 +184,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-[#070708] text-xs">
-      {/* 38px Header Bar */}
-      <div className="flex h-[38px] shrink-0 items-center justify-between border-b border-white/[0.08] bg-[#0a0a0c] px-4">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-[#0b0c10] text-xs">
+      {/* Clean Header Bar */}
+      <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-white/[0.06] bg-[#0e1016]/85 px-6">
         <div className="flex items-center gap-3">
-          <h1 className="font-display text-xs font-bold tracking-[0.14em] text-[#e4c580] uppercase">
+          <h1 className="font-display text-sm font-bold tracking-[0.1em] text-[#f2dfb3] uppercase">
             {t.settings.title}
           </h1>
-          <span className="hidden text-[11px] text-stone-500 md:inline">{t.settings.subtitle}</span>
+          <span className="hidden text-[11.5px] text-stone-400 md:inline">{t.settings.subtitle}</span>
         </div>
         <button
           type="button"
           onClick={handleSave}
-          className="nx-btn-gold flex h-6.5 items-center gap-1.5 px-3 text-[10px] font-semibold tracking-wider uppercase"
+          className="nx-btn-gold flex h-8 items-center gap-1.5 px-4 text-[11px] font-semibold tracking-wider uppercase"
         >
           {savedFlash ? (
             <Check className="h-3.5 w-3.5 text-[#3db885]" />
@@ -208,7 +208,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </div>
 
       {saveWarnings.length > 0 && (
-        <div className="border-b border-[#d99b38]/45 bg-[#1b1409] px-4 py-2 text-[11px] text-amber-200">
+        <div className="mx-auto mt-3 w-full max-w-5xl rounded-xl border border-amber-500/40 bg-[#1b150b] px-4 py-2.5 text-[11px] text-amber-200">
           {saveWarnings.map((w, idx) => (
             <div key={idx} className="flex items-center gap-2">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#d99b38]" />
@@ -218,12 +218,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       )}
 
-      {/* Edge-to-Edge 2-Column Configuration Grid */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="grid grid-cols-1 divide-y divide-white/[0.08] lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+      {/* Breathable Floating Rounded Cards */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        <div className="mx-auto grid max-w-5xl grid-cols-1 gap-4 lg:grid-cols-2">
           {/* General & Defaults */}
-          <section className="space-y-3.5 border-b border-white/[0.08] p-5">
-            <h2 className="font-mono-num text-[10px] font-semibold tracking-[0.14em] text-[#c8a258] uppercase">
+          <section className="space-y-4 rounded-2xl border border-white/[0.06] bg-[#11131a] p-5">
+            <h2 className="font-mono-num text-[10.5px] font-semibold tracking-[0.12em] text-[#c8a258] uppercase">
               01 · {t.settings.general}
             </h2>
 
@@ -292,8 +292,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </section>
 
           {/* Cloudflare Worker Collector */}
-          <section className="space-y-3.5 border-b border-white/[0.08] p-5">
-            <h2 className="font-mono-num text-[10px] font-semibold tracking-[0.14em] text-[#c8a258] uppercase">
+          <section className="space-y-4 rounded-2xl border border-white/[0.06] bg-[#11131a] p-5">
+            <h2 className="font-mono-num text-[10.5px] font-semibold tracking-[0.12em] text-[#c8a258] uppercase">
               02 · {t.settings.cloudSection}
             </h2>
 
@@ -337,17 +337,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             )}
 
-            <div className="border border-[#3db885]/25 bg-[#3db885]/[0.05] p-3">
+            <div className="rounded-xl border border-[#3db885]/25 bg-[#3db885]/[0.06] p-3.5">
               <div className="flex items-center gap-2 font-mono-num text-[10px] font-semibold tracking-wider text-[#3db885] uppercase">
                 <ShieldCheck className="h-3.5 w-3.5" />
                 {t.settings.tosTitle}
               </div>
-              <p className="mt-1 text-[11px] leading-relaxed text-stone-400">{t.settings.tosBody}</p>
+              <p className="mt-1 text-[11px] leading-relaxed text-stone-300">{t.settings.tosBody}</p>
             </div>
           </section>
 
           {/* Hotkeys & Overlay */}
-          <section className="space-y-4 p-5 lg:col-span-2">
+          <section className="space-y-4 rounded-2xl border border-white/[0.06] bg-[#11131a] p-5 lg:col-span-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-mono-num text-[10px] font-semibold tracking-[0.14em] text-[#c8a258] uppercase">
                 03 · {t.settings.overlaySection}
@@ -390,7 +390,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             <div className="grid grid-cols-1 gap-4 pt-1 md:grid-cols-2">
-              <div className="space-y-2.5 border border-white/[0.08] bg-[#0a0a0c] p-3.5">
+              <div className="space-y-3 rounded-xl border border-white/[0.06] bg-[#0b0d13] p-4">
                 <label className="flex cursor-pointer items-center justify-between">
                   <span className="text-stone-200">{t.settings.hudEnabled}</span>
                   <input
@@ -435,7 +435,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </label>
               </div>
 
-              <div className="space-y-2.5 border border-white/[0.08] bg-[#0a0a0c] p-3.5">
+              <div className="space-y-3 rounded-xl border border-white/[0.06] bg-[#0b0d13] p-4">
                 <label className="flex cursor-pointer items-center justify-between">
                   <span className="text-stone-200">{t.settings.toastsEnabled}</span>
                   <input
@@ -459,8 +459,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </section>
 
           {/* Local PoE2 Paths */}
-          <section className="space-y-3.5 border-t border-white/[0.08] p-5 lg:col-span-2">
-            <h2 className="flex items-center gap-1.5 font-mono-num text-[10px] font-semibold tracking-[0.14em] text-[#c8a258] uppercase">
+          <section className="space-y-4 rounded-2xl border border-white/[0.06] bg-[#11131a] p-5 lg:col-span-2">
+            <h2 className="flex items-center gap-1.5 font-mono-num text-[10.5px] font-semibold tracking-[0.12em] text-[#c8a258] uppercase">
               <FolderSearch className="h-3.5 w-3.5" />
               04 · {t.settings.localPathsSection}
             </h2>
@@ -501,7 +501,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </section>
 
           {/* About, Updates & Community */}
-          <section className="space-y-3 border-t border-white/[0.08] bg-[#09090b] px-5 py-4 lg:col-span-2">
+          <section className="space-y-3 rounded-2xl border border-white/[0.06] bg-[#11131a] p-5 lg:col-span-2">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2 font-mono-num text-[10px] font-semibold tracking-[0.14em] text-[#c8a258] uppercase">

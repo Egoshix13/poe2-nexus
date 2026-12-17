@@ -521,8 +521,8 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
 
   return (
     <div
-      className={`flex h-screen w-screen flex-col overflow-hidden border border-[#c8a258]/25 bg-[#070708] ${
-        isOverlay ? 'bg-[#070708]/94 shadow-2xl backdrop-blur-md' : ''
+      className={`flex h-screen w-screen flex-col overflow-hidden border border-white/[0.08] bg-[#0b0c10] ${
+        isOverlay ? 'bg-[#0b0c10]/94 shadow-2xl backdrop-blur-xl' : ''
       }`}
     >
       <TopBar
@@ -640,24 +640,62 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
           />
         )}
 
-        {activeTab === 'tools' && <ToolsRegexView locale={settings.locale} />}
+        {(activeTab === 'tools' || activeTab === 'build-planner' || activeTab === 'loot-filters') && (
+          <div className="flex h-full w-full flex-col overflow-hidden bg-[#0b0c10]">
+            {/* Unified Tools Sub-Navigation Strip */}
+            <div className="flex shrink-0 items-center justify-between border-b border-white/[0.06] bg-[#0e1016]/85 px-4 py-2">
+              <div className="flex items-center gap-1 rounded-xl border border-white/[0.06] bg-[#141720] p-1">
+                {(
+                  [
+                    ['tools', settings.locale === 'fr' ? 'Regex & Antisèches' : 'Regex & Cheat Sheets'],
+                    ['build-planner', settings.locale === 'fr' ? 'Build Planner (.build)' : 'Build Planner (.build)'],
+                    ['loot-filters', settings.locale === 'fr' ? 'Filtres de Loot (.filter)' : 'Loot Filters (.filter)'],
+                  ] as const
+                ).map(([id, label]) => {
+                  const active = activeTab === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setActiveTab(id)}
+                      className={`rounded-lg px-3 py-1.5 text-[11px] font-medium transition-all ${
+                        active
+                          ? 'bg-[#c8a258]/20 text-[#f6e6be] ring-1 ring-[#c8a258]/40'
+                          : 'text-stone-400 hover:bg-white/[0.05] hover:text-stone-100'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="hidden text-[11px] text-stone-500 md:inline">
+                {settings.locale === 'fr'
+                  ? 'Outils locaux PoE2 — zéro modification de fichiers du jeu'
+                  : 'Local PoE2 companion tools — zero game-file tampering'}
+              </span>
+            </div>
 
-        {activeTab === 'build-planner' && (
-          <BuildPlannerView
-            poe2DocsPath={settings.poe2DocsPath}
-            locale={settings.locale}
-            externalBuildToImport={externalBuildToImport}
-            onConsumedExternalBuild={() => setExternalBuildToImport(null)}
-          />
-        )}
-
-        {activeTab === 'loot-filters' && (
-          <LootFiltersView
-            poe2DocsPath={settings.poe2DocsPath}
-            alvaOverview={alvaOverview}
-            oauthConnected={oauthStatus.connected}
-            locale={settings.locale}
-          />
+            <div className="min-h-0 flex-1 overflow-hidden">
+              {activeTab === 'tools' && <ToolsRegexView locale={settings.locale} />}
+              {activeTab === 'build-planner' && (
+                <BuildPlannerView
+                  poe2DocsPath={settings.poe2DocsPath}
+                  locale={settings.locale}
+                  externalBuildToImport={externalBuildToImport}
+                  onConsumedExternalBuild={() => setExternalBuildToImport(null)}
+                />
+              )}
+              {activeTab === 'loot-filters' && (
+                <LootFiltersView
+                  poe2DocsPath={settings.poe2DocsPath}
+                  alvaOverview={alvaOverview}
+                  oauthConnected={oauthStatus.connected}
+                  locale={settings.locale}
+                />
+              )}
+            </div>
+          </div>
         )}
 
         {activeTab === 'oauth-profile' && (

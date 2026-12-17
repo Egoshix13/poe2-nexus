@@ -94,12 +94,12 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
         if (e.target === e.currentTarget) handleDismiss();
       }}
     >
-      <div className="nx-card relative flex max-h-[90vh] w-full max-w-[780px] flex-col overflow-hidden border border-[#c8a258]/45 bg-[#09090c] shadow-[0_24px_80px_rgba(0,0,0,0.85)]">
+      <div className="nx-card relative flex max-h-[90vh] w-full max-w-[780px] flex-col overflow-hidden rounded-2xl border border-[#c8a258]/35 bg-[#0e1017] shadow-[0_24px_80px_rgba(0,0,0,0.85)]">
         {/* Top Gilded Accent Hairline */}
         <div className="h-[2px] w-full bg-gradient-to-r from-transparent via-[#e4c580] to-transparent" />
 
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/[0.08] bg-[#0c0b0e] px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-white/[0.06] bg-[#121520] px-5 py-3.5">
           <div className="flex items-center gap-3">
             <NexusCrest className="h-7 w-7 shrink-0" />
             <div>
@@ -132,7 +132,7 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
         {/* Scrollable Body */}
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 text-xs">
           {/* Step 1: 10-Second Personal Setup */}
-          <div className="border border-[#c8a258]/25 bg-[#0e0d0b] p-3.5">
+          <div className="rounded-xl border border-[#c8a258]/25 bg-[#121520] p-4">
             <div className="mb-2.5 flex items-center gap-2 font-mono-num text-[10px] font-semibold tracking-wider text-[#e4c580] uppercase">
               <Sparkles className="h-3.5 w-3.5" />
               {isFr ? 'Configuration rapide (10 secondes)' : 'Quick Setup (10 Seconds)'}
@@ -202,7 +202,7 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
           {/* Step 2: 4 Core Features Explained Simply */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {/* Card 1: Ctrl+E Price Check */}
-            <div className="flex flex-col justify-between border border-white/[0.09] bg-[#0b0b0e] p-3.5 transition-colors hover:border-[#c8a258]/40">
+            <div className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#11131a] p-4 transition-colors hover:border-[#c8a258]/40">
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 font-display text-[11px] font-bold text-[#f2dfb3] uppercase">
@@ -231,7 +231,7 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
             </div>
 
             {/* Card 2: Alva Economy */}
-            <div className="flex flex-col justify-between border border-white/[0.09] bg-[#0b0b0e] p-3.5 transition-colors hover:border-[#c8a258]/40">
+            <div className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#11131a] p-4 transition-colors hover:border-[#c8a258]/40">
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 font-display text-[11px] font-bold text-[#f2dfb3] uppercase">
@@ -260,7 +260,7 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
             </div>
 
             {/* Card 3: Regex Studio & Cheat Sheets */}
-            <div className="flex flex-col justify-between border border-white/[0.09] bg-[#0b0b0e] p-3.5 transition-colors hover:border-[#c8a258]/40">
+            <div className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#11131a] p-4 transition-colors hover:border-[#c8a258]/40">
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 font-display text-[11px] font-bold text-[#f2dfb3] uppercase">
@@ -289,7 +289,7 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
             </div>
 
             {/* Card 4: War Map & Overlay */}
-            <div className="flex flex-col justify-between border border-white/[0.09] bg-[#0b0b0e] p-3.5 transition-colors hover:border-[#c8a258]/40">
+            <div className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#11131a] p-4 transition-colors hover:border-[#c8a258]/40">
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 font-display text-[11px] font-bold text-[#f2dfb3] uppercase">
@@ -319,7 +319,7 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
           </div>
 
           {/* Hotkey Cheat Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border border-white/[0.07] bg-[#070709] px-3.5 py-2 font-mono-num text-[10px] text-stone-400">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-[#0b0d13] px-3.5 py-2.5 font-mono-num text-[10px] text-stone-400">
             <span className="flex items-center gap-1.5 text-[#3db885]">
               <ShieldCheck className="h-3.5 w-3.5" />
               {isFr

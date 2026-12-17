@@ -514,16 +514,16 @@ export const PriceCheckPopup: React.FC = () => {
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden border border-[#c8a258]/60 bg-[#08080b]/98 text-[11px] text-stone-200 shadow-[0_20px_60px_rgba(0,0,0,0.9)] select-none">
+    <div className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-[#c8a258]/40 bg-[#0d0f16]/98 text-[11px] text-stone-200 shadow-[0_24px_70px_rgba(0,0,0,0.92)] select-none">
       {/* 2px Rarity-Colored Gilded Top Edge */}
       <div className={`h-[2px] w-full shrink-0 bg-gradient-to-r ${accent.topBar}`} />
-      {/* 30px Draggable Header */}
+      {/* 34px Draggable Header */}
       <header
         onMouseDown={(e) => {
           if ((e.target as HTMLElement).closest('button')) return;
           if (e.buttons === 1) void startDraggingCurrentWindow();
         }}
-        className="flex h-[30px] shrink-0 cursor-move items-center justify-between border-b border-white/10 bg-[#0b0b0f] px-2.5"
+        className="flex h-[34px] shrink-0 cursor-move items-center justify-between border-b border-white/[0.07] bg-[#121520] px-3"
       >
         <div className="flex items-center gap-1.5">
           <NexusCrest className="h-3.5 w-3.5" />
@@ -571,10 +571,10 @@ export const PriceCheckPopup: React.FC = () => {
             type="button"
             onClick={() => setPinned((p) => !p)}
             title={pinned ? 'Unpin (auto-hide on click outside)' : 'Pin popup open'}
-            className={`flex h-5 w-5 items-center justify-center border ${
+            className={`flex h-6 w-6 items-center justify-center rounded-lg border ${
               pinned
-                ? 'border-[#c8a258] bg-[#c8a258]/20 text-[#f2dfb3]'
-                : 'border-white/10 text-stone-500 hover:text-stone-200'
+                ? 'border-[#c8a258]/60 bg-[#c8a258]/20 text-[#f2dfb3]'
+                : 'border-white/10 text-stone-400 hover:bg-white/[0.06] hover:text-stone-100'
             }`}
           >
             {pinned ? <Pin className="h-3 w-3" /> : <PinOff className="h-3 w-3" />}
@@ -583,7 +583,7 @@ export const PriceCheckPopup: React.FC = () => {
             type="button"
             onClick={() => void hidePriceCheckWindow()}
             title="Close (ESC)"
-            className="flex h-5 w-5 items-center justify-center border border-white/10 text-stone-400 hover:border-rose-500/60 hover:bg-rose-950/60 hover:text-rose-200"
+            className="flex h-6 w-6 items-center justify-center rounded-lg border border-white/10 text-stone-400 hover:border-rose-500/60 hover:bg-rose-950/60 hover:text-rose-200"
           >
             <X className="h-3 w-3" />
           </button>
@@ -645,7 +645,7 @@ export const PriceCheckPopup: React.FC = () => {
                       type="button"
                       onClick={() => void openPoeUrl(researchLinks.poe2dbUrl)}
                       title="Open on PoE2DB"
-                      className="border border-white/12 px-1.5 py-0.5 text-stone-300 hover:border-[#c8a258] hover:text-[#e4c580]"
+                      className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-stone-300 hover:border-[#c8a258] hover:text-[#e4c580]"
                     >
                       DB
                     </button>
@@ -653,7 +653,7 @@ export const PriceCheckPopup: React.FC = () => {
                       type="button"
                       onClick={() => void openPoeUrl(researchLinks.wikiUrl)}
                       title="Open on PoE2Wiki"
-                      className="border border-white/12 px-1.5 py-0.5 text-stone-300 hover:border-[#c8a258] hover:text-[#e4c580]"
+                      className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-stone-300 hover:border-[#c8a258] hover:text-[#e4c580]"
                     >
                       Wiki
                     </button>
@@ -661,7 +661,7 @@ export const PriceCheckPopup: React.FC = () => {
                       type="button"
                       onClick={() => void openPoeUrl(researchLinks.craftOfExileUrl)}
                       title="Open Craft of Exile 2"
-                      className="border border-white/12 px-1.5 py-0.5 text-stone-300 hover:border-[#c8a258] hover:text-[#e4c580]"
+                      className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-stone-300 hover:border-[#c8a258] hover:text-[#e4c580]"
                     >
                       CoE
                     </button>

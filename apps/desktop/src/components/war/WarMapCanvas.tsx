@@ -447,8 +447,19 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      // 1) Pure carbon obsidian backdrop
-      ctx.fillStyle = '#070708';
+      // 1) Atmospheric deep obsidian-slate vignette (clean, zero harsh wireframe grid)
+      const bgGrad = ctx.createRadialGradient(
+        size.width * 0.48,
+        size.height * 0.46,
+        30,
+        size.width * 0.5,
+        size.height * 0.5,
+        Math.max(size.width, size.height) * 0.78
+      );
+      bgGrad.addColorStop(0, '#131622');
+      bgGrad.addColorStop(0.55, '#0c0e15');
+      bgGrad.addColorStop(1, '#08090d');
+      ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, size.width, size.height);
 
       // 2) Smooth Voronoi Geopolitical Territories
@@ -462,45 +473,16 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
         ctx.restore();
       }
 
-      // 3) Engraved Tactical Coordinate Grid
+      // 3) Subtle Atlas celestial dust (replaces harsh coordinate gridlines)
       ctx.save();
-      ctx.font = '10px "JetBrains Mono", monospace';
-      const gridStep = viewport.scale >= 2.2 ? 2 : 5;
-      const visTopLeft = unproject(0, 0);
-      const visBotRight = unproject(size.width, size.height);
-      const xStart = Math.floor(visTopLeft.x / gridStep) * gridStep;
-      const xEnd = Math.ceil(visBotRight.x / gridStep) * gridStep;
-      const yStart = Math.floor(visBotRight.y / gridStep) * gridStep;
-      const yEnd = Math.ceil(visTopLeft.y / gridStep) * gridStep;
-
-      for (let gx = xStart; gx <= xEnd; gx += gridStep) {
-        const p = project(gx, 0);
-        if (p.x < 34 || p.x > size.width - (drawerOpen ? 350 : 14)) continue;
-        ctx.strokeStyle = gx === 0 ? 'rgba(200, 162, 88, 0.16)' : 'rgba(255, 255, 255, 0.035)';
-        ctx.lineWidth = 1;
+      for (let i = 0; i < 42; i++) {
+        const sx = ((i * 197 + 41) % 997) / 997;
+        const sy = ((i * 313 + 73) % 991) / 991;
+        const r = i % 5 === 0 ? 1.3 : 0.85;
+        ctx.fillStyle = i % 7 === 0 ? 'rgba(228, 197, 128, 0.16)' : 'rgba(255, 255, 255, 0.08)';
         ctx.beginPath();
-        ctx.moveTo(Math.round(p.x) + 0.5, 0);
-        ctx.lineTo(Math.round(p.x) + 0.5, size.height);
-        ctx.stroke();
-
-        ctx.fillStyle = gx === 0 ? 'rgba(228, 197, 128, 0.55)' : 'rgba(168, 162, 158, 0.32)';
-        ctx.textAlign = 'center';
-        ctx.fillText(`X:${gx}`, p.x, size.height - 8);
-      }
-
-      for (let gy = yStart; gy <= yEnd; gy += gridStep) {
-        const p = project(0, gy);
-        if (p.y < 14 || p.y > size.height - 24) continue;
-        ctx.strokeStyle = gy === 0 ? 'rgba(200, 162, 88, 0.16)' : 'rgba(255, 255, 255, 0.035)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(0, Math.round(p.y) + 0.5);
-        ctx.lineTo(size.width, Math.round(p.y) + 0.5);
-        ctx.stroke();
-
-        ctx.fillStyle = gy === 0 ? 'rgba(228, 197, 128, 0.55)' : 'rgba(168, 162, 158, 0.32)';
-        ctx.textAlign = 'left';
-        ctx.fillText(`Y:${gy}`, 8, p.y - 3);
+        ctx.arc(sx * size.width, sy * size.height, r, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
 
@@ -862,61 +844,45 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
         className={`h-full w-full ${hovered ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'}`}
       />
 
-      {/* Dynamic Bottom-Left Tactical Legend */}
-      <div className="pointer-events-none absolute bottom-6 left-3 z-10 flex flex-wrap items-center gap-3 border border-white/[0.08] bg-[#08080a]/88 px-2.5 py-1.5 font-mono-num text-[9px] tracking-wider text-stone-400 uppercase backdrop-blur-sm">
-        {heatmap === 'factions' ? (
-          <>
-            <span className="flex items-center gap-1.5">
-              <span className="inline-block h-1.5 w-1.5 rotate-45 bg-stone-300" />
-              {t.war.legendOutpost}
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="inline-block h-2 w-2 rotate-45 border border-stone-200 bg-transparent" />
-              {t.war.legendFortress}
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="inline-block h-2.5 w-2.5 border border-[#c8a258]" />
-              {t.war.legendCitadel}
-            </span>
-            <span className="border-l border-white/15 pl-2.5 text-[#d94848]">
-              --- {t.war.legendFrontline}
-            </span>
-          </>
-        ) : heatmap === 'commanders' ? (
-          <div className="flex items-center gap-2">
-            <span>{t.war.legendLow}</span>
-            <span className="h-1.5 w-24 bg-gradient-to-r from-[#303038] via-[#b8863a] to-[#fffae8]" />
-            <span>{t.war.legendHigh}</span>
-          </div>
-        ) : heatmap === 'strength' ? (
-          <div className="flex items-center gap-2">
-            <span>{t.war.legendWeak}</span>
-            <span className="h-1.5 w-24 bg-gradient-to-r from-[#d94848] via-[#d99b38] to-[#3db885]" />
-            <span>{t.war.legendStrong}</span>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            <span>{t.war.legendSafe}</span>
-            <span className="h-1.5 w-24 bg-gradient-to-r from-[#52525b] via-[#d99b38] to-[#d94848]" />
-            <span>{t.war.legendExposed}</span>
-          </div>
-        )}
-      </div>
+      {/* Heatmap Gradient Pill (only displayed when a gradient heatmap is active) */}
+      {heatmap !== 'factions' && (
+        <div className="pointer-events-none absolute top-16 left-3.5 z-10 flex items-center gap-2 rounded-full border border-white/[0.08] bg-[#101219]/88 px-3 py-1 font-mono-num text-[9.5px] tracking-wider text-stone-300 uppercase backdrop-blur-md">
+          {heatmap === 'commanders' ? (
+            <>
+              <span>{t.war.legendLow}</span>
+              <span className="h-1.5 w-24 rounded-full bg-gradient-to-r from-[#303038] via-[#b8863a] to-[#fffae8]" />
+              <span>{t.war.legendHigh}</span>
+            </>
+          ) : heatmap === 'strength' ? (
+            <>
+              <span>{t.war.legendWeak}</span>
+              <span className="h-1.5 w-24 rounded-full bg-gradient-to-r from-[#d94848] via-[#d99b38] to-[#3db885]" />
+              <span>{t.war.legendStrong}</span>
+            </>
+          ) : (
+            <>
+              <span>{t.war.legendSafe}</span>
+              <span className="h-1.5 w-24 rounded-full bg-gradient-to-r from-[#52525b] via-[#d99b38] to-[#d94848]" />
+              <span>{t.war.legendExposed}</span>
+            </>
+          )}
+        </div>
+      )}
 
       {hovered && (
         <div
-          className="pointer-events-none absolute z-30 w-52 border border-[#c8a258]/55 bg-[#09090b]/95 px-3 py-2 text-[11px] shadow-2xl"
+          className="pointer-events-none absolute z-30 w-54 rounded-xl border border-[#c8a258]/40 bg-[#11131b]/95 px-3.5 py-2.5 text-[11px] shadow-2xl backdrop-blur-md"
           style={{
             left: Math.min(maxTooltipX, Math.max(12, hovered.x + 16)),
             top: Math.min(size.height - 110, Math.max(12, hovered.y - 12)),
           }}
         >
-          <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1">
+          <div className="flex items-center justify-between gap-2 pb-1.5">
             <span className="font-display text-xs font-bold text-[#e4c580] uppercase">
               {t.war.citadel} #{hovered.castle.index}
             </span>
             <span
-              className="font-mono-num px-1.5 py-0.5 text-[10px] font-semibold uppercase"
+              className="rounded-full px-2 py-0.5 font-mono-num text-[9.5px] font-semibold uppercase"
               style={{
                 backgroundColor: FACTION_COLORS[hovered.castle.faction].bg,
                 color: FACTION_COLORS[hovered.castle.faction].primary,
@@ -925,8 +891,8 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
               {hovered.castle.faction}
             </span>
           </div>
-          <div className="mt-1.5 truncate font-medium text-stone-100">{hovered.castle.account}</div>
-          <div className="mt-1.5 grid grid-cols-3 gap-2 font-mono-num text-[10px] text-stone-400">
+          <div className="truncate font-medium text-stone-100">{hovered.castle.account}</div>
+          <div className="mt-2 grid grid-cols-3 gap-2 border-t border-white/[0.06] pt-1.5 font-mono-num text-[10px] text-stone-400">
             <span>
               CMD <strong className="text-stone-100">{formatNumber(hovered.castle.commanders)}</strong>
             </span>
@@ -936,7 +902,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
                 {Math.round(hovered.castle.relative_strength * 100)}%
               </strong>
             </span>
-            <span className="text-right">
+            <span className="text-right text-stone-500">
               [{hovered.castle.block_x},{hovered.castle.block_y}]
             </span>
           </div>

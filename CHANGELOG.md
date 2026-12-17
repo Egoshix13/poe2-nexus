@@ -2,6 +2,15 @@
 
 All notable changes to **PoE2 Nexus** are documented in this file.
 
+## [1.1.1] — 2026-12-17 — Modern Obsidian UI Overhaul & Community Support
+
+### Changed
+- **Visual Overhaul (Zero Harsh Gridlines):** Replaced rigid 0px wireframe boxes and `divide-x/y` grids with breathable rounded obsidian-slate cards (`#0b0c10` / `#11131a`), soft ambient depth, and smooth pill controls across all views.
+- **Simplified Navigation (4 Primary Pills):** Consolidated the TopBar from 7 boxed tabs into 4 clean pills (`War Map`, `Alva`, `Price Check`, `Tools`), grouping Regex & Cheat Sheets, Build Planner, and Loot Filters inside a unified `Tools` hub.
+- **Full-Bleed War Map:** Removed the coordinate grid overlay (`X:/Y:`) in favor of an atmospheric obsidian-indigo vignette with subtle starlight dust; right Intel drawer starts closed by default for an immediate unobstructed Atlas view.
+- **Decluttered Alva Economy:** Replaced the 16-chip double-row category ribbon with a single Category dropdown inside a floating rounded toolbar, streamlined 24h Movers to a single pill line, fixed single-line volume alignment, and made the Item Inspector genuinely dismissible.
+- **License & Funding:** Switched to **GNU GPLv3 (`GPL-3.0-or-later`)** and added discreet **Ko-fi** (`ko-fi.com/egoshix`) & **GitHub Sponsors** (`FUNDING.yml`) support links plus public Roadmap & Conquerors Guild Bot preview.
+
 ## [1.1.0] — 2026-12-17 — Public Release Readiness
 
 ### Added
