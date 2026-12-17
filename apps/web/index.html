@@ -47,6 +47,15 @@
       <div class="topbar-actions">
         <button type="button" id="lang-toggle" class="lang-btn" aria-label="Toggle language">EN / FR</button>
         <a
+          href="https://ko-fi.com/egoshix"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-kofi-nav btn-sm"
+        >
+          <span aria-hidden="true">♥</span>
+          <span>Ko-fi</span>
+        </a>
+        <a
           href="https://discord.gg/SF8yBt2559"
           target="_blank"
           rel="noopener noreferrer"
@@ -132,6 +141,24 @@
             <div class="trust-item"><span class="ok">✓</span> <span data-i18n="trustAds">No Overwolf · No Ads</span></div>
             <div class="trust-item"><span class="ok">✓</span> <span data-i18n="trustTos">GGG ToS Read-Only</span></div>
             <div class="trust-item"><span class="ok">✓</span> <span data-i18n="trustBilingual">Dual EN + FR (18,897 stats)</span></div>
+          </div>
+
+          <div class="hero-hype-bar">
+            <div class="hero-hype-text">
+              <span class="hype-dot" aria-hidden="true"></span>
+              <span data-i18n="heroHypeText"><strong>Coming Soon:</strong> 24/7 Discord Alerts &amp; Conquerors Guild Bot · Help fund SmartScreen signing (€15/mo goal)</span>
+            </div>
+            <div class="hero-hype-links">
+              <a href="#roadmap" class="hype-link" data-i18n="heroHypeRoadmap">Roadmap →</a>
+              <a
+                href="https://ko-fi.com/egoshix"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="hype-kofi"
+              >
+                ♥ Ko-fi
+              </a>
+            </div>
           </div>
         </div>
 
@@ -285,103 +312,6 @@
       </div>
     </section>
 
-    <!-- Comparison Table -->
-    <section class="section section-alt" id="compare">
-      <div class="container">
-        <div class="section-head">
-          <div class="section-kicker" data-i18n="cmpKicker">WHY SWITCH TO POE2 NEXUS</div>
-          <h2 data-i18n="cmpTitle">Native Rust speed vs. heavy legacy overlays</h2>
-        </div>
-
-        <div class="table-wrap">
-          <table class="cmp-table">
-            <thead>
-              <tr>
-                <th data-i18n="cmpColFeature">Capability</th>
-                <th class="col-nexus">PoE2 Nexus (v1.1.0)</th>
-                <th data-i18n="cmpColOthers">Typical Electron / Overwolf Overlays</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td data-i18n="cmpRow1">Installer &amp; Memory Footprint</td>
-                <td class="col-nexus ok-text" data-i18n="cmpRow1Nexus">~5.3 MB native Rust (Tauri v2)</td>
-                <td class="dim-text" data-i18n="cmpRow1Other">90–150 MB Electron / Overwolf</td>
-              </tr>
-              <tr>
-                <td data-i18n="cmpRow2">Ads, Overwolf, Paid Tiers, Telemetry</td>
-                <td class="col-nexus ok-text" data-i18n="cmpRow2Nexus">Zero — 100% Free &amp; GPLv3 Open Source</td>
-                <td class="dim-text" data-i18n="cmpRow2Other">Ads, subscriptions or background trackers</td>
-              </tr>
-              <tr>
-                <td data-i18n="cmpRow3">Cross-Language Sub-Stat Price Check</td>
-                <td class="col-nexus ok-text" data-i18n="cmpRow3Nexus">Dual EN+FR (18,897 stats) · Min &amp; Max · Roll %</td>
-                <td class="dim-text" data-i18n="cmpRow3Other">Single-language or broken FR client parsing</td>
-              </tr>
-              <tr>
-                <td data-i18n="cmpRow4">Conquerors of Wraeclast War Map</td>
-                <td class="col-nexus ok-text" data-i18n="cmpRow4Nexus">Full Canvas 2D Map + Timelapse + Blood Moon Alerts</td>
-                <td class="dim-text" data-i18n="cmpRow4Other">Not included</td>
-              </tr>
-              <tr>
-                <td data-i18n="cmpRow5">Alva Currency Exchange Arbitrage</td>
-                <td class="col-nexus ok-text" data-i18n="cmpRow5Nexus">Spread Scanner + Triangular Arbitrage + 24h Movers</td>
-                <td class="dim-text" data-i18n="cmpRow5Other">Basic unit lookup only</td>
-              </tr>
-              <tr>
-                <td data-i18n="cmpRow6">Public Transparent CI Builds</td>
-                <td class="col-nexus ok-text" data-i18n="cmpRow6Nexus">GitHub Actions + SHA256SUMS.txt every release</td>
-                <td class="dim-text" data-i18n="cmpRow6Other">Opaque binary installers</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- Hotkeys Reference -->
-    <section class="section" id="hotkeys">
-      <div class="container">
-        <div class="section-head">
-          <div class="section-kicker" data-i18n="hkKicker">INSTANT IN-GAME FLOW</div>
-          <h2 data-i18n="hkTitle">Built for Windowed Fullscreen muscle memory</h2>
-        </div>
-
-        <div class="hotkey-grid">
-          <div class="hk-card">
-            <kbd>Ctrl + E</kbd>
-            <div class="hk-title" data-i18n="hk1Title">Quick Price Check</div>
-            <div class="hk-desc" data-i18n="hk1Desc">Hover any item or Waystone in PoE2 for cursor-anchored Trade2 + Alva valuation &amp; Hazard Radar.</div>
-          </div>
-          <div class="hk-card">
-            <kbd>Alt + Shift + N</kbd>
-            <div class="hk-title" data-i18n="hk2Title">Full Transparent Overlay</div>
-            <div class="hk-desc" data-i18n="hk2Desc">Summon or dismiss the full Command Center directly over your game without Alt-Tabbing.</div>
-          </div>
-          <div class="hk-card">
-            <kbd>Alt + W</kbd>
-            <div class="hk-title" data-i18n="hk3Title">Conquerors War Map</div>
-            <div class="hk-desc" data-i18n="hk3Desc">Jump straight to live faction territories, frontlines, Blood Moon citadels &amp; Timelapse.</div>
-          </div>
-          <div class="hk-card">
-            <kbd>Alt + E</kbd>
-            <div class="hk-title" data-i18n="hk4Title">Alva Economy &amp; Spreads</div>
-            <div class="hk-desc" data-i18n="hk4Desc">Check live Divine/Exalted/Chaos ratios, 24h movers, spreads and triangular arbitrage.</div>
-          </div>
-          <div class="hk-card">
-            <kbd>Alt + H</kbd>
-            <div class="hk-title" data-i18n="hk5Title">Floating Mini-HUD</div>
-            <div class="hk-desc" data-i18n="hk5Desc">Compact always-on-top faction &amp; watch counter bar with click-through lock support.</div>
-          </div>
-          <div class="hk-card">
-            <kbd>Esc</kbd>
-            <div class="hk-title" data-i18n="hk6Title">Instant Dismiss</div>
-            <div class="hk-desc" data-i18n="hk6Desc">Close any popup or overlay immediately and return focus straight back to combat.</div>
-          </div>
-        </div>
-      </div>
-    </section>
-
     <!-- Public Roadmap, Guild Bot Preview & Transparent Support -->
     <section class="section section-alt" id="roadmap">
       <div class="container">
@@ -437,7 +367,7 @@
           </article>
         </div>
 
-        <div class="support-card">
+        <div class="support-card" id="support">
           <div class="support-copy">
             <div class="support-kicker" data-i18n="supKicker">TRANSPARENT COMMUNITY GOAL · ZERO ADS · ZERO OVERWOLF</div>
             <h3 data-i18n="supTitle">Help fund Windows SmartScreen signing &amp; the 24/7 Guild Bot</h3>
@@ -445,6 +375,11 @@
               Goal #1 (€15/mo): Official Azure Trusted Signing certificate (removes Windows SmartScreen warnings) + poe2nexus.gg domain.
               Supporters get VIP #supporters roadmap votes on Discord, 48h early Beta builds &amp; Guild Bot early preview.
             </p>
+            <div class="sup-perks">
+              <span class="perk-chip" data-i18n="perk1">★ Goal #1: €15/mo SmartScreen Cert</span>
+              <span class="perk-chip" data-i18n="perk2">★ VIP #supporters Roadmap Votes</span>
+              <span class="perk-chip" data-i18n="perk3">★ 48h Early Beta + Guild Bot Preview</span>
+            </div>
           </div>
           <div class="support-actions">
             <a
@@ -465,6 +400,103 @@
               <span aria-hidden="true">♥</span>
               <span data-i18n="supGhBtn">GitHub Sponsors</span>
             </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Comparison Table -->
+    <section class="section" id="compare">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker" data-i18n="cmpKicker">WHY SWITCH TO POE2 NEXUS</div>
+          <h2 data-i18n="cmpTitle">Native Rust speed vs. heavy legacy overlays</h2>
+        </div>
+
+        <div class="table-wrap">
+          <table class="cmp-table">
+            <thead>
+              <tr>
+                <th data-i18n="cmpColFeature">Capability</th>
+                <th class="col-nexus">PoE2 Nexus (v1.1.0)</th>
+                <th data-i18n="cmpColOthers">Typical Electron / Overwolf Overlays</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-i18n="cmpRow1">Installer &amp; Memory Footprint</td>
+                <td class="col-nexus ok-text" data-i18n="cmpRow1Nexus">~5.3 MB native Rust (Tauri v2)</td>
+                <td class="dim-text" data-i18n="cmpRow1Other">90–150 MB Electron / Overwolf</td>
+              </tr>
+              <tr>
+                <td data-i18n="cmpRow2">Ads, Overwolf, Paid Tiers, Telemetry</td>
+                <td class="col-nexus ok-text" data-i18n="cmpRow2Nexus">Zero — 100% Free &amp; GPLv3 Open Source</td>
+                <td class="dim-text" data-i18n="cmpRow2Other">Ads, subscriptions or background trackers</td>
+              </tr>
+              <tr>
+                <td data-i18n="cmpRow3">Cross-Language Sub-Stat Price Check</td>
+                <td class="col-nexus ok-text" data-i18n="cmpRow3Nexus">Dual EN+FR (18,897 stats) · Min &amp; Max · Roll %</td>
+                <td class="dim-text" data-i18n="cmpRow3Other">Single-language or broken FR client parsing</td>
+              </tr>
+              <tr>
+                <td data-i18n="cmpRow4">Conquerors of Wraeclast War Map</td>
+                <td class="col-nexus ok-text" data-i18n="cmpRow4Nexus">Full Canvas 2D Map + Timelapse + Blood Moon Alerts</td>
+                <td class="dim-text" data-i18n="cmpRow4Other">Not included</td>
+              </tr>
+              <tr>
+                <td data-i18n="cmpRow5">Alva Currency Exchange Arbitrage</td>
+                <td class="col-nexus ok-text" data-i18n="cmpRow5Nexus">Spread Scanner + Triangular Arbitrage + 24h Movers</td>
+                <td class="dim-text" data-i18n="cmpRow5Other">Basic unit lookup only</td>
+              </tr>
+              <tr>
+                <td data-i18n="cmpRow6">Public Transparent CI Builds</td>
+                <td class="col-nexus ok-text" data-i18n="cmpRow6Nexus">GitHub Actions + SHA256SUMS.txt every release</td>
+                <td class="dim-text" data-i18n="cmpRow6Other">Opaque binary installers</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Hotkeys Reference -->
+    <section class="section section-alt" id="hotkeys">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker" data-i18n="hkKicker">INSTANT IN-GAME FLOW</div>
+          <h2 data-i18n="hkTitle">Built for Windowed Fullscreen muscle memory</h2>
+        </div>
+
+        <div class="hotkey-grid">
+          <div class="hk-card">
+            <kbd>Ctrl + E</kbd>
+            <div class="hk-title" data-i18n="hk1Title">Quick Price Check</div>
+            <div class="hk-desc" data-i18n="hk1Desc">Hover any item or Waystone in PoE2 for cursor-anchored Trade2 + Alva valuation &amp; Hazard Radar.</div>
+          </div>
+          <div class="hk-card">
+            <kbd>Alt + Shift + N</kbd>
+            <div class="hk-title" data-i18n="hk2Title">Full Transparent Overlay</div>
+            <div class="hk-desc" data-i18n="hk2Desc">Summon or dismiss the full Command Center directly over your game without Alt-Tabbing.</div>
+          </div>
+          <div class="hk-card">
+            <kbd>Alt + W</kbd>
+            <div class="hk-title" data-i18n="hk3Title">Conquerors War Map</div>
+            <div class="hk-desc" data-i18n="hk3Desc">Jump straight to live faction territories, frontlines, Blood Moon citadels &amp; Timelapse.</div>
+          </div>
+          <div class="hk-card">
+            <kbd>Alt + E</kbd>
+            <div class="hk-title" data-i18n="hk4Title">Alva Economy &amp; Spreads</div>
+            <div class="hk-desc" data-i18n="hk4Desc">Check live Divine/Exalted/Chaos ratios, 24h movers, spreads and triangular arbitrage.</div>
+          </div>
+          <div class="hk-card">
+            <kbd>Alt + H</kbd>
+            <div class="hk-title" data-i18n="hk5Title">Floating Mini-HUD</div>
+            <div class="hk-desc" data-i18n="hk5Desc">Compact always-on-top faction &amp; watch counter bar with click-through lock support.</div>
+          </div>
+          <div class="hk-card">
+            <kbd>Esc</kbd>
+            <div class="hk-title" data-i18n="hk6Title">Instant Dismiss</div>
+            <div class="hk-desc" data-i18n="hk6Desc">Close any popup or overlay immediately and return focus straight back to combat.</div>
           </div>
         </div>
       </div>
@@ -543,6 +575,15 @@
             data-i18n="heroDiscord"
           >
             Join Discord
+          </a>
+          <a
+            href="https://ko-fi.com/egoshix"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-outline btn-lg"
+          >
+            <span aria-hidden="true">♥</span>
+            <span data-i18n="supKofiBtn">Support on Ko-fi</span>
           </a>
         </div>
       </div>

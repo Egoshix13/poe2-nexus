@@ -20,6 +20,9 @@
       trustAds: 'No Overwolf · No Ads',
       trustTos: 'GGG ToS Read-Only',
       trustBilingual: 'Dual EN + FR (18,897 stats)',
+      heroHypeText:
+        '<strong>Coming Soon:</strong> 24/7 Discord Alerts & Conquerors Guild Bot · Help fund SmartScreen signing (€15/mo goal)',
+      heroHypeRoadmap: 'Roadmap →',
       demoHint: 'INTERACTIVE PREVIEW · CLICK MODS',
       demoRareBtn: 'Rare Weapon',
       demoWaystoneBtn: 'Waystone Radar',
@@ -110,6 +113,9 @@
         'Goal #1 (€15/mo): Official Azure Trusted Signing certificate (removes Windows SmartScreen warnings) + poe2nexus.gg domain. Supporters get VIP #supporters roadmap votes on Discord, 48h early Beta builds & Guild Bot early preview.',
       supKofiBtn: 'Support on Ko-fi',
       supGhBtn: 'GitHub Sponsors',
+      perk1: '★ Goal #1: €15/mo SmartScreen Cert',
+      perk2: '★ VIP #supporters Roadmap Votes',
+      perk3: '★ 48h Early Beta + Guild Bot Preview',
       faqKicker: 'TRANSPARENCY & SAFETY',
       faqTitle: 'GGG Third-Party Policy & FAQ',
       faq1Q: "Is PoE2 Nexus safe and compliant with Grinding Gear Games' ToS?",
@@ -146,6 +152,9 @@
       trustAds: 'Sans Overwolf · Sans Pub',
       trustTos: 'Conforme ToS GGG (Lecture seule)',
       trustBilingual: 'Double Dico EN + FR (18 897 stats)',
+      heroHypeText:
+        '<strong>Bientôt :</strong> Alertes Discord 24/7 & Bot Guilde Conquerors · Aidez à financer le certif SmartScreen (objectif 15 €/mois)',
+      heroHypeRoadmap: 'Voir Roadmap →',
       demoHint: 'APERÇU INTERACTIF · CLIQUEZ LES MODS',
       demoRareBtn: 'Arme Rare',
       demoWaystoneBtn: 'Radar Waystone',
@@ -236,6 +245,9 @@
         'Objectif n°1 (15 €/mois) : Certificat officiel Azure Trusted Signing (supprime l’avertissement Windows SmartScreen) + domaine poe2nexus.gg. Les Supporters débloquent le salon VIP #supporters (vote prioritaire roadmap), les Bêtas 48h en avance et l’aperçu du Bot Guilde.',
       supKofiBtn: 'Soutenir sur Ko-fi',
       supGhBtn: 'GitHub Sponsors',
+      perk1: '★ Objectif n°1 : 15 €/mois Certif SmartScreen',
+      perk2: '★ Votes VIP #supporters Roadmap',
+      perk3: '★ Bêta 48h avant + Aperçu Bot Guilde',
       faqKicker: 'TRANSPARENCE & SÉCURITÉ',
       faqTitle: 'Politique Tiers GGG & FAQ',
       faq1Q: 'PoE2 Nexus est-il autorisé par Grinding Gear Games (ToS) ?',
@@ -502,7 +514,7 @@
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       const key = el.getAttribute('data-i18n');
       if (!key || !(key in dict)) return;
-      if (key === 'heroTitle' || key === 'heroLead') {
+      if (key === 'heroTitle' || key === 'heroLead' || key === 'heroHypeText') {
         el.innerHTML = dict[key];
       } else {
         el.textContent = dict[key];
