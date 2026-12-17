@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PoE2 Nexus — 5 MB Native Rust Command Center &amp; Overlay for Path of Exile 2 (1.0)</title>
+  <meta
+    name="description"
+    content="Free, open-source 5 MB native Rust overlay for Path of Exile 2 (1.0). Instant Ctrl+E sub-stat price checking (dual EN+FR), Waystone Hazard Radar, Conquerors of Wraeclast War Map + Timelapse, and Alva Currency Exchange arbitrage. No Overwolf, no ads."
+  />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="PoE2 Nexus — Native Rust Command Center for Path of Exile 2 (1.0)" />
+  <meta
+    property="og:description"
+    content="5 MB Rust overlay. Zero Overwolf, zero ads. Live Ctrl+E sub-stat Trade2 price check, <1ms Waystone Hazard Radar, Conquerors War Map & Alva Exchange Arbitrage."
+  />
+  <meta name="theme-color" content="#070708" />
+  <link rel="icon" type="image/png" href="favicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="horizon-glow" aria-hidden="true"></div>
+
+  <!-- Top Navigation -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="#top" class="brand-lockup">
+        <img src="favicon.png" alt="PoE2 Nexus" class="brand-icon" width="28" height="28" />
+        <span class="brand-name">POE2 NEXUS</span>
+        <span class="version-pill" id="nav-version">v1.1.0</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#features" data-i18n="navFeatures">Features</a>
+        <a href="#compare" data-i18n="navCompare">Why Nexus</a>
+        <a href="#hotkeys" data-i18n="navHotkeys">Hotkeys</a>
+        <a href="#faq" data-i18n="navFaq">ToS &amp; FAQ</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <button type="button" id="lang-toggle" class="lang-btn" aria-label="Toggle language">EN / FR</button>
+        <a
+          href="https://discord.gg/SF8yBt2559"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-ghost btn-sm"
+        >
+          Discord
+        </a>
+        <a
+          id="nav-download"
+          href="https://github.com/Egoshix13/poe2-nexus/releases/latest"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-gold btn-sm"
+          data-i18n="navDownload"
+        >
+          Download
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="eyebrow">
+            <span class="dot-live"></span>
+            <span data-i18n="heroEyebrow">PATH OF EXILE 2 (1.0) · CONQUERORS OF WRAECLAST · MIT OPEN SOURCE</span>
+          </div>
+
+          <h1 data-i18n="heroTitle">
+            The <span class="gold">5 MB Native Rust</span> Command Center for Path of Exile 2
+          </h1>
+
+          <p class="hero-lead" data-i18n="heroLead">
+            Zero Overwolf. Zero ads. Zero telemetry. Instant <strong>Ctrl+E</strong> sub-stat price checking,
+            <strong>&lt;1ms Waystone Hazard Radar</strong>, live <strong>Conquerors War Map + Timelapse</strong>, and
+            <strong>Alva Currency Exchange Arbitrage</strong> in one featherweight overlay.
+          </p>
+
+          <div class="hero-ctas">
+            <a
+              id="hero-download-btn"
+              href="https://github.com/Egoshix13/poe2-nexus/releases/latest"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-gold btn-lg"
+            >
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span data-i18n="heroDownload">Download for Windows</span>
+              <span class="cta-meta" id="hero-download-meta">v1.1.0 · ~5.3 MB</span>
+            </a>
+
+            <a
+              href="https://github.com/Egoshix13/poe2-nexus"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-outline btn-lg"
+            >
+              <svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.09 3.29 9.4 7.86 10.92.58.11.79-.25.79-.55 0-.27-.01-1.18-.02-2.14-3.2.69-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.69 5.4-5.25 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.67.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+              </svg>
+              <span data-i18n="heroGithub">Open Source</span>
+            </a>
+
+            <a
+              href="https://discord.gg/SF8yBt2559"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-discord btn-lg"
+            >
+              <span data-i18n="heroDiscord">Join Discord</span>
+            </a>
+          </div>
+
+          <div class="trust-strip">
+            <div class="trust-item"><span class="ok">✓</span> <span data-i18n="trustSize">5.3 MB Native Rust (Tauri v2)</span></div>
+            <div class="trust-item"><span class="ok">✓</span> <span data-i18n="trustAds">No Overwolf · No Ads</span></div>
+            <div class="trust-item"><span class="ok">✓</span> <span data-i18n="trustTos">GGG ToS Read-Only</span></div>
+            <div class="trust-item"><span class="ok">✓</span> <span data-i18n="trustBilingual">Dual EN + FR (18,897 stats)</span></div>
+          </div>
+        </div>
+
+        <!-- Interactive Live Ctrl+E Popup Simulator -->
+        <div class="hero-demo">
+          <div class="demo-mode-bar">
+            <span class="demo-hint" data-i18n="demoHint">INTERACTIVE PREVIEW · CLICK MODS</span>
+            <div class="demo-switcher">
+              <button type="button" class="demo-tab active" data-demo="rare" data-i18n="demoRareBtn">Rare Weapon</button>
+              <button type="button" class="demo-tab" data-demo="waystone" data-i18n="demoWaystoneBtn">Waystone Radar</button>
+            </div>
+          </div>
+
+          <!-- Rare Price Check Interactive Card -->
+          <div class="popup-shell" id="demo-rare">
+            <div class="rarity-edge rarity-rare"></div>
+            <div class="popup-header">
+              <div>
+                <div class="item-name rare">Rapture Cleaver</div>
+                <div class="item-sub">Flamberge · iLvl 82 · 640 pDPS · <span class="open-affix">+1 OPEN PREFIX</span></div>
+              </div>
+              <div class="kbd-badge">Ctrl+E</div>
+            </div>
+
+            <div class="popup-price-strip">
+              <div>
+                <div class="price-label" data-i18n="demoMedianLabel">LIVE TRADE2 MEDIAN</div>
+                <div class="price-big" id="sim-price">14.5 <span class="unit">Div</span></div>
+              </div>
+              <div class="price-meta">
+                <div class="mono-dim" id="sim-matches">18 listings · 112ms</div>
+                <div class="mono-green" id="sim-status">✓ No price-fixers detected</div>
+              </div>
+            </div>
+
+            <div class="popup-toolbar">
+              <span class="toolbar-label" data-i18n="demoSubstatsLabel">SUB-STATS (CLICK TO TOGGLE)</span>
+              <div class="toolbar-btns">
+                <button type="button" class="mini-btn" id="sim-auto">Auto</button>
+                <button type="button" class="mini-btn" id="sim-all" data-i18n="demoAll">All</button>
+                <button type="button" class="mini-btn" id="sim-none" data-i18n="demoNone">None</button>
+              </div>
+            </div>
+
+            <div class="mod-list" id="sim-mod-list"></div>
+
+            <div class="popup-listings">
+              <div class="listing-row">
+                <span class="l-price" id="sim-l1">13.0 Div</span>
+                <span class="l-age">2m ago</span>
+                <span class="l-seller">@ValkyrieCraft</span>
+                <span class="l-tag">INSTANT</span>
+              </div>
+              <div class="listing-row">
+                <span class="l-price" id="sim-l2">14.5 Div</span>
+                <span class="l-age">6m ago</span>
+                <span class="l-seller">@ExileForge_EU</span>
+                <span class="l-tag">ONLINE</span>
+              </div>
+              <div class="listing-row">
+                <span class="l-price" id="sim-l3">16.0 Div</span>
+                <span class="l-age">11m ago</span>
+                <span class="l-seller">@Kael_Wraeclast</span>
+                <span class="l-tag">ONLINE</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Waystone Hazard Radar Interactive Card -->
+          <div class="popup-shell hidden" id="demo-waystone">
+            <div class="rarity-edge rarity-rare"></div>
+            <div class="popup-header">
+              <div>
+                <div class="item-name rare">Blighted Bastion</div>
+                <div class="item-sub">Waystone (Tier 15) · Corrupted · +142% Waystone Drop</div>
+              </div>
+              <div class="kbd-badge danger-badge" id="ws-verdict">BRICKED</div>
+            </div>
+
+            <div class="arch-bar">
+              <span class="toolbar-label" data-i18n="demoArchLabel">BUILD ARCHETYPE</span>
+              <div class="arch-btns" id="ws-arch-btns">
+                <button type="button" class="mini-btn" data-arch="bal">BAL</button>
+                <button type="button" class="mini-btn active" data-arch="es">ES·CI</button>
+                <button type="button" class="mini-btn" data-arch="ar">AR</button>
+                <button type="button" class="mini-btn" data-arch="eva">EVA</button>
+                <button type="button" class="mini-btn" data-arch="hc">HC</button>
+              </div>
+            </div>
+
+            <div class="hazard-list" id="ws-hazard-list"></div>
+
+            <div class="regex-preview">
+              <div class="regex-head">
+                <span data-i18n="demoRegexLabel">SYNCED STASH REGEX (250-CHAR SAFE)</span>
+                <span class="mono-green">&lt;1ms LOCAL</span>
+              </div>
+              <code id="ws-regex-code">!"recov|less arm|temp|ele weak"</code>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Metrics Strip -->
+    <section class="stats-bar">
+      <div class="container stats-grid">
+        <div class="stat-cell">
+          <div class="stat-val">5.3 MB</div>
+          <div class="stat-lbl" data-i18n="statInstaller">Windows NSIS Installer</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-val">18,897</div>
+          <div class="stat-lbl" data-i18n="statDict">Dual EN + FR GGG Stats</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-val">3,300+</div>
+          <div class="stat-lbl" data-i18n="statAlva">Live Alva Markets Tracked</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-val">5,593</div>
+          <div class="stat-lbl" data-i18n="statTree">Official PoE2 1.0 Tree Nodes</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-val">0 €</div>
+          <div class="stat-lbl" data-i18n="statFree">Free · MIT Open Source</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5-Module Feature Showcase -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker" data-i18n="featKicker">ONE OVERLAY · EVERY ENDGAME WORKFLOW</div>
+          <h2 data-i18n="featTitle">Built from scratch for Path of Exile 2 (1.0)</h2>
+          <p class="section-sub" data-i18n="featSub">
+            Stop juggling 5 browser tabs, bloated Electron overlays, and spreadsheets. Everything runs locally in Rust with optional 24/7 cloud history.
+          </p>
+        </div>
+
+        <div class="feature-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected="true" class="ftab active" data-ftab="price" data-i18n="ftabPrice">01 · Price Check (Ctrl+E)</button>
+          <button type="button" role="tab" aria-selected="false" class="ftab" data-ftab="war" data-i18n="ftabWar">02 · Conquerors War Map</button>
+          <button type="button" role="tab" aria-selected="false" class="ftab" data-ftab="alva" data-i18n="ftabAlva">03 · Alva Arbitrage</button>
+          <button type="button" role="tab" aria-selected="false" class="ftab" data-ftab="regex" data-i18n="ftabRegex">04 · Regex &amp; Cheat Sheets</button>
+          <button type="button" role="tab" aria-selected="false" class="ftab" data-ftab="builds" data-i18n="ftabBuilds">05 · .build &amp; .filter</button>
+        </div>
+
+        <div class="feature-panel" id="feature-panel"></div>
+      </div>
+    </section>
+
+    <!-- Comparison Table -->
+    <section class="section section-alt" id="compare">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker" data-i18n="cmpKicker">WHY SWITCH TO POE2 NEXUS</div>
+          <h2 data-i18n="cmpTitle">Native Rust speed vs. heavy legacy overlays</h2>
+        </div>
+
+        <div class="table-wrap">
+          <table class="cmp-table">
+            <thead>
+              <tr>
+                <th data-i18n="cmpColFeature">Capability</th>
+                <th class="col-nexus">PoE2 Nexus (v1.1.0)</th>
+                <th data-i18n="cmpColOthers">Typical Electron / Overwolf Overlays</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-i18n="cmpRow1">Installer &amp; Memory Footprint</td>
+                <td class="col-nexus ok-text" data-i18n="cmpRow1Nexus">~5.3 MB native Rust (Tauri v2)</td>
+                <td class="dim-text" data-i18n="cmpRow1Other">90–150 MB Electron / Overwolf</td>
+              </tr>
+              <tr>
+                <td data-i18n="cmpRow2">Ads, Overwolf, Paid Tiers, Telemetry</td>
+                <td class="col-nexus ok-text" data-i18n="cmpRow2Nexus">Zero — 100% Free &amp; MIT Open Source</td>
+                <td class="dim-text" data-i18n="cmpRow2Other">Ads, subscriptions or background trackers</td>
+              </tr>
+              <tr>
+                <td data-i18n="cmpRow3">Cross-Language Sub-Stat Price Check</td>
+                <td class="col-nexus ok-text" data-i18n="cmpRow3Nexus">Dual EN+FR (18,897 stats) · Min &amp; Max · Roll %</td>
+                <td class="dim-text" data-i18n="cmpRow3Other">Single-language or broken FR client parsing</td>
+              </tr>
+              <tr>
+                <td data-i18n="cmpRow4">Conquerors of Wraeclast War Map</td>
+                <td class="col-nexus ok-text" data-i18n="cmpRow4Nexus">Full Canvas 2D Map + Timelapse + Blood Moon Alerts</td>
+                <td class="dim-text" data-i18n="cmpRow4Other">Not included</td>
+              </tr>
+              <tr>
+                <td data-i18n="cmpRow5">Alva Currency Exchange Arbitrage</td>
+                <td class="col-nexus ok-text" data-i18n="cmpRow5Nexus">Spread Scanner + Triangular Arbitrage + 24h Movers</td>
+                <td class="dim-text" data-i18n="cmpRow5Other">Basic unit lookup only</td>
+              </tr>
+              <tr>
+                <td data-i18n="cmpRow6">Public Transparent CI Builds</td>
+                <td class="col-nexus ok-text" data-i18n="cmpRow6Nexus">GitHub Actions + SHA256SUMS.txt every release</td>
+                <td class="dim-text" data-i18n="cmpRow6Other">Opaque binary installers</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Hotkeys Reference -->
+    <section class="section" id="hotkeys">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker" data-i18n="hkKicker">INSTANT IN-GAME FLOW</div>
+          <h2 data-i18n="hkTitle">Built for Windowed Fullscreen muscle memory</h2>
+        </div>
+
+        <div class="hotkey-grid">
+          <div class="hk-card">
+            <kbd>Ctrl + E</kbd>
+            <div class="hk-title" data-i18n="hk1Title">Quick Price Check</div>
+            <div class="hk-desc" data-i18n="hk1Desc">Hover any item or Waystone in PoE2 for cursor-anchored Trade2 + Alva valuation &amp; Hazard Radar.</div>
+          </div>
+          <div class="hk-card">
+            <kbd>Alt + Shift + N</kbd>
+            <div class="hk-title" data-i18n="hk2Title">Full Transparent Overlay</div>
+            <div class="hk-desc" data-i18n="hk2Desc">Summon or dismiss the full Command Center directly over your game without Alt-Tabbing.</div>
+          </div>
+          <div class="hk-card">
+            <kbd>Alt + W</kbd>
+            <div class="hk-title" data-i18n="hk3Title">Conquerors War Map</div>
+            <div class="hk-desc" data-i18n="hk3Desc">Jump straight to live faction territories, frontlines, Blood Moon citadels &amp; Timelapse.</div>
+          </div>
+          <div class="hk-card">
+            <kbd>Alt + E</kbd>
+            <div class="hk-title" data-i18n="hk4Title">Alva Economy &amp; Spreads</div>
+            <div class="hk-desc" data-i18n="hk4Desc">Check live Divine/Exalted/Chaos ratios, 24h movers, spreads and triangular arbitrage.</div>
+          </div>
+          <div class="hk-card">
+            <kbd>Alt + H</kbd>
+            <div class="hk-title" data-i18n="hk5Title">Floating Mini-HUD</div>
+            <div class="hk-desc" data-i18n="hk5Desc">Compact always-on-top faction &amp; watch counter bar with click-through lock support.</div>
+          </div>
+          <div class="hk-card">
+            <kbd>Esc</kbd>
+            <div class="hk-title" data-i18n="hk6Title">Instant Dismiss</div>
+            <div class="hk-desc" data-i18n="hk6Desc">Close any popup or overlay immediately and return focus straight back to combat.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Trust & FAQ -->
+    <section class="section section-alt" id="faq">
+      <div class="container faq-wrap">
+        <div class="section-head">
+          <div class="section-kicker" data-i18n="faqKicker">TRANSPARENCY &amp; SAFETY</div>
+          <h2 data-i18n="faqTitle">GGG Third-Party Policy &amp; FAQ</h2>
+        </div>
+
+        <div class="faq-list">
+          <details open>
+            <summary data-i18n="faq1Q">Is PoE2 Nexus safe and compliant with Grinding Gear Games' ToS?</summary>
+            <p data-i18n="faq1A">
+              Yes. PoE2 Nexus only queries official public read-only GGG APIs (web.poecdn.com &amp; pathofexile.com/api/trade2).
+              It performs zero memory reading, zero DLL injection, zero game-file modification, and zero gameplay macros.
+              When you press Ctrl+E while PoE2 is focused, it reads the hovered item via standard clipboard copy (Ctrl+Alt+C / Ctrl+C),
+              the exact same approach used by Awakened PoE Trade and Exiled Exchange 2.
+            </p>
+          </details>
+
+          <details>
+            <summary data-i18n="faq2Q">Why does Windows SmartScreen warn when launching a new open-source .exe?</summary>
+            <p data-i18n="faq2A">
+              Microsoft Defender SmartScreen flags brand-new independent open-source executables until signing reputation builds up.
+              Every PoE2 Nexus installer is compiled transparently on public GitHub Actions directly from the open-source MIT repo,
+              accompanied by SHA256SUMS.txt so anyone can audit the code or compile from source locally in 2 minutes.
+            </p>
+          </details>
+
+          <details>
+            <summary data-i18n="faq3Q">Can I play PoE2 in English while using PoE2 Nexus in French (or vice versa)?</summary>
+            <p data-i18n="faq3A">
+              Yes! PoE2 Nexus preloads both the English and French official GGG Trade2 stat dictionaries (~18,897 templates) simultaneously
+              on startup, so every sub-stat checkbox and Min/Max filter matches 100% regardless of language combination.
+            </p>
+          </details>
+
+          <details>
+            <summary data-i18n="faq4Q">Does PoE2 Nexus require an account, login, or external server?</summary>
+            <p data-i18n="faq4A">
+              No. Everything works immediately out of the box with zero registration in Direct GGG + local SQLite mode.
+              Connecting your Path of Exile account via official OAuth 2.1 PKCE (tokens encrypted locally with Windows DPAPI) is 100% optional.
+            </p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom CTA Banner -->
+    <section class="cta-banner">
+      <div class="container cta-box">
+        <div>
+          <h2 data-i18n="bannerTitle">Ready to upgrade your Path of Exile 2 (1.0) setup?</h2>
+          <p data-i18n="bannerSub">Free forever. Open source. Built by Exiles, for Exiles.</p>
+        </div>
+        <div class="cta-box-actions">
+          <a
+            id="footer-download-btn"
+            href="https://github.com/Egoshix13/poe2-nexus/releases/latest"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-gold btn-lg"
+            data-i18n="heroDownload"
+          >
+            Download for Windows
+          </a>
+          <a
+            href="https://discord.gg/SF8yBt2559"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-discord btn-lg"
+            data-i18n="heroDiscord"
+          >
+            Join Discord
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-left">
+        <strong>PoE2 Nexus</strong> · <span id="footer-version">v1.1.0</span> · MIT License ·
+        <span data-i18n="footerDisclaimer">Fan-made open-source project, not affiliated with Grinding Gear Games.</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/Egoshix13/poe2-nexus" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/Egoshix13/poe2-nexus/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://github.com/Egoshix13/poe2-nexus/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a>
+        <a href="https://discord.gg/SF8yBt2559" target="_blank" rel="noopener noreferrer">Discord</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

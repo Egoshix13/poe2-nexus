@@ -1,0 +1,110 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "PoE2 Nexus",
+  "version": "1.1.0",
+  "identifier": "dev.poe2nexus.app",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "PoE2 Nexus — Command Center",
+        "url": "index.html#main",
+        "width": 1400,
+        "height": 880,
+        "minWidth": 1040,
+        "minHeight": 680,
+        "resizable": true,
+        "decorations": false,
+        "transparent": false,
+        "shadow": true,
+        "backgroundColor": "#070708"
+      },
+      {
+        "label": "overlay",
+        "title": "PoE2 Nexus Overlay",
+        "url": "index.html#overlay",
+        "width": 1240,
+        "height": 780,
+        "resizable": true,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "shadow": false,
+        "center": true
+      },
+      {
+        "label": "hud",
+        "title": "PoE2 Nexus HUD",
+        "url": "index.html#hud",
+        "width": 410,
+        "height": 112,
+        "x": 28,
+        "y": 28,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "shadow": false
+      },
+      {
+        "label": "toast",
+        "title": "PoE2 Nexus Alerts",
+        "url": "index.html#toast",
+        "width": 380,
+        "height": 300,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "shadow": false,
+        "focus": false
+      },
+      {
+        "label": "pricecheck",
+        "title": "PoE2 Nexus — Quick Price Check",
+        "url": "index.html#pricecheck",
+        "width": 456,
+        "height": 580,
+        "minWidth": 390,
+        "minHeight": 360,
+        "resizable": true,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "shadow": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' https://web.poecdn.com data:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none';"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "publisher": "PoE2 Nexus (Egoshix13)",
+    "copyright": "Copyright (c) 2026 Egoshix13 & PoE2 Nexus Contributors",
+    "category": "Utility",
+    "shortDescription": "Path of Exile 2 (1.0) Native Command Center & In-Game Overlay",
+    "homepage": "https://github.com/Egoshix13/poe2-nexus",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.ico"
+    ]
+  }
+}

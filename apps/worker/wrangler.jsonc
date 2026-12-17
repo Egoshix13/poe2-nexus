@@ -1,0 +1,35 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "poe2-nexus-worker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-17",
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.25
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "poe2-nexus-db",
+      "database_id": "84935a91-374a-471c-9c32-a843c5e6f6df",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "*/5 * * * *",
+      "5 * * * *"
+    ]
+  },
+  "vars": {
+    "ALLOWED_ORIGIN": "*"
+  }
+}

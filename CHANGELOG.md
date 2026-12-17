@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to **PoE2 Nexus** are documented in this file.
+
+## [1.1.0] — 2026-12-17 — Public Release Readiness
+
+### Added
+- **In-App Release Update Checker:** Silent background check against GitHub Releases with a discreet TopBar update pill and manual **Check Updates** control in *Settings → About, Updates & Community*.
+- **1-Click Diagnostics & Bug Reporting:** Non-PII **Copy Diagnostics** button and pre-filled **Report Bug** + **GitHub** links in Settings.
+- **First-Run Automatic Language Detection:** Automatically defaults to French on `fr-*` Windows systems and English worldwide (always overridable in 1 click).
+- **Automated Public Windows CI Release Pipeline:** GitHub Actions compiles NSIS (`.exe`) and MSI (`.msi`) installers publicly on `windows-latest`, runs full TS/Worker/Rust test suites, generates `SHA256SUMS.txt`, publishes GitHub Releases, and optionally signs with Azure Trusted Signing & announces on Discord.
+- **Standalone Landing Page (`apps/web`):** Bilingual EN/FR dark-gold product website ready for Cloudflare Pages / GitHub Pages with live GitHub Release version & download links, interactive feature tabs, and GGG ToS / SmartScreen FAQ.
+- **Open-Source Community Kit:** MIT `LICENSE`, English `README.md` + `README.fr.md`, GitHub Issue templates, `CONTRIBUTING.md`, WinGet manifest template, and `docs/LAUNCH_PLAYBOOK.md`.
+
+### Changed
+- Updated GGG-compliant HTTP `User-Agent` to include official repository & maintainer contact (`egoshix30@gmail.com`).
+- Tightened GitHub external-URL allowlist to `https://github.com/Egoshix13/poe2-nexus` and `https://github.com/grindinggear/`.
+- Upgraded Cloudflare Worker edge caching with `s-maxage`, `stale-while-revalidate`, and canonicalized cache keys to absorb high public launch traffic without multiplying D1 reads.
+
+## [1.0.1] — 2026-12-17 — Dual EN+FR Sub-Stat Price Checker Upgrade
+
+### Added
+- **Simultaneous EN + FR Trade2 Stat Dictionary (`~18,897` templates):** Preloaded in parallel on startup so sub-stat checkboxes work 100% even when app UI language and PoE2 game client language differ.
+- **3-Stage Smart Stat Matcher:** Exact template match → polarity flip (`reduced`/`increased`, `less`/`more`) → stripped filler-word signature fallback.
+- **Pro Sub-Stat Matrix:** Click anywhere on a mod row to toggle ON/OFF (`0ms` re-query), editable **`Min` AND `Max`** inputs (right-click to clear), and quick **`Auto` / `All` / `None` / `-15% ↔ Exact`** buttons.
+
+## [1.0.0] — 2026-12-17 — Initial PoE2 1.0 Command Center
+
+### Added
+- **Conquerors of Wraeclast War Map:** Interactive Canvas 2D map, 4 leagues, territory halos, frontlines, 4 heatmap modes, Timelapse, stronghold/account watchlists & toast alerts.
+- **Alva Economy:** 1,715 bilingual items with official icons, VWAP pricing, 24h movers, Spread Scanner & Triangular Arbitrage.
+- **Quick Price Check (`Ctrl+E`):** Cursor-anchored popup, `Ctrl+Alt+C` Advanced Mod capture (Prefix/Suffix Tiers, roll perfection `%`, open affix counter), HTTP/2 + Brotli + LRU 45s cache + progressive streaming, Waystone Hazard Radar.
+- **Regex Builder & Endgame Cheat Sheets:** Waystone & Vendor/Stash Regex Builders + bilingual Sekhemas, Chaos, iLvl/Omen & Caps guides.
+- **Native Build Planner (`.build`), Loot Filter Advisor (`.filter`), `Client.txt` Session Tracker & OAuth 2.1 PKCE + DPAPI Vault.**
+- **First-Launch Quick-Start Guide** and community Discord integration.

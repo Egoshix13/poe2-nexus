@@ -1,0 +1,566 @@
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+
+const MAX_BUILD_BYTES: usize = 512 * 1024; // 512 KB
+const MAX_FILTER_BYTES: usize = 4 * 1024 * 1024; // 4 MB
+const CLIENT_TAIL_BYTES: u64 = 512 * 1024; // Read last 512 KB of Client.txt
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalBuildSummary {
+    pub file_name: String,
+    pub name: String,
+    pub author: Option<String>,
+    pub ascendancy: Option<String>,
+    pub passive_count: usize,
+    pub skill_count: usize,
+    pub slot_count: usize,
+    pub modified_at: String,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalFilterSummary {
+    pub file_name: String,
+    pub size_bytes: u64,
+    pub modified_at: String,
+    pub version: Option<String>,
+    pub strictness: Option<String>,
+    pub author: Option<String>,
+    pub rule_count: usize,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientLogTailPayload {
+    pub path: String,
+    pub found: bool,
+    pub size_bytes: u64,
+    pub modified_at: Option<String>,
+    pub tail_text: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectedPoe2Paths {
+    pub poe2_docs_dir: String,
+    pub docs_exists: bool,
+    pub build_planner_dir: String,
+    pub client_log_path: Option<String>,
+}
+
+/// Resolve `%USERPROFILE%\Documents\My Games\Path of Exile 2` (or user override)
+pub fn resolve_poe2_docs_dir(override_dir: &str) -> Result<PathBuf, String> {
+    let trimmed = override_dir.trim();
+    if !trimmed.is_empty() {
+        if trimmed.contains("..") || trimmed.chars().any(|c| c.is_control()) {
+            return Err("Invalid PoE2 Documents path".to_string());
+        }
+        return Ok(PathBuf::from(trimmed));
+    }
+
+    if let Some(profile) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
+        let docs = PathBuf::from(&profile)
+            .join("Documents")
+            .join("My Games")
+            .join("Path of Exile 2");
+        if docs.exists() {
+            return Ok(docs);
+        }
+        // Check OneDrive Documents fallback on Windows
+        let onedrive = PathBuf::from(&profile)
+            .join("OneDrive")
+            .join("Documents")
+            .join("My Games")
+            .join("Path of Exile 2");
+        if onedrive.exists() {
+            return Ok(onedrive);
+        }
+        return Ok(docs);
+    }
+
+    Err("Could not determine user Documents directory".to_string())
+}
+
+/// Strictly validate a single-segment filename with required extension (prevents path traversal).
+pub fn validate_safe_filename(file_name: &str, required_ext: &str) -> Result<String, String> {
+    let trimmed = file_name.trim();
+    if trimmed.is_empty() || trimmed.len() > 96 {
+        return Err("Filename must be between 1 and 96 characters".to_string());
+    }
+    if trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains("..")
+        || trimmed.contains(':')
+        || trimmed.chars().any(|c| c.is_control())
+    {
+        return Err("Filename contains forbidden path characters".to_string());
+    }
+    if !trimmed
+        .to_ascii_lowercase()
+        .ends_with(&required_ext.to_ascii_lowercase())
+    {
+        return Err(format!("Filename must end with '{required_ext}'"));
+    }
+    if !trimmed
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '_' | '-' | '.' | '(' | ')'))
+    {
+        return Err("Filename contains unsupported characters".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+fn ensure_confined_child(parent: &Path, safe_file_name: &str) -> Result<PathBuf, String> {
+    let canonical_parent = parent
+        .canonicalize()
+        .map_err(|e| format!("Directory unavailable: {e}"))?;
+    let target = canonical_parent.join(safe_file_name);
+    if target.exists() {
+        let canonical_target = target
+            .canonicalize()
+            .map_err(|e| format!("Target path error: {e}"))?;
+        if !canonical_target.starts_with(&canonical_parent) {
+            return Err("Path escapes allowed PoE2 directory".to_string());
+        }
+        return Ok(canonical_target);
+    }
+    if target.parent() != Some(canonical_parent.as_path()) {
+        return Err("Invalid nested target path".to_string());
+    }
+    Ok(target)
+}
+
+fn system_time_iso(meta: &fs::Metadata) -> String {
+    meta.modified()
+        .ok()
+        .map(|st| DateTime::<Utc>::from(st).to_rfc3339())
+        .unwrap_or_else(|| Utc::now().to_rfc3339())
+}
+
+/// Extract library roots from Steam `libraryfolders.vdf` so PoE2 on D:\, E:\, etc. is auto-detected.
+pub fn parse_steam_library_paths(vdf_text: &str) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for line in vdf_text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("\"path\"") {
+            let parts: Vec<&str> = trimmed.split('"').collect();
+            if parts.len() >= 4 {
+                let raw = parts[3].replace("\\\\", "\\");
+                if !raw.is_empty() {
+                    out.push(PathBuf::from(raw));
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn auto_detect_client_log(override_path: &str) -> Option<PathBuf> {
+    let trimmed = override_path.trim();
+    if !trimmed.is_empty() {
+        if !trimmed.contains("..") && trimmed.to_ascii_lowercase().ends_with("client.txt") {
+            let p = PathBuf::from(trimmed);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+        return None;
+    }
+
+    let mut candidates: Vec<PathBuf> = vec![
+        PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\logs\Client.txt"),
+        PathBuf::from(r"C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2\logs\Client.txt"),
+        PathBuf::from(r"C:\Program Files\Grinding Gear Games\Path of Exile 2\logs\Client.txt"),
+        PathBuf::from(r"D:\SteamLibrary\steamapps\common\Path of Exile 2\logs\Client.txt"),
+        PathBuf::from(r"E:\SteamLibrary\steamapps\common\Path of Exile 2\logs\Client.txt"),
+    ];
+
+    let vdf_path = PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\libraryfolders.vdf");
+    if let Ok(vdf) = fs::read_to_string(&vdf_path) {
+        for lib in parse_steam_library_paths(&vdf) {
+            candidates.push(lib.join(r"steamapps\common\Path of Exile 2\logs\Client.txt"));
+        }
+    }
+
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+pub fn detect_poe2_paths(docs_override: &str, log_override: &str) -> Result<DetectedPoe2Paths, String> {
+    let docs = resolve_poe2_docs_dir(docs_override)?;
+    let bp = docs.join("BuildPlanner");
+    let client_log = auto_detect_client_log(log_override).map(|p| p.to_string_lossy().to_string());
+    Ok(DetectedPoe2Paths {
+        poe2_docs_dir: docs.to_string_lossy().to_string(),
+        docs_exists: docs.exists(),
+        build_planner_dir: bp.to_string_lossy().to_string(),
+        client_log_path: client_log,
+    })
+}
+
+// ============================================================
+// BuildPlanner (*.build) Operations
+// ============================================================
+
+pub fn list_local_builds(docs_override: &str) -> Result<Vec<LocalBuildSummary>, String> {
+    let bp_dir = resolve_poe2_docs_dir(docs_override)?.join("BuildPlanner");
+    if !bp_dir.exists() {
+        return Ok(Vec::new());
+    }
+    let mut results = Vec::new();
+    let entries = fs::read_dir(&bp_dir).map_err(|e| format!("Failed to read BuildPlanner dir: {e}"))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name_os) = path.file_name() else { continue };
+        let file_name = name_os.to_string_lossy().to_string();
+        if !file_name.to_ascii_lowercase().ends_with(".build") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        if meta.len() as usize > MAX_BUILD_BYTES {
+            continue;
+        }
+        let raw = fs::read_to_string(&path).unwrap_or_default();
+        let cleaned = raw.trim_start_matches('\u{feff}');
+        let parsed = serde_json::from_str::<serde_json::Value>(cleaned).ok();
+
+        let build_name = parsed
+            .as_ref()
+            .and_then(|v| v.get("name"))
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(file_name.trim_end_matches(".build"))
+            .to_string();
+
+        results.push(LocalBuildSummary {
+            file_name,
+            name: build_name,
+            author: parsed
+                .as_ref()
+                .and_then(|v| v.get("author"))
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string()),
+            ascendancy: parsed
+                .as_ref()
+                .and_then(|v| v.get("ascendancy"))
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string()),
+            passive_count: parsed
+                .as_ref()
+                .and_then(|v| v.get("passives"))
+                .and_then(|v| v.as_array())
+                .map(|a| a.len())
+                .unwrap_or(0),
+            skill_count: parsed
+                .as_ref()
+                .and_then(|v| v.get("skills"))
+                .and_then(|v| v.as_array())
+                .map(|a| a.len())
+                .unwrap_or(0),
+            slot_count: parsed
+                .as_ref()
+                .and_then(|v| v.get("inventory_slots"))
+                .and_then(|v| v.as_array())
+                .map(|a| a.len())
+                .unwrap_or(0),
+            modified_at: system_time_iso(&meta),
+            size_bytes: meta.len(),
+        });
+    }
+    results.sort_by(|a, b| b.modified_at.cmp(&a.modified_at));
+    Ok(results)
+}
+
+pub fn read_local_build(docs_override: &str, file_name: &str) -> Result<String, String> {
+    let safe = validate_safe_filename(file_name, ".build")?;
+    let bp_dir = resolve_poe2_docs_dir(docs_override)?.join("BuildPlanner");
+    let target = ensure_confined_child(&bp_dir, &safe)?;
+    let meta = fs::metadata(&target).map_err(|e| format!("Build file not found: {e}"))?;
+    if meta.len() as usize > MAX_BUILD_BYTES {
+        return Err("Build file exceeds 512 KB safety limit".to_string());
+    }
+    fs::read_to_string(&target).map_err(|e| format!("Unable to read .build file: {e}"))
+}
+
+pub fn save_local_build(docs_override: &str, file_name: &str, json_content: &str) -> Result<String, String> {
+    let safe = validate_safe_filename(file_name, ".build")?;
+    if json_content.len() > MAX_BUILD_BYTES {
+        return Err("Build JSON exceeds 512 KB limit".to_string());
+    }
+    // Validate valid JSON object before writing to PoE2 directory
+    let parsed: serde_json::Value =
+        serde_json::from_str(json_content).map_err(|e| format!("Invalid .build JSON: {e}"))?;
+    if !parsed.is_object() {
+        return Err(".build root must be a JSON object".to_string());
+    }
+
+    let bp_dir = resolve_poe2_docs_dir(docs_override)?.join("BuildPlanner");
+    fs::create_dir_all(&bp_dir).map_err(|e| format!("Unable to create BuildPlanner dir: {e}"))?;
+    let target = ensure_confined_child(&bp_dir, &safe)?;
+
+    // Atomic write without UTF-8 BOM
+    let tmp = bp_dir.join(format!(".{safe}.tmp"));
+    fs::write(&tmp, json_content.as_bytes()).map_err(|e| format!("Failed writing temp build: {e}"))?;
+    fs::rename(&tmp, &target).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("Failed committing .build file: {e}")
+    })?;
+    Ok(target.to_string_lossy().to_string())
+}
+
+pub fn delete_local_build(docs_override: &str, file_name: &str) -> Result<(), String> {
+    let safe = validate_safe_filename(file_name, ".build")?;
+    let bp_dir = resolve_poe2_docs_dir(docs_override)?.join("BuildPlanner");
+    let target = ensure_confined_child(&bp_dir, &safe)?;
+    fs::remove_file(&target).map_err(|e| format!("Unable to delete .build file: {e}"))
+}
+
+// ============================================================
+// Loot Filters (*.filter + local audio) Operations
+// ============================================================
+
+pub fn list_local_filters(docs_override: &str) -> Result<Vec<LocalFilterSummary>, String> {
+    let docs_dir = resolve_poe2_docs_dir(docs_override)?;
+    if !docs_dir.exists() {
+        return Ok(Vec::new());
+    }
+    let mut results = Vec::new();
+    let entries = fs::read_dir(&docs_dir).map_err(|e| format!("Failed to scan PoE2 dir: {e}"))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name_os) = path.file_name() else { continue };
+        let file_name = name_os.to_string_lossy().to_string();
+        if !file_name.to_ascii_lowercase().ends_with(".filter") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        if meta.len() as usize > MAX_FILTER_BYTES {
+            continue;
+        }
+        let content = fs::read_to_string(&path).unwrap_or_default();
+        let mut version = None;
+        let mut strictness = None;
+        let mut author = None;
+        let mut rule_count = 0usize;
+
+        for line in content.lines() {
+            let t = line.trim();
+            if t.starts_with("Show") || t.starts_with("Hide") || t.starts_with("Minimal") {
+                if t == "Show"
+                    || t == "Hide"
+                    || t == "Minimal"
+                    || t.starts_with("Show ")
+                    || t.starts_with("Hide ")
+                    || t.starts_with("Minimal ")
+                    || t.starts_with("Show#")
+                    || t.starts_with("Hide#")
+                {
+                    rule_count += 1;
+                }
+            } else if t.starts_with('#') {
+                if version.is_none() {
+                    if let Some(rest) = t.strip_prefix("# VERSION:") {
+                        version = Some(rest.trim().to_string());
+                    }
+                }
+                if strictness.is_none() {
+                    if let Some(rest) = t.strip_prefix("# TYPE:") {
+                        strictness = Some(rest.trim().to_string());
+                    }
+                }
+                if author.is_none() {
+                    if let Some(rest) = t.strip_prefix("# AUTHOR:") {
+                        author = Some(rest.trim().to_string());
+                    }
+                }
+            }
+        }
+
+        results.push(LocalFilterSummary {
+            file_name,
+            size_bytes: meta.len(),
+            modified_at: system_time_iso(&meta),
+            version,
+            strictness,
+            author,
+            rule_count,
+        });
+    }
+    results.sort_by(|a, b| b.modified_at.cmp(&a.modified_at));
+    Ok(results)
+}
+
+pub fn list_local_filter_sounds(docs_override: &str) -> Result<Vec<String>, String> {
+    let docs_dir = resolve_poe2_docs_dir(docs_override)?;
+    if !docs_dir.exists() {
+        return Ok(Vec::new());
+    }
+    let mut sounds = Vec::new();
+    if let Ok(entries) = fs::read_dir(&docs_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if !p.is_file() {
+                continue;
+            }
+            if let Some(name) = p.file_name().map(|n| n.to_string_lossy().to_string()) {
+                let lower = name.to_ascii_lowercase();
+                if lower.ends_with(".mp3") || lower.ends_with(".wav") || lower.ends_with(".ogg") {
+                    sounds.push(name);
+                }
+            }
+        }
+    }
+    sounds.sort();
+    Ok(sounds)
+}
+
+pub fn read_local_filter(docs_override: &str, file_name: &str) -> Result<String, String> {
+    let safe = validate_safe_filename(file_name, ".filter")?;
+    let docs_dir = resolve_poe2_docs_dir(docs_override)?;
+    let target = ensure_confined_child(&docs_dir, &safe)?;
+    let meta = fs::metadata(&target).map_err(|e| format!("Filter file not found: {e}"))?;
+    if meta.len() as usize > MAX_FILTER_BYTES {
+        return Err("Filter file exceeds 4 MB safety limit".to_string());
+    }
+    fs::read_to_string(&target).map_err(|e| format!("Unable to read .filter file: {e}"))
+}
+
+pub fn save_local_filter(
+    docs_override: &str,
+    file_name: &str,
+    content: &str,
+) -> Result<serde_json::Value, String> {
+    let safe = validate_safe_filename(file_name, ".filter")?;
+    if content.len() > MAX_FILTER_BYTES {
+        return Err("Filter content exceeds 4 MB safety limit".to_string());
+    }
+    let docs_dir = resolve_poe2_docs_dir(docs_override)?;
+    fs::create_dir_all(&docs_dir).map_err(|e| format!("Unable to access PoE2 docs dir: {e}"))?;
+    let target = ensure_confined_child(&docs_dir, &safe)?;
+
+    // Automatic timestamped backup before overwriting an existing filter
+    let mut backup_path: Option<String> = None;
+    if target.exists() {
+        let backup_dir = docs_dir.join(".nexus-backups");
+        fs::create_dir_all(&backup_dir)
+            .map_err(|e| format!("Unable to create .nexus-backups dir: {e}"))?;
+        let stamp = Utc::now().format("%Y%m%d-%H%M%S");
+        let bak = backup_dir.join(format!("{safe}.{stamp}.bak"));
+        if fs::copy(&target, &bak).is_ok() {
+            backup_path = Some(bak.to_string_lossy().to_string());
+        }
+    }
+
+    let tmp = docs_dir.join(format!(".{safe}.tmp"));
+    fs::write(&tmp, content.as_bytes()).map_err(|e| format!("Failed writing temp filter: {e}"))?;
+    fs::rename(&tmp, &target).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("Failed saving .filter file: {e}")
+    })?;
+
+    Ok(serde_json::json!({
+        "savedPath": target.to_string_lossy().to_string(),
+        "backupPath": backup_path,
+        "bytes": content.len()
+    }))
+}
+
+// ============================================================
+// Client.txt Read-Only Tail
+// ============================================================
+
+pub fn read_client_log_tail(log_override: &str) -> Result<ClientLogTailPayload, String> {
+    let Some(path) = auto_detect_client_log(log_override) else {
+        return Ok(ClientLogTailPayload {
+            path: log_override.to_string(),
+            found: false,
+            size_bytes: 0,
+            modified_at: None,
+            tail_text: String::new(),
+        });
+    };
+
+    let mut file = File::open(&path).map_err(|e| format!("Unable to open Client.txt read-only: {e}"))?;
+    let meta = file.metadata().map_err(|e| format!("Unable to stat Client.txt: {e}"))?;
+    let total_len = meta.len();
+
+    let start_pos = total_len.saturating_sub(CLIENT_TAIL_BYTES);
+    file.seek(SeekFrom::Start(start_pos))
+        .map_err(|e| format!("Unable to seek Client.txt: {e}"))?;
+
+    let mut buf = Vec::with_capacity((total_len - start_pos).min(CLIENT_TAIL_BYTES) as usize);
+    file.read_to_end(&mut buf)
+        .map_err(|e| format!("Unable to read Client.txt tail: {e}"))?;
+
+    let mut text = String::from_utf8_lossy(&buf).into_owned();
+    if start_pos > 0 {
+        if let Some(nl) = text.find('\n') {
+            text = text[nl + 1..].to_string();
+        }
+    }
+
+    Ok(ClientLogTailPayload {
+        path: path.to_string_lossy().to_string(),
+        found: true,
+        size_bytes: total_len,
+        modified_at: Some(system_time_iso(&meta)),
+        tail_text: text,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filename_traversal_guard() {
+        assert!(validate_safe_filename("My_Build (1).build", ".build").is_ok());
+        assert!(validate_safe_filename("FilterBlade.filter", ".filter").is_ok());
+
+        for bad in [
+            "",
+            "../escape.build",
+            "sub/dir.build",
+            "sub\\dir.build",
+            "C:\\evil.build",
+            "wrong.json",
+            "evil\0.build",
+            "bad;cmd.filter",
+        ] {
+            assert!(
+                validate_safe_filename(bad, ".build").is_err(),
+                "Expected rejection for: {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn steam_vdf_parser_extracts_libraries() {
+        let sample = r#"
+"libraryfolders"
+{
+    "0"
+    {
+        "path"		"C:\\Program Files (x86)\\Steam"
+    }
+    "1"
+    {
+        "path"		"D:\\SteamLibrary"
+    }
+}
+"#;
+        let libs = parse_steam_library_paths(sample);
+        assert_eq!(libs.len(), 2);
+        assert_eq!(libs[1], PathBuf::from(r"D:\SteamLibrary"));
+    }
+}

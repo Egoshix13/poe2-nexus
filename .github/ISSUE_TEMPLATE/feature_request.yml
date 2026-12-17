@@ -1,0 +1,34 @@
+name: Feature Request
+description: Suggest a new tool, shortcut, or improvement for PoE2 Nexus.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like PoE2 Nexus to do?
+      placeholder: Describe the feature and how it helps during PoE2 mapping, trading, or crafting...
+    validations:
+      required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: Related Module
+      options:
+        - Quick Price Check (Ctrl+E)
+        - Conquerors War Map
+        - Alva Economy & Arbitrage
+        - Regex & Endgame Tools
+        - Build Planner (.build)
+        - Loot Filters (.filter)
+        - Overlay / HUD / UX
+        - Other
+    validations:
+      required: true
+  - type: checkboxes
+    id: tos
+    attributes:
+      label: GGG Third-Party Policy Check
+      options:
+        - label: This feature is read-only / informational and does NOT require memory reading or multi-action gameplay macros.
+          required: true

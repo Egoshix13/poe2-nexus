@@ -1,0 +1,41 @@
+# Security Policy — PoE2 Nexus
+
+## Supported Versions
+
+Only the latest release on [`Egoshix13/poe2-nexus`](https://github.com/Egoshix13/poe2-nexus/releases/latest) receives security updates.
+
+## Security Architecture & Controls
+
+1. **Zero Game-Process Tampering (GGG Third-Party Policy)**
+   - Read-only consumption of official public GGG APIs (`web.poecdn.com/api/endgame-castles`, `web.poecdn.com/api/currency-exchange/poe2`, `pathofexile.com/api/trade2/*`, official OAuth 2.1).
+   - Zero memory reading, zero DLL injection, zero game-file tampering, zero automated gameplay macros.
+   - `Ctrl+E` reads the hovered item strictly via standard OS clipboard copy (`Ctrl+Alt+C` / `Ctrl+C`) only when the Path of Exile 2 window is active, then restores the user's previous clipboard.
+2. **Tauri v2 Least-Privilege Capabilities & Strict CSP**
+   - Separate capability profiles per window: `main-and-overlay` (interactive), `hud-window` (drag + position reporting only), `toast-window` (read-only event listener), `pricecheck-window` (cursor popup only).
+   - Unused shell-execution plugins (`tauri-plugin-shell`) are excluded completely.
+   - Strict CSP in production (`connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`), routing all external HTTP traffic through the hardened Rust backend.
+3. **Rust Backend Network & Storage Hardening**
+   - SSRF protection on user-configurable `workerUrl`: HTTPS required on remote hosts (`http://localhost` / `http://127.0.0.1` permitted for local dev only), credentials/query/fragment rejected, private/link-local/cloud-metadata IPs blocked, automatic HTTP redirects disabled (`redirect::Policy::none()`).
+   - Strict allowlist validation on league names, `Metadata/Items/...` IDs, and GitHub Release URLs (`https://github.com/Egoshix13/poe2-nexus/releases/...`).
+   - Streaming HTTP response size caps (`2 MB` Castles, `12 MB` Alva hourly digest, `4 MB` Worker JSON, `256 KB` release check) preventing memory exhaustion.
+   - Parameterized SQLite queries exclusively + row retention caps and payload byte limits.
+   - Global hotkey modifier enforcement preventing bare gameplay keys from being hijacked.
+4. **Cloudflare Worker Hardening**
+   - Explicit league, `itemId`, `hours`, and HTTP method validation (`400` / `405`).
+   - Defense-in-depth HTTP security headers (`nosniff`, `DENY`, `no-referrer`, `CSP`, `HSTS`).
+   - Cloudflare Edge Cache API (`caches.default`) with `s-maxage` + `stale-while-revalidate` and canonicalized query keys to absorb public traffic spikes safely.
+   - Timing-safe SHA-256 Bearer auth for optional `/api/admin/sync` (disabled by default; minimum 24-character token enforced).
+   - Strictly validated secret-only Discord webhooks (`allowed_mentions: { parse: [] }`), never stored in source control.
+5. **Local Integrations & OAuth 2.1 PKCE Hardening**
+   - **Confined Local File I/O (`poe2_fs.rs`):** `.build` and `.filter` filenames are strictly single-segment allowlisted (`[A-Za-z0-9 _\-().]`), canonicalized to stay inside `BuildPlanner/` or the PoE2 Documents root, size-capped (`512 KB` / `4 MB`), written atomically, with automatic `.nexus-backups/` snapshots before overwriting filters.
+   - **Read-Only `Client.txt` Tailing:** Strictly read-only, bounded to the last `512 KB`, filename-verified (`Client.txt`).
+   - **Allowlisted Browser Launch (`trade2.rs`):** Win32 `ShellExecuteW` accepts exclusively `https://` URLs on official GGG (`pathofexile.com`, `pathofexile2.com`), PoE2 reference tools (`poe2db.tw`, `poe2wiki.net`, `craftofexile.com`), official Discord invite (`discord.gg/SF8yBt2559`), and official GitHub paths (`/grindinggear/`, `/Egoshix13/poe2-nexus`).
+   - **OAuth 2.1 PKCE + Windows DPAPI (`oauth.rs`):** OS CSPRNG (`getrandom`) `code_verifier` & `state`, RFC 7636 `S256` challenge, loopback-only `127.0.0.1` callback with 180s timeout and constant-time state verification, tokens encrypted at rest via **Windows DPAPI (`CryptProtectData`)**.
+
+## Reporting a Vulnerability
+
+Please report security issues privately using either:
+- **GitHub Security Advisories:** <https://github.com/Egoshix13/poe2-nexus/security/advisories/new>
+- **Direct Contact Email:** `egoshix30@gmail.com`
+
+Please do **not** open a public GitHub issue with exploit details before we have had a chance to investigate and patch it.

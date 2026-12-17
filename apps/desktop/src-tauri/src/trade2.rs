@@ -1,0 +1,1192 @@
+use crate::{db, ggg};
+use chrono::Utc;
+use reqwest::{header::HeaderMap, Client, Url};
+use rusqlite::Connection;
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::{HashMap, VecDeque};
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Mutex,
+};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter};
+
+const TRADE2_LEAGUES_URL: &str = "https://www.pathofexile.com/api/trade2/data/leagues";
+const TRADE2_STATS_EN_URL: &str = "https://www.pathofexile.com/api/trade2/data/stats";
+const TRADE2_STATS_FR_URL: &str = "https://fr.pathofexile.com/api/trade2/data/stats";
+const TRADE2_SEARCH_BASE: &str = "https://www.pathofexile.com/api/trade2/search/poe2";
+const TRADE2_FETCH_BASE: &str = "https://www.pathofexile.com/api/trade2/fetch";
+const MAX_TRADE2_BYTES: usize = 2 * 1024 * 1024;
+const MAX_STATS_BYTES: usize = 6 * 1024 * 1024;
+const MAX_CLIPBOARD_BYTES: usize = 64 * 1024;
+const CAPTURE_SENTINEL: &str = "__POE2NEXUS_CAPTURE__";
+const TRADE2_CACHE_TTL_SECS: u64 = 45;
+const TRADE2_CACHE_MAX_ENTRIES: usize = 96;
+
+/// Bounded TTL LRU cache for Trade2 price checks (< 1ms repeat / toggle-back queries + preserves GGG rate limits).
+pub struct Trade2QueryCache {
+    entries: HashMap<String, (Instant, Value)>,
+    order: VecDeque<String>,
+    ttl: Duration,
+    max_entries: usize,
+}
+
+impl Trade2QueryCache {
+    pub fn new() -> Self {
+        Self::with_limits(Duration::from_secs(TRADE2_CACHE_TTL_SECS), TRADE2_CACHE_MAX_ENTRIES)
+    }
+
+    pub fn with_limits(ttl: Duration, max_entries: usize) -> Self {
+        Self {
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+            ttl,
+            max_entries: max_entries.max(1),
+        }
+    }
+
+    pub fn get(&mut self, key: &str) -> Option<Value> {
+        let expired = match self.entries.get(key) {
+            Some((ts, _)) => ts.elapsed() >= self.ttl,
+            None => return None,
+        };
+        if expired {
+            self.entries.remove(key);
+            return None;
+        }
+        self.entries.get(key).map(|(_, v)| v.clone())
+    }
+
+    pub fn insert(&mut self, key: String, value: Value) {
+        if self.entries.contains_key(&key) {
+            self.order.retain(|k| k != &key);
+        }
+        self.entries.insert(key.clone(), (Instant::now(), value));
+        self.order.push_back(key);
+
+        while self.entries.len() > self.max_entries {
+            if let Some(oldest) = self.order.pop_front() {
+                self.entries.remove(&oldest);
+            } else {
+                break;
+            }
+        }
+    }
+}
+
+/// Pre-warm the HTTP/2 TLS connection pool to `www.pathofexile.com` using a lightweight
+/// static HEAD request (zero impact on GGG Trade2 search rate limits).
+pub async fn prewarm_trade2_connection(client: &Client) {
+    let _ = client
+        .head(TRADE2_LEAGUES_URL)
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await;
+}
+
+/// Extract GGG's structured JSON error `{ "error": { "code": 2, "message": "..." } }`.
+pub fn extract_ggg_error(bytes: &[u8]) -> Option<(i64, String)> {
+    let val: Value = serde_json::from_slice(bytes).ok()?;
+    let err = val.get("error")?;
+    let code = err.get("code").and_then(|v| v.as_i64()).unwrap_or(-1);
+    let msg = err.get("message").and_then(|v| v.as_str())?.trim().to_string();
+    if msg.is_empty() {
+        None
+    } else {
+        Some((code, msg))
+    }
+}
+
+/// When GGG rejects an unknown/localized `query.type`, safely broaden the query by dropping
+/// `query.type` ONLY if `query.filters.type_filters.filters.category` is present.
+pub fn strip_unknown_base_type(payload: &Value) -> Option<Value> {
+    let q = payload.get("query")?.as_object()?;
+    if !q.contains_key("type") {
+        return None;
+    }
+    let has_category = q
+        .get("filters")
+        .and_then(|f| f.get("type_filters"))
+        .and_then(|tf| tf.get("filters"))
+        .and_then(|ff| ff.get("category"))
+        .and_then(|c| c.get("option"))
+        .and_then(|o| o.as_str())
+        .map(|s| !s.is_empty())
+        .unwrap_or(false);
+    if !has_category {
+        return None;
+    }
+    let mut cloned = payload.clone();
+    if let Some(obj) = cloned.get_mut("query").and_then(|v| v.as_object_mut()) {
+        obj.remove("type");
+    }
+    Some(cloned)
+}
+
+const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
+    "www.pathofexile.com",
+    "fr.pathofexile.com",
+    "pathofexile2.com",
+    "www.pathofexile2.com",
+    "poe2db.tw",
+    "www.poe2wiki.net",
+    "poe2wiki.net",
+    "www.craftofexile.com",
+    "github.com",
+    "discord.gg",
+];
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactTrade2Stat {
+    pub id: String,
+    pub text: String,
+    pub group: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RateLimitSnapshot {
+    pub rule: String,
+    pub state: String,
+    pub remaining: i64,
+    pub max: i64,
+    pub window_sec: i64,
+}
+
+/// Strict allowlist validator before invoking OS browser open — prevents command/protocol injection.
+pub fn validate_poe_external_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 2048 {
+        return Err("Invalid external URL length".to_string());
+    }
+    let parsed = Url::parse(trimmed).map_err(|_| "Malformed URL".to_string())?;
+    if parsed.scheme() != "https" {
+        return Err("Only HTTPS URLs can be opened externally".to_string());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("External URL must not include credentials".to_string());
+    }
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "Missing host".to_string())?
+        .to_ascii_lowercase();
+    if !ALLOWED_EXTERNAL_HOSTS.contains(&host.as_str()) {
+        return Err(format!("External host '{host}' is not on the PoE allowlist"));
+    }
+    if host == "github.com" {
+        let p = parsed.path();
+        let allowed_repo = p.starts_with("/grindinggear/")
+            || p == "/Egoshix13/poe2-nexus"
+            || p.starts_with("/Egoshix13/poe2-nexus/");
+        if !allowed_repo {
+            return Err(
+                "Only official Grinding Gear Games or PoE2 Nexus GitHub URLs are permitted"
+                    .to_string(),
+            );
+        }
+    }
+    if host == "discord.gg"
+        && (parsed.path() != "/SF8yBt2559" || parsed.query().is_some() || parsed.fragment().is_some())
+    {
+        return Err("Only the official PoE2 Nexus Discord invite URL is permitted".to_string());
+    }
+    Ok(parsed.to_string())
+}
+
+/// Safely open an allowlisted HTTPS Path of Exile URL in the default browser via Win32 ShellExecuteW.
+pub fn open_poe_url(raw: &str) -> Result<(), String> {
+    let safe_url = validate_poe_external_url(raw)?;
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+
+        let op: Vec<u16> = OsStr::new("open").encode_wide().chain(Some(0)).collect();
+        let url_w: Vec<u16> = OsStr::new(&safe_url).encode_wide().chain(Some(0)).collect();
+        let rc = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                op.as_ptr(),
+                url_w.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+            )
+        };
+        if (rc as isize) <= 32 {
+            return Err("OS rejected browser launch".to_string());
+        }
+        Ok(())
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = safe_url;
+        Err("External browser launch is supported on Windows builds".to_string())
+    }
+}
+
+pub fn is_poe2_item_text(text: &str) -> bool {
+    let normalized = text.replace(['\u{00A0}', '\u{202F}'], " ");
+    let t = normalized.trim_start();
+    let check_prefix = |label: &str| {
+        t.strip_prefix(label)
+            .map(|rest| rest.trim_start().starts_with(':'))
+            .unwrap_or(false)
+    };
+    check_prefix("Item Class")
+        || check_prefix("Rarity")
+        || check_prefix("Classe d'objet")
+        || check_prefix("Rareté")
+}
+
+pub fn matches_poe_window_title_or_class(title: &str, class_name: &str) -> bool {
+    let tl = title.to_ascii_lowercase();
+    let cl = class_name.to_ascii_lowercase();
+    cl == "poewindowclass" || tl.contains("path of exile 2") || tl == "path of exile"
+}
+
+/// Returns true if the Path of Exile 2 game window is currently focused in Windows.
+pub fn is_poe2_foreground() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetClassNameW, GetForegroundWindow, GetWindowTextW,
+        };
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd.is_null() {
+                return false;
+            }
+            let mut title_buf = [0u16; 256];
+            let tlen = GetWindowTextW(hwnd, title_buf.as_mut_ptr(), title_buf.len() as i32);
+            let title = if tlen > 0 {
+                String::from_utf16_lossy(&title_buf[..tlen as usize])
+            } else {
+                String::new()
+            };
+
+            let mut cls_buf = [0u16; 128];
+            let clen = GetClassNameW(hwnd, cls_buf.as_mut_ptr(), cls_buf.len() as i32);
+            let class_name = if clen > 0 {
+                String::from_utf16_lossy(&cls_buf[..clen as usize])
+            } else {
+                String::new()
+            };
+
+            matches_poe_window_title_or_class(&title, &class_name)
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+/// Return current physical cursor position on screen (x, y).
+pub fn get_cursor_screen_pos() -> Option<(i32, i32)> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        let mut pt = POINT { x: 0, y: 0 };
+        let ok = unsafe { GetCursorPos(&mut pt) };
+        if ok != 0 {
+            Some((pt.x, pt.y))
+        } else {
+            None
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        None
+    }
+}
+
+/// Read current UTF-16 text from the Windows clipboard (read-only, user-initiated).
+pub fn read_clipboard_text() -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::System::DataExchange::{
+            CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
+        };
+        use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+
+        const CF_UNICODETEXT: u32 = 13;
+
+        unsafe {
+            if IsClipboardFormatAvailable(CF_UNICODETEXT) == 0 {
+                return Ok(String::new());
+            }
+            let mut opened = false;
+            for _ in 0..4 {
+                if OpenClipboard(std::ptr::null_mut()) != 0 {
+                    opened = true;
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(8));
+            }
+            if !opened {
+                return Err("Clipboard is currently locked by another process".to_string());
+            }
+
+            let result = (|| {
+                let handle = GetClipboardData(CF_UNICODETEXT);
+                if handle.is_null() {
+                    return Ok(String::new());
+                }
+                let raw_size = GlobalSize(handle);
+                if raw_size == 0 || raw_size > MAX_CLIPBOARD_BYTES * 2 {
+                    return Err("Clipboard text exceeds 64 KB safety limit".to_string());
+                }
+                let ptr = GlobalLock(handle) as *const u16;
+                if ptr.is_null() {
+                    return Err("Failed locking clipboard memory".to_string());
+                }
+                let max_u16 = raw_size / 2;
+                let slice = std::slice::from_raw_parts(ptr, max_u16);
+                let nul_pos = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
+                let text = String::from_utf16_lossy(&slice[..nul_pos]);
+                GlobalUnlock(handle);
+                if text.len() > MAX_CLIPBOARD_BYTES {
+                    Ok(text[..MAX_CLIPBOARD_BYTES].to_string())
+                } else {
+                    Ok(text)
+                }
+            })();
+
+            CloseClipboard();
+            result
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("Native clipboard reading is supported on Windows".to_string())
+    }
+}
+
+/// Write UTF-16 text into the Windows clipboard (used strictly to set sentinel & restore user clipboard).
+pub fn write_clipboard_text(text: &str) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::System::DataExchange::{
+            CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+        };
+        use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+
+        const CF_UNICODETEXT: u32 = 13;
+
+        let wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
+        let byte_len = wide.len() * std::mem::size_of::<u16>();
+
+        unsafe {
+            let mut opened = false;
+            for _ in 0..4 {
+                if OpenClipboard(std::ptr::null_mut()) != 0 {
+                    opened = true;
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(8));
+            }
+            if !opened {
+                return Err("Clipboard locked".to_string());
+            }
+
+            EmptyClipboard();
+            let hmem = GlobalAlloc(GMEM_MOVEABLE, byte_len);
+            if hmem.is_null() {
+                CloseClipboard();
+                return Err("GlobalAlloc failed".to_string());
+            }
+            let dst = GlobalLock(hmem) as *mut u16;
+            if dst.is_null() {
+                CloseClipboard();
+                return Err("GlobalLock failed".to_string());
+            }
+            std::ptr::copy_nonoverlapping(wide.as_ptr(), dst, wide.len());
+            GlobalUnlock(hmem);
+
+            if SetClipboardData(CF_UNICODETEXT, hmem).is_null() {
+                CloseClipboard();
+                return Err("SetClipboardData failed".to_string());
+            }
+            CloseClipboard();
+            Ok(())
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = text;
+        Ok(())
+    }
+}
+
+/// Send a single read-only `Ctrl+Alt+C` (or `Ctrl+C` fallback) keystroke to PoE2 via Win32 SendInput.
+/// `Ctrl+Alt+C` copies PoE2's full Advanced Mod Descriptions (Prefix/Suffix, Tier T1/T2, roll ranges)
+/// — the exact compliant single-action read-only copy pattern used by Exiled Exchange 2.
+#[cfg(target_os = "windows")]
+fn send_item_copy_keystroke(include_alt: bool) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_C, VK_CONTROL,
+        VK_D, VK_E, VK_MENU, VK_SHIFT,
+    };
+
+    fn kb_input(vk: u16, key_up: bool) -> INPUT {
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: 0,
+                    dwFlags: if key_up { KEYEVENTF_KEYUP } else { 0 },
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        }
+    }
+
+    // 1) Release any held trigger keys (Alt, Shift, E, D) so PoE2 receives clean keystroke
+    let release_triggers = [
+        kb_input(VK_E, true),
+        kb_input(VK_D, true),
+        kb_input(VK_MENU, true),
+        kb_input(VK_SHIFT, true),
+    ];
+    unsafe {
+        SendInput(
+            release_triggers.len() as u32,
+            release_triggers.as_ptr(),
+            std::mem::size_of::<INPUT>() as i32,
+        );
+    }
+
+    std::thread::sleep(std::time::Duration::from_millis(5));
+
+    // 2) Tap Ctrl+Alt+C (advanced mod tiers + roll ranges) or plain Ctrl+C
+    if include_alt {
+        let copy_adv = [
+            kb_input(VK_CONTROL, false),
+            kb_input(VK_MENU, false),
+            kb_input(VK_C, false),
+            kb_input(VK_C, true),
+            kb_input(VK_MENU, true),
+            kb_input(VK_CONTROL, true),
+        ];
+        unsafe {
+            SendInput(
+                copy_adv.len() as u32,
+                copy_adv.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            );
+        }
+    } else {
+        let copy_seq = [
+            kb_input(VK_CONTROL, false),
+            kb_input(VK_C, false),
+            kb_input(VK_C, true),
+            kb_input(VK_CONTROL, true),
+        ];
+        unsafe {
+            SendInput(
+                copy_seq.len() as u32,
+                copy_seq.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            );
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn send_item_copy_keystroke(_include_alt: bool) {}
+
+/// Smart competitor-grade PoE2 item capture:
+/// - If PoE2 is foreground: saves clipboard -> sends single Ctrl+C -> polls up to 450ms -> restores user clipboard.
+/// - If PoE2 is not foreground: reads existing clipboard if it contains a valid PoE2 item.
+pub async fn capture_poe2_item_clipboard() -> Result<Option<String>, String> {
+    tokio::task::spawn_blocking(|| {
+        let in_game = is_poe2_foreground();
+        let prev = read_clipboard_text().unwrap_or_default();
+
+        if !in_game {
+            if is_poe2_item_text(&prev) {
+                return Ok(Some(prev));
+            }
+            return Ok(None);
+        }
+
+        let should_restore = !is_poe2_item_text(&prev) && prev != CAPTURE_SENTINEL;
+        let _ = write_clipboard_text(CAPTURE_SENTINEL);
+        // Primary: Ctrl+Alt+C captures full Prefix/Suffix + Tiers + Roll ranges
+        send_item_copy_keystroke(true);
+
+        let mut captured: Option<String> = None;
+        for tick in 0..42 {
+            if tick == 20 {
+                // Fallback to standard Ctrl+C if PoE2 ignored Alt in a special screen
+                send_item_copy_keystroke(false);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(8));
+            if let Ok(cur) = read_clipboard_text() {
+                if cur != CAPTURE_SENTINEL && is_poe2_item_text(&cur) {
+                    captured = Some(cur);
+                    break;
+                }
+            }
+        }
+
+        // Restore user's original clipboard asynchronously so popup display & Trade2 query start immediately
+        if should_restore {
+            let prev_owned = prev;
+            std::thread::spawn(move || {
+                let _ = write_clipboard_text(&prev_owned);
+            });
+        } else if captured.is_none() {
+            std::thread::spawn(|| {
+                let _ = write_clipboard_text("");
+            });
+        }
+
+        Ok(captured)
+    })
+    .await
+    .map_err(|e| format!("Clipboard capture task error: {e}"))?
+}
+
+// ============================================================
+// Live GGG 9,447-Stat Dictionary Loader + SQLite 24h Cache
+// ============================================================
+
+pub fn compact_trade2_stats(raw_bytes: &[u8]) -> Result<Vec<CompactTrade2Stat>, String> {
+    let root: Value =
+        serde_json::from_slice(raw_bytes).map_err(|e| format!("Invalid Trade2 stats JSON: {e}"))?;
+    let mut out = Vec::new();
+    if let Some(groups) = root.get("result").and_then(|v| v.as_array()) {
+        for g in groups {
+            let group_id = g.get("id").and_then(|v| v.as_str()).unwrap_or("explicit");
+            if let Some(entries) = g.get("entries").and_then(|v| v.as_array()) {
+                for entry in entries {
+                    let Some(id) = entry.get("id").and_then(|v| v.as_str()) else { continue };
+                    let Some(text) = entry.get("text").and_then(|v| v.as_str()) else { continue };
+                    out.push(CompactTrade2Stat {
+                        id: id.to_string(),
+                        text: text.to_string(),
+                        group: group_id.to_string(),
+                    });
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+pub async fn load_or_fetch_trade2_stats(
+    client: &Client,
+    db_mutex: &Mutex<Connection>,
+    locale: &str,
+    force_refresh: bool,
+) -> Result<Value, String> {
+    let lang = if locale.eq_ignore_ascii_case("fr") {
+        "fr"
+    } else {
+        "en"
+    };
+    let cache_key = format!("trade2_stats_{lang}_v1");
+
+    if !force_refresh {
+        if let Ok(conn) = db_mutex.lock() {
+            if let Ok(Some(cached)) = db::get_kv(&conn, &cache_key) {
+                if let Ok(val) = serde_json::from_str::<Value>(&cached) {
+                    let fresh = val
+                        .get("fetchedAtTs")
+                        .and_then(|v| v.as_i64())
+                        .map(|ts| Utc::now().timestamp() - ts < 86400)
+                        .unwrap_or(false);
+                    if fresh {
+                        return Ok(val);
+                    }
+                }
+            }
+        }
+    }
+
+    let url = if lang == "fr" {
+        TRADE2_STATS_FR_URL
+    } else {
+        TRADE2_STATS_EN_URL
+    };
+
+    let mut resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| format!("Failed fetching Trade2 stats ({lang}): {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("Trade2 stats HTTP {}", resp.status().as_u16()));
+    }
+
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("Trade2 stats read error: {e}"))?
+    {
+        if bytes.len().saturating_add(chunk.len()) > MAX_STATS_BYTES {
+            return Err("Trade2 stats exceeded 6 MB limit".to_string());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+
+    let compacted = tokio::task::spawn_blocking(move || compact_trade2_stats(&bytes))
+        .await
+        .map_err(|e| format!("Stats parse task error: {e}"))??;
+
+    let payload = serde_json::json!({
+        "locale": lang,
+        "fetchedAtTs": Utc::now().timestamp(),
+        "count": compacted.len(),
+        "entries": compacted
+    });
+
+    if let Ok(raw) = serde_json::to_string(&payload) {
+        if let Ok(conn) = db_mutex.lock() {
+            let _ = db::set_kv(&conn, &cache_key, &raw);
+        }
+    }
+
+    Ok(payload)
+}
+
+// ============================================================
+// GGG Trade2 Rate Limit Header Parser + Live Search/Fetch
+// ============================================================
+
+/// Parse GGG `X-Rate-Limit-Ip: 5:10:60,15:60:300` & `X-Rate-Limit-Ip-State: 1:10:0,2:60:0`
+pub fn parse_rate_limit_headers(headers: &HeaderMap) -> Option<RateLimitSnapshot> {
+    let rule = headers
+        .get("x-rate-limit-ip")
+        .and_then(|v| v.to_str().ok())?
+        .to_string();
+    let state = headers
+        .get("x-rate-limit-ip-state")
+        .and_then(|v| v.to_str().ok())?
+        .to_string();
+
+    let mut min_remaining = i64::MAX;
+    let mut active_max = 0i64;
+    let mut active_window = 0i64;
+
+    for (r_part, s_part) in rule.split(',').zip(state.split(',')) {
+        let r_nums: Vec<i64> = r_part.split(':').filter_map(|x| x.trim().parse().ok()).collect();
+        let s_nums: Vec<i64> = s_part.split(':').filter_map(|x| x.trim().parse().ok()).collect();
+        if r_nums.len() >= 2 && !s_nums.is_empty() {
+            let max_hits = r_nums[0];
+            let window = r_nums[1];
+            let used_hits = s_nums[0];
+            let rem = (max_hits - used_hits).max(0);
+            if rem < min_remaining {
+                min_remaining = rem;
+                active_max = max_hits;
+                active_window = window;
+            }
+        }
+    }
+
+    if min_remaining == i64::MAX {
+        return None;
+    }
+
+    Some(RateLimitSnapshot {
+        rule,
+        state,
+        remaining: min_remaining,
+        max: active_max,
+        window_sec: active_window,
+    })
+}
+
+pub async fn fetch_trade2_leagues(client: &Client, worker_url: &str) -> Result<Value, String> {
+    if let Ok(Some(base)) = ggg::validate_worker_url(worker_url) {
+        let url = format!("{base}/api/leagues");
+        if let Ok(resp) = client.get(&url).send().await {
+            if resp.status().is_success() {
+                if let Ok(val) = resp.json::<Value>().await {
+                    return Ok(val);
+                }
+            }
+        }
+    }
+
+    let resp = client
+        .get(TRADE2_LEAGUES_URL)
+        .send()
+        .await
+        .map_err(|e| format!("Trade2 leagues network error: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("Trade2 leagues HTTP {}", resp.status().as_u16()));
+    }
+    let body: Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("Invalid Trade2 leagues JSON: {e}"))?;
+    Ok(serde_json::json!({
+        "leagues": body.get("result").cloned().unwrap_or(Value::Array(vec![]))
+    }))
+}
+
+async fn execute_trade2_search_post(
+    client: &Client,
+    search_url: &str,
+    body_str: String,
+) -> Result<(u16, Option<RateLimitSnapshot>, Option<String>, Vec<u8>), String> {
+    let resp = client
+        .post(search_url)
+        .header("Content-Type", "application/json")
+        .body(body_str)
+        .send()
+        .await
+        .map_err(|e| format!("Trade2 search network error: {e}"))?;
+
+    let status = resp.status().as_u16();
+    let rate_limit = parse_rate_limit_headers(resp.headers());
+    let retry_after = resp
+        .headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
+
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("Trade2 search read error: {e}"))?;
+    if bytes.len() > MAX_TRADE2_BYTES {
+        return Err("Trade2 search response exceeded safety limit".to_string());
+    }
+
+    Ok((status, rate_limit, retry_after, bytes.to_vec()))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn query_trade2_price_check(
+    app: &AppHandle,
+    client: &Client,
+    cache: &Mutex<Trade2QueryCache>,
+    req_seq: &AtomicU64,
+    league: &str,
+    query_payload: Value,
+    req_id: Option<&str>,
+    force_refresh: bool,
+) -> Result<Value, String> {
+    let valid_league = ggg::validate_alva_league(league)?;
+    if !query_payload.is_object() {
+        return Err("Trade2 query payload must be a JSON object".to_string());
+    }
+    let body_str = serde_json::to_string(&query_payload).map_err(|e| e.to_string())?;
+    if body_str.len() > 24 * 1024 {
+        return Err("Trade2 query payload exceeds 24 KB limit".to_string());
+    }
+
+    let cache_key = format!("{valid_league}::{body_str}");
+
+    // 1) Serve instant <1ms result from 45s TTL LRU cache (also protects GGG rate limit!)
+    if !force_refresh {
+        if let Ok(mut guard) = cache.lock() {
+            if let Some(mut hit) = guard.get(&cache_key) {
+                if let Some(obj) = hit.as_object_mut() {
+                    obj.insert("cached".to_string(), Value::Bool(true));
+                    obj.insert("elapsedMs".to_string(), Value::from(0u64));
+                    obj.insert("superseded".to_string(), Value::Bool(false));
+                }
+                return Ok(hit);
+            }
+        }
+    }
+
+    let my_seq = req_seq.fetch_add(1, Ordering::SeqCst) + 1;
+    let t_start = Instant::now();
+
+    let search_url = format!("{TRADE2_SEARCH_BASE}/{}", urlencoding::encode(valid_league));
+    let (mut status, mut rate_limit, mut retry_after, mut bytes) =
+        execute_trade2_search_post(client, &search_url, body_str).await?;
+
+    let mut fallback_note: Option<String> = None;
+
+    // Auto-fallback when GGG returns code 2 ("Unknown item base type") and item class category is present
+    if status == 400 {
+        if let Some((code, msg)) = extract_ggg_error(&bytes) {
+            if code == 2 || msg.to_ascii_lowercase().contains("unknown item base type") {
+                if let Some(broadened) = strip_unknown_base_type(&query_payload) {
+                    if let Ok(broad_str) = serde_json::to_string(&broadened) {
+                        if let Ok((s2, rl2, ra2, b2)) =
+                            execute_trade2_search_post(client, &search_url, broad_str).await
+                        {
+                            status = s2;
+                            rate_limit = rl2.or(rate_limit);
+                            retry_after = ra2;
+                            bytes = b2;
+                            fallback_note =
+                                Some("Base type auto-broadened to item class".to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if status == 429 {
+        let retry = retry_after.unwrap_or_else(|| "60".to_string());
+        return Err(format!("GGG Trade2 rate limit reached — retry after {retry}s"));
+    }
+    if !(200..300).contains(&status) {
+        if let Some((_code, msg)) = extract_ggg_error(&bytes) {
+            return Err(format!("GGG Trade2 (HTTP {status}): {msg}"));
+        }
+        return Err(format!("Trade2 search HTTP {status}"));
+    }
+
+    let search_ms = t_start.elapsed().as_millis() as u64;
+    let search_json: Value =
+        serde_json::from_slice(&bytes).map_err(|e| format!("Invalid Trade2 JSON: {e}"))?;
+
+    let query_id = search_json
+        .get("id")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "Trade2 search returned no query ID".to_string())?;
+    let total = search_json
+        .get("total")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let ids: Vec<String> = search_json
+        .get("result")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .take(10)
+                .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let trade_url = format!(
+        "https://www.pathofexile.com/trade2/search/poe2/{}/{}",
+        urlencoding::encode(valid_league),
+        urlencoding::encode(query_id)
+    );
+
+    // 2) Short-circuit BEFORE /fetch if a newer search already superseded this request!
+    if req_seq.load(Ordering::SeqCst) != my_seq {
+        return Ok(serde_json::json!({
+            "league": valid_league,
+            "queryId": query_id,
+            "tradeUrl": trade_url,
+            "total": total,
+            "listings": [],
+            "rateLimit": rate_limit,
+            "searchMs": search_ms,
+            "fetchMs": 0,
+            "elapsedMs": search_ms,
+            "cached": false,
+            "superseded": true,
+            "fallbackNote": fallback_note
+        }));
+    }
+
+    if ids.is_empty() {
+        let empty_res = serde_json::json!({
+            "league": valid_league,
+            "queryId": query_id,
+            "tradeUrl": trade_url,
+            "total": total,
+            "listings": [],
+            "rateLimit": rate_limit,
+            "searchMs": search_ms,
+            "fetchMs": 0,
+            "elapsedMs": search_ms,
+            "cached": false,
+            "superseded": false,
+            "fallbackNote": fallback_note
+        });
+        if let Ok(mut guard) = cache.lock() {
+            guard.insert(cache_key, empty_res.clone());
+        }
+        return Ok(empty_res);
+    }
+
+    // 3) Emit progressive search milestone IMMEDIATELY so UI shows match count & Trade2 link while /fetch streams in!
+    let _ = app.emit(
+        "nexus://trade2-search-progress",
+        serde_json::json!({
+            "reqId": req_id,
+            "league": valid_league,
+            "queryId": query_id,
+            "tradeUrl": trade_url,
+            "total": total,
+            "searchMs": search_ms,
+            "rateLimit": rate_limit,
+            "fallbackNote": fallback_note
+        }),
+    );
+
+    let t_fetch = Instant::now();
+    let fetch_url = format!(
+        "{TRADE2_FETCH_BASE}/{}?query={}&realm=poe2",
+        ids.join(","),
+        urlencoding::encode(query_id)
+    );
+    let fetch_resp = client
+        .get(&fetch_url)
+        .send()
+        .await
+        .map_err(|e| format!("Trade2 fetch error: {e}"))?;
+    let fetch_ms = t_fetch.elapsed().as_millis() as u64;
+    let elapsed_ms = t_start.elapsed().as_millis() as u64;
+
+    if !fetch_resp.status().is_success() {
+        return Ok(serde_json::json!({
+            "league": valid_league,
+            "queryId": query_id,
+            "tradeUrl": trade_url,
+            "total": total,
+            "listings": [],
+            "rateLimit": rate_limit,
+            "searchMs": search_ms,
+            "fetchMs": fetch_ms,
+            "elapsedMs": elapsed_ms,
+            "cached": false,
+            "superseded": false,
+            "fallbackNote": fallback_note
+        }));
+    }
+    let fetch_json: Value = fetch_resp
+        .json()
+        .await
+        .unwrap_or_else(|_| serde_json::json!({ "result": [] }));
+
+    let listings: Vec<Value> = fetch_json
+        .get("result")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|entry| {
+                    let listing = entry.get("listing")?;
+                    let price = listing.get("price")?;
+                    let amount = price.get("amount")?.as_f64()?;
+                    let currency = price.get("currency")?.as_str()?.to_string();
+                    let fee = listing.get("fee").and_then(|v| v.as_u64());
+                    let is_instant = fee.is_some();
+                    let whisper = listing
+                        .get("whisper")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string());
+                    let account_obj = listing.get("account");
+                    let account = account_obj
+                        .and_then(|a| a.get("name"))
+                        .and_then(|n| n.as_str())
+                        .unwrap_or("Unknown")
+                        .to_string();
+                    let online_status = account_obj
+                        .and_then(|a| a.get("online"))
+                        .and_then(|o| o.get("status"))
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("");
+                    let seller_status = if is_instant {
+                        "securable"
+                    } else if online_status.eq_ignore_ascii_case("afk") {
+                        "afk"
+                    } else {
+                        "online"
+                    };
+                    let indexed_at = listing
+                        .get("indexed")
+                        .and_then(|i| i.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let item = entry.get("item");
+                    let name = item
+                        .and_then(|i| i.get("name"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    let type_line = item
+                        .and_then(|i| i.get("typeLine"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    let item_name = if !name.is_empty() && !type_line.is_empty() {
+                        format!("{name} {type_line}")
+                    } else if !type_line.is_empty() {
+                        type_line.to_string()
+                    } else {
+                        name.to_string()
+                    };
+                    Some(serde_json::json!({
+                        "id": entry.get("id").and_then(|v| v.as_str()).unwrap_or(""),
+                        "amount": amount,
+                        "currency": currency,
+                        "account": account,
+                        "indexedAt": indexed_at,
+                        "itemName": item_name,
+                        "itemLevel": item.and_then(|i| i.get("ilvl")).and_then(|v| v.as_u64()),
+                        "corrupted": item.and_then(|i| i.get("corrupted")).and_then(|v| v.as_bool()).unwrap_or(false),
+                        "isInstantBuyout": is_instant,
+                        "fee": fee,
+                        "whisper": whisper,
+                        "sellerStatus": seller_status,
+                    }))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let result = serde_json::json!({
+        "league": valid_league,
+        "queryId": query_id,
+        "tradeUrl": trade_url,
+        "total": total,
+        "listings": listings,
+        "rateLimit": rate_limit,
+        "searchMs": search_ms,
+        "fetchMs": fetch_ms,
+        "elapsedMs": elapsed_ms,
+        "cached": false,
+        "superseded": false,
+        "fallbackNote": fallback_note
+    });
+
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(cache_key, result.clone());
+    }
+
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use reqwest::header::HeaderValue;
+
+    #[test]
+    fn external_url_allowlist_guard() {
+        assert!(validate_poe_external_url("https://www.pathofexile.com/trade2/search/poe2/Conquerors").is_ok());
+        assert!(validate_poe_external_url("https://www.pathofexile.com/developer/docs").is_ok());
+        assert!(validate_poe_external_url("https://github.com/grindinggear/poe2-skilltree-export").is_ok());
+        assert!(validate_poe_external_url("https://github.com/Egoshix13/poe2-nexus").is_ok());
+        assert!(validate_poe_external_url("https://github.com/Egoshix13/poe2-nexus/releases/latest").is_ok());
+        assert!(validate_poe_external_url("https://github.com/Egoshix13/poe2-nexus/issues/new?title=Bug").is_ok());
+        assert!(validate_poe_external_url("https://poe2db.tw/us/Waxed_Jacket").is_ok());
+        assert!(validate_poe_external_url("https://www.poe2wiki.net/wiki/Divine_Orb").is_ok());
+        assert!(validate_poe_external_url("https://www.craftofexile.com/?game=poe2").is_ok());
+        assert!(validate_poe_external_url("https://discord.gg/SF8yBt2559").is_ok());
+
+        for bad in [
+            "http://www.pathofexile.com/trade2",
+            "https://evil.example/phish",
+            "https://github.com/random/repo",
+            "https://discord.gg/other-invite",
+            "http://discord.gg/SF8yBt2559",
+            "https://discord.gg/SF8yBt2559?phish=1",
+            "file:///C:/Windows/System32/calc.exe",
+            "javascript:alert(1)",
+            "https://user:pass@www.pathofexile.com/",
+        ] {
+            assert!(
+                validate_poe_external_url(bad).is_err(),
+                "Expected external URL to be rejected: {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn parses_ggg_rate_limit_headers_and_poe2_window_matcher() {
+        let mut hdrs = HeaderMap::new();
+        hdrs.insert("x-rate-limit-ip", HeaderValue::from_static("5:10:60,15:60:300"));
+        hdrs.insert("x-rate-limit-ip-state", HeaderValue::from_static("2:10:0,4:60:0"));
+        let snap = parse_rate_limit_headers(&hdrs).expect("Rate limit snapshot should parse");
+        assert_eq!(snap.remaining, 3);
+        assert_eq!(snap.max, 5);
+        assert_eq!(snap.window_sec, 10);
+
+        assert!(matches_poe_window_title_or_class("Path of Exile 2", "POEWindowClass"));
+        assert!(!matches_poe_window_title_or_class("Google Chrome", "Chrome_WidgetWin_1"));
+        assert!(is_poe2_item_text("Classe d'objet: Armures de torse\nRareté: Rare"));
+        assert!(is_poe2_item_text("Classe d'objet : Armures de torse\nRareté\u{00A0}: Rare"));
+        assert!(is_poe2_item_text("Item Class: Stackable Currency\nRarity: Currency"));
+        assert!(!is_poe2_item_text("just normal clipboard text"));
+    }
+
+    #[test]
+    fn compacts_trade2_stats_response() {
+        let raw = serde_json::json!({
+            "result": [
+                {
+                    "id": "explicit",
+                    "entries": [
+                        { "id": "explicit.stat_3299347043", "text": "# to maximum Life" }
+                    ]
+                },
+                {
+                    "id": "pseudo",
+                    "entries": [
+                        { "id": "pseudo.pseudo_total_elemental_resistance", "text": "+#% total Elemental Resistance" }
+                    ]
+                }
+            ]
+        });
+        let compacted = compact_trade2_stats(&serde_json::to_vec(&raw).unwrap()).unwrap();
+        assert_eq!(compacted.len(), 2);
+        assert_eq!(compacted[1].group, "pseudo");
+    }
+
+    #[test]
+    fn trade2_cache_hit_eviction_and_expiry() {
+        let mut cache = Trade2QueryCache::with_limits(Duration::from_millis(50), 2);
+        cache.insert("k1".to_string(), serde_json::json!({ "total": 10 }));
+        cache.insert("k2".to_string(), serde_json::json!({ "total": 20 }));
+        assert_eq!(cache.get("k1").unwrap()["total"], 10);
+
+        // Inserting k3 evicts oldest (k1)
+        cache.insert("k3".to_string(), serde_json::json!({ "total": 30 }));
+        assert!(cache.get("k1").is_none());
+        assert_eq!(cache.get("k2").unwrap()["total"], 20);
+        assert_eq!(cache.get("k3").unwrap()["total"], 30);
+
+        // TTL expiration
+        std::thread::sleep(Duration::from_millis(65));
+        assert!(cache.get("k2").is_none());
+        assert!(cache.get("k3").is_none());
+    }
+
+    #[test]
+    fn parses_ggg_error_and_strips_unknown_base_type() {
+        let err_json = br#"{"error":{"code":2,"message":"Unknown item base type"}}"#;
+        let (code, msg) = extract_ggg_error(err_json).expect("should extract GGG error");
+        assert_eq!(code, 2);
+        assert_eq!(msg, "Unknown item base type");
+
+        // Has category -> safely strips unknown base type
+        let with_cat = serde_json::json!({
+            "query": {
+                "type": "Broad Greatsword",
+                "filters": {
+                    "type_filters": {
+                        "filters": { "category": { "option": "weapon.twosword" } }
+                    }
+                }
+            }
+        });
+        let broadened = strip_unknown_base_type(&with_cat).expect("should broaden");
+        assert!(broadened["query"].get("type").is_none());
+        assert_eq!(
+            broadened["query"]["filters"]["type_filters"]["filters"]["category"]["option"],
+            "weapon.twosword"
+        );
+
+        // No category -> refuses to create unbounded wildcard query
+        let without_cat = serde_json::json!({ "query": { "type": "Broad Greatsword" } });
+        assert!(strip_unknown_base_type(&without_cat).is_none());
+    }
+}

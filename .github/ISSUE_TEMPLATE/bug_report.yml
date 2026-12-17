@@ -1,0 +1,44 @@
+name: Bug Report
+description: Report a bug, price-check mismatch, overlay issue, or crash in PoE2 Nexus.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Tip: open **Settings → Copy Diagnostics** in PoE2 Nexus and paste it below (contains zero account tokens or private paths).
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly and what you expected instead.
+      placeholder: Example: Pressing Ctrl+E on a Waystone did not highlight Temporal Chains...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Hover item in PoE2 (Windowed Fullscreen)
+        2. Press Ctrl+E
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: item_text
+    attributes:
+      label: Copied Item Text (optional — super helpful for Price Check bugs!)
+      description: Press Ctrl+Alt+C on the item in PoE2 and paste the text here.
+      render: text
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (Settings → Copy Diagnostics)
+      placeholder: |
+        App: PoE2 Nexus v1.1.0
+        Locale: en
+        ...
+      render: text
+    validations:
+      required: false

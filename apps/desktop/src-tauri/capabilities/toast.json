@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "toast-window",
+  "description": "Read-only event listener capability for passive click-through toast notifications",
+  "windows": ["toast"],
+  "permissions": [
+    "core:default",
+    "core:event:default"
+  ]
+}

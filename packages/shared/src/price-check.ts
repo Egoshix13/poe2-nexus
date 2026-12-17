@@ -1,0 +1,1441 @@
+import { resolveCatalogItem } from './catalog.js';
+import type { AlvaItemPrice, AlvaOverviewPayload } from './types.js';
+
+export type ItemRarity = 'Normal' | 'Magic' | 'Rare' | 'Unique' | 'Currency' | 'Gem' | 'Unknown';
+
+export type Trade2ListingMode = 'securable' | 'available' | 'online' | 'any';
+
+export interface ParsedClipboardMod {
+  text: string;
+  kind: 'implicit' | 'enchant' | 'rune' | 'explicit' | 'desecrated' | 'fractured';
+  generation?: 'prefix' | 'suffix' | 'implicit' | 'corrupted' | 'enchant' | 'rune';
+  tier?: number;
+  modName?: string;
+  tags?: string[];
+  rollRange?: {
+    min: number;
+    max: number;
+    value: number;
+    perfectionPct: number;
+  };
+}
+
+export interface ItemAffixSummary {
+  prefixes: number;
+  suffixes: number;
+  maxPrefixes: number;
+  maxSuffixes: number;
+  openPrefixes: number;
+  openSuffixes: number;
+  t1Count: number;
+  t2Count: number;
+  hasAdvancedData: boolean;
+  craftingGrade?: string;
+}
+
+export interface ParsedClipboardItem {
+  raw: string;
+  itemClass: string;
+  tradeCategory?: string;
+  rarity: ItemRarity;
+  name: string;
+  baseType: string;
+  stackSize?: { current: number; max: number };
+  itemLevel?: number;
+  quality?: number;
+  sockets?: number;
+  gemLevel?: number;
+  waystoneTier?: number;
+  requiredLevel?: number;
+  spirit?: number;
+  corrupted: boolean;
+  mirrored: boolean;
+  unidentified: boolean;
+  defenses: {
+    armour?: number;
+    evasion?: number;
+    energyShield?: number;
+    block?: number;
+    q20Armour?: number;
+    q20Evasion?: number;
+    q20EnergyShield?: number;
+  };
+  offense: {
+    physicalDps?: number;
+    elementalDps?: number;
+    totalDps?: number;
+    q20PhysicalDps?: number;
+    q20TotalDps?: number;
+    attacksPerSecond?: number;
+    critChance?: number;
+  };
+  mods: ParsedClipboardMod[];
+  affixSummary?: ItemAffixSummary;
+}
+
+export interface AlvaPriceCheckMatch {
+  item: AlvaItemPrice;
+  stackCount: number;
+  stackValueDivine: number;
+  stackValueExalted: number;
+  stackValueChaos: number;
+  matchMethod: 'exact_en' | 'exact_fr' | 'normalized';
+}
+
+export interface Trade2StatEntry {
+  id: string;
+  text: string;
+  group: string;
+}
+
+export interface Trade2RateLimitInfo {
+  rule?: string;
+  state?: string;
+  remaining?: number;
+  max?: number;
+  windowSec?: number;
+}
+
+export interface Trade2ListingSummary {
+  id: string;
+  amount: number;
+  currency: string;
+  account: string;
+  indexedAt: string;
+  itemName: string;
+  itemLevel?: number;
+  corrupted?: boolean;
+  isInstantBuyout?: boolean;
+  fee?: number;
+  whisper?: string;
+  sellerStatus?: 'online' | 'afk' | 'securable';
+  normalizedExalted?: number;
+  normalizedDivine?: number;
+  suspectedFixer?: boolean;
+}
+
+export interface Trade2PriceCheckResult {
+  league: string;
+  queryId: string;
+  tradeUrl: string;
+  total: number;
+  listings: Trade2ListingSummary[];
+  rateLimit?: Trade2RateLimitInfo;
+  searchMs?: number;
+  fetchMs?: number;
+  elapsedMs?: number;
+  cached?: boolean;
+  superseded?: boolean;
+  fallbackNote?: string | null;
+}
+
+export interface Trade2SearchProgressEvent {
+  reqId?: string | null;
+  league: string;
+  queryId: string;
+  tradeUrl: string;
+  total: number;
+  searchMs: number;
+  rateLimit?: Trade2RateLimitInfo;
+  fallbackNote?: string | null;
+}
+
+export interface MatchedModFilter {
+  key: string;
+  statId: string | null;
+  text: string;
+  kind: ParsedClipboardMod['kind'] | 'pseudo';
+  generation?: ParsedClipboardMod['generation'];
+  tier?: number;
+  modName?: string;
+  tags?: string[];
+  rollPerfectionPct?: number;
+  rollValue: number | null;
+  enabled: boolean;
+  min?: number;
+  max?: number;
+  isPseudo?: boolean;
+}
+
+export interface Trade2PriceHistogramBucket {
+  label: string;
+  minEx: number;
+  maxEx: number;
+  count: number;
+}
+
+export interface Trade2PriceAnalytics {
+  sampleCount: number;
+  displayCurrency: 'divine' | 'exalted';
+  minVal: number;
+  q25Val: number;
+  medianVal: number;
+  q75Val: number;
+  fixerCount: number;
+  histogram: Trade2PriceHistogramBucket[];
+  enrichedListings: Trade2ListingSummary[];
+}
+
+export interface AdvancedTrade2QueryOptions {
+  listingMode: Trade2ListingMode;
+  useBaseType: boolean;
+  useCategory: boolean;
+  includeItemLevel: boolean;
+  includeSockets: boolean;
+  includeDps: boolean;
+  includeDefenses: boolean;
+  includeSpirit: boolean;
+  corruptedFilter: 'any' | 'yes' | 'no';
+  collapseByAccount: boolean;
+  modFilters: readonly MatchedModFilter[];
+}
+
+const ITEM_CLASS_TO_TRADE2_CATEGORY: Record<string, string> = {
+  // English
+  'amulets': 'accessory.amulet',
+  'rings': 'accessory.ring',
+  'belts': 'accessory.belt',
+  'body armours': 'armour.chest',
+  'boots': 'armour.boots',
+  'gloves': 'armour.gloves',
+  'helmets': 'armour.helmet',
+  'shields': 'armour.shield',
+  'bucklers': 'armour.buckler',
+  'foci': 'armour.focus',
+  'quivers': 'armour.quiver',
+  'bows': 'weapon.bow',
+  'crossbows': 'weapon.crossbow',
+  'claws': 'weapon.claw',
+  'daggers': 'weapon.dagger',
+  'flails': 'weapon.flail',
+  'one hand axes': 'weapon.oneaxe',
+  'one hand maces': 'weapon.onemace',
+  'one hand swords': 'weapon.onesword',
+  'two hand axes': 'weapon.twoaxe',
+  'two hand maces': 'weapon.twomace',
+  'two hand swords': 'weapon.twosword',
+  'quarterstaves': 'weapon.warstaff',
+  'spears': 'weapon.spear',
+  'sceptres': 'weapon.sceptre',
+  'staves': 'weapon.staff',
+  'wands': 'weapon.wand',
+  'talismans': 'weapon.talisman',
+  'jewels': 'jewel',
+  'charms': 'flask.charm',
+  'life flasks': 'flask',
+  'mana flasks': 'flask',
+  'waystones': 'map.waystone',
+  'tablets': 'map.tablet',
+  'skill gems': 'gem.activegem',
+  'support gems': 'gem.supportgem',
+  'meta gems': 'gem.metagem',
+  // French
+  'amulettes': 'accessory.amulet',
+  'bagues': 'accessory.ring',
+  'ceintures': 'accessory.belt',
+  'armures de torse': 'armour.chest',
+  'bottes': 'armour.boots',
+  'gants': 'armour.gloves',
+  'casques': 'armour.helmet',
+  'boucliers': 'armour.shield',
+  'bocles': 'armour.buckler',
+  'focus': 'armour.focus',
+  'carquois': 'armour.quiver',
+  'arcs': 'weapon.bow',
+  'arbalètes': 'weapon.crossbow',
+  'griffes': 'weapon.claw',
+  'dagues': 'weapon.dagger',
+  'fléaux': 'weapon.flail',
+  'haches à une main': 'weapon.oneaxe',
+  'masses à une main': 'weapon.onemace',
+  'épées à une main': 'weapon.onesword',
+  'haches à deux mains': 'weapon.twoaxe',
+  'masses à deux mains': 'weapon.twomace',
+  'épées à deux mains': 'weapon.twosword',
+  'bâtons de guerre': 'weapon.warstaff',
+  'lances': 'weapon.spear',
+  'bâtons': 'weapon.staff',
+  'baguettes': 'weapon.wand',
+  'joyaux': 'jewel',
+  'charmes': 'flask.charm',
+  'pierres de voie': 'map.waystone',
+  'tablettes': 'map.tablet',
+};
+
+const RARITY_MAP: Record<string, ItemRarity> = {
+  normal: 'Normal',
+  normale: 'Normal',
+  magic: 'Magic',
+  magique: 'Magic',
+  rare: 'Rare',
+  unique: 'Unique',
+  currency: 'Currency',
+  objet_monetaire: 'Currency',
+  'objet monétaire': 'Currency',
+  devise: 'Currency',
+  gem: 'Gem',
+  gemme: 'Gem',
+};
+
+function parseDamageAvg(raw: string): number {
+  let sum = 0;
+  const matches = raw.matchAll(/(\d+)\s*-\s*(\d+)/g);
+  for (const m of matches) {
+    sum += (Number(m[1]) + Number(m[2])) / 2;
+  }
+  return sum;
+}
+
+function parseFirstNumber(raw: string): number | undefined {
+  const m = /([0-9]+(?:\.[0-9]+)?)/.exec(raw.replace(/,/g, ''));
+  return m ? Number(m[1]) : undefined;
+}
+
+function stripLeadingPrefix(line: string, prefixes: readonly string[]): string | null {
+  for (const p of prefixes) {
+    if (line.startsWith(p)) return line.slice(p.length).trim();
+    // Support French PoE2 client typography with a space before the colon (e.g. "Rareté : Rare")
+    if (p.endsWith(':')) {
+      const base = p.slice(0, -1);
+      if (line.startsWith(base)) {
+        const rest = line.slice(base.length);
+        const m = /^\s*:\s*(.*)$/.exec(rest);
+        if (m) return m[1].trim();
+      }
+    }
+  }
+  return null;
+}
+
+function projectToQ20(currentVal: number, currentQuality: number, isCorrupted: boolean): number {
+  if (isCorrupted || currentQuality >= 20 || currentVal <= 0) return currentVal;
+  const base = currentVal / (1 + currentQuality / 100);
+  return Number((base * 1.2).toFixed(1));
+}
+
+interface AdvancedModHeader {
+  generation?: ParsedClipboardMod['generation'];
+  kindOverride?: ParsedClipboardMod['kind'];
+  tier?: number;
+  modName?: string;
+  tags?: string[];
+}
+
+/**
+ * Parse PoE2 `Ctrl+Alt+C` advanced modifier header lines (EN & FR):
+ * e.g. `{ Prefix Modifier "Merciless" (Tier: 1) — Damage, Physical }`
+ *      `{ Fractured Suffix Modifier "of Celebration" (Tier: 2) — Attack, Speed }`
+ *      `{ Modificateur de préfixe « Impitoyable » (Palier : 1) — Dégâts, Physique }`
+ */
+function parseAdvancedModHeader(line: string): AdvancedModHeader | null {
+  if (!line.startsWith('{') || !line.endsWith('}')) return null;
+  const inner = line.slice(1, -1).trim();
+  if (!inner) return null;
+
+  const [head, tagPart] = inner.split(/[—–]/).map((s) => s.trim());
+  const headLow = head.toLowerCase();
+
+  let generation: ParsedClipboardMod['generation'];
+  if (headLow.includes('prefix') || headLow.includes('préfixe') || headLow.includes('prefixe')) {
+    generation = 'prefix';
+  } else if (headLow.includes('suffix') || headLow.includes('suffixe')) {
+    generation = 'suffix';
+  } else if (headLow.includes('implicit') || headLow.includes('implicite')) {
+    generation = 'implicit';
+  } else if (headLow.includes('corrupted') || headLow.includes('corrompu')) {
+    generation = 'corrupted';
+  } else if (headLow.includes('enchant')) {
+    generation = 'enchant';
+  } else if (headLow.includes('rune') || headLow.includes('augment')) {
+    generation = 'rune';
+  }
+
+  let kindOverride: ParsedClipboardMod['kind'] | undefined;
+  if (headLow.includes('fractured') || headLow.includes('fractur')) kindOverride = 'fractured';
+  else if (headLow.includes('desecrated') || headLow.includes('profan')) kindOverride = 'desecrated';
+  else if (generation === 'implicit') kindOverride = 'implicit';
+  else if (generation === 'enchant') kindOverride = 'enchant';
+  else if (generation === 'rune') kindOverride = 'rune';
+
+  const tierMatch = /\((?:Tier|Palier)\s*:\s*(\d+)\)/i.exec(head);
+  const tier = tierMatch ? Number(tierMatch[1]) : undefined;
+
+  const nameMatch = /["«]([^"»]+)["»]/.exec(head);
+  const modName = nameMatch ? nameMatch[1].trim() : undefined;
+
+  const tags = tagPart
+    ? tagPart
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean)
+    : undefined;
+
+  return { generation, kindOverride, tier, modName, tags };
+}
+
+/**
+ * Extract PoE2 `Ctrl+Alt+C` roll range annotations like `176(170-179)%` or `Adds 28(25-32) to 54(48-60)`,
+ * returning the clean stat text (for 100% GGG Trade2 stat matching) + computed roll perfection % (0-100).
+ */
+function stripAndMeasureRollRanges(rawLine: string): {
+  cleanText: string;
+  rollRange?: ParsedClipboardMod['rollRange'];
+} {
+  const ranges: Array<{ value: number; min: number; max: number; pct: number }> = [];
+  const cleanText = rawLine.replace(
+    /([+-]?\d+(?:\.\d+)?)\((-?\d+(?:\.\d+)?)\s*(?:-|–)\s*(-?\d+(?:\.\d+)?)\)/g,
+    (_full, valStr: string, minStr: string, maxStr: string) => {
+      const value = Math.abs(Number(valStr));
+      const a = Math.abs(Number(minStr));
+      const b = Math.abs(Number(maxStr));
+      const min = Math.min(a, b);
+      const max = Math.max(a, b);
+      const pct = max > min ? Math.max(0, Math.min(100, Math.round(((value - min) / (max - min)) * 100))) : 100;
+      ranges.push({ value, min, max, pct });
+      return valStr;
+    }
+  );
+
+  if (ranges.length === 0) {
+    return { cleanText };
+  }
+  const avgPct = Math.round(ranges.reduce((acc, r) => acc + r.pct, 0) / ranges.length);
+  const first = ranges[0];
+  return {
+    cleanText,
+    rollRange: {
+      min: first.min,
+      max: first.max,
+      value: first.value,
+      perfectionPct: avgPct,
+    },
+  };
+}
+
+/**
+ * Parse a Path of Exile 2 `Ctrl+C` or `Ctrl+Alt+C` (Advanced Mod Description) item text snippet
+ * (EN or FR client) into structured fields, affix tiers, open prefix/suffix counts,
+ * weapon DPS, Q20 projections, defenses, stack size, and categorized modifiers.
+ */
+export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | null {
+  // Normalize CRLF and French non-breaking spaces (\u00A0 / \u202F) used by the official PoE2 FR client
+  const normalized = rawText
+    .replace(/\r\n/g, '\n')
+    .replace(/[\u00A0\u202F]/g, ' ')
+    .trim();
+  const hasHeader =
+    /^(?:Item Class|Rarity|Classe d'objet|Rareté)\s*:/im.test(normalized);
+  if (!hasHeader) {
+    return null;
+  }
+
+  const sections = normalized
+    .split(/\n-{5,}\n/)
+    .map((sec) => sec.split('\n').map((l) => l.trim()).filter(Boolean))
+    .filter((lines) => lines.length > 0);
+
+  if (sections.length === 0) return null;
+
+  let itemClass = 'Unknown';
+  let rarity: ItemRarity = 'Unknown';
+  let name = '';
+  let baseType = '';
+
+  const header = sections[0];
+  const titleLines: string[] = [];
+  for (const line of header) {
+    const cls = stripLeadingPrefix(line, ['Item Class:', "Classe d'objet:"]);
+    if (cls !== null) {
+      itemClass = cls;
+      continue;
+    }
+    const rar = stripLeadingPrefix(line, ['Rarity:', 'Rareté:']);
+    if (rar !== null) {
+      rarity = RARITY_MAP[rar.toLowerCase()] ?? 'Unknown';
+      continue;
+    }
+    if (!line.startsWith('<<')) {
+      titleLines.push(line);
+    }
+  }
+
+  if (titleLines.length >= 2) {
+    name = titleLines[0];
+    baseType = titleLines[1];
+  } else if (titleLines.length === 1) {
+    name = titleLines[0];
+    baseType = titleLines[0];
+  }
+
+  let stackSize: { current: number; max: number } | undefined;
+  let itemLevel: number | undefined;
+  let quality: number | undefined;
+  let sockets: number | undefined;
+  let gemLevel: number | undefined;
+  let waystoneTier: number | undefined;
+  let requiredLevel: number | undefined;
+  let spirit: number | undefined;
+  let corrupted = false;
+  let mirrored = false;
+  let unidentified = false;
+
+  const defenses: ParsedClipboardItem['defenses'] = {};
+  const offense: ParsedClipboardItem['offense'] = {};
+  let physAvg = 0;
+  let elemAvg = 0;
+  const mods: ParsedClipboardMod[] = [];
+
+  for (let sIdx = 1; sIdx < sections.length; sIdx++) {
+    const sec = sections[sIdx];
+    const joined = sec.join('\n');
+
+    if (sec.length === 1 && /^(Corrupted|Corrompu)$/i.test(sec[0])) {
+      corrupted = true;
+      continue;
+    }
+    if (sec.length === 1 && /^(Mirrored|Reflété)$/i.test(sec[0])) {
+      mirrored = true;
+      continue;
+    }
+    if (sec.length === 1 && /^(Unidentified|Non identifié)$/i.test(sec[0])) {
+      unidentified = true;
+      continue;
+    }
+
+    let consumedAsMeta = false;
+    let pendingAdv: AdvancedModHeader | null = null;
+    const modCandidates: ParsedClipboardMod[] = [];
+
+    for (const line of sec) {
+      if (line.startsWith('{') && line.endsWith('}')) {
+        const adv = parseAdvancedModHeader(line);
+        if (adv) {
+          pendingAdv = adv;
+          continue;
+        }
+      }
+      if (/^(Corrupted|Corrompu)$/i.test(line)) {
+        corrupted = true;
+        continue;
+      }
+      if (/^(Mirrored|Reflété)$/i.test(line)) {
+        mirrored = true;
+        continue;
+      }
+      if (/^(Unidentified|Non identifié)$/i.test(line)) {
+        unidentified = true;
+        continue;
+      }
+
+      const stackRest = stripLeadingPrefix(line, ['Stack Size:', 'Taille de pile:']);
+      if (stackRest !== null) {
+        const m = /(\d[\d,\s]*)\s*\/\s*(\d[\d,\s]*)/.exec(stackRest);
+        if (m) {
+          stackSize = {
+            current: Number(m[1].replace(/[,\s]/g, '')),
+            max: Number(m[2].replace(/[,\s]/g, '')),
+          };
+        }
+        consumedAsMeta = true;
+        continue;
+      }
+
+      const ilvlRest = stripLeadingPrefix(line, ['Item Level:', "Niveau de l'objet:"]);
+      if (ilvlRest !== null) {
+        itemLevel = parseFirstNumber(ilvlRest);
+        consumedAsMeta = true;
+        continue;
+      }
+
+      const qualRest = stripLeadingPrefix(line, ['Quality:', 'Qualité:']);
+      if (qualRest !== null) {
+        quality = parseFirstNumber(qualRest);
+        consumedAsMeta = true;
+        continue;
+      }
+
+      const sockRest = stripLeadingPrefix(line, ['Sockets:', 'Châsses:']);
+      if (sockRest !== null) {
+        sockets = (sockRest.match(/[SRGBWA]/gi) || []).length;
+        consumedAsMeta = true;
+        continue;
+      }
+
+      const tierRest = stripLeadingPrefix(line, ['Waystone Tier:', 'Palier de pierre de voie:']);
+      if (tierRest !== null) {
+        waystoneTier = parseFirstNumber(tierRest);
+        consumedAsMeta = true;
+        continue;
+      }
+
+      const lvlRest = stripLeadingPrefix(line, ['Level:', 'Niveau:']);
+      if (lvlRest !== null && rarity === 'Gem') {
+        gemLevel = parseFirstNumber(lvlRest);
+        consumedAsMeta = true;
+        continue;
+      }
+
+      const reqRest = stripLeadingPrefix(line, ['Requires:', 'Requis:']);
+      if (reqRest !== null) {
+        const lvl = /(?:Level|Niveau)\s+(\d+)/i.exec(reqRest);
+        if (lvl) requiredLevel = Number(lvl[1]);
+        consumedAsMeta = true;
+        continue;
+      }
+
+      const spiritRest = stripLeadingPrefix(line, ['Spirit:', 'Esprit:']);
+      if (spiritRest !== null) {
+        spirit = parseFirstNumber(spiritRest);
+        consumedAsMeta = true;
+        continue;
+      }
+
+      const arRest = stripLeadingPrefix(line, ['Armour:', 'Armure:']);
+      if (arRest !== null) {
+        defenses.armour = parseFirstNumber(arRest);
+        consumedAsMeta = true;
+        continue;
+      }
+
+      const evRest = stripLeadingPrefix(line, ['Evasion Rating:', "Score d'Évasion:"]);
+      if (evRest !== null) {
+        defenses.evasion = parseFirstNumber(evRest);
+        consumedAsMeta = true;
+        continue;
+      }
+
+      const esRest = stripLeadingPrefix(line, ['Energy Shield:', "Bouclier d'énergie:"]);
+      if (esRest !== null) {
+        defenses.energyShield = parseFirstNumber(esRest);
+        consumedAsMeta = true;
+        continue;
+      }
+
+      const blkRest = stripLeadingPrefix(line, ['Block chance:', 'Chances de blocage:']);
+      if (blkRest !== null) {
+        defenses.block = parseFirstNumber(blkRest);
+        consumedAsMeta = true;
+        continue;
+      }
+
+      const physRest = stripLeadingPrefix(line, ['Physical Damage:', 'Dégâts physiques:']);
+      if (physRest !== null) {
+        physAvg = parseDamageAvg(physRest);
+        consumedAsMeta = true;
+        continue;
+      }
+
+      const elemRest = stripLeadingPrefix(line, [
+        'Elemental Damage:',
+        'Fire Damage:',
+        'Cold Damage:',
+        'Lightning Damage:',
+        'Dégâts élémentaires:',
+        'Dégâts de feu:',
+        'Dégâts de froid:',
+        'Dégâts de foudre:',
+      ]);
+      if (elemRest !== null) {
+        elemAvg += parseDamageAvg(elemRest);
+        consumedAsMeta = true;
+        continue;
+      }
+
+      const apsRest = stripLeadingPrefix(line, ['Attacks per Second:', 'Attaques par seconde:']);
+      if (apsRest !== null) {
+        offense.attacksPerSecond = parseFirstNumber(apsRest);
+        consumedAsMeta = true;
+        continue;
+      }
+
+      const critRest = stripLeadingPrefix(line, ['Critical Hit Chance:', 'Chances de coup critique:']);
+      if (critRest !== null) {
+        offense.critChance = parseFirstNumber(critRest);
+        consumedAsMeta = true;
+        continue;
+      }
+
+      if (
+        line.startsWith('Note:') ||
+        line.startsWith('Place into ') ||
+        line.startsWith('Right click ') ||
+        line.startsWith('Shift click ') ||
+        line.startsWith('Can be socketed') ||
+        line.startsWith('Requirements:') ||
+        line.startsWith('Clic droit') ||
+        line.startsWith('Maj + clic')
+      ) {
+        consumedAsMeta = true;
+        continue;
+      }
+
+      const pushModLine = (rawModText: string, defaultKind: ParsedClipboardMod['kind']) => {
+        const { cleanText, rollRange } = stripAndMeasureRollRanges(rawModText);
+        const kind = pendingAdv?.kindOverride ?? defaultKind;
+        modCandidates.push({
+          text: cleanText,
+          kind,
+          generation: pendingAdv?.generation,
+          tier: pendingAdv?.tier,
+          modName: pendingAdv?.modName,
+          tags: pendingAdv?.tags,
+          rollRange,
+        });
+      };
+
+      if (/\(implicit\)$/i.test(line)) {
+        pushModLine(line.replace(/\s*\(implicit\)$/i, '').trim(), 'implicit');
+      } else if (/\(enchant\)$/i.test(line)) {
+        pushModLine(line.replace(/\s*\(enchant\)$/i, '').trim(), 'enchant');
+      } else if (/\(rune\)$/i.test(line) || /\(augment\)$/i.test(line)) {
+        pushModLine(line.replace(/\s*\((?:rune|augment)\)$/i, '').trim(), 'rune');
+      } else if (/\(desecrated\)$/i.test(line)) {
+        pushModLine(line.replace(/\s*\(desecrated\)$/i, '').trim(), 'desecrated');
+      } else if (/\(fractured\)$/i.test(line)) {
+        pushModLine(line.replace(/\s*\(fractured\)$/i, '').trim(), 'fractured');
+      } else if (!consumedAsMeta && !joined.startsWith('Note:')) {
+        const looksLikeMod =
+          Boolean(pendingAdv) ||
+          /[0-9%+]/.test(line) ||
+          /Grants Skill|Cannot be|Always|Immune|Your |Enemies |Attacks |Spells |Area has |Players are |Monsters |Confère |Les joueurs |Les monstres /i.test(
+            line
+          );
+        if (looksLikeMod) {
+          pushModLine(line, 'explicit');
+        }
+      }
+    }
+
+    mods.push(...modCandidates);
+  }
+
+  const q = quality ?? 0;
+  if (offense.attacksPerSecond && (physAvg > 0 || elemAvg > 0)) {
+    const aps = offense.attacksPerSecond;
+    if (physAvg > 0) {
+      offense.physicalDps = Number((physAvg * aps).toFixed(1));
+      if (!corrupted && q < 20) {
+        offense.q20PhysicalDps = projectToQ20(offense.physicalDps, q, corrupted);
+      }
+    }
+    if (elemAvg > 0) {
+      offense.elementalDps = Number((elemAvg * aps).toFixed(1));
+    }
+    offense.totalDps = Number(((physAvg + elemAvg) * aps).toFixed(1));
+    if (!corrupted && q < 20 && offense.q20PhysicalDps) {
+      offense.q20TotalDps = Number((offense.q20PhysicalDps + (offense.elementalDps ?? 0)).toFixed(1));
+    }
+  }
+
+  if (!corrupted && q < 20) {
+    if (defenses.armour) defenses.q20Armour = Math.round(projectToQ20(defenses.armour, q, false));
+    if (defenses.evasion) defenses.q20Evasion = Math.round(projectToQ20(defenses.evasion, q, false));
+    if (defenses.energyShield) {
+      defenses.q20EnergyShield = Math.round(projectToQ20(defenses.energyShield, q, false));
+    }
+  }
+
+  if (!name) return null;
+
+  const tradeCategory = ITEM_CLASS_TO_TRADE2_CATEGORY[itemClass.toLowerCase()];
+
+  // Summarize Prefix / Suffix slots & Tier distribution from Ctrl+Alt+C advanced mod lines
+  let affixSummary: ItemAffixSummary | undefined;
+  const hasAdvancedData = mods.some((m) => m.generation === 'prefix' || m.generation === 'suffix');
+  if (hasAdvancedData && (rarity === 'Rare' || rarity === 'Magic')) {
+    const seenPrefixMods = new Set<string>();
+    const seenSuffixMods = new Set<string>();
+    let t1Count = 0;
+    let t2Count = 0;
+    const countedTiers = new Set<string>();
+
+    for (let i = 0; i < mods.length; i++) {
+      const m = mods[i];
+      const modKey = `${m.generation}:${m.modName ?? i}`;
+      if (m.generation === 'prefix') seenPrefixMods.add(modKey);
+      else if (m.generation === 'suffix') seenSuffixMods.add(modKey);
+      if (m.tier && !countedTiers.has(modKey)) {
+        countedTiers.add(modKey);
+        if (m.tier === 1) t1Count++;
+        else if (m.tier === 2) t2Count++;
+      }
+    }
+
+    const isJewel = tradeCategory === 'jewel';
+    const maxPerSide = rarity === 'Magic' ? 1 : isJewel ? 2 : 3;
+    const prefixes = Math.min(maxPerSide, seenPrefixMods.size);
+    const suffixes = Math.min(maxPerSide, seenSuffixMods.size);
+    const openPrefixes = Math.max(0, maxPerSide - prefixes);
+    const openSuffixes = Math.max(0, maxPerSide - suffixes);
+
+    const gradeParts: string[] = [];
+    if (t1Count > 0) gradeParts.push(`${t1Count}× T1`);
+    if (t2Count > 0) gradeParts.push(`${t2Count}× T2`);
+    if (openPrefixes > 0) gradeParts.push(`+${openPrefixes} Open P`);
+    if (openSuffixes > 0) gradeParts.push(`+${openSuffixes} Open S`);
+
+    affixSummary = {
+      prefixes,
+      suffixes,
+      maxPrefixes: maxPerSide,
+      maxSuffixes: maxPerSide,
+      openPrefixes,
+      openSuffixes,
+      t1Count,
+      t2Count,
+      hasAdvancedData: true,
+      craftingGrade: gradeParts.join(' · ') || undefined,
+    };
+  }
+
+  return {
+    raw: normalized,
+    itemClass,
+    tradeCategory,
+    rarity,
+    name,
+    baseType,
+    stackSize,
+    itemLevel,
+    quality,
+    sockets,
+    gemLevel,
+    waystoneTier,
+    requiredLevel,
+    spirit,
+    corrupted,
+    mirrored,
+    unidentified,
+    defenses,
+    offense,
+    mods,
+    affixSummary,
+  };
+}
+
+// ============================================================
+// Live GGG 9,447-Stat Matcher & Smart Auto-Selector
+// ============================================================
+
+export interface Trade2StatIndex {
+  byGroupTemplate: Map<string, Trade2StatEntry[]>;
+  anyGroupTemplate: Map<string, Trade2StatEntry[]>;
+  byStrippedSignature: Map<string, Trade2StatEntry[]>;
+  pseudoResId?: string;
+  pseudoLifeId?: string;
+  pseudoAllAttrId?: string;
+}
+
+/** Normalize a mod line OR GGG stat template into a canonical hashable pattern */
+export function normalizeStatTemplate(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[\u00A0\u202F]/g, ' ')
+    .replace(/\s*\(local\)\s*/g, ' ')
+    .replace(/\s*\(augmented\)\s*/g, ' ')
+    .replace(/[+-]?\d+(?:\.\d+)?/g, '#')
+    .replace(/\+#/g, '#')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const STRIP_FILLER_WORDS = new Set([
+  'to',
+  'of',
+  'the',
+  'a',
+  'an',
+  'all',
+  'maximum',
+  'max',
+  'de',
+  'du',
+  'des',
+  'la',
+  'le',
+  'les',
+  'au',
+  'aux',
+  'à',
+  'maximale',
+  'maximal',
+]);
+
+function buildStrippedSignature(normTmpl: string): string {
+  const tokens = normTmpl
+    .replace(/[^a-zà-ÿ#% ]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 0 && !STRIP_FILLER_WORDS.has(w));
+  return tokens.join(' ');
+}
+
+function flipPolarityTemplate(normTmpl: string): string | null {
+  if (normTmpl.includes('reduced')) return normTmpl.replace(/\breduced\b/g, 'increased');
+  if (normTmpl.includes('increased')) return normTmpl.replace(/\bincreased\b/g, 'reduced');
+  if (normTmpl.includes('less')) return normTmpl.replace(/\bless\b/g, 'more');
+  if (normTmpl.includes('more')) return normTmpl.replace(/\bmore\b/g, 'less');
+  if (normTmpl.includes('réduit')) return normTmpl.replace(/réduit(e?s?)/g, 'augmenté$1');
+  return null;
+}
+
+export function extractModRollValue(text: string): number | null {
+  const nums = Array.from(text.matchAll(/[+-]?\d+(?:\.\d+)?/g)).map((m) => Number(m[0]));
+  if (nums.length === 0) return null;
+  if (nums.length >= 2 && /adds\s+\d+\s+to\s+\d+|ajoute\s+\d+\s+à\s+\d+/i.test(text)) {
+    return Number(((nums[0] + nums[1]) / 2).toFixed(1));
+  }
+  return nums[0];
+}
+
+export function buildTrade2StatIndex(entries: readonly Trade2StatEntry[]): Trade2StatIndex {
+  const byGroupTemplate = new Map<string, Trade2StatEntry[]>();
+  const anyGroupTemplate = new Map<string, Trade2StatEntry[]>();
+  const byStrippedSignature = new Map<string, Trade2StatEntry[]>();
+  let pseudoResId: string | undefined;
+  let pseudoLifeId: string | undefined;
+  let pseudoAllAttrId: string | undefined;
+
+  for (const e of entries) {
+    const tmpl = normalizeStatTemplate(e.text);
+    const gk = `${e.group}:${tmpl}`;
+    let gList = byGroupTemplate.get(gk);
+    if (!gList) {
+      gList = [];
+      byGroupTemplate.set(gk, gList);
+    }
+    gList.push(e);
+
+    let aList = anyGroupTemplate.get(tmpl);
+    if (!aList) {
+      aList = [];
+      anyGroupTemplate.set(tmpl, aList);
+    }
+    aList.push(e);
+
+    const sig = buildStrippedSignature(tmpl);
+    if (sig.split(' ').length >= 3) {
+      let sList = byStrippedSignature.get(sig);
+      if (!sList) {
+        sList = [];
+        byStrippedSignature.set(sig, sList);
+      }
+      sList.push(e);
+    }
+
+    if (e.group === 'pseudo') {
+      const low = e.text.toLowerCase();
+      if (
+        !pseudoResId &&
+        (low.includes('total elemental resistance') || low.includes('résistance élémentaire totale'))
+      ) {
+        pseudoResId = e.id;
+      }
+      if (
+        !pseudoLifeId &&
+        (low.includes('total maximum life') || low.includes('vie maximale totale'))
+      ) {
+        pseudoLifeId = e.id;
+      }
+      if (
+        !pseudoAllAttrId &&
+        (low.includes('total to all attributes') || low.includes('total à tous les attributs'))
+      ) {
+        pseudoAllAttrId = e.id;
+      }
+    }
+  }
+
+  return {
+    byGroupTemplate,
+    anyGroupTemplate,
+    byStrippedSignature,
+    pseudoResId,
+    pseudoLifeId,
+    pseudoAllAttrId,
+  };
+}
+
+function isLocalItemCategory(cat?: string): boolean {
+  return Boolean(cat && (cat.startsWith('weapon.') || cat.startsWith('armour.')));
+}
+
+function pickBestStatEntry(
+  candidates: readonly Trade2StatEntry[] | undefined,
+  preferLocal: boolean
+): Trade2StatEntry | null {
+  if (!candidates || candidates.length === 0) return null;
+  if (candidates.length === 1) return candidates[0];
+  if (preferLocal) {
+    const loc = candidates.find((c) => c.text.toLowerCase().includes('(local)'));
+    if (loc) return loc;
+  } else {
+    const glob = candidates.find((c) => !c.text.toLowerCase().includes('(local)'));
+    if (glob) return glob;
+  }
+  return candidates[0];
+}
+
+function isHighValueMod(text: string): boolean {
+  const low = text.toLowerCase();
+  return (
+    low.includes('to level of') ||
+    low.includes('au niveau de') ||
+    low.includes('movement speed') ||
+    low.includes('vitesse de déplacement') ||
+    low.includes('to spirit') ||
+    low.includes("à l'esprit") ||
+    low.includes('maximum life') ||
+    low.includes('vie maximale') ||
+    low.includes('maximum energy shield') ||
+    low.includes('critical') ||
+    low.includes('critique') ||
+    low.includes('attack speed') ||
+    low.includes('cast speed') ||
+    low.includes('rarity of items found') ||
+    low.includes('increased spell damage') ||
+    low.includes('increased physical damage') ||
+    low.includes('all elemental resistances')
+  );
+}
+
+function computeSmartMinRoll(val: number | null): number | undefined {
+  if (val === null || !Number.isFinite(val) || val <= 0) return undefined;
+  if (val <= 5) return val; // Exact match for +Levels / +Arrows / +Sockets
+  return Math.max(1, Math.floor(val * 0.85));
+}
+
+/** Match every parsed item mod to GGG's live Trade2 stat IDs + synthesize Pseudo Total Elemental Res */
+export function matchItemModsToTrade2Stats(
+  parsed: ParsedClipboardItem,
+  index: Trade2StatIndex | null
+): MatchedModFilter[] {
+  const preferLocal = isLocalItemCategory(parsed.tradeCategory);
+  const out: MatchedModFilter[] = [];
+  let totalEleRes = 0;
+  let eleResCount = 0;
+
+  let autoEnabledCount = 0;
+  const maxAutoEnable = parsed.rarity === 'Unique' ? 1 : 4;
+
+  for (let i = 0; i < parsed.mods.length; i++) {
+    const mod = parsed.mods[i];
+    const rollValue = extractModRollValue(mod.text);
+    const tmpl = normalizeStatTemplate(mod.text);
+
+    // Track elemental resistance for Pseudo Total Ele Res synthesis
+    const low = mod.text.toLowerCase();
+    if (rollValue && rollValue > 0) {
+      if (low.includes('to all elemental resistances')) {
+        totalEleRes += rollValue * 3;
+        eleResCount += 2;
+      } else if (
+        low.includes('to fire resistance') ||
+        low.includes('to cold resistance') ||
+        low.includes('to lightning resistance')
+      ) {
+        totalEleRes += rollValue;
+        eleResCount += 1;
+      }
+    }
+
+    let matched: Trade2StatEntry | null = null;
+    if (index) {
+      const preferredGroup = mod.kind === 'rune' ? 'rune' : mod.kind;
+      matched =
+        pickBestStatEntry(index.byGroupTemplate.get(`${preferredGroup}:${tmpl}`), preferLocal) ||
+        pickBestStatEntry(index.byGroupTemplate.get(`explicit:${tmpl}`), preferLocal) ||
+        pickBestStatEntry(index.anyGroupTemplate.get(tmpl), preferLocal);
+
+      // Stage 2: Polarity flip (e.g. "reduced Attribute Requirements" <-> "increased Attribute Requirements")
+      if (!matched) {
+        const flipped = flipPolarityTemplate(tmpl);
+        if (flipped) {
+          matched =
+            pickBestStatEntry(index.byGroupTemplate.get(`${preferredGroup}:${flipped}`), preferLocal) ||
+            pickBestStatEntry(index.byGroupTemplate.get(`explicit:${flipped}`), preferLocal) ||
+            pickBestStatEntry(index.anyGroupTemplate.get(flipped), preferLocal);
+        }
+      }
+
+      // Stage 3: Stripped filler-word signature fallback (e.g. "Recover #% of Life on Kill" -> "Recover #% of maximum Life on Kill")
+      if (!matched) {
+        const sig = buildStrippedSignature(tmpl);
+        if (sig.split(' ').length >= 3) {
+          const candidates = index.byStrippedSignature.get(sig);
+          const preferred = candidates?.filter((c) => c.group === preferredGroup || c.group === 'explicit');
+          matched =
+            pickBestStatEntry(preferred && preferred.length > 0 ? preferred : candidates, preferLocal);
+        }
+      }
+    }
+
+    // Avoid auto-selecting local weapon DPS mods when weapon DPS filter is already active
+    const isRedundantLocalWeaponMod =
+      parsed.offense.totalDps !== undefined &&
+      (low.includes('increased physical damage') || low.includes('adds ') || low.includes('attack speed'));
+
+    const shouldAutoEnable =
+      Boolean(matched) &&
+      parsed.rarity !== 'Unique' &&
+      !isRedundantLocalWeaponMod &&
+      autoEnabledCount < maxAutoEnable &&
+      isHighValueMod(mod.text);
+
+    if (shouldAutoEnable) autoEnabledCount++;
+
+    out.push({
+      key: `mod:${i}:${matched?.id ?? tmpl}`,
+      statId: matched?.id ?? null,
+      text: mod.text,
+      kind: mod.kind,
+      generation: mod.generation,
+      tier: mod.tier,
+      modName: mod.modName,
+      tags: mod.tags,
+      rollPerfectionPct: mod.rollRange?.perfectionPct,
+      rollValue,
+      enabled: shouldAutoEnable,
+      min: computeSmartMinRoll(rollValue),
+    });
+  }
+
+  // Prepend synthesized Pseudo Total Elemental Resistance if >= 2 res lines (just like EE2!)
+  if (eleResCount >= 2 && totalEleRes >= 30 && index?.pseudoResId) {
+    out.unshift({
+      key: `pseudo:ele-res`,
+      statId: index.pseudoResId,
+      text: `+${Math.round(totalEleRes)}% Total Elemental Resistance (Pseudo)`,
+      kind: 'pseudo',
+      rollValue: Math.round(totalEleRes),
+      enabled: parsed.rarity !== 'Unique',
+      min: Math.floor(totalEleRes * 0.85),
+      isPseudo: true,
+    });
+  }
+
+  return out;
+}
+
+// ============================================================
+// Instant Alva Valuation + Live Alva-Normalized Trade2 Analytics
+// ============================================================
+
+function normalizeLookupName(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+export function matchAlvaPriceCheck(
+  parsed: ParsedClipboardItem,
+  overview: AlvaOverviewPayload | null
+): AlvaPriceCheckMatch | null {
+  if (!overview || overview.items.length === 0) return null;
+
+  const stackCount = Math.max(1, parsed.stackSize?.current ?? 1);
+  const targets = [parsed.name, parsed.baseType].filter(Boolean);
+  const targetLower = targets.map((t) => t.toLowerCase());
+  const targetNorm = targets.map(normalizeLookupName);
+
+  const buildResult = (
+    item: AlvaItemPrice,
+    matchMethod: AlvaPriceCheckMatch['matchMethod']
+  ): AlvaPriceCheckMatch => ({
+    item,
+    stackCount,
+    stackValueDivine: (item.priceInDivine ?? 0) * stackCount,
+    stackValueExalted: (item.priceInExalted ?? 0) * stackCount,
+    stackValueChaos: (item.priceInChaos ?? 0) * stackCount,
+    matchMethod,
+  });
+
+  for (const item of overview.items) {
+    const meta = resolveCatalogItem(item.itemId);
+    const en = (item.name || meta.name).toLowerCase();
+    const fr = (item.nameFr || meta.nameFr || '').toLowerCase();
+    if (targetLower.includes(en)) return buildResult(item, 'exact_en');
+    if (fr && targetLower.includes(fr)) return buildResult(item, 'exact_fr');
+  }
+
+  for (const item of overview.items) {
+    const meta = resolveCatalogItem(item.itemId);
+    const enNorm = normalizeLookupName(item.name || meta.name);
+    const frNorm = normalizeLookupName(item.nameFr || meta.nameFr || '');
+    if (targetNorm.includes(enNorm) || (frNorm && targetNorm.includes(frNorm))) {
+      return buildResult(item, 'normalized');
+    }
+  }
+
+  return null;
+}
+
+function currencyTagToExalted(
+  tag: string,
+  coreRates: { exaltedPerDivine: number; chaosPerDivine: number; exaltedPerChaos: number }
+): number | null {
+  const c = tag.toLowerCase();
+  if (c === 'exalted' || c === 'ex') return 1;
+  if (c === 'divine' || c === 'div') return coreRates.exaltedPerDivine;
+  if (c === 'chaos' || c === 'c') return coreRates.exaltedPerChaos;
+  if (c === 'mirror') return coreRates.exaltedPerDivine * 800;
+  if (c === 'annul') return coreRates.exaltedPerDivine * 0.2;
+  if (c === 'alch' || c === 'regal' || c === 'vaal') return 0.35;
+  return null;
+}
+
+/**
+ * Normalize mixed-currency Trade2 listings using live 1h Alva Exchange rates,
+ * flag suspected price-fixers, and build a 6-bucket Fair Price Histogram.
+ */
+export function analyzeTrade2Listings(
+  listings: readonly Trade2ListingSummary[],
+  coreRates: { exaltedPerDivine: number; chaosPerDivine: number; exaltedPerChaos: number }
+): Trade2PriceAnalytics | null {
+  if (listings.length === 0) return null;
+
+  const exPerDiv = Math.max(1, coreRates.exaltedPerDivine || 200);
+  const enriched = listings.map((l) => {
+    const mult = currencyTagToExalted(l.currency, coreRates);
+    const normEx = mult !== null ? l.amount * mult : undefined;
+    const normDiv = normEx !== null && normEx !== undefined ? normEx / exPerDiv : undefined;
+    return {
+      ...l,
+      normalizedExalted: normEx,
+      normalizedDivine: normDiv,
+    };
+  });
+
+  const validEx = enriched
+    .map((l) => l.normalizedExalted)
+    .filter((v): v is number => v !== undefined && Number.isFinite(v) && v > 0)
+    .sort((a, b) => a - b);
+
+  if (validEx.length === 0) return null;
+
+  const quantile = (sorted: number[], q: number) => {
+    const pos = (sorted.length - 1) * q;
+    const base = Math.floor(pos);
+    const rest = pos - base;
+    return sorted[base + 1] !== undefined
+      ? sorted[base] + rest * (sorted[base + 1] - sorted[base])
+      : sorted[base];
+  };
+
+  const medianEx = quantile(validEx, 0.5);
+  const q25Ex = quantile(validEx, 0.25);
+  const q75Ex = quantile(validEx, 0.75);
+  const minEx = validEx[0];
+
+  // Flag suspected price-fixers (<45% of median when sample >= 4 and not instant buyout)
+  let fixerCount = 0;
+  for (const l of enriched) {
+    if (
+      validEx.length >= 4 &&
+      l.normalizedExalted !== undefined &&
+      l.normalizedExalted < medianEx * 0.45 &&
+      !l.isInstantBuyout
+    ) {
+      l.suspectedFixer = true;
+      fixerCount++;
+    }
+  }
+
+  // Sort normalized ascending
+  enriched.sort(
+    (a, b) =>
+      (a.normalizedExalted ?? Number.MAX_SAFE_INTEGER) -
+      (b.normalizedExalted ?? Number.MAX_SAFE_INTEGER)
+  );
+
+  const displayCurrency: 'divine' | 'exalted' = medianEx >= exPerDiv * 0.85 ? 'divine' : 'exalted';
+  const conv = (ex: number) =>
+    displayCurrency === 'divine' ? Number((ex / exPerDiv).toFixed(2)) : Number(ex.toFixed(1));
+
+  // Build up to 6 clean histogram buckets capped at Q75 * 1.8 to avoid single crazy outlier stretching axis
+  const capMax = Math.max(validEx[validEx.length - 1], minEx + 1);
+  const upperBound = Math.min(capMax, Math.max(q75Ex * 1.8, minEx + 1));
+  const bucketCount = Math.min(6, Math.max(3, validEx.length));
+  const step = Math.max(0.01, (upperBound - minEx) / bucketCount);
+  const histogram: Trade2PriceHistogramBucket[] = [];
+
+  for (let i = 0; i < bucketCount; i++) {
+    const bMin = minEx + i * step;
+    const bMax = i === bucketCount - 1 ? capMax + 0.001 : minEx + (i + 1) * step;
+    const count = validEx.filter((v) => v >= bMin && v < bMax).length;
+    histogram.push({
+      label: `${conv(bMin)}`,
+      minEx: bMin,
+      maxEx: bMax,
+      count,
+    });
+  }
+
+  return {
+    sampleCount: validEx.length,
+    displayCurrency,
+    minVal: conv(minEx),
+    q25Val: conv(q25Ex),
+    medianVal: conv(medianEx),
+    q75Val: conv(q75Ex),
+    fixerCount,
+    histogram,
+    enrichedListings: enriched,
+  };
+}
+
+// ============================================================
+// Official PoE2 Trade2 Search Payload Builders (Verified Schema)
+// ============================================================
+
+export function buildAdvancedTrade2Payload(
+  parsed: ParsedClipboardItem,
+  opts: AdvancedTrade2QueryOptions
+): Record<string, unknown> {
+  const query: Record<string, unknown> = {
+    status: { option: opts.listingMode },
+  };
+
+  if (parsed.rarity === 'Unique' && parsed.name) {
+    query.name = parsed.name;
+    if (opts.useBaseType && parsed.baseType && parsed.baseType !== parsed.name) {
+      query.type = parsed.baseType;
+    }
+  } else if (opts.useBaseType && parsed.baseType) {
+    query.type = parsed.baseType;
+  }
+
+  const filters: Record<string, Record<string, unknown>> = {};
+
+  // TYPE FILTERS (Note: PoE2 places ilvl & quality inside type_filters!)
+  const typeFilters: Record<string, unknown> = {};
+  if (opts.useCategory && parsed.tradeCategory && parsed.rarity !== 'Unique') {
+    typeFilters.category = { option: parsed.tradeCategory };
+  }
+  if (parsed.rarity === 'Unique') {
+    typeFilters.rarity = { option: 'unique' };
+  } else if (parsed.rarity === 'Rare' || parsed.rarity === 'Magic' || parsed.rarity === 'Normal') {
+    typeFilters.rarity = { option: 'nonunique' };
+  }
+  if (opts.includeItemLevel && parsed.itemLevel && parsed.itemLevel >= 65) {
+    typeFilters.ilvl = { min: Math.max(1, parsed.itemLevel - 2) };
+  }
+  if (Object.keys(typeFilters).length > 0) {
+    filters.type_filters = { filters: typeFilters };
+  }
+
+  // EQUIPMENT FILTERS (PoE2: dps, pdps, edps, ar, ev, es, spirit, rune_sockets)
+  const eqFilters: Record<string, unknown> = {};
+  if (opts.includeSockets && parsed.sockets && parsed.sockets >= 2) {
+    eqFilters.rune_sockets = { min: parsed.sockets };
+  }
+  if (opts.includeDps) {
+    const dpsVal = parsed.offense.q20TotalDps ?? parsed.offense.totalDps;
+    if (dpsVal && dpsVal > 50) {
+      eqFilters.dps = { min: Math.floor(dpsVal * 0.85) };
+    }
+  }
+  if (opts.includeDefenses) {
+    const esVal = parsed.defenses.q20EnergyShield ?? parsed.defenses.energyShield;
+    const evVal = parsed.defenses.q20Evasion ?? parsed.defenses.evasion;
+    const arVal = parsed.defenses.q20Armour ?? parsed.defenses.armour;
+    if (esVal && esVal > 50) eqFilters.es = { min: Math.floor(esVal * 0.85) };
+    if (evVal && evVal > 100) eqFilters.ev = { min: Math.floor(evVal * 0.85) };
+    if (arVal && arVal > 100) eqFilters.ar = { min: Math.floor(arVal * 0.85) };
+  }
+  if (opts.includeSpirit && parsed.spirit && parsed.spirit >= 30) {
+    eqFilters.spirit = { min: Math.floor(parsed.spirit * 0.85) };
+  }
+  if (Object.keys(eqFilters).length > 0) {
+    filters.equipment_filters = { filters: eqFilters };
+  }
+
+  // MAP / WAYSTONE FILTERS
+  if (parsed.waystoneTier) {
+    filters.map_filters = {
+      filters: {
+        map_tier: { min: parsed.waystoneTier, max: parsed.waystoneTier },
+      },
+    };
+  }
+
+  // MISC FILTERS
+  const miscFilters: Record<string, unknown> = {};
+  if (opts.corruptedFilter === 'yes') {
+    miscFilters.corrupted = { option: 'true' };
+  } else if (opts.corruptedFilter === 'no') {
+    miscFilters.corrupted = { option: 'false' };
+  }
+  if (parsed.gemLevel && parsed.gemLevel >= 1) {
+    miscFilters.gem_level = { min: parsed.gemLevel };
+  }
+  if (parsed.rarity === 'Rare' || parsed.rarity === 'Magic' || parsed.rarity === 'Normal') {
+    miscFilters.mirrored = { option: 'false' };
+  }
+  if (Object.keys(miscFilters).length > 0) {
+    filters.misc_filters = { filters: miscFilters };
+  }
+
+  // TRADE FILTERS (Anti-price-fixer account collapse)
+  if (opts.collapseByAccount) {
+    filters.trade_filters = {
+      filters: {
+        collapse: { option: 'true' },
+      },
+    };
+  }
+
+  if (Object.keys(filters).length > 0) {
+    query.filters = filters;
+  }
+
+  // STAT FILTERS (from GGG 9,447 live Trade2 stats!)
+  const activeStats = opts.modFilters
+    .filter((m) => m.enabled && m.statId)
+    .map((m) => {
+      const value: Record<string, number> = {};
+      if (m.min !== undefined && Number.isFinite(m.min)) value.min = m.min;
+      if (m.max !== undefined && Number.isFinite(m.max)) value.max = m.max;
+      return {
+        id: m.statId as string,
+        ...(Object.keys(value).length > 0 ? { value } : {}),
+        disabled: false,
+      };
+    });
+
+  if (activeStats.length > 0) {
+    query.stats = [{ type: 'and', filters: activeStats }];
+  }
+
+  return {
+    query,
+    sort: { price: 'asc' },
+  };
+}
+
+/** Backwards-compatible simple wrapper */
+export function buildTrade2SearchPayload(
+  parsed: ParsedClipboardItem,
+  options: {
+    includeItemLevel?: boolean;
+    includeDps?: boolean;
+    includeDefenses?: boolean;
+    onlineOnly?: boolean;
+  } = {}
+): Record<string, unknown> {
+  return buildAdvancedTrade2Payload(parsed, {
+    listingMode: options.onlineOnly === false ? 'any' : 'securable',
+    useBaseType: true,
+    useCategory: Boolean(parsed.tradeCategory),
+    includeItemLevel: Boolean(options.includeItemLevel),
+    includeSockets: false,
+    includeDps: Boolean(options.includeDps),
+    includeDefenses: Boolean(options.includeDefenses),
+    includeSpirit: false,
+    corruptedFilter: 'any',
+    collapseByAccount: true,
+    modFilters: [],
+  });
+}

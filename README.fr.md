@@ -1,0 +1,65 @@
+<div align="center">
+
+# PoE2 Nexus (Français)
+
+**Le Centre de Commandement & Overlay In-Game natif Rust (~5 Mo) pour Path of Exile 2 (1.0)**
+
+*Sans Overwolf · Sans Pub · Sans Télémétrie · 100 % Open Source · Conforme à la Politique Tiers GGG*
+
+[![Dernière Release](https://img.shields.io/github/v/release/Egoshix13/poe2-nexus?style=for-the-badge&color=c8a258&labelColor=0d0c10)](https://github.com/Egoshix13/poe2-nexus/releases/latest)
+[![Téléchargements](https://img.shields.io/github/downloads/Egoshix13/poe2-nexus/total?style=for-the-badge&color=3db885&labelColor=0d0c10)](https://github.com/Egoshix13/poe2-nexus/releases)
+[![Discord](https://img.shields.io/badge/Discord-Rejoindre-5865F2?style=for-the-badge&logo=discord&logoColor=white&labelColor=0d0c10)](https://discord.gg/SF8yBt2559)
+[![Licence: MIT](https://img.shields.io/badge/Licence-MIT-e4c580?style=for-the-badge&labelColor=0d0c10)](LICENSE)
+
+[**Télécharger l'Installateur Windows (`.exe` / `.msi`)**](https://github.com/Egoshix13/poe2-nexus/releases/latest) · [**Rejoindre le Discord**](https://discord.gg/SF8yBt2559) · [**English Version (`README.md`)**](README.md) · [**Sécurité & ToS GGG**](SECURITY.md)
+
+</div>
+
+---
+
+## Fonctionnalités clés
+
+1. **Quick Price Check In-Game (`Ctrl+E`) & Sous-Stats Min/Max**
+   - Survolez un objet dans PoE2 et appuyez sur **`Ctrl+E`** : le popup s'ouvre au curseur en quelques millisecondes.
+   - **Capture avancée (`Ctrl+Alt+C` avec fallback `Ctrl+C`)** : tiers Préfixe / Suffixe (`P·T1`, `S·T2`), perfection du roll `%` et compteur d'affixes ouverts (`+1 OPEN PREFIX`).
+   - **Sélection interactive des sous-stats** : cliquez n'importe où sur une ligne pour inclure/exclure une stat (re-recherche directe), réglez **`Min` ET `Max`** (clic droit pour vider), ou utilisez **`Auto` / `Tout` / `Aucun` / `-15% ↔ Exact`**.
+   - **Double dictionnaire EN + FR simultané (`~18 897` stats GGG)** : jouez en anglais avec l'app en français (ou l'inverse) sans aucune case grisée.
+   - **Estimation Alva instantanée (`<1 ms`)** + **Radar Waystone `<1 ms`** selon votre archétype (`BAL`, `ES·CI`, `AR`, `EVA`, `HC`).
+2. **War Map *Conquerors of Wraeclast*** (4 ligues : SC, HC, SSF, HC SSF)
+   - Carte tactique Canvas 2D (halos de territoires, lignes de front, 4 heatmaps, inspecteur, classements et **Timelapse**).
+   - Suivi de forteresses et comptes avec **alertes toast discrètes en jeu** (Lune de Sang, attaque, capture).
+3. **Économie Alva (Currency Exchange officiel)**
+   - Catalogue bilingue EN/FR de **1 715 objets PoE2 1.0** avec icônes officielles `web.poecdn.com`.
+   - Prix VWAP (Divine / Exalted / Chaos), top hausses/baisses 24h, **Scanner de Spreads** (filtrage anti *fat-finger*) et **Arbitrage Triangulaire**.
+4. **Générateur Regex & Antisèches Endgame**
+   - Constructeur Regex Waystones (compteur 250 caractères, synchronisé avec le Radar `Ctrl+E`), Regex Marchands/Coffre et antisèches bilingues (Sekhemas, Chaos, iLvl/Omens, Caps).
+5. **Build Planner Natif (`.build`), Filtres (`.filter`), Session `Client.txt` & OAuth 2.1**
+   - Arbre passif officiel PoE2 1.0 (5 593 nœuds) + sauvegarde directe dans `BuildPlanner/`.
+   - Éditeur, linter et *Alva Advisor* pour vos `.filter` locaux avec sauvegardes automatiques (`.nexus-backups/`).
+   - Suivi de session en lecture seule sur `Client.txt` et coffre OAuth 2.1 PKCE chiffré via **Windows DPAPI**.
+
+## Raccourcis par défaut
+
+| Raccourci | Action |
+| :--- | :--- |
+| **`Ctrl + E`** | Price Check rapide au curseur sur l'objet survolé en jeu |
+| **`Alt + Shift + N`** | Ouvrir / fermer l'Overlay transparent |
+| **`Alt + W`** | Ouvrir l'Overlay directement sur la War Map |
+| **`Alt + E`** | Ouvrir l'Overlay directement sur l'Économie Alva |
+| **`Alt + H`** | Afficher / masquer le Mini-HUD flottant |
+| **`Échap`** | Fermer le popup ou l'Overlay |
+
+*Conseil : utilisez Path of Exile 2 en mode **Plein écran fenêtré (Windowed Fullscreen)** pour que l'overlay s'affiche au-dessus du jeu.*
+
+## Sécurité & Conformité GGG
+
+- Uniquement les **APIs publiques officielles GGG en lecture seule**.
+- **Zéro lecture mémoire**, **zéro modification des fichiers du jeu**, **zéro macro de gameplay**.
+- Tous les installateurs officiels sont **compilés publiquement par GitHub Actions** avec empreintes **SHA-256** vérifiables.
+- Détails complets dans [`SECURITY.md`](SECURITY.md).
+
+## Communauté & Contact
+
+- **Discord :** <https://discord.gg/SF8yBt2559>
+- **Bugs & Suggestions :** [GitHub Issues](https://github.com/Egoshix13/poe2-nexus/issues)
+- **Contact :** `egoshix30@gmail.com`

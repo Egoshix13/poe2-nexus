@@ -1,0 +1,26 @@
+{
+  "name": "poe2-nexus-monorepo",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Path of Exile 2 (1.0) Modular Command Center — Conquerors War Map, Alva Currency Exchange & In-Game Overlay",
+  "workspaces": [
+    "packages/shared",
+    "apps/worker",
+    "apps/desktop"
+  ],
+  "scripts": {
+    "sync:catalog": "node scripts/sync-item-catalog.mjs",
+    "build:shared": "npm --workspace=@poe2-nexus/shared run build",
+    "test:shared": "npm --workspace=@poe2-nexus/shared run test",
+    "dev:worker": "npm --workspace=@poe2-nexus/worker run dev",
+    "test:worker": "npm --workspace=@poe2-nexus/worker run test",
+    "typecheck:worker": "npm --workspace=@poe2-nexus/worker run typecheck",
+    "dev:desktop": "npm --workspace=@poe2-nexus/desktop run dev",
+    "tauri:dev": "npm --workspace=@poe2-nexus/desktop run tauri:dev",
+    "build:desktop": "npm --workspace=@poe2-nexus/desktop run build",
+    "typecheck": "npm --workspace=@poe2-nexus/shared run typecheck && npm --workspace=@poe2-nexus/worker run typecheck && npm --workspace=@poe2-nexus/desktop run typecheck"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

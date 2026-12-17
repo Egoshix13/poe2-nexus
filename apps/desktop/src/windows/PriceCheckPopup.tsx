@@ -1,0 +1,1556 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BUILD_ARCHETYPES,
+  DEFAULT_SETTINGS,
+  analyzeTrade2Listings,
+  buildAdvancedTrade2Payload,
+  buildItemResearchLinks,
+  buildTrade2StatIndex,
+  evaluateWaystoneItem,
+  getDefaultFatalIdsForArchetype,
+  getLocalizedItemName,
+  matchAlvaPriceCheck,
+  matchItemModsToTrade2Stats,
+  parsePoe2ClipboardItem,
+  resolveCatalogItem,
+  type AlvaOverviewPayload,
+  type AppSettings,
+  type BuildArchetypeId,
+  type MatchedModFilter,
+  type Trade2ListingMode,
+  type Trade2PriceCheckResult,
+  type Trade2SearchProgressEvent,
+  type Trade2StatIndex,
+} from '@poe2-nexus/shared';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  ExternalLink,
+  History,
+  Pin,
+  PinOff,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  X,
+  Zap,
+} from 'lucide-react';
+import {
+  copyClipboardText,
+  fetchAlvaOverview,
+  fetchDualTrade2Stats,
+  hidePriceCheckWindow,
+  loadSettings,
+  openPoeUrl,
+  queryTrade2PriceCheck,
+  startDraggingCurrentWindow,
+  subscribeTauriEvent,
+} from '../lib/bridge';
+import {
+  loadWaystoneProfile,
+  saveWaystoneProfile,
+  type SavedWaystoneProfile,
+} from '../components/tools/ToolsRegexView';
+import { formatNumber, formatPrice, formatRelativeTime } from '../lib/format';
+import { NexusCrest } from '../components/chrome/Sigils';
+
+function rarityAccent(rarity: string): { border: string; text: string; bg: string; topBar: string } {
+  switch (rarity) {
+    case 'Unique':
+      return { border: 'border-[#af6025]', text: 'text-[#e89452]', bg: 'bg-gradient-to-b from-[#1e1209] to-[#120b06]', topBar: 'from-transparent via-[#df7e38] to-transparent' };
+    case 'Rare':
+      return { border: 'border-[#c8a258]', text: 'text-[#f6e4b8]', bg: 'bg-gradient-to-b from-[#19150d] to-[#100e09]', topBar: 'from-transparent via-[#e4c580] to-transparent' };
+    case 'Magic':
+      return { border: 'border-[#5a7ec8]', text: 'text-[#93c5fd]', bg: 'bg-gradient-to-b from-[#0d1424] to-[#090d16]', topBar: 'from-transparent via-[#60a5fa] to-transparent' };
+    case 'Currency':
+      return { border: 'border-[#c8a258]/80', text: 'text-[#f0d698]', bg: 'bg-gradient-to-b from-[#18140c] to-[#0f0d09]', topBar: 'from-transparent via-[#e4c580] to-transparent' };
+    case 'Gem':
+      return { border: 'border-[#2ea39c]', text: 'text-[#5eead4]', bg: 'bg-gradient-to-b from-[#0b1b1b] to-[#081212]', topBar: 'from-transparent via-[#2dd4bf] to-transparent' };
+    default:
+      return { border: 'border-white/20', text: 'text-stone-200', bg: 'bg-[#0e0e11]', topBar: 'from-transparent via-stone-400 to-transparent' };
+  }
+}
+
+const POPUP_DEMO_RARE = `Item Class: Body Armours
+Rarity: Rare
+Gale Shroud
+Waxed Jacket
+--------
+Quality: +10% (augmented)
+Evasion Rating: 420
+Energy Shield: 240
+--------
+Item Level: 82
+--------
+{ Prefix Modifier "Prime" (Tier: 1) — Life }
++106(100-109) to maximum Life
+{ Prefix Modifier "Resplendent" (Tier: 1) — Defences, Energy Shield }
++64(55-65) to maximum Energy Shield
+{ Suffix Modifier "of the Magma" (Tier: 1) — Elemental, Fire, Resistance }
++44(41-45)% to Fire Resistance
+{ Suffix Modifier "of the Tempest" (Tier: 2) — Elemental, Lightning, Resistance }
++38(36-40)% to Lightning Resistance`;
+
+const POPUP_DEMO_WAYSTONE = `Item Class: Waystones
+Rarity: Rare
+Blighted Crucible
+Waystone (Tier 15)
+--------
+Waystone Tier: 15
+Waystone Drop Chance: +275%
+Item Rarity: +90%
+Monster Pack Size: +32%
+--------
+Monsters Penetrate 15% Elemental Resistances
+Players have 40% less Recovery Rate of Life and Energy Shield
+Area has patches of Burning Ground`;
+
+function modBadgeStyle(kind: MatchedModFilter['kind']): string {
+  switch (kind) {
+    case 'pseudo':
+      return 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40';
+    case 'implicit':
+      return 'bg-amber-950/70 text-[#e4c580] border-[#c8a258]/40';
+    case 'rune':
+      return 'bg-cyan-950/70 text-cyan-300 border-cyan-500/40';
+    case 'desecrated':
+      return 'bg-purple-950/70 text-purple-300 border-purple-500/40';
+    case 'fractured':
+      return 'bg-orange-950/70 text-orange-300 border-orange-500/40';
+    case 'enchant':
+      return 'bg-sky-950/70 text-sky-300 border-sky-500/40';
+    default:
+      return 'bg-white/[0.04] text-stone-400 border-white/10';
+  }
+}
+
+function formatLatency(ms?: number): string {
+  if (ms === undefined || ms === null) return '';
+  if (ms <= 1) return '<1ms';
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
+export const PriceCheckPopup: React.FC = () => {
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [alvaOverview, setAlvaOverview] = useState<AlvaOverviewPayload | null>(null);
+  const [statIndex, setStatIndex] = useState<Trade2StatIndex | null>(null);
+  const [statsCount, setStatsCount] = useState(0);
+
+  const [rawText, setRawText] = useState('');
+  const [pinned, setPinned] = useState(false);
+  const [history, setHistory] = useState<Array<{ id: string; label: string; rarity: string; raw: string }>>([]);
+  const [waystoneProfile, setWaystoneProfile] = useState<SavedWaystoneProfile>(() =>
+    loadWaystoneProfile()
+  );
+  const [copiedListingId, setCopiedListingId] = useState<string | null>(null);
+
+  // Interactive query filters
+  const [listingMode, setListingMode] = useState<Trade2ListingMode>('securable');
+  const [useBaseType, setUseBaseType] = useState(true);
+  const [includeIlvl, setIncludeIlvl] = useState(false);
+  const [includeSockets, setIncludeSockets] = useState(false);
+  const [includeDps, setIncludeDps] = useState(true);
+  const [includeDef, setIncludeDef] = useState(true);
+  const [includeSpirit, setIncludeSpirit] = useState(true);
+  const [corruptedFilter, setCorruptedFilter] = useState<'any' | 'yes' | 'no'>('any');
+  const [modFilters, setModFilters] = useState<MatchedModFilter[]>([]);
+  const [exactRollMode, setExactRollMode] = useState(false);
+
+  const [tradeResult, setTradeResult] = useState<Trade2PriceCheckResult | null>(null);
+  const [progress, setProgress] = useState<Trade2SearchProgressEvent | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const reqIdRef = useRef(0);
+  const activeReqTokenRef = useRef('');
+  const debounceRef = useRef<number | null>(null);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const alvaRef = useRef(alvaOverview);
+  alvaRef.current = alvaOverview;
+  const statIndexRef = useRef(statIndex);
+  statIndexRef.current = statIndex;
+  const pinnedRef = useRef(pinned);
+  pinnedRef.current = pinned;
+
+  // Warm up settings, Alva Exchange rates, and DUAL EN+FR GGG Trade2 stats in background
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const s = await loadSettings();
+      if (!active) return;
+      setSettings(s);
+      const [overview, stats] = await Promise.all([
+        fetchAlvaOverview(s.defaultAlvaLeague, 12, s.workerUrl).catch(() => null),
+        fetchDualTrade2Stats(false).catch(() => []),
+      ]);
+      if (!active) return;
+      if (overview) setAlvaOverview(overview);
+      if (stats.length > 0) {
+        setStatsCount(stats.length);
+        setStatIndex(buildTrade2StatIndex(stats));
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // ESC closes popup; blur auto-closes when unpinned (just like Exiled Exchange 2!)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        void hidePriceCheckWindow();
+      }
+    };
+    const onBlur = () => {
+      if (!pinnedRef.current) {
+        window.setTimeout(() => {
+          if (!document.hasFocus() && !pinnedRef.current) {
+            void hidePriceCheckWindow();
+          }
+        }, 140);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
+
+  const parsed = useMemo(() => parsePoe2ClipboardItem(rawText), [rawText]);
+
+  // If dual EN+FR stats finish loading while an item is already displayed, unlock all checkboxes live!
+  useEffect(() => {
+    if (!parsed || !statIndex) return;
+    setModFilters((prev) => {
+      if (prev.length > 0 && prev.some((m) => m.statId !== null)) return prev;
+      return matchItemModsToTrade2Stats(parsed, statIndex);
+    });
+  }, [parsed, statIndex]);
+
+  const alvaMatch = useMemo(
+    () => (parsed ? matchAlvaPriceCheck(parsed, alvaOverview) : null),
+    [parsed, alvaOverview]
+  );
+
+  const waystoneEval = useMemo(
+    () =>
+      parsed
+        ? evaluateWaystoneItem(parsed, waystoneProfile.archetype, waystoneProfile.fatalModIds)
+        : null,
+    [parsed, waystoneProfile]
+  );
+
+  const researchLinks = useMemo(
+    () => (parsed ? buildItemResearchLinks(parsed, settings.locale) : null),
+    [parsed, settings.locale]
+  );
+
+  const runTrade2Query = useCallback(
+    async (
+      item: NonNullable<ReturnType<typeof parsePoe2ClipboardItem>>,
+      mods: readonly MatchedModFilter[],
+      opts: {
+        mode: Trade2ListingMode;
+        base: boolean;
+        ilvl: boolean;
+        socks: boolean;
+        dps: boolean;
+        def: boolean;
+        spirit: boolean;
+        corr: 'any' | 'yes' | 'no';
+      },
+      forceRefresh = false
+    ) => {
+      const reqToken = `pop-${++reqIdRef.current}-${Date.now()}`;
+      activeReqTokenRef.current = reqToken;
+      setLoading(true);
+      setProgress(null);
+      setError(null);
+      try {
+        const payload = buildAdvancedTrade2Payload(item, {
+          listingMode: opts.mode,
+          useBaseType: opts.base,
+          useCategory: Boolean(item.tradeCategory),
+          includeItemLevel: opts.ilvl,
+          includeSockets: opts.socks,
+          includeDps: opts.dps,
+          includeDefenses: opts.def,
+          includeSpirit: opts.spirit,
+          corruptedFilter: opts.corr,
+          collapseByAccount: true,
+          modFilters: mods,
+        });
+        const res = await queryTrade2PriceCheck(settingsRef.current.defaultAlvaLeague, payload, {
+          reqId: reqToken,
+          forceRefresh,
+        });
+        if (reqToken !== activeReqTokenRef.current || res.superseded) return;
+        setTradeResult(res);
+        setProgress(null);
+      } catch (err) {
+        if (reqToken === activeReqTokenRef.current) setError(String(err));
+      } finally {
+        if (reqToken === activeReqTokenRef.current) setLoading(false);
+      }
+    },
+    []
+  );
+
+  const evaluateIncomingItemText = useCallback(
+    (itemText: string, addToHistory = true) => {
+      if (!itemText) return;
+      setRawText(itemText);
+      setTradeResult(null);
+      setProgress(null);
+      setError(null);
+      setWaystoneProfile(loadWaystoneProfile());
+
+      const nextParsed = parsePoe2ClipboardItem(itemText);
+      if (!nextParsed) return;
+
+      if (addToHistory) {
+        setHistory((prev) => {
+          const filtered = prev.filter((h) => h.raw !== itemText);
+          return [
+            {
+              id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              label: nextParsed.name.slice(0, 24),
+              rarity: nextParsed.rarity,
+              raw: itemText,
+            },
+            ...filtered,
+          ].slice(0, 8);
+        });
+      }
+
+      // Refresh Alva if missing
+      if (!alvaRef.current) {
+        void fetchAlvaOverview(
+          settingsRef.current.defaultAlvaLeague,
+          12,
+          settingsRef.current.workerUrl
+        )
+          .then((ov) => setAlvaOverview(ov))
+          .catch(() => {});
+      }
+
+      const nextMods = matchItemModsToTrade2Stats(nextParsed, statIndexRef.current);
+      setModFilters(nextMods);
+
+      const nextBase = nextParsed.rarity === 'Unique' || nextParsed.rarity === 'Normal';
+      const nextIlvl = Boolean(nextParsed.itemLevel && nextParsed.itemLevel >= 81);
+      const nextSocks = Boolean(nextParsed.sockets && nextParsed.sockets >= 2);
+      const nextDps = Boolean(nextParsed.offense.totalDps && nextParsed.offense.totalDps > 120);
+      const nextDef = Boolean(
+        (nextParsed.defenses.energyShield ?? 0) > 120 ||
+          (nextParsed.defenses.evasion ?? 0) > 350 ||
+          (nextParsed.defenses.armour ?? 0) > 350
+      );
+      const nextSpirit = Boolean(nextParsed.spirit && nextParsed.spirit >= 40);
+      const nextCorr: 'any' | 'yes' | 'no' = nextParsed.corrupted ? 'yes' : 'any';
+
+      setUseBaseType(nextBase);
+      setIncludeIlvl(nextIlvl);
+      setIncludeSockets(nextSocks);
+      setIncludeDps(nextDps);
+      setIncludeDef(nextDef);
+      setIncludeSpirit(nextSpirit);
+      setCorruptedFilter(nextCorr);
+
+      // Instant Alva Match OR Waystone Hazard Radar? Skip automatic Trade2 hit (0ms!) — user can click Search anytime
+      const instantAlva = matchAlvaPriceCheck(nextParsed, alvaRef.current);
+      const prof = loadWaystoneProfile();
+      const wsCheck = evaluateWaystoneItem(nextParsed, prof.archetype, prof.fatalModIds);
+      if (instantAlva || (wsCheck.isWaystone && nextParsed.rarity !== 'Unique')) {
+        return;
+      }
+
+      // Otherwise auto-run live Trade2 search immediately!
+      void runTrade2Query(nextParsed, nextMods, {
+        mode: 'securable',
+        base: nextBase,
+        ilvl: nextIlvl,
+        socks: nextSocks,
+        dps: nextDps,
+        def: nextDef,
+        spirit: nextSpirit,
+        corr: nextCorr,
+      });
+    },
+    [runTrade2Query]
+  );
+
+  // Listen for instant Ctrl+E item capture events from Rust
+  useEffect(() => {
+    const unsubs: (() => void)[] = [];
+    void subscribeTauriEvent<{ text: string; nonce: number }>('nexus://quick-price-check', (ev) => {
+      if (!ev?.text) return;
+      evaluateIncomingItemText(ev.text, true);
+    }).then((fn) => unsubs.push(fn));
+
+    void subscribeTauriEvent<AppSettings>('nexus://settings-updated', (s) => {
+      if (!s) return;
+      const prev = settingsRef.current;
+      setSettings(s);
+      if (s.defaultAlvaLeague !== prev.defaultAlvaLeague || s.workerUrl !== prev.workerUrl) {
+        void fetchAlvaOverview(s.defaultAlvaLeague, 12, s.workerUrl)
+          .then((ov) => setAlvaOverview(ov))
+          .catch(() => {});
+      }
+      if (!statIndexRef.current) {
+        void fetchDualTrade2Stats(false)
+          .then((stats) => {
+            if (stats.length > 0) {
+              setStatsCount(stats.length);
+              setStatIndex(buildTrade2StatIndex(stats));
+            }
+          })
+          .catch(() => {});
+      }
+    }).then((fn) => unsubs.push(fn));
+
+    const onStorage = () => setWaystoneProfile(loadWaystoneProfile());
+    window.addEventListener('storage', onStorage);
+    unsubs.push(() => window.removeEventListener('storage', onStorage));
+
+    void subscribeTauriEvent<Trade2SearchProgressEvent>('nexus://trade2-search-progress', (ev) => {
+      if (ev?.reqId && ev.reqId === activeReqTokenRef.current) {
+        setProgress(ev);
+      }
+    }).then((fn) => unsubs.push(fn));
+
+    return () => unsubs.forEach((u) => u());
+  }, [evaluateIncomingItemText]);
+
+  // Zero-delay auto-requery on discrete toggles/checkboxes; 250ms debounce only on numeric Min typing
+  const scheduleRequery = (
+    nextMods: MatchedModFilter[],
+    overrides?: Partial<{
+      mode: Trade2ListingMode;
+      base: boolean;
+      ilvl: boolean;
+      socks: boolean;
+      dps: boolean;
+      def: boolean;
+      spirit: boolean;
+      corr: 'any' | 'yes' | 'no';
+    }>,
+    delayMs = 0
+  ) => {
+    if (!parsed) return;
+    if (debounceRef.current) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    const opts = {
+      mode: overrides?.mode ?? listingMode,
+      base: overrides?.base ?? useBaseType,
+      ilvl: overrides?.ilvl ?? includeIlvl,
+      socks: overrides?.socks ?? includeSockets,
+      dps: overrides?.dps ?? includeDps,
+      def: overrides?.def ?? includeDef,
+      spirit: overrides?.spirit ?? includeSpirit,
+      corr: overrides?.corr ?? corruptedFilter,
+    };
+    if (delayMs <= 0) {
+      void runTrade2Query(parsed, nextMods, opts, false);
+    } else {
+      debounceRef.current = window.setTimeout(() => {
+        void runTrade2Query(parsed, nextMods, opts, false);
+      }, delayMs);
+    }
+  };
+
+  const analytics = useMemo(() => {
+    if (!tradeResult || tradeResult.listings.length === 0) return null;
+    const rates = alvaOverview?.coreRates ?? {
+      exaltedPerDivine: 220,
+      chaosPerDivine: 24,
+      exaltedPerChaos: 9.2,
+    };
+    return analyzeTrade2Listings(tradeResult.listings, rates);
+  }, [tradeResult, alvaOverview]);
+
+  const maxHistCount = useMemo(
+    () => Math.max(1, ...(analytics?.histogram.map((b) => b.count) || [1])),
+    [analytics]
+  );
+
+  const accent = rarityAccent(parsed?.rarity || 'Unknown');
+  const isFr = settings.locale === 'fr';
+
+  // Mini SVG sparkline for instant Alva currency mode
+  const renderMiniSpark = (pts: number[]) => {
+    if (pts.length < 2) return null;
+    const min = Math.min(...pts);
+    const max = Math.max(...pts);
+    const span = max - min || 1;
+    const coords = pts
+      .map((v, i) => {
+        const x = (i / (pts.length - 1)) * 96;
+        const y = 22 - ((v - min) / span) * 18;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(' ');
+    const up = pts[pts.length - 1] >= pts[0];
+    return (
+      <svg viewBox="0 0 96 24" className="h-6 w-24 shrink-0">
+        <polyline
+          fill="none"
+          stroke={up ? '#3db885' : '#d94848'}
+          strokeWidth="1.6"
+          points={coords}
+        />
+      </svg>
+    );
+  };
+
+  return (
+    <div className="flex h-screen w-screen flex-col overflow-hidden border border-[#c8a258]/60 bg-[#08080b]/98 text-[11px] text-stone-200 shadow-[0_20px_60px_rgba(0,0,0,0.9)] select-none">
+      {/* 2px Rarity-Colored Gilded Top Edge */}
+      <div className={`h-[2px] w-full shrink-0 bg-gradient-to-r ${accent.topBar}`} />
+      {/* 30px Draggable Header */}
+      <header
+        onMouseDown={(e) => {
+          if ((e.target as HTMLElement).closest('button')) return;
+          if (e.buttons === 1) void startDraggingCurrentWindow();
+        }}
+        className="flex h-[30px] shrink-0 cursor-move items-center justify-between border-b border-white/10 bg-[#0b0b0f] px-2.5"
+      >
+        <div className="flex items-center gap-1.5">
+          <NexusCrest className="h-3.5 w-3.5" />
+          <span className="font-display text-[10px] font-bold tracking-[0.14em] text-[#e4c580] uppercase">
+            Quick Price Check
+          </span>
+          <span className="font-mono-num text-[9px] text-stone-500">
+            · {settings.defaultAlvaLeague}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1">
+          {tradeResult && tradeResult.elapsedMs !== undefined && !loading && (
+            <span
+              title={
+                tradeResult.cached
+                  ? 'Served from 45s in-memory LRU cache (0 GGG calls)'
+                  : `POST /search ${formatLatency(tradeResult.searchMs)} + GET /fetch ${formatLatency(tradeResult.fetchMs)}`
+              }
+              className={`border px-1.5 py-0.5 font-mono-num text-[9px] ${
+                tradeResult.cached
+                  ? 'border-emerald-500/45 bg-emerald-950/50 text-emerald-300'
+                  : 'border-white/10 bg-white/[0.03] text-stone-400'
+              }`}
+            >
+              {tradeResult.cached ? '⚡ CACHE <1ms' : formatLatency(tradeResult.elapsedMs)}
+            </span>
+          )}
+          {(tradeResult?.rateLimit || progress?.rateLimit) && (() => {
+            const rl = (tradeResult?.rateLimit || progress?.rateLimit)!;
+            return (
+              <span
+                title={`GGG Trade2 Rate Limit (${rl.rule})`}
+                className={`border px-1.5 py-0.5 font-mono-num text-[9px] ${
+                  (rl.remaining ?? 5) <= 1
+                    ? 'border-rose-500/50 bg-rose-950/50 text-rose-300'
+                    : 'border-white/10 bg-white/[0.03] text-stone-400'
+                }`}
+              >
+                RL {rl.remaining}/{rl.max}
+              </span>
+            );
+          })()}
+          <button
+            type="button"
+            onClick={() => setPinned((p) => !p)}
+            title={pinned ? 'Unpin (auto-hide on click outside)' : 'Pin popup open'}
+            className={`flex h-5 w-5 items-center justify-center border ${
+              pinned
+                ? 'border-[#c8a258] bg-[#c8a258]/20 text-[#f2dfb3]'
+                : 'border-white/10 text-stone-500 hover:text-stone-200'
+            }`}
+          >
+            {pinned ? <Pin className="h-3 w-3" /> : <PinOff className="h-3 w-3" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => void hidePriceCheckWindow()}
+            title="Close (ESC)"
+            className="flex h-5 w-5 items-center justify-center border border-white/10 text-stone-400 hover:border-rose-500/60 hover:bg-rose-950/60 hover:text-rose-200"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+      </header>
+
+      {!parsed ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-stone-400">
+          <Sparkles className="h-6 w-6 text-[#e4c580]" />
+          <div className="space-y-1">
+            <p className="font-display text-xs font-bold tracking-wider text-[#f2dfb3] uppercase">
+              {isFr
+                ? 'Survole un objet dans PoE2 et appuie sur Ctrl+E'
+                : 'Hover any item in PoE2 and press Ctrl+E'}
+            </p>
+            <p className="text-[11px] text-stone-400">
+              {isFr
+                ? 'Prix live Alva + Trade2, Tiers T1/T2, Affixes libres & Radar Waystone.'
+                : 'Live Alva + Trade2 prices, T1/T2 tiers, open craft slots & Waystone Radar.'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 pt-1 font-mono-num text-[10px]">
+            <button
+              type="button"
+              onClick={() => evaluateIncomingItemText(POPUP_DEMO_RARE, true)}
+              className="nx-btn-gold px-2.5 py-1 uppercase"
+            >
+              {isFr ? 'Tester Rare T1' : 'Demo Rare T1'}
+            </button>
+            <button
+              type="button"
+              onClick={() => evaluateIncomingItemText(POPUP_DEMO_WAYSTONE, true)}
+              className="nx-btn px-2.5 py-1 uppercase"
+            >
+              {isFr ? 'Tester Waystone T15' : 'Demo Waystone T15'}
+            </button>
+          </div>
+          <p className="font-mono-num text-[9.5px] text-stone-500">
+            {statsCount > 0 ? `${statsCount} GGG Trade2 stats ready` : 'Loading GGG Trade2 stats...'}
+          </p>
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {/* Item Title Banner */}
+          <div className={`shrink-0 border-b px-3 py-2 ${accent.border} ${accent.bg}`}>
+                <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className={`truncate font-display text-xs font-bold ${accent.text}`}>
+                  {parsed.name}
+                </div>
+                {parsed.baseType && parsed.baseType !== parsed.name && (
+                  <div className="truncate text-[10.5px] text-stone-300">{parsed.baseType}</div>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-1 font-mono-num text-[9px]">
+                {researchLinks && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void openPoeUrl(researchLinks.poe2dbUrl)}
+                      title="Open on PoE2DB"
+                      className="border border-white/12 px-1.5 py-0.5 text-stone-300 hover:border-[#c8a258] hover:text-[#e4c580]"
+                    >
+                      DB
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void openPoeUrl(researchLinks.wikiUrl)}
+                      title="Open on PoE2Wiki"
+                      className="border border-white/12 px-1.5 py-0.5 text-stone-300 hover:border-[#c8a258] hover:text-[#e4c580]"
+                    >
+                      Wiki
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void openPoeUrl(researchLinks.craftOfExileUrl)}
+                      title="Open Craft of Exile 2"
+                      className="border border-white/12 px-1.5 py-0.5 text-stone-300 hover:border-[#c8a258] hover:text-[#e4c580]"
+                    >
+                      CoE
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Prefix / Suffix / Open Affix & Tier Crafting Strip (Ctrl+Alt+C Advanced Data!) */}
+            {parsed.affixSummary?.hasAdvancedData && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1 font-mono-num text-[9px]">
+                <span className="border border-white/12 bg-black/40 px-1.5 py-0.5 text-stone-300">
+                  {parsed.affixSummary.prefixes}/{parsed.affixSummary.maxPrefixes}P ·{' '}
+                  {parsed.affixSummary.suffixes}/{parsed.affixSummary.maxSuffixes}S
+                </span>
+                {parsed.affixSummary.openPrefixes > 0 && (
+                  <span className="border border-emerald-500/50 bg-emerald-950/50 px-1.5 py-0.5 font-semibold text-emerald-300">
+                    +{parsed.affixSummary.openPrefixes} OPEN PREFIX
+                  </span>
+                )}
+                {parsed.affixSummary.openSuffixes > 0 && (
+                  <span className="border border-sky-500/50 bg-sky-950/50 px-1.5 py-0.5 font-semibold text-sky-300">
+                    +{parsed.affixSummary.openSuffixes} OPEN SUFFIX
+                  </span>
+                )}
+                {parsed.affixSummary.t1Count > 0 && (
+                  <span className="border border-[#c8a258]/60 bg-[#c8a258]/20 px-1.5 py-0.5 font-bold text-[#f2dfb3]">
+                    {parsed.affixSummary.t1Count}× T1
+                  </span>
+                )}
+                {parsed.affixSummary.t2Count > 0 && (
+                  <span className="border border-sky-400/35 bg-sky-950/35 px-1.5 py-0.5 text-sky-200">
+                    {parsed.affixSummary.t2Count}× T2
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* Interactive Stat Chips */}
+            <div className="mt-1.5 flex flex-wrap gap-1 font-mono-num text-[9.5px]">
+              {parsed.rarity !== 'Currency' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !useBaseType;
+                    setUseBaseType(next);
+                    scheduleRequery(modFilters, { base: next });
+                  }}
+                  className={`border px-1.5 py-0.5 ${
+                    useBaseType
+                      ? 'border-[#c8a258]/60 bg-[#c8a258]/20 text-[#f2dfb3]'
+                      : 'border-white/10 text-stone-500'
+                  }`}
+                >
+                  {useBaseType ? 'Exact Base' : 'Any Class Base'}
+                </button>
+              )}
+
+              {parsed.itemLevel !== undefined && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !includeIlvl;
+                    setIncludeIlvl(next);
+                    scheduleRequery(modFilters, { ilvl: next });
+                  }}
+                  className={`border px-1.5 py-0.5 ${
+                    includeIlvl
+                      ? 'border-[#c8a258]/60 bg-[#c8a258]/20 text-[#f2dfb3]'
+                      : 'border-white/10 text-stone-400'
+                  }`}
+                >
+                  iLvl {parsed.itemLevel}
+                </button>
+              )}
+
+              {parsed.offense.totalDps !== undefined && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !includeDps;
+                    setIncludeDps(next);
+                    scheduleRequery(modFilters, { dps: next });
+                  }}
+                  className={`border px-1.5 py-0.5 ${
+                    includeDps
+                      ? 'border-amber-500/60 bg-amber-950/50 text-amber-200'
+                      : 'border-white/10 text-stone-400'
+                  }`}
+                >
+                  DPS {parsed.offense.totalDps}
+                  {parsed.offense.q20TotalDps ? ` → Q20 ${parsed.offense.q20TotalDps}` : ''}
+                </button>
+              )}
+
+              {(parsed.defenses.energyShield || parsed.defenses.evasion || parsed.defenses.armour) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !includeDef;
+                    setIncludeDef(next);
+                    scheduleRequery(modFilters, { def: next });
+                  }}
+                  className={`border px-1.5 py-0.5 ${
+                    includeDef
+                      ? 'border-sky-500/60 bg-sky-950/40 text-sky-200'
+                      : 'border-white/10 text-stone-400'
+                  }`}
+                >
+                  {parsed.defenses.energyShield
+                    ? `ES ${parsed.defenses.q20EnergyShield ?? parsed.defenses.energyShield}`
+                    : parsed.defenses.evasion
+                      ? `EV ${parsed.defenses.q20Evasion ?? parsed.defenses.evasion}`
+                      : `AR ${parsed.defenses.q20Armour ?? parsed.defenses.armour}`}
+                  {(parsed.defenses.q20EnergyShield ||
+                    parsed.defenses.q20Evasion ||
+                    parsed.defenses.q20Armour) &&
+                    ' (Q20)'}
+                </button>
+              )}
+
+              {parsed.spirit !== undefined && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !includeSpirit;
+                    setIncludeSpirit(next);
+                    scheduleRequery(modFilters, { spirit: next });
+                  }}
+                  className={`border px-1.5 py-0.5 ${
+                    includeSpirit
+                      ? 'border-amber-400/50 bg-amber-950/40 text-amber-200'
+                      : 'border-white/10 text-stone-400'
+                  }`}
+                >
+                  Spirit {parsed.spirit}
+                </button>
+              )}
+
+              {parsed.sockets !== undefined && parsed.sockets > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !includeSockets;
+                    setIncludeSockets(next);
+                    scheduleRequery(modFilters, { socks: next });
+                  }}
+                  className={`border px-1.5 py-0.5 ${
+                    includeSockets
+                      ? 'border-[#c8a258]/60 bg-[#c8a258]/20 text-[#f2dfb3]'
+                      : 'border-white/10 text-stone-400'
+                  }`}
+                >
+                  {parsed.sockets}S
+                </button>
+              )}
+
+              {parsed.rarity !== 'Currency' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next =
+                      corruptedFilter === 'any'
+                        ? 'no'
+                        : corruptedFilter === 'no'
+                          ? 'yes'
+                          : 'any';
+                    setCorruptedFilter(next);
+                    scheduleRequery(modFilters, { corr: next });
+                  }}
+                  className={`border px-1.5 py-0.5 ${
+                    corruptedFilter === 'yes'
+                      ? 'border-rose-500/60 bg-rose-950/50 text-rose-300'
+                      : corruptedFilter === 'no'
+                        ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300'
+                        : 'border-white/10 text-stone-500'
+                  }`}
+                >
+                  {corruptedFilter === 'any'
+                    ? 'Corr: Any'
+                    : corruptedFilter === 'yes'
+                      ? 'Corrupted'
+                      : 'Uncorrupted'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* INSTANT WAYSTONE / MAP HAZARD RADAR (< 1ms) */}
+          {waystoneEval?.isWaystone && (
+            <div
+              className={`shrink-0 border-b px-3 py-2 font-mono-num ${
+                waystoneEval.verdict === 'rippy'
+                  ? 'border-rose-500/45 bg-rose-950/35'
+                  : waystoneEval.verdict === 'caution'
+                    ? 'border-amber-500/45 bg-amber-950/25'
+                    : 'border-emerald-500/40 bg-emerald-950/25'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`flex items-center gap-1.5 text-[10.5px] font-bold uppercase ${
+                    waystoneEval.verdict === 'rippy'
+                      ? 'text-rose-300'
+                      : waystoneEval.verdict === 'caution'
+                        ? 'text-amber-300'
+                        : 'text-emerald-300'
+                  }`}
+                >
+                  {waystoneEval.verdict === 'safe' ? (
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                  ) : (
+                    <ShieldAlert className="h-3.5 w-3.5" />
+                  )}
+                  {waystoneEval.verdict === 'rippy'
+                    ? isFr
+                      ? `DANGEREUX — ${waystoneEval.fatalHits.length} MOD(S) MORTEL(S)`
+                      : `RIPPY — ${waystoneEval.fatalHits.length} FATAL MOD(S)`
+                    : waystoneEval.verdict === 'caution'
+                      ? isFr
+                        ? `PRUDENCE (${waystoneEval.safetyScore}/100)`
+                        : `CAUTION (${waystoneEval.safetyScore}/100)`
+                      : isFr
+                        ? `SAFE À RUN (${waystoneEval.safetyScore}/100)`
+                        : `SAFE TO RUN (${waystoneEval.safetyScore}/100)`}
+                </span>
+
+                {/* Quick Build Archetype Switcher */}
+                <div className="flex items-center gap-0.5 text-[8.5px]">
+                  {BUILD_ARCHETYPES.map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      onClick={() => {
+                        const next: SavedWaystoneProfile = {
+                          archetype: a.id as BuildArchetypeId,
+                          fatalModIds: getDefaultFatalIdsForArchetype(a.id),
+                        };
+                        setWaystoneProfile(next);
+                        saveWaystoneProfile(next);
+                      }}
+                      className={`border px-1 py-0.5 ${
+                        waystoneProfile.archetype === a.id
+                          ? 'border-[#c8a258] bg-[#c8a258]/25 text-[#f2dfb3]'
+                          : 'border-white/10 text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      {a.short}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Waystone Juice Strip */}
+              {(waystoneEval.juice.waystoneDropPct ||
+                waystoneEval.juice.itemRarityPct ||
+                waystoneEval.juice.packSizePct ||
+                waystoneEval.juice.tier) && (
+                <div className="mt-1.5 flex flex-wrap gap-1.5 text-[9.5px]">
+                  {waystoneEval.juice.tier !== undefined && (
+                    <span className="border border-[#c8a258]/40 bg-black/40 px-1.5 py-0.5 text-[#f2dfb3]">
+                      T{waystoneEval.juice.tier}
+                    </span>
+                  )}
+                  {waystoneEval.juice.waystoneDropPct !== undefined && (
+                    <span className="border border-emerald-500/35 bg-black/40 px-1.5 py-0.5 text-emerald-300">
+                      WS +{waystoneEval.juice.waystoneDropPct}%
+                    </span>
+                  )}
+                  {waystoneEval.juice.itemRarityPct !== undefined && (
+                    <span className="border border-amber-400/35 bg-black/40 px-1.5 py-0.5 text-amber-200">
+                      Rarity +{waystoneEval.juice.itemRarityPct}%
+                    </span>
+                  )}
+                  {waystoneEval.juice.packSizePct !== undefined && (
+                    <span className="border border-sky-400/35 bg-black/40 px-1.5 py-0.5 text-sky-200">
+                      Pack +{waystoneEval.juice.packSizePct}%
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* Detected Fatal / Warn Hazards */}
+              {(waystoneEval.fatalHits.length > 0 || waystoneEval.warnHits.length > 0) && (
+                <div className="mt-1.5 flex flex-wrap gap-1 text-[9.5px]">
+                  {waystoneEval.fatalHits.map((h) => (
+                    <span
+                      key={h.modId}
+                      className="border border-rose-500/60 bg-rose-950/70 px-1.5 py-0.5 font-semibold text-rose-200"
+                    >
+                      ☠ {isFr ? h.labelFr : h.labelEn}
+                    </span>
+                  ))}
+                  {waystoneEval.warnHits.map((h) => (
+                    <span
+                      key={h.modId}
+                      className="border border-amber-500/50 bg-amber-950/50 px-1.5 py-0.5 text-amber-200"
+                    >
+                      ⚠ {isFr ? h.labelFr : h.labelEn}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* INSTANT ALVA EXCHANGE HERO CARD (< 10ms) */}
+          {alvaMatch && (
+            <div className="shrink-0 border-b border-[#c8a258]/35 bg-[#12100a] px-3 py-2.5">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1 font-mono-num text-[9.5px] font-semibold text-[#e4c580] uppercase">
+                  <Sparkles className="h-3 w-3" />
+                  Alva Live · {getLocalizedItemName(resolveCatalogItem(alvaMatch.item.itemId), settings.locale)}
+                </span>
+                {renderMiniSpark(alvaMatch.item.sparkline)}
+              </div>
+              <div className="mt-1.5 grid grid-cols-3 gap-2 font-mono-num">
+                <div className="border border-white/10 bg-[#070709] px-2 py-1.5">
+                  <div className="text-[8.5px] text-stone-500 uppercase">
+                    {isFr ? 'Unitaire' : 'Unit'}
+                  </div>
+                  <div className="text-xs font-bold text-[#e4c580]">
+                    {formatPrice(alvaMatch.item.priceInDivine)} Div
+                  </div>
+                  <div className="text-[9px] text-stone-400">
+                    {formatPrice(alvaMatch.item.priceInExalted)} Ex
+                  </div>
+                </div>
+                <div className="border border-[#c8a258]/40 bg-[#070709] px-2 py-1.5">
+                  <div className="text-[8.5px] text-[#c8a258] uppercase">
+                    Stack ×{alvaMatch.stackCount}
+                  </div>
+                  <div className="text-xs font-bold text-[#f2dfb3]">
+                    {formatPrice(alvaMatch.stackValueDivine)} Div
+                  </div>
+                  <div className="text-[9px] text-stone-400">
+                    {formatPrice(alvaMatch.stackValueExalted)} Ex
+                  </div>
+                </div>
+                <div className="border border-white/10 bg-[#070709] px-2 py-1.5">
+                  <div className="text-[8.5px] text-stone-500 uppercase">24h Vol / Δ</div>
+                  <div className="text-xs font-bold text-stone-200">
+                    {formatNumber(alvaMatch.item.volume24hDivine)} Div
+                  </div>
+                  <div
+                    className={`text-[9px] ${
+                      (alvaMatch.item.change24hPct ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                    }`}
+                  >
+                    {alvaMatch.item.change24hPct !== null
+                      ? `${alvaMatch.item.change24hPct >= 0 ? '+' : ''}${alvaMatch.item.change24hPct.toFixed(1)}%`
+                      : '—'}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Listing Mode + Trade2 Action Bar */}
+          <div className="flex shrink-0 items-center justify-between gap-1.5 border-b border-white/10 bg-[#0a0a0d] px-2.5 py-1.5">
+            <div className="flex items-center border border-white/10 font-mono-num text-[9.5px]">
+              {(
+                [
+                  ['securable', isFr ? 'Achat Direct' : 'Instant'],
+                  ['available', 'Online+'],
+                  ['any', 'Any'],
+                ] as const
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => {
+                    setListingMode(mode);
+                    scheduleRequery(modFilters, { mode });
+                  }}
+                  className={`px-2 py-0.5 uppercase ${
+                    listingMode === mode
+                      ? 'bg-[#c8a258]/25 text-[#f2dfb3]'
+                      : 'text-stone-500 hover:text-stone-200'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1">
+              {(tradeResult?.tradeUrl || progress?.tradeUrl) && (
+                <button
+                  type="button"
+                  onClick={() => void openPoeUrl((tradeResult?.tradeUrl || progress?.tradeUrl)!)}
+                  className="flex h-6 items-center gap-1 border border-white/12 px-2 font-mono-num text-[9.5px] text-stone-300 uppercase hover:border-[#c8a258] hover:text-[#e4c580]"
+                >
+                  <ExternalLink className="h-2.5 w-2.5" />
+                  Trade2
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() =>
+                  void runTrade2Query(
+                    parsed,
+                    modFilters,
+                    {
+                      mode: listingMode,
+                      base: useBaseType,
+                      ilvl: includeIlvl,
+                      socks: includeSockets,
+                      dps: includeDps,
+                      def: includeDef,
+                      spirit: includeSpirit,
+                      corr: corruptedFilter,
+                    },
+                    true
+                  )
+                }
+                title={isFr ? 'Forcer une recherche live (ignore le cache 45s)' : 'Force fresh live query (bypass 45s cache)'}
+                className="nx-btn-gold flex h-6 items-center gap-1 px-2.5 font-mono-num text-[9.5px] font-semibold uppercase"
+              >
+                {loading ? (
+                  <RefreshCw className="h-2.5 w-2.5 animate-spin" />
+                ) : (
+                  <Search className="h-2.5 w-2.5" />
+                )}
+                {loading ? '...' : isFr ? 'Chercher' : 'Search'}
+              </button>
+            </div>
+          </div>
+
+          {/* Scrollable Body: Mod Filters + Fair Price Band + Listings */}
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {/* Interactive Mod Filter Matrix (Click any row to toggle + Min/Max + Auto/All/None!) */}
+            {modFilters.length > 0 && (
+              <div className="border-b border-white/10 bg-[#09090c] p-2">
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1 font-mono-num text-[9px] text-stone-400 uppercase">
+                  <span>
+                    {isFr ? 'Sous-stats à comparer' : 'Sub-Stats to Price Check'} (
+                    <b className="text-[#e4c580]">
+                      {modFilters.filter((m) => m.enabled && m.statId).length}
+                    </b>
+                    /{modFilters.filter((m) => m.statId).length})
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!parsed) return;
+                        const next = matchItemModsToTrade2Stats(parsed, statIndexRef.current);
+                        setExactRollMode(false);
+                        setModFilters(next);
+                        scheduleRequery(next, undefined, 0);
+                      }}
+                      className="border border-white/12 px-1.5 py-0.5 text-[8.5px] text-stone-300 hover:border-[#c8a258] hover:text-[#e4c580]"
+                    >
+                      Auto
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = modFilters.map((m) =>
+                          m.statId ? { ...m, enabled: true } : m
+                        );
+                        setModFilters(next);
+                        scheduleRequery(next, undefined, 0);
+                      }}
+                      className="border border-white/12 px-1.5 py-0.5 text-[8.5px] text-stone-300 hover:border-[#c8a258] hover:text-[#e4c580]"
+                    >
+                      {isFr ? 'Tout' : 'All'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = modFilters.map((m) => ({ ...m, enabled: false }));
+                        setModFilters(next);
+                        scheduleRequery(next, undefined, 0);
+                      }}
+                      className="border border-white/12 px-1.5 py-0.5 text-[8.5px] text-stone-300 hover:border-rose-400/60 hover:text-rose-200"
+                    >
+                      {isFr ? 'Aucun' : 'None'}
+                    </button>
+                    <button
+                      type="button"
+                      title={
+                        isFr
+                          ? 'Basculer entre tolérance -15 % (large) et valeur exacte du roll'
+                          : 'Toggle between -15% broad min roll and exact item roll'
+                      }
+                      onClick={() => {
+                        const nextExact = !exactRollMode;
+                        setExactRollMode(nextExact);
+                        const next = modFilters.map((m) => {
+                          if (!m.statId || m.rollValue === null || m.rollValue <= 0) return m;
+                          const minVal = nextExact
+                            ? m.rollValue
+                            : m.rollValue <= 5
+                              ? m.rollValue
+                              : Math.max(1, Math.floor(m.rollValue * 0.85));
+                          return { ...m, min: minVal };
+                        });
+                        setModFilters(next);
+                        scheduleRequery(next, undefined, 0);
+                      }}
+                      className={`border px-1.5 py-0.5 text-[8.5px] ${
+                        exactRollMode
+                          ? 'border-[#c8a258] bg-[#c8a258]/20 text-[#f2dfb3]'
+                          : 'border-white/12 text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      {exactRollMode ? 'Exact' : '-15%'}
+                    </button>
+                  </div>
+                </div>
+                <div className="max-h-[168px] space-y-1 overflow-y-auto pr-0.5">
+                  {modFilters.map((m, idx) => (
+                    <div
+                      key={m.key}
+                      onClick={() => {
+                        if (!m.statId) return;
+                        const next = [...modFilters];
+                        next[idx] = { ...m, enabled: !m.enabled };
+                        setModFilters(next);
+                        scheduleRequery(next, undefined, 0);
+                      }}
+                      className={`flex items-center gap-1.5 border px-1.5 py-1 transition-colors ${
+                        m.statId ? 'cursor-pointer' : 'cursor-default opacity-75'
+                      } ${
+                        m.enabled
+                          ? 'border-[#c8a258]/55 bg-[#c8a258]/[0.11]'
+                          : 'border-white/[0.06] bg-white/[0.015] hover:border-white/15'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        disabled={!m.statId}
+                        checked={m.enabled}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => {
+                          const next = [...modFilters];
+                          next[idx] = { ...m, enabled: e.target.checked };
+                          setModFilters(next);
+                          scheduleRequery(next, undefined, 0);
+                        }}
+                        className="h-3 w-3 shrink-0 accent-[#c8a258] disabled:opacity-30"
+                      />
+                      <span
+                        className={`shrink-0 border px-1 font-mono-num text-[8px] uppercase ${
+                          m.tier === 1
+                            ? 'border-[#c8a258]/70 bg-[#c8a258]/25 font-bold text-[#f2dfb3]'
+                            : m.tier === 2
+                              ? 'border-sky-400/45 bg-sky-950/60 text-sky-200'
+                              : modBadgeStyle(m.kind)
+                        }`}
+                        title={m.modName ? `${m.modName} (${m.tags?.join(', ') || m.kind})` : m.kind}
+                      >
+                        {m.generation === 'prefix' || m.generation === 'suffix'
+                          ? `${m.generation === 'prefix' ? 'P' : 'S'}${m.tier ? `·T${m.tier}` : ''}`
+                          : m.tier
+                            ? `T${m.tier}`
+                            : m.kind.slice(0, 4)}
+                      </span>
+                      <span
+                        title={
+                          m.statId
+                            ? `${m.text} (${m.statId})`
+                            : isFr
+                              ? 'Stat affichée (filtre Trade2 indisponible pour cette ligne)'
+                              : 'Displayed mod (Trade2 filter unavailable for this line)'
+                        }
+                        className={`min-w-0 flex-1 truncate text-[10.5px] ${
+                          m.statId ? 'text-stone-100' : 'text-stone-400'
+                        }`}
+                      >
+                        {m.text}
+                      </span>
+                      {m.rollPerfectionPct !== undefined && (
+                        <div
+                          title={`Roll perfection within tier: ${m.rollPerfectionPct}%`}
+                          className="flex shrink-0 items-center gap-1"
+                        >
+                          <div className="h-1.5 w-6 overflow-hidden bg-white/10">
+                            <div
+                              style={{ width: `${m.rollPerfectionPct}%` }}
+                              className={`h-full ${
+                                m.rollPerfectionPct >= 80
+                                  ? 'bg-[#3db885]'
+                                  : m.rollPerfectionPct >= 45
+                                    ? 'bg-[#c8a258]'
+                                    : 'bg-rose-400'
+                              }`}
+                            />
+                          </div>
+                          <span
+                            className={`w-6 text-right font-mono-num text-[8.5px] ${
+                              m.rollPerfectionPct >= 80
+                                ? 'text-emerald-300'
+                                : m.rollPerfectionPct >= 45
+                                  ? 'text-stone-400'
+                                  : 'text-rose-300/80'
+                            }`}
+                          >
+                            {m.rollPerfectionPct}%
+                          </span>
+                        </div>
+                      )}
+                      {m.statId && m.rollValue !== null && (
+                        <div
+                          className="flex shrink-0 items-center gap-0.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="number"
+                            value={m.min ?? ''}
+                            placeholder="min"
+                            title={isFr ? 'Valeur min (clic droit pour vider)' : 'Min roll (right-click to clear)'}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              const next = [...modFilters];
+                              next[idx] = { ...m, min: undefined, enabled: true };
+                              setModFilters(next);
+                              scheduleRequery(next, undefined, 0);
+                            }}
+                            onChange={(e) => {
+                              const val = e.target.value === '' ? undefined : Number(e.target.value);
+                              const next = [...modFilters];
+                              next[idx] = { ...m, min: val, enabled: true };
+                              setModFilters(next);
+                              scheduleRequery(next, undefined, 250);
+                            }}
+                            className="nx-input h-5 w-11 px-1 text-right font-mono-num text-[9.5px] text-[#e4c580]"
+                          />
+                          <input
+                            type="number"
+                            value={m.max ?? ''}
+                            placeholder="max"
+                            title={isFr ? 'Valeur max (clic droit pour vider)' : 'Max roll (right-click to clear)'}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              const next = [...modFilters];
+                              next[idx] = { ...m, max: undefined, enabled: true };
+                              setModFilters(next);
+                              scheduleRequery(next, undefined, 0);
+                            }}
+                            onChange={(e) => {
+                              const val = e.target.value === '' ? undefined : Number(e.target.value);
+                              const next = [...modFilters];
+                              next[idx] = { ...m, max: val, enabled: true };
+                              setModFilters(next);
+                              scheduleRequery(next, undefined, 250);
+                            }}
+                            className="nx-input h-5 w-10 px-1 text-right font-mono-num text-[9.5px] text-stone-300 placeholder:text-stone-600"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Error Banner */}
+            {error && (
+              <div className="border-b border-rose-500/40 bg-rose-950/30 px-3 py-2 font-mono-num text-[10.5px] text-rose-200">
+                {error}
+              </div>
+            )}
+
+            {/* Progressive Streaming Banner (fires immediately after POST /search while GET /fetch runs) */}
+            {loading && (
+              <div className="border-b border-[#c8a258]/25 bg-[#0c0b09] px-3 py-2 font-mono-num">
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className="flex items-center gap-1.5 text-[#e4c580]">
+                    <RefreshCw className="h-3 w-3 animate-spin" />
+                    {progress
+                      ? isFr
+                        ? `${progress.total} annonces (${formatLatency(progress.searchMs)}) · récupération du top 10...`
+                        : `${progress.total} matches (${formatLatency(progress.searchMs)}) · fetching top 10...`
+                      : isFr
+                        ? 'Recherche GGG Trade2 (HTTP/2)...'
+                        : 'Querying GGG Trade2 (HTTP/2)...'}
+                  </span>
+                  {progress && (
+                    <span className="text-[9px] text-emerald-400 uppercase">Live</span>
+                  )}
+                </div>
+                {!tradeResult && (
+                  <div className="mt-2 space-y-1.5">
+                    {[0, 1, 2, 3].map((row) => (
+                      <div
+                        key={row}
+                        className="flex h-5 items-center justify-between bg-white/[0.03] px-2 animate-pulse"
+                      >
+                        <div className="h-2 w-16 bg-white/10" />
+                        <div className="h-2 w-24 bg-white/[0.06]" />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Fallback Info Notice when GGG auto-broadened unknown base type */}
+            {tradeResult?.fallbackNote && !loading && (
+              <div className="border-b border-amber-500/25 bg-amber-950/20 px-3 py-1 font-mono-num text-[9.5px] text-amber-300">
+                {isFr
+                  ? "Base exacte inconnue sur Trade2 — élargie automatiquement à la classe d'objet."
+                  : tradeResult.fallbackNote}
+              </div>
+            )}
+
+            {/* Fair Price Band + Mini Histogram (Live Alva-Normalized!) */}
+            {analytics && (
+              <div className="flex items-center justify-between gap-3 border-b border-white/10 bg-[#0d0c09] px-3 py-2">
+                <div className="font-mono-num">
+                  <div className="text-[9px] text-stone-500 uppercase">
+                    {isFr ? 'Prix Juste (Médiane Alva)' : 'Fair Price (Alva Median)'} ·{' '}
+                    {tradeResult?.total ?? 0} total
+                  </div>
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-base font-bold text-[#e4c580]">
+                      {analytics.medianVal}{' '}
+                      {analytics.displayCurrency === 'divine' ? 'Div' : 'Ex'}
+                    </span>
+                    <span className="text-[10px] text-stone-400">
+                      [{analytics.q25Val} – {analytics.q75Val}]
+                    </span>
+                  </div>
+                  {analytics.fixerCount > 0 && (
+                    <div
+                      title={
+                        isFr
+                          ? 'Des annonces anormalement basses ont été détectées — fiez-vous à la médiane Alva plutôt qu’au 1er prix !'
+                          : 'Unusually low outlier prices detected — trust the Alva Median rather than the cheapest fake listing!'
+                      }
+                      className="mt-0.5 flex items-center gap-1 text-[9px] text-rose-300"
+                    >
+                      <AlertTriangle className="h-2.5 w-2.5" />
+                      {isFr
+                        ? `${analytics.fixerCount} price-fixer suspect(s) — fiez-vous à la médiane`
+                        : `${analytics.fixerCount} suspected price-fixer(s) — trust median`}
+                    </div>
+                  )}
+                </div>
+
+                {/* 6-Bar Mini Histogram */}
+                <div className="flex h-10 items-end gap-1">
+                  {analytics.histogram.map((b, i) => (
+                    <div key={i} className="flex flex-col items-center gap-0.5">
+                      <div
+                        style={{ height: `${Math.max(4, Math.round((b.count / maxHistCount) * 26))}px` }}
+                        title={`${b.count} listings (~${b.label} ${analytics.displayCurrency === 'divine' ? 'Div' : 'Ex'})`}
+                        className="w-4 bg-[#c8a258]/70"
+                      />
+                      <span className="font-mono-num text-[8px] text-stone-500">{b.label}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Live Trade2 Listings */}
+            {tradeResult && (
+              <div className="divide-y divide-white/[0.05] font-mono-num text-[10.5px]">
+                {tradeResult.listings.length === 0 ? (
+                  <div className="p-4 text-center text-stone-500">
+                    {isFr
+                      ? 'Aucune annonce trouvée — essayez de décocher un mod ou passer en "Any Base".'
+                      : 'No listings found — uncheck a mod or switch to "Any Class Base".'}
+                  </div>
+                ) : (
+                  (analytics?.enrichedListings || tradeResult.listings).map((l) => (
+                    <button
+                      key={l.id}
+                      type="button"
+                      onClick={() => {
+                        const toCopy = l.whisper || `@${l.account} `;
+                        void copyClipboardText(toCopy);
+                        setCopiedListingId(l.id);
+                        window.setTimeout(
+                          () => setCopiedListingId((cur) => (cur === l.id ? null : cur)),
+                          1400
+                        );
+                      }}
+                      title={
+                        l.whisper
+                          ? isFr
+                            ? 'Cliquer pour copier le message de trade officiel'
+                            : 'Click to copy official Trade2 whisper'
+                          : `Click to copy @${l.account}`
+                      }
+                      className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left transition-colors ${
+                        l.suspectedFixer ? 'bg-rose-950/20 opacity-65' : 'hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        {l.isInstantBuyout ? (
+                          <Zap
+                            className="h-3 w-3 shrink-0 text-[#3db885]"
+                            aria-label="Instant Buyout"
+                          />
+                        ) : (
+                          <span
+                            className={`h-1.5 w-1.5 shrink-0 ${
+                              l.sellerStatus === 'afk' ? 'bg-amber-400' : 'bg-[#c8a258]'
+                            }`}
+                          />
+                        )}
+                        <span className="font-bold text-[#e4c580]">
+                          {l.amount} {l.currency}
+                        </span>
+                        {l.normalizedDivine !== undefined &&
+                          l.currency.toLowerCase() !== 'divine' &&
+                          l.normalizedDivine >= 0.25 && (
+                            <span className="text-[9px] text-stone-500">
+                              (≈{l.normalizedDivine.toFixed(2)} Div)
+                            </span>
+                          )}
+                        {l.suspectedFixer && (
+                          <span className="bg-rose-950 px-1 text-[8px] text-rose-300 uppercase">
+                            FIXER?
+                          </span>
+                        )}
+                        {l.sellerStatus === 'afk' && (
+                          <span className="bg-amber-950/80 px-1 text-[8px] text-amber-300 uppercase">
+                            AFK
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 text-[9.5px] text-stone-400">
+                        {copiedListingId === l.id ? (
+                          <span className="flex items-center gap-0.5 font-semibold text-emerald-300">
+                            <Check className="h-2.5 w-2.5" />
+                            COPIED
+                          </span>
+                        ) : (
+                          <>
+                            {l.itemLevel && <span>i{l.itemLevel}</span>}
+                            {l.corrupted && <span className="text-rose-400">C</span>}
+                            <span className="max-w-[88px] truncate text-stone-500">{l.account}</span>
+                            <span className="w-11 text-right text-stone-500">
+                              {l.indexedAt
+                                ? formatRelativeTime(l.indexedAt, settings.locale)
+                                    .replace(/^il y a /, '')
+                                    .replace(/ ago$/, '')
+                                : '—'}
+                            </span>
+                            <Copy className="h-2.5 w-2.5 text-stone-600" />
+                          </>
+                        )}
+                      </div>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Recent Check History Strip (instant <1ms jump-back!) */}
+          {history.length > 1 && (
+            <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-white/10 bg-[#09090c] px-2 py-1 font-mono-num text-[9px]">
+              <History className="h-2.5 w-2.5 shrink-0 text-stone-500" />
+              {history.map((h) => (
+                <button
+                  key={h.id}
+                  type="button"
+                  onClick={() => evaluateIncomingItemText(h.raw, false)}
+                  className={`shrink-0 truncate border px-1.5 py-0.5 max-w-[110px] ${
+                    h.raw === rawText
+                      ? 'border-[#c8a258]/60 bg-[#c8a258]/20 text-[#f2dfb3]'
+                      : 'border-white/10 text-stone-400 hover:border-white/25 hover:text-stone-200'
+                  }`}
+                >
+                  {h.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* 22px Bottom Hint */}
+          <footer className="flex h-[22px] shrink-0 items-center justify-between border-t border-white/10 bg-[#070709] px-2.5 font-mono-num text-[9px] text-stone-500">
+            <span>
+              ESC {isFr ? 'fermer' : 'close'} · {settings.hotkeys.priceCheck} ·{' '}
+              {isFr ? 'Clic ligne = whisper' : 'Click row = whisper'}
+            </span>
+            <span>{statsCount > 0 ? `${statsCount} live stats` : 'Alva + Trade2'}</span>
+          </footer>
+        </div>
+      )}
+    </div>
+  );
+};

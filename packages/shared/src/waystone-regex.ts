@@ -1,0 +1,762 @@
+/**
+ * PoE2 1.0 Waystone Hazard Radar, Native Regex Builder (poe2.re-grade),
+ * External Research Links (PoE2DB / PoE2Wiki / Craft of Exile 2),
+ * and Bilingual EN/FR Endgame Cheat Sheets.
+ */
+import type { Locale } from './types.js';
+import type { ParsedClipboardItem } from './price-check.js';
+
+export type BuildArchetypeId = 'balanced' | 'es_ci' | 'life_armour' | 'evasion' | 'hc_safe';
+export type HazardLevel = 'fatal' | 'warn' | 'safe';
+
+export interface WaystoneModDefinition {
+  id: string;
+  labelEn: string;
+  labelFr: string;
+  /** Short PoE2 in-game search token (<= 14 chars, safe inside !"a|b|c") */
+  regexToken: string;
+  /** Regex matching EN or FR tooltip lines */
+  matcher: RegExp;
+  category: 'damage' | 'defense' | 'recovery' | 'curse' | 'ground';
+  defaultSeverity: 'critical' | 'warning' | 'info';
+  /** Archetypes for which this mod is FATAL by default */
+  fatalFor: readonly BuildArchetypeId[];
+  /** Archetypes for which this mod is mostly harmless */
+  safeFor?: readonly BuildArchetypeId[];
+}
+
+export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
+  {
+    id: 'ele_pen',
+    labelEn: 'Monsters Penetrate Elemental Resistances',
+    labelFr: 'Pénétration des résistances élémentaires',
+    regexToken: 'penetr',
+    matcher: /penetrat(?:e|ing).*(?:elemental|resistance)|p[ée]n[èe]trent.*r[ée]sistance/i,
+    category: 'damage',
+    defaultSeverity: 'critical',
+    fatalFor: ['balanced', 'es_ci', 'life_armour', 'evasion', 'hc_safe'],
+  },
+  {
+    id: 'minus_max_res',
+    labelEn: '-X% to Maximum Player Resistances',
+    labelFr: '-X% aux résistances maximales',
+    regexToken: 'aximum res',
+    matcher: /maximum.*resistances?|r[ée]sistances? maximales?/i,
+    category: 'defense',
+    defaultSeverity: 'critical',
+    fatalFor: ['balanced', 'es_ci', 'life_armour', 'evasion', 'hc_safe'],
+  },
+  {
+    id: 'less_recovery',
+    labelEn: 'Less Recovery Rate of Life & Energy Shield',
+    labelFr: 'Taux de récupération de Vie / ES réduit',
+    regexToken: 'ecovery',
+    matcher: /less recovery rate|cannot regenerate|taux de r[ée]cup[ée]ration|ne peuvent pas r[ée]g[ée]n[ée]rer/i,
+    category: 'recovery',
+    defaultSeverity: 'critical',
+    fatalFor: ['balanced', 'es_ci', 'life_armour', 'hc_safe'],
+  },
+  {
+    id: 'temp_chains',
+    labelEn: 'Players are Cursed with Temporal Chains',
+    labelFr: 'Maudit par Chaînes temporelles',
+    regexToken: 'temporal',
+    matcher: /temporal chains|cha[îi]nes temporelles/i,
+    category: 'curse',
+    defaultSeverity: 'critical',
+    fatalFor: ['balanced', 'evasion', 'hc_safe'],
+  },
+  {
+    id: 'ele_weakness',
+    labelEn: 'Players are Cursed with Elemental Weakness',
+    labelFr: 'Maudit par Faiblesse élémentaire',
+    regexToken: 'elemental w',
+    matcher: /elemental weakness|faiblesse [ée]l[ée]mentaire/i,
+    category: 'curse',
+    defaultSeverity: 'warning',
+    fatalFor: ['hc_safe'],
+  },
+  {
+    id: 'enfeeble',
+    labelEn: 'Players are Cursed with Enfeeble',
+    labelFr: 'Maudit par Affaiblissement',
+    regexToken: 'enfeeb',
+    matcher: /enfeeble|affaiblissement/i,
+    category: 'curse',
+    defaultSeverity: 'warning',
+    fatalFor: [],
+  },
+  {
+    id: 'crit_multi',
+    labelEn: 'Monster Critical Hit Chance & Bonus',
+    labelFr: 'Coups critiques & dégâts critiques monstres',
+    regexToken: 'crit',
+    matcher: /monsters?.*critical|critical hit chance.*bonus|coups? critiques?.*monstres?/i,
+    category: 'damage',
+    defaultSeverity: 'critical',
+    fatalFor: ['evasion', 'hc_safe'],
+  },
+  {
+    id: 'extra_chaos',
+    labelEn: 'Monsters gain % Damage as Extra Chaos',
+    labelFr: 'Dégâts de Chaos supplémentaires',
+    regexToken: 'as extra ch',
+    matcher: /extra chaos damage|d[ée]g[âa]ts de chaos suppl[ée]mentaires/i,
+    category: 'damage',
+    defaultSeverity: 'critical',
+    fatalFor: ['life_armour', 'evasion', 'hc_safe'],
+    safeFor: ['es_ci'],
+  },
+  {
+    id: 'extra_fire',
+    labelEn: 'Monsters gain % Damage as Extra Fire',
+    labelFr: 'Dégâts de Feu supplémentaires',
+    regexToken: 'as extra f',
+    matcher: /extra fire damage|d[ée]g[âa]ts de feu suppl[ée]mentaires/i,
+    category: 'damage',
+    defaultSeverity: 'warning',
+    fatalFor: ['hc_safe'],
+  },
+  {
+    id: 'extra_cold',
+    labelEn: 'Monsters gain % Damage as Extra Cold',
+    labelFr: 'Dégâts de Froid supplémentaires',
+    regexToken: 'as extra co',
+    matcher: /extra cold damage|d[ée]g[âa]ts de froid suppl[ée]mentaires/i,
+    category: 'damage',
+    defaultSeverity: 'warning',
+    fatalFor: ['hc_safe'],
+  },
+  {
+    id: 'extra_lightning',
+    labelEn: 'Monsters gain % Damage as Extra Lightning',
+    labelFr: 'Dégâts de Foudre supplémentaires',
+    regexToken: 'as extra l',
+    matcher: /extra lightning damage|d[ée]g[âa]ts de foudre suppl[ée]mentaires/i,
+    category: 'damage',
+    defaultSeverity: 'warning',
+    fatalFor: ['hc_safe'],
+  },
+  {
+    id: 'burning_ground',
+    labelEn: 'Patches of Burning Ground',
+    labelFr: 'Zones de Sol enflammé',
+    regexToken: 'burning g',
+    matcher: /burning ground|sol enflamm[ée]/i,
+    category: 'ground',
+    defaultSeverity: 'critical',
+    fatalFor: ['es_ci', 'hc_safe'],
+  },
+  {
+    id: 'chilled_ground',
+    labelEn: 'Patches of Chilled Ground',
+    labelFr: 'Zones de Sol glacé',
+    regexToken: 'chilled g',
+    matcher: /chilled ground|sol glac[ée]/i,
+    category: 'ground',
+    defaultSeverity: 'warning',
+    fatalFor: [],
+  },
+  {
+    id: 'shocked_ground',
+    labelEn: 'Patches of Shocked Ground',
+    labelFr: 'Zones de Sol électrifié',
+    regexToken: 'shocked g',
+    matcher: /shocked ground|sol [ée]lectrifi[ée]/i,
+    category: 'ground',
+    defaultSeverity: 'warning',
+    fatalFor: ['hc_safe'],
+  },
+  {
+    id: 'extra_proj',
+    labelEn: 'Monsters fire additional Projectiles',
+    labelFr: 'Projectiles supplémentaires des monstres',
+    regexToken: 'projectil',
+    matcher: /additional projectiles?|projectiles? suppl[ée]mentaires?/i,
+    category: 'damage',
+    defaultSeverity: 'warning',
+    fatalFor: ['hc_safe'],
+  },
+  {
+    id: 'monster_speed',
+    labelEn: 'Increased Monster Attack / Cast / Move Speed',
+    labelFr: 'Vitesse accrue des monstres',
+    regexToken: 'cast and m',
+    matcher: /attack,?\s*cast and movement speed|vitesse d'attaque.*d[ée]placement/i,
+    category: 'damage',
+    defaultSeverity: 'warning',
+    fatalFor: ['hc_safe'],
+  },
+  {
+    id: 'poison_hit',
+    labelEn: 'Monsters Poison on Hit',
+    labelFr: 'Monstres empoisonnent à l’impact',
+    regexToken: 'poison on',
+    matcher: /poison on hit|empoisonnent/i,
+    category: 'damage',
+    defaultSeverity: 'warning',
+    fatalFor: [],
+    safeFor: ['es_ci'],
+  },
+  {
+    id: 'bleed_hit',
+    labelEn: 'Monsters inflict Bleeding on Hit',
+    labelFr: 'Monstres infligent Saignement',
+    regexToken: 'bleed',
+    matcher: /bleeding on hit|saignement/i,
+    category: 'damage',
+    defaultSeverity: 'warning',
+    fatalFor: [],
+  },
+  {
+    id: 'ailment_thresh',
+    labelEn: 'Reduced Stun / Elemental Ailment Threshold',
+    labelFr: 'Seuil d’étourdissement / altérations réduit',
+    regexToken: 'threshold',
+    matcher: /(?:stun|ailment) threshold|seuil d'(?:[ée]tourdissement|alt[ée]ration)/i,
+    category: 'defense',
+    defaultSeverity: 'warning',
+    fatalFor: ['es_ci'],
+  },
+  {
+    id: 'less_armour',
+    labelEn: 'Players have less Armour',
+    labelFr: 'Armure des joueurs réduite',
+    regexToken: 'less arm',
+    matcher: /less armour|armure r[ée]duite/i,
+    category: 'defense',
+    defaultSeverity: 'warning',
+    fatalFor: ['life_armour'],
+    safeFor: ['es_ci', 'evasion'],
+  },
+  {
+    id: 'less_evasion',
+    labelEn: 'Players have less Evasion',
+    labelFr: 'Évasion des joueurs réduite',
+    regexToken: 'less eva',
+    matcher: /less evasion|[ée]vasion r[ée]duite/i,
+    category: 'defense',
+    defaultSeverity: 'warning',
+    fatalFor: ['evasion'],
+    safeFor: ['life_armour', 'es_ci'],
+  },
+  {
+    id: 'monster_ele_res',
+    labelEn: 'Monsters have +% Elemental Resistances',
+    labelFr: 'Monstres +X% Résistances Élémentaires',
+    regexToken: 'monster.*res',
+    matcher: /monsters? have.*elemental resistances?|monstres? ont.*r[ée]sistances?/i,
+    category: 'defense',
+    defaultSeverity: 'info',
+    fatalFor: [],
+  },
+];
+
+export const BUILD_ARCHETYPES: readonly {
+  id: BuildArchetypeId;
+  labelEn: string;
+  labelFr: string;
+  short: string;
+}[] = [
+  { id: 'balanced', labelEn: 'Balanced (Softcore)', labelFr: 'Équilibré (SC)', short: 'BAL' },
+  { id: 'es_ci', labelEn: 'ES / Chaos Inoculation', labelFr: 'ES / CI (Imm. Chaos)', short: 'ES·CI' },
+  { id: 'life_armour', labelEn: 'Life / Armour', labelFr: 'Vie / Armure', short: 'AR' },
+  { id: 'evasion', labelEn: 'Evasion / Glass Cannon', labelFr: 'Évasion / Crit', short: 'EVA' },
+  { id: 'hc_safe', labelEn: 'Hardcore Ultra-Safe', labelFr: 'Hardcore Sécurité', short: 'HC' },
+];
+
+export interface WaystoneHazardHit {
+  modId: string;
+  labelEn: string;
+  labelFr: string;
+  line: string;
+  level: HazardLevel;
+  category: WaystoneModDefinition['category'];
+}
+
+export interface WaystoneJuiceStats {
+  tier?: number;
+  waystoneDropPct?: number;
+  itemRarityPct?: number;
+  itemQuantityPct?: number;
+  packSizePct?: number;
+  rareMonstersPct?: number;
+  revives?: number;
+}
+
+export interface WaystoneEvaluation {
+  isWaystone: boolean;
+  verdict: 'safe' | 'caution' | 'rippy';
+  safetyScore: number; // 0-100
+  fatalHits: WaystoneHazardHit[];
+  warnHits: WaystoneHazardHit[];
+  safeNotes: WaystoneHazardHit[];
+  juice: WaystoneJuiceStats;
+}
+
+export function getDefaultFatalIdsForArchetype(archetype: BuildArchetypeId): string[] {
+  return WAYSTONE_MOD_CATALOG.filter((m) => m.fatalFor.includes(archetype)).map((m) => m.id);
+}
+
+export function isWaystoneOrTabletItem(parsed: ParsedClipboardItem): boolean {
+  const cls = parsed.itemClass.toLowerCase();
+  return (
+    parsed.tradeCategory === 'map.waystone' ||
+    parsed.tradeCategory === 'map.tablet' ||
+    cls.includes('waystone') ||
+    cls.includes('pierre de voie') ||
+    cls.includes('tablet') ||
+    cls.includes('tablette') ||
+    parsed.waystoneTier !== undefined
+  );
+}
+
+/**
+ * Evaluate a Waystone or Tablet in < 1ms against build-specific fatal hazards + juice metrics.
+ */
+export function evaluateWaystoneItem(
+  parsed: ParsedClipboardItem,
+  archetype: BuildArchetypeId = 'balanced',
+  customFatalIds?: readonly string[]
+): WaystoneEvaluation {
+  const isWaystone = isWaystoneOrTabletItem(parsed);
+  if (!isWaystone) {
+    return {
+      isWaystone: false,
+      verdict: 'safe',
+      safetyScore: 100,
+      fatalHits: [],
+      warnHits: [],
+      safeNotes: [],
+      juice: {},
+    };
+  }
+
+  const fatalSet = new Set(customFatalIds ?? getDefaultFatalIdsForArchetype(archetype));
+  const rawLines = parsed.raw.split('\n').map((l) => l.trim());
+
+  const juice: WaystoneJuiceStats = {
+    tier: parsed.waystoneTier,
+  };
+
+  for (const line of rawLines) {
+    const wsDrop = /Waystone Drop Chance:\s*\+?(\d+)%|Chances d'obtention de Pierres de voie\s*:\s*\+?(\d+)%/i.exec(
+      line
+    );
+    if (wsDrop) juice.waystoneDropPct = Number(wsDrop[1] || wsDrop[2]);
+
+    const rarity = /Item Rarity:\s*\+?(\d+)%|Raret[ée] des objets\s*:\s*\+?(\d+)%/i.exec(line);
+    if (rarity) juice.itemRarityPct = Number(rarity[1] || rarity[2]);
+
+    const qty = /Item Quantity:\s*\+?(\d+)%|Quantit[ée] des objets\s*:\s*\+?(\d+)%/i.exec(line);
+    if (qty) juice.itemQuantityPct = Number(qty[1] || qty[2]);
+
+    const pack = /Monster Pack Size:\s*\+?(\d+)%|Taille des groupes de monstres\s*:\s*\+?(\d+)%/i.exec(line);
+    if (pack) juice.packSizePct = Number(pack[1] || pack[2]);
+
+    const rareM = /Rare Monsters:\s*\+?(\d+)%|(\d+)% increased number of Rare Monsters/i.exec(line);
+    if (rareM) juice.rareMonstersPct = Number(rareM[1] || rareM[2]);
+
+    const rev = /Revives Available:\s*(\d+)|R[ée]surrections disponibles\s*:\s*(\d+)/i.exec(line);
+    if (rev) juice.revives = Number(rev[1] || rev[2]);
+  }
+
+  const fatalHits: WaystoneHazardHit[] = [];
+  const warnHits: WaystoneHazardHit[] = [];
+  const safeNotes: WaystoneHazardHit[] = [];
+  const matchedIds = new Set<string>();
+
+  const candidateLines = [...parsed.mods.map((m) => m.text), ...rawLines];
+  for (const line of candidateLines) {
+    if (!line || line.startsWith('{') || line.startsWith('Item Class:') || line.startsWith('Rarity:')) {
+      continue;
+    }
+    for (const def of WAYSTONE_MOD_CATALOG) {
+      if (matchedIds.has(def.id)) continue;
+      if (!def.matcher.test(line)) continue;
+      matchedIds.add(def.id);
+
+      let level: HazardLevel;
+      if (fatalSet.has(def.id)) {
+        level = 'fatal';
+      } else if (def.safeFor?.includes(archetype)) {
+        level = 'safe';
+      } else if (def.defaultSeverity === 'info') {
+        level = 'safe';
+      } else {
+        level = 'warn';
+      }
+
+      const hit: WaystoneHazardHit = {
+        modId: def.id,
+        labelEn: def.labelEn,
+        labelFr: def.labelFr,
+        line,
+        level,
+        category: def.category,
+      };
+      if (level === 'fatal') fatalHits.push(hit);
+      else if (level === 'warn') warnHits.push(hit);
+      else safeNotes.push(hit);
+    }
+  }
+
+  const penalty = fatalHits.length * 38 + warnHits.length * 14;
+  const safetyScore = Math.max(0, 100 - penalty);
+  const verdict: WaystoneEvaluation['verdict'] =
+    fatalHits.length > 0 ? 'rippy' : warnHits.length >= 2 ? 'caution' : 'safe';
+
+  return {
+    isWaystone: true,
+    verdict,
+    safetyScore,
+    fatalHits,
+    warnHits,
+    safeNotes,
+    juice,
+  };
+}
+
+// ============================================================
+// PoE2 In-Game Search Regex Builder (250-char limit aware!)
+// ============================================================
+
+export const POE2_REGEX_MAX_CHARS = 250;
+
+export interface WaystoneRegexOptions {
+  excludeModIds: readonly string[];
+  minTier?: number; // 1..16
+  minWaystoneDropPct?: number; // e.g. 150, 200, 300
+  minRarityPct?: number; // e.g. 60, 80, 100
+  minPackSizePct?: number; // e.g. 20, 30
+  rarityFilter?: 'any' | 'rare' | 'magic' | 'normal';
+  corruptedFilter?: 'any' | 'yes' | 'no';
+}
+
+export interface GeneratedRegexResult {
+  regex: string;
+  length: number;
+  maxLength: number;
+  exceedsLimit: boolean;
+  parts: string[];
+}
+
+function buildNumberGtePattern(minVal: number): string {
+  const n = Math.max(1, Math.floor(minVal));
+  if (n >= 100) {
+    const hundreds = Math.floor(n / 100);
+    const tens = Math.floor((n % 100) / 10);
+    if (tens === 0) {
+      return `([${hundreds}-9]\\d\\d|\\d{4})`;
+    }
+    return `(${hundreds}[${tens}-9]\\d|[${Math.min(9, hundreds + 1)}-9]\\d\\d|\\d{4})`;
+  }
+  if (n >= 10) {
+    const tens = Math.floor(n / 10);
+    const ones = n % 10;
+    const nextTen = tens + 1;
+    const chunks: string[] = [];
+    if (ones === 0) {
+      chunks.push(`[${tens}-9]\\d`);
+    } else {
+      chunks.push(`${tens}[${ones}-9]`);
+      if (nextTen <= 9) chunks.push(`[${nextTen}-9]\\d`);
+    }
+    chunks.push('\\d{3}');
+    return `(${chunks.join('|')})`;
+  }
+  return `([${n}-9]|\\d{2,3})`;
+}
+
+export function buildWaystoneRegex(opts: WaystoneRegexOptions): GeneratedRegexResult {
+  const parts: string[] = [];
+
+  if (opts.excludeModIds.length > 0) {
+    const tokens = opts.excludeModIds
+      .map((id) => WAYSTONE_MOD_CATALOG.find((m) => m.id === id)?.regexToken)
+      .filter((t): t is string => Boolean(t));
+    if (tokens.length > 0) {
+      parts.push(`"!${tokens.join('|')}"`);
+    }
+  }
+
+  if (opts.minTier && opts.minTier >= 2) {
+    if (opts.minTier >= 15) {
+      parts.push(`"tier: (1[5-6])"`);
+    } else if (opts.minTier >= 10) {
+      const ones = opts.minTier - 10;
+      parts.push(`"tier: (1[${ones}-6])"`);
+    } else {
+      parts.push(`"tier: ([${opts.minTier}-9]|1[0-6])"`);
+    }
+  }
+
+  if (opts.minWaystoneDropPct && opts.minWaystoneDropPct > 0) {
+    parts.push(`"drop chance: \\+${buildNumberGtePattern(opts.minWaystoneDropPct)}%"`);
+  }
+
+  if (opts.minRarityPct && opts.minRarityPct > 0) {
+    parts.push(`"item rarity: \\+${buildNumberGtePattern(opts.minRarityPct)}%"`);
+  }
+
+  if (opts.minPackSizePct && opts.minPackSizePct > 0) {
+    parts.push(`"pack size: \\+${buildNumberGtePattern(opts.minPackSizePct)}%"`);
+  }
+
+  if (opts.rarityFilter && opts.rarityFilter !== 'any') {
+    parts.push(`"rarity: ${opts.rarityFilter}"`);
+  }
+
+  if (opts.corruptedFilter === 'no') {
+    parts.push('"!corrupted"');
+  } else if (opts.corruptedFilter === 'yes') {
+    parts.push('"corrupted"');
+  }
+
+  const regex = parts.join(' ');
+  return {
+    regex,
+    length: regex.length,
+    maxLength: POE2_REGEX_MAX_CHARS,
+    exceedsLimit: regex.length > POE2_REGEX_MAX_CHARS,
+    parts,
+  };
+}
+
+export interface VendorStashToken {
+  id: string;
+  labelEn: string;
+  labelFr: string;
+  group: 'campaign' | 'offense' | 'defense' | 'economy';
+  token: string;
+}
+
+export const VENDOR_STASH_TOKENS: readonly VendorStashToken[] = [
+  { id: 'ms_any', labelEn: 'Movement Speed (Any)', labelFr: 'Vitesse de déplacement (Tout)', group: 'campaign', token: 'movement speed' },
+  { id: 'ms_20', labelEn: 'Movement Speed 20%+', labelFr: 'Vitesse de déplacement 20%+', group: 'campaign', token: '[2-3][0-9]%.*movement speed' },
+  { id: 'ms_30', labelEn: 'Movement Speed 30%+', labelFr: 'Vitesse de déplacement 30%+', group: 'campaign', token: '3[0-5]%.*movement speed' },
+  { id: 'sockets_any', labelEn: 'Has Sockets (Salvage)', labelFr: 'Avec Châsses (Recyclage)', group: 'campaign', token: 'sockets: s' },
+  { id: 'sockets_2', labelEn: '2+ Sockets', labelFr: '2+ Châsses', group: 'campaign', token: 'sockets: s s' },
+  { id: 'quality_any', labelEn: 'Has Quality (Salvage)', labelFr: 'Avec Qualité (Recyclage)', group: 'campaign', token: 'quality: \\+' },
+  { id: 'skill_lvl', labelEn: '+Level of Skills', labelFr: '+Niveau aux Aptitudes', group: 'offense', token: 'to level of all' },
+  { id: 'phys_pct', labelEn: 'Increased Physical Damage', labelFr: 'Dégâts Physiques augmentés', group: 'offense', token: 'increased physical' },
+  { id: 'attack_speed', labelEn: 'Attack Speed', labelFr: 'Vitesse d’attaque', group: 'offense', token: 'attack speed' },
+  { id: 'cast_speed', labelEn: 'Cast Speed', labelFr: 'Vitesse d’incantation', group: 'offense', token: 'cast speed' },
+  { id: 'crit_any', labelEn: 'Critical Hit / Bonus', labelFr: 'Critique / Bonus critique', group: 'offense', token: 'critical' },
+  { id: 'spirit', labelEn: '+Spirit', labelFr: '+Esprit', group: 'defense', token: 'to spirit' },
+  { id: 'max_life', labelEn: 'Maximum Life', labelFr: 'Vie Maximale', group: 'defense', token: 'to maximum life' },
+  { id: 'ele_res', labelEn: 'Elemental Resistances', labelFr: 'Résistances Élémentaires', group: 'defense', token: 'fire|cold|lightning|all elemental' },
+  { id: 'chaos_res', labelEn: 'Chaos Resistance', labelFr: 'Résistance au Chaos', group: 'defense', token: 'chaos resistance' },
+  { id: 'rarity_found', labelEn: 'Item Rarity Found', labelFr: 'Rareté des objets trouvés', group: 'economy', token: 'rarity of items' },
+  { id: 'ilvl_81', labelEn: 'Item Level 81+', labelFr: 'Niveau d’objet 81+', group: 'economy', token: 'item level: (8[1-9]|9\\d|100)' },
+  { id: 'uniques', labelEn: 'Uniques Only', labelFr: 'Uniques seulement', group: 'economy', token: 'rarity: unique' },
+];
+
+export function buildVendorStashRegex(
+  includeIds: readonly string[],
+  mode: 'or' | 'and' = 'or',
+  excludeCorrupted = false
+): GeneratedRegexResult {
+  const tokens = includeIds
+    .map((id) => VENDOR_STASH_TOKENS.find((t) => t.id === id)?.token)
+    .filter((t): t is string => Boolean(t));
+
+  const parts: string[] = [];
+  if (tokens.length > 0) {
+    if (mode === 'or') {
+      parts.push(`"${tokens.join('|')}"`);
+    } else {
+      for (const tok of tokens) {
+        parts.push(`"${tok}"`);
+      }
+    }
+  }
+  if (excludeCorrupted) {
+    parts.push('"!corrupted"');
+  }
+
+  const regex = parts.join(' ');
+  return {
+    regex,
+    length: regex.length,
+    maxLength: POE2_REGEX_MAX_CHARS,
+    exceedsLimit: regex.length > POE2_REGEX_MAX_CHARS,
+    parts,
+  };
+}
+
+// ============================================================
+// 1-Click External Research Links (PoE2DB, PoE2Wiki, CraftOfExile 2)
+// ============================================================
+
+export interface ItemResearchLinks {
+  poe2dbUrl: string;
+  wikiUrl: string;
+  craftOfExileUrl: string;
+}
+
+function toUrlSlug(raw: string): string {
+  return encodeURIComponent(raw.trim().replace(/\s+/g, '_'));
+}
+
+export function buildItemResearchLinks(
+  parsed: ParsedClipboardItem,
+  locale: Locale
+): ItemResearchLinks {
+  const targetName =
+    parsed.rarity === 'Unique' || parsed.rarity === 'Currency' || parsed.rarity === 'Gem'
+      ? parsed.name
+      : parsed.baseType || parsed.name;
+  const slug = toUrlSlug(targetName);
+  const dbLang = locale === 'fr' ? 'fr' : 'us';
+
+  return {
+    poe2dbUrl: `https://poe2db.tw/${dbLang}/${slug}`,
+    wikiUrl: `https://www.poe2wiki.net/wiki/${slug}`,
+    craftOfExileUrl: 'https://www.craftofexile.com/?game=poe2',
+  };
+}
+
+// ============================================================
+// PoE2 1.0 Endgame Quick Reference Cheat Sheets (EN / FR)
+// ============================================================
+
+export interface CheatSheetEntry {
+  tag: 'S' | 'A' | 'DANGER' | 'TIP';
+  titleEn: string;
+  titleFr: string;
+  detailEn: string;
+  detailFr: string;
+}
+
+export interface CheatSheetSection {
+  id: string;
+  titleEn: string;
+  titleFr: string;
+  subtitleEn: string;
+  subtitleFr: string;
+  entries: readonly CheatSheetEntry[];
+}
+
+export const ENDGAME_CHEATSHEETS: readonly CheatSheetSection[] = [
+  {
+    id: 'sekhemas',
+    titleEn: 'Trial of the Sekhemas (Sanctum)',
+    titleFr: 'Épreuve des Sekhemas (Sanctum)',
+    subtitleEn: 'Relic priorities, S-tier Boons & run-ending Afflictions',
+    subtitleFr: 'Priorités de Reliques, Bénédictions S-tier & Afflictions mortelles',
+    entries: [
+      {
+        tag: 'S',
+        titleEn: 'Cap Honour Resistance at 75% FIRST',
+        titleFr: 'Capper la Résistance d’Honneur à 75 % EN PRIORITÉ',
+        detailEn: 'Cuts all Honour damage taken by 4×. Stack via Seal/Amphora Relics before Max Honour or Merchant Choices.',
+        detailFr: 'Divise par 4 tous les dégâts d’Honneur subis. Priorité absolue sur les Reliques avant l’Honneur max.',
+      },
+      {
+        tag: 'S',
+        titleEn: 'Best Boons: Hare Foot, Silver Tongue, All-Seeing Eye',
+        titleFr: 'Meilleures Bénédictions : Pied de Lièvre, Langue d’Argent, Œil Omniscient',
+        detailEn: '+40% Move Speed, 50% cheaper Merchant prices, and full map reveal trivialize Floor 4 Zarokh.',
+        detailFr: '+40 % vitesse, marchand -50 % et carte entièrement révélée rendent l’étage 4 (Zarokh) ultra fiable.',
+      },
+      {
+        tag: 'DANGER',
+        titleEn: 'NEVER Pick: Deceptive Mirror, Purple Smoke, Hungry Fangs, No ES',
+        titleFr: 'À ÉVITER : Miroir Trompeur, Fumée Pourpre, Crocs Affamés, Sans ES',
+        detailEn: 'Random room redirection & hidden afflictions brick Zarokh runs; avoid removing Energy Shield on ES builds.',
+        detailFr: 'La redirection aléatoire et les afflictions cachées ruinent le run ; ne jamais supprimer son ES.',
+      },
+      {
+        tag: 'TIP',
+        titleEn: 'Zarokh Time-Stop Phase',
+        titleFr: 'Phase d’arrêt du temps de Zarokh',
+        detailEn: 'Touch every hourglass bubble in order — having +30% Move Speed or Blink guarantees zero instant-fail.',
+        detailFr: 'Ramassez tous les sabliers — avoir +30 % MS ou Blink évite le wipe instantané.',
+      },
+    ],
+  },
+  {
+    id: 'chaos_trial',
+    titleEn: 'Trial of Chaos (Ultimatum)',
+    titleFr: 'Épreuve du Chaos (Ultimatum)',
+    subtitleEn: 'Safe Tribulations vs Run-Enders for Soul Cores & Trialmaster',
+    subtitleFr: 'Tribulations sûres vs Mortelles pour Soul Cores & Trialmaster',
+    entries: [
+      {
+        tag: 'S',
+        titleEn: 'Safest Picks: Monster Speed/Life, Blood Globules (if mobile), Volatile Fiends',
+        titleFr: 'Choix les plus sûrs : Vie/Vitesse monstres, Globules de sang (si mobile)',
+        detailEn: 'Predictable arena hazards you can sidestep without gutting your character defenses.',
+        detailFr: 'Dangers d’arène esquivables qui ne détruisent pas vos défenses.',
+      },
+      {
+        tag: 'DANGER',
+        titleEn: 'Avoid: Impending Doom, Petrification Statues, Ruin (Stalking Shade), -Res',
+        titleFr: 'À éviter : Ruine (Ombre traqueuse), Statues pétrifiantes, -Résistances',
+        detailEn: '7 stacks of Ruin = instant Trial failure regardless of HP/ES. Petrification locks you during escort waves.',
+        detailFr: '7 cumuls de Ruine = échec instantané peu importe votre vie/ES. La pétrification tue pendant les escortes.',
+      },
+      {
+        tag: 'TIP',
+        titleEn: '3 Fate Fragments → Trialmaster',
+        titleFr: '3 Fragments du Destin → Trialmaster',
+        detailEn: 'Complete 10-room Ultimatums to farm Cowardly, Deadly & Victorious Fate for Pinnacle loot.',
+        detailFr: 'Terminez les 10 salles pour farmer les 3 Fragments (Lâche, Mortel, Victorieux).',
+      },
+    ],
+  },
+  {
+    id: 'crafting_ilvl',
+    titleEn: 'PoE2 1.0 Crafting & iLvl Breakpoints',
+    titleFr: 'Paliers iLvl & Craft PoE2 1.0 (Omens / Essences)',
+    subtitleEn: 'Key Item Levels, Affix Limits & High-Value Omens',
+    subtitleFr: 'Niveaux d’objets clés, limites d’affixes et Omens rentables',
+    entries: [
+      {
+        tag: 'TIP',
+        titleEn: 'iLvl 81 / 82 Unlock Top Tier (T1) Weapon & Armour Mods',
+        titleFr: 'iLvl 81 / 82 débloquent les meilleurs Tiers (T1) Armes & Armures',
+        detailEn: 'Always check iLvl 81+ bases (Flamberge, Waxed Jacket, Dualstring Bow, Boots for 35% MS) before crafting.',
+        detailFr: 'Privilégiez toujours les bases iLvl 81+ (bottes 35 % MS, armes T1 Phys/Ele) avant d’investir des Exalted/Omens.',
+      },
+      {
+        tag: 'S',
+        titleEn: 'Open Prefix / Open Suffix Check (Ctrl+E)',
+        titleFr: 'Vérifier les Affixes Ouverts (Ctrl+E)',
+        detailEn: 'Rare gear holds max 3 Prefixes + 3 Suffixes (Jewels 2+2). 1 open slot + 2× T1 = premium crafting base!',
+        detailFr: 'Un Rare a max 3 Préfixes + 3 Suffixes (Joyaux 2+2). 1 slot libre + 2× T1 = base de craft très chère !',
+      },
+      {
+        tag: 'S',
+        titleEn: 'Key Omens: Whittling · Sinistral/Dextral Erasure · Amelioration',
+        titleFr: 'Omens clés : Whittling · Erasure Sinistral/Dextral · Amelioration',
+        detailEn: 'Whittling targets lowest-iLvl mod with Chaos; Sinistral/Dextral isolate Prefix vs Suffix on Annul/Exalt.',
+        detailFr: 'Whittling cible le mod de plus bas niveau au Chaos ; Sinistral/Dextral isolent Préfixe ou Suffixe.',
+      },
+    ],
+  },
+  {
+    id: 'endgame_caps',
+    titleEn: 'Endgame Caps & Conquerors of Wraeclast 1.0',
+    titleFr: 'Caps Endgame & Conquerors of Wraeclast 1.0',
+    subtitleEn: 'Resistance penalties, Citadels & Blood Moon rules',
+    subtitleFr: 'Malus de résistances, Citadelles & Lune de Sang',
+    entries: [
+      {
+        tag: 'TIP',
+        titleEn: 'Resistance Caps: 75% Fire / Cold / Lightning / Chaos (90% Hard Cap)',
+        titleFr: 'Caps Résistances : 75 % Feu / Froid / Foudre / Chaos (90 % max absolu)',
+        detailEn: 'Campaign acts impose -60% total Ele Res penalty by maps. Overcap by +25% to ignore Elemental Weakness.',
+        detailFr: 'La campagne applique -60 % de malus total en maps. Sur-cappez à +25 % pour ignorer Faiblesse élémentaire.',
+      },
+      {
+        tag: 'DANGER',
+        titleEn: 'Blood Moon Strongholds (Conquerors War Map)',
+        titleFr: 'Forteresses Lune de Sang (War Map Conquerors)',
+        detailEn: 'Pin frontlines in War Map to receive live in-game toast alerts when a Citadel ignites Blood Moon or flips.',
+        detailFr: 'Épinglez les frontières dans la War Map pour recevoir des alertes toast en direct lors des Lunes de Sang.',
+      },
+    ],
+  },
+];

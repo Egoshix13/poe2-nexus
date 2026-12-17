@@ -1,0 +1,287 @@
+use crate::trade2;
+use serde::Deserialize;
+use std::str::FromStr;
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+const ALLOWED_OVERLAY_TABS: &[&str] = &[
+    "war-map",
+    "alva",
+    "price-check",
+    "tools",
+    "build-planner",
+    "loot-filters",
+    "alerts",
+    "oauth-profile",
+    "settings",
+];
+
+fn default_price_check_hotkey() -> String {
+    "Ctrl+E".to_string()
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct HotkeyConfig {
+    #[serde(rename = "toggleOverlay")]
+    pub toggle_overlay: String,
+    #[serde(rename = "openWarMap")]
+    pub open_war_map: String,
+    #[serde(rename = "openAlva")]
+    pub open_alva: String,
+    #[serde(rename = "toggleHud")]
+    pub toggle_hud: String,
+    #[serde(rename = "priceCheck", default = "default_price_check_hotkey")]
+    pub price_check: String,
+}
+
+/// Validates that a global shortcut combo is well-formed and includes at least one
+/// modifier key (Alt/Ctrl/Shift/Super) so bare gameplay keys cannot be hijacked.
+pub fn validate_hotkey_combo(combo: &str) -> Result<(), String> {
+    let trimmed = combo.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    if trimmed.len() > 48 {
+        return Err(format!("Shortcut too long: '{trimmed}'"));
+    }
+    let parts: Vec<String> = trimmed
+        .split('+')
+        .map(|p| p.trim().to_ascii_lowercase())
+        .filter(|p| !p.is_empty())
+        .collect();
+    if parts.len() < 2 {
+        return Err(format!(
+            "Shortcut '{trimmed}' must include a modifier (Alt/Ctrl/Shift/Super) + key"
+        ));
+    }
+    let has_modifier = parts[..parts.len() - 1].iter().any(|p| {
+        matches!(
+            p.as_str(),
+            "alt" | "ctrl" | "control" | "shift" | "super" | "cmd" | "command" | "meta"
+        )
+    });
+    if !has_modifier {
+        return Err(format!(
+            "Shortcut '{trimmed}' must include at least one modifier key"
+        ));
+    }
+    Shortcut::from_str(trimmed)
+        .map(|_| ())
+        .map_err(|_| format!("Unrecognized shortcut syntax: '{trimmed}'"))
+}
+
+pub fn show_overlay_with_tab(app: &AppHandle, tab: Option<&str>) {
+    if let Some(win) = app.get_webview_window("overlay") {
+        if let Some(t) = tab {
+            if ALLOWED_OVERLAY_TABS.contains(&t) {
+                let _ = app.emit_to("overlay", "nexus://overlay-tab", t);
+            }
+        }
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+}
+
+pub fn hide_overlay_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("overlay") {
+        let _ = win.hide();
+    }
+}
+
+pub fn toggle_overlay_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("overlay") {
+        let visible = win.is_visible().unwrap_or(false);
+        if visible {
+            let _ = win.hide();
+        } else {
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+    }
+}
+
+pub fn set_hud_state(app: &AppHandle, visible: bool, locked: bool, x: Option<i32>, y: Option<i32>) {
+    if let Some(win) = app.get_webview_window("hud") {
+        if let (Some(px), Some(py)) = (x, y) {
+            let safe_x = px.clamp(-3840, 7680);
+            let safe_y = py.clamp(-2160, 4320);
+            let _ = win.set_position(PhysicalPosition::new(safe_x, safe_y));
+        }
+        let _ = win.set_ignore_cursor_events(locked);
+        if visible {
+            let _ = win.show();
+        } else {
+            let _ = win.hide();
+        }
+        let _ = app.emit_to(
+            "hud",
+            "nexus://hud-lock-changed",
+            serde_json::json!({ "locked": locked, "visible": visible }),
+        );
+    }
+}
+
+pub fn toggle_hud_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("hud") {
+        let visible = win.is_visible().unwrap_or(false);
+        if visible {
+            let _ = win.hide();
+        } else {
+            let _ = win.show();
+        }
+    }
+}
+
+pub fn show_toast_notification(app: &AppHandle, notification: &serde_json::Value) {
+    if let Some(win) = app.get_webview_window("toast") {
+        if let Ok(Some(monitor)) = win.primary_monitor() {
+            let size = monitor.size();
+            let pos = monitor.position();
+            let x = pos.x + (size.width as i32) - 404;
+            let y = pos.y + (size.height as i32) - 340;
+            let _ = win.set_position(PhysicalPosition::new(x, y));
+        }
+        let _ = win.set_ignore_cursor_events(true);
+        let _ = win.show();
+        let _ = app.emit_to("toast", "nexus://toast", notification);
+    }
+}
+
+pub fn hide_pricecheck_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("pricecheck") {
+        let _ = win.hide();
+    }
+}
+
+/// Show compact 456x580 Quick Price Check popup right beside cursor, clamped inside active monitor.
+pub fn show_pricecheck_popup_at(app: &AppHandle, cursor: Option<(i32, i32)>, clip_text: String) {
+    if let Some(win) = app.get_webview_window("pricecheck") {
+        let pop_w = win.outer_size().map(|s| s.width as i32).unwrap_or(456);
+        let pop_h = win.outer_size().map(|s| s.height as i32).unwrap_or(580);
+
+        let (cx, cy) = cursor.unwrap_or((640, 360));
+        let mut target_x = cx + 22;
+        let mut target_y = cy - 48;
+
+        // Clamp within the monitor containing cursor (or primary monitor)
+        let monitors = win.available_monitors().unwrap_or_default();
+        let chosen = monitors
+            .into_iter()
+            .find(|m| {
+                let p = m.position();
+                let s = m.size();
+                cx >= p.x && cx < p.x + s.width as i32 && cy >= p.y && cy < p.y + s.height as i32
+            })
+            .or_else(|| win.primary_monitor().ok().flatten());
+
+        if let Some(mon) = chosen {
+            let p = mon.position();
+            let s = mon.size();
+            let max_x = p.x + (s.width as i32) - pop_w - 12;
+            let max_y = p.y + (s.height as i32) - pop_h - 44;
+            if target_x > max_x {
+                // Flip to left side of cursor if near right screen edge
+                target_x = (cx - pop_w - 22).max(p.x + 12);
+            }
+            target_x = target_x.clamp(p.x + 12, max_x.max(p.x + 12));
+            target_y = target_y.clamp(p.y + 12, max_y.max(p.y + 12));
+        }
+
+        // Emit payload BEFORE showing window so JS starts parsing & firing Trade2 IPC
+        // in parallel with Windows DWM rendering the popup frame!
+        let nonce = chrono::Utc::now().timestamp_millis();
+        let _ = app.emit_to(
+            "pricecheck",
+            "nexus://quick-price-check",
+            serde_json::json!({ "text": clip_text, "nonce": nonce }),
+        );
+
+        let _ = win.set_position(PhysicalPosition::new(target_x, target_y));
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+}
+
+/// Registers all configured global hotkeys and returns any validation/OS conflict warnings.
+pub fn register_hotkeys(app: &AppHandle, cfg: &HotkeyConfig) -> Vec<String> {
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+    let mut warnings = Vec::new();
+
+    if let Err(e) = bind_one(app, &cfg.toggle_overlay, |handle| {
+        toggle_overlay_window(handle);
+    }) {
+        warnings.push(format!("toggleOverlay: {e}"));
+    }
+    if let Err(e) = bind_one(app, &cfg.open_war_map, |handle| {
+        show_overlay_with_tab(handle, Some("war-map"));
+    }) {
+        warnings.push(format!("openWarMap: {e}"));
+    }
+    if let Err(e) = bind_one(app, &cfg.open_alva, |handle| {
+        show_overlay_with_tab(handle, Some("alva"));
+    }) {
+        warnings.push(format!("openAlva: {e}"));
+    }
+    if let Err(e) = bind_one(app, &cfg.toggle_hud, |handle| {
+        toggle_hud_window(handle);
+    }) {
+        warnings.push(format!("toggleHud: {e}"));
+    }
+    if let Err(e) = bind_one(app, &cfg.price_check, |handle| {
+        let h = handle.clone();
+        let cursor = trade2::get_cursor_screen_pos();
+        tauri::async_runtime::spawn(async move {
+            if let Ok(Some(clip)) = trade2::capture_poe2_item_clipboard().await {
+                show_pricecheck_popup_at(&h, cursor, clip.clone());
+                let _ = h.emit("nexus://price-check-clipboard", clip);
+            }
+        });
+    }) {
+        warnings.push(format!("priceCheck: {e}"));
+    }
+
+    warnings
+}
+
+fn bind_one<F>(app: &AppHandle, combo: &str, action: F) -> Result<(), String>
+where
+    F: Fn(&AppHandle) + Send + Sync + 'static,
+{
+    let trimmed = combo.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    validate_hotkey_combo(trimmed)?;
+    let shortcut = Shortcut::from_str(trimmed)
+        .map_err(|_| format!("Invalid shortcut syntax: '{trimmed}'"))?;
+    let gs = app.global_shortcut();
+    gs.on_shortcut(shortcut, move |handle, _sc, event| {
+        if event.state() == ShortcutState::Pressed {
+            action(handle);
+        }
+    })
+    .map_err(|e| format!("Could not bind '{trimmed}' ({e})"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hotkey_modifier_guard() {
+        assert!(validate_hotkey_combo("").is_ok());
+        assert!(validate_hotkey_combo("Alt+W").is_ok());
+        assert!(validate_hotkey_combo("Alt+Shift+N").is_ok());
+        assert!(validate_hotkey_combo("Ctrl+Alt+H").is_ok());
+
+        for bad in ["W", "Escape", "Space", "F1", "A+B", "Alt+"] {
+            assert!(
+                validate_hotkey_combo(bad).is_err(),
+                "Expected hotkey to be rejected: {bad}"
+            );
+        }
+    }
+}

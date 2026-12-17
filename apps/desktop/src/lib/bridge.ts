@@ -1,0 +1,944 @@
+import {
+  BRAND,
+  DEFAULT_SETTINGS,
+  buildAlvaOverview,
+  computeFactionPoint,
+  diffCastleSnapshots,
+  extractItemHistory,
+  resolveCatalogItem,
+  type AlertNotification,
+  type AlvaItemHistoryPoint,
+  type AlvaOverviewPayload,
+  type AppSettings,
+  type CastleEvent,
+  type CastleHistoryFrame,
+  type CastlesSnapshot,
+  type CompactSkillTree,
+  type CompactTreeClass,
+  type CompactTreeNode,
+  type CoWLeague,
+  type HourlyAlvaBatch,
+  type LocalBuildSummary,
+  type LocalFilterSummary,
+  type Locale,
+  type OAuthStatus,
+  type PoeCharacterSummary,
+  type PoeCloudItemFilter,
+  type PoeTradeLeague,
+  type PriceAlert,
+  type RawAlvaHourlyResponse,
+  type Trade2PriceCheckResult,
+  type Trade2StatEntry,
+  type WatchedCastle,
+  type WorkerCastlesHistoryResponse,
+} from '@poe2-nexus/shared';
+import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+// Browser-dev fallback persistence keys
+const LS_SETTINGS = 'poe2nexus:settings';
+const LS_WATCHES = 'poe2nexus:watches';
+const LS_PRICE_ALERTS = 'poe2nexus:price_alerts';
+const LS_ALERT_FEED = 'poe2nexus:alert_feed';
+const LS_CASTLE_FRAMES_PREFIX = 'poe2nexus:frames:';
+
+// In-memory cache of loaded Alva batches for instant item history charts in direct mode
+const directAlvaBatchesCache = new Map<string, HourlyAlvaBatch[]>();
+
+function readLS<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeLS(key: string, val: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(val));
+  } catch {
+    // ignore storage quota
+  }
+}
+
+function detectDefaultLocale(): Locale {
+  try {
+    const lang = (navigator.language || 'en').toLowerCase();
+    return lang.startsWith('fr') ? 'fr' : 'en';
+  } catch {
+    return 'en';
+  }
+}
+
+export async function loadSettings(): Promise<AppSettings> {
+  const baseDefaults: AppSettings = {
+    ...DEFAULT_SETTINGS,
+    locale: detectDefaultLocale(),
+  };
+  if (isTauriRuntime()) {
+    const res = await invoke<Partial<AppSettings> | null>('load_settings');
+    if (res) {
+      return {
+        ...baseDefaults,
+        ...res,
+        hotkeys: { ...baseDefaults.hotkeys, ...(res.hotkeys || {}) },
+        hud: { ...baseDefaults.hud, ...(res.hud || {}) },
+      };
+    }
+    return baseDefaults;
+  }
+  const saved = readLS<Partial<AppSettings>>(LS_SETTINGS, {});
+  return {
+    ...baseDefaults,
+    ...saved,
+    hotkeys: { ...baseDefaults.hotkeys, ...(saved.hotkeys || {}) },
+    hud: { ...baseDefaults.hud, ...(saved.hud || {}) },
+  };
+}
+
+export async function saveSettings(settings: AppSettings): Promise<string[]> {
+  if (isTauriRuntime()) {
+    const warnings = await invoke<string[] | null>('save_settings', { settings });
+    return Array.isArray(warnings) ? warnings : [];
+  }
+  writeLS(LS_SETTINGS, settings);
+  window.dispatchEvent(new CustomEvent('nexus://settings-updated', { detail: settings }));
+  return [];
+}
+
+export async function fetchCastlesLatest(
+  league: CoWLeague,
+  workerUrl: string
+): Promise<CastlesSnapshot> {
+  if (isTauriRuntime()) {
+    return await invoke<CastlesSnapshot>('get_castles_latest', {
+      league,
+      workerUrl,
+    });
+  }
+
+  // Browser dev mode: try Worker first, then Vite /ggg-cdn proxy
+  const trimmed = workerUrl.trim().replace(/\/+$/, '');
+  if (trimmed) {
+    try {
+      const r = await fetch(`${trimmed}/api/castles/latest?league=${encodeURIComponent(league)}`);
+      if (r.ok) {
+        const snap = (await r.json()) as CastlesSnapshot;
+        recordBrowserFrame(league, snap);
+        return { ...snap, source: 'worker' };
+      }
+    } catch {
+      // fallback to direct proxy
+    }
+  }
+
+  const r = await fetch(`/ggg-cdn/api/endgame-castles/${encodeURIComponent(league)}`);
+  if (!r.ok) throw new Error(`HTTP ${r.status} fetching castles`);
+  const raw = (await r.json()) as { data: CastlesSnapshot['data']; meta: CastlesSnapshot['meta'] };
+  const snap: CastlesSnapshot = {
+    league,
+    data: raw.data || [],
+    meta: raw.meta || { last_update: new Date().toISOString() },
+    fetchedAt: new Date().toISOString(),
+    source: 'direct',
+  };
+  recordBrowserFrame(league, snap);
+  return snap;
+}
+
+function recordBrowserFrame(league: CoWLeague, snap: CastlesSnapshot): void {
+  const key = `${LS_CASTLE_FRAMES_PREFIX}${league}`;
+  const stored = readLS<{ frames: CastleHistoryFrame[]; events: CastleEvent[] }>(key, {
+    frames: [],
+    events: [],
+  });
+  const last = stored.frames[stored.frames.length - 1];
+  const capturedAt = snap.meta?.last_update || new Date().toISOString();
+  if (!last || last.capturedAt !== capturedAt) {
+    if (last) {
+      const newEvents = diffCastleSnapshots(league, last.data, snap.data, capturedAt);
+      stored.events = [...newEvents, ...stored.events].slice(0, 200);
+    }
+    stored.frames.push({ capturedAt, data: snap.data });
+    if (stored.frames.length > 48) {
+      stored.frames = stored.frames.slice(stored.frames.length - 48);
+    }
+    writeLS(key, stored);
+  }
+}
+
+export async function fetchCastlesHistory(
+  league: CoWLeague,
+  hours: number,
+  workerUrl: string
+): Promise<WorkerCastlesHistoryResponse> {
+  if (isTauriRuntime()) {
+    return await invoke<WorkerCastlesHistoryResponse>('get_castles_history', {
+      league,
+      hours,
+      workerUrl,
+    });
+  }
+
+  const trimmed = workerUrl.trim().replace(/\/+$/, '');
+  if (trimmed) {
+    try {
+      const r = await fetch(
+        `${trimmed}/api/castles/history?league=${encodeURIComponent(league)}&hours=${hours}`
+      );
+      if (r.ok) {
+        const res = (await r.json()) as WorkerCastlesHistoryResponse;
+        if (res.frames && res.frames.length > 0) return res;
+      }
+    } catch {
+      // fallback local
+    }
+  }
+
+  const stored = readLS<{ frames: CastleHistoryFrame[]; events: CastleEvent[] }>(
+    `${LS_CASTLE_FRAMES_PREFIX}${league}`,
+    { frames: [], events: [] }
+  );
+  return {
+    league,
+    frames: stored.frames,
+    events: stored.events,
+    factionTimeline: stored.frames.map((f) => computeFactionPoint(f.data, f.capturedAt)),
+  };
+}
+
+function enrichAlvaOverview(overview: AlvaOverviewPayload, source: 'worker' | 'direct' | 'cache'): AlvaOverviewPayload {
+  return {
+    ...overview,
+    items: (overview.items || []).map((item) => {
+      const meta = resolveCatalogItem(item.itemId);
+      return {
+        ...item,
+        name: meta.name,
+        nameFr: meta.nameFr,
+        category: meta.category,
+        icon: meta.icon,
+      };
+    }),
+    source,
+  };
+}
+
+export async function fetchAlvaOverview(
+  league: string,
+  hours: number,
+  workerUrl: string
+): Promise<AlvaOverviewPayload> {
+  if (isTauriRuntime()) {
+    const res = await invoke<
+      | { mode: 'worker_overview'; overview: AlvaOverviewPayload }
+      | { mode: 'native_overview'; overview: AlvaOverviewPayload }
+      | { mode: 'direct_batches'; league: string; batches: HourlyAlvaBatch[] }
+    >('get_alva_data', { league, hours, workerUrl });
+
+    if (res.mode === 'worker_overview') {
+      return enrichAlvaOverview(res.overview, 'worker');
+    }
+    if (res.mode === 'native_overview') {
+      return enrichAlvaOverview(res.overview, 'direct');
+    }
+    directAlvaBatchesCache.set(league, res.batches);
+    return buildAlvaOverview(league, res.batches, 'direct', resolveCatalogItem);
+  }
+
+  // Browser dev mode: try worker first, then fetch latest N completed hours via Vite proxy
+  const trimmed = workerUrl.trim().replace(/\/+$/, '');
+  if (trimmed) {
+    try {
+      const r = await fetch(
+        `${trimmed}/api/alva/overview?league=${encodeURIComponent(league)}&hours=${hours}`
+      );
+      if (r.ok) {
+        const data = (await r.json()) as AlvaOverviewPayload;
+        return enrichAlvaOverview(data, 'worker');
+      }
+    } catch {
+      // fallback direct
+    }
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000) - 3900;
+  const latestHour = nowSec - (nowSec % 3600);
+  const clamped = Math.max(1, Math.min(24, hours));
+  const hourList: number[] = [];
+  for (let i = clamped - 1; i >= 0; i--) {
+    hourList.push(latestHour - i * 3600);
+  }
+
+  const batches: HourlyAlvaBatch[] = [];
+  // Fetch in small parallel waves of 4
+  for (let i = 0; i < hourList.length; i += 4) {
+    const wave = hourList.slice(i, i + 4);
+    const results = await Promise.all(
+      wave.map(async (h) => {
+        try {
+          const r = await fetch(`/ggg-cdn/api/currency-exchange/poe2/${h}`);
+          if (!r.ok) return null;
+          const raw = (await r.json()) as RawAlvaHourlyResponse;
+          return {
+            hourTs: h,
+            markets: (raw.markets || []).filter((m) => m.league === league),
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+    for (const item of results) {
+      if (item && item.markets.length > 0) batches.push(item);
+    }
+  }
+
+  directAlvaBatchesCache.set(league, batches);
+  return buildAlvaOverview(league, batches, 'direct', resolveCatalogItem);
+}
+
+export async function fetchAlvaItemHistory(
+  league: string,
+  itemId: string,
+  hours: number,
+  workerUrl: string
+): Promise<AlvaItemHistoryPoint[]> {
+  if (isTauriRuntime()) {
+    const nativeRes = await invoke<{ points: AlvaItemHistoryPoint[] } | null>(
+      'get_alva_worker_history',
+      { league, itemId, hours, workerUrl }
+    );
+    if (nativeRes?.points?.length) {
+      return nativeRes.points;
+    }
+    return [];
+  } else if (!isTauriRuntime() && workerUrl.trim()) {
+    try {
+      const trimmed = workerUrl.trim().replace(/\/+$/, '');
+      const r = await fetch(
+        `${trimmed}/api/alva/history?league=${encodeURIComponent(league)}&itemId=${encodeURIComponent(itemId)}&hours=${hours}`
+      );
+      if (r.ok) {
+        const json = (await r.json()) as { points: AlvaItemHistoryPoint[] };
+        if (json.points?.length) return json.points;
+      }
+    } catch {
+      // fallback to local batches
+    }
+  }
+
+  const batches = directAlvaBatchesCache.get(league) || [];
+  return extractItemHistory(league, itemId, batches);
+}
+
+export async function testWorkerConnection(workerUrl: string): Promise<{ ok: boolean; detail: string }> {
+  if (isTauriRuntime()) {
+    try {
+      const res = await invoke<{ status: string; version: string }>('test_worker_connection', {
+        workerUrl,
+      });
+      return { ok: true, detail: `v${res.version} (${res.status})` };
+    } catch (err) {
+      return { ok: false, detail: String(err) };
+    }
+  }
+  try {
+    const trimmed = workerUrl.trim().replace(/\/+$/, '');
+    const r = await fetch(`${trimmed}/api/health`);
+    if (!r.ok) return { ok: false, detail: `HTTP ${r.status}` };
+    const j = (await r.json()) as { status: string; version: string };
+    return { ok: true, detail: `v${j.version} (${j.status})` };
+  } catch (err) {
+    return { ok: false, detail: String(err) };
+  }
+}
+
+export async function listWatchedCastles(): Promise<WatchedCastle[]> {
+  if (isTauriRuntime()) return await invoke<WatchedCastle[]>('list_watched_castles');
+  return readLS<WatchedCastle[]>(LS_WATCHES, []);
+}
+
+export async function saveWatchedCastle(watch: WatchedCastle): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('save_watched_castle', { watch });
+    return;
+  }
+  const all = readLS<WatchedCastle[]>(LS_WATCHES, []).filter((w) => w.id !== watch.id);
+  writeLS(LS_WATCHES, [watch, ...all]);
+}
+
+export async function removeWatchedCastle(id: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('remove_watched_castle', { id });
+    return;
+  }
+  const all = readLS<WatchedCastle[]>(LS_WATCHES, []).filter((w) => w.id !== id);
+  writeLS(LS_WATCHES, all);
+}
+
+export async function listPriceAlerts(): Promise<PriceAlert[]> {
+  if (isTauriRuntime()) return await invoke<PriceAlert[]>('list_price_alerts');
+  return readLS<PriceAlert[]>(LS_PRICE_ALERTS, []);
+}
+
+export async function savePriceAlert(alert: PriceAlert): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('save_price_alert', { alert });
+    return;
+  }
+  const all = readLS<PriceAlert[]>(LS_PRICE_ALERTS, []).filter((a) => a.id !== alert.id);
+  writeLS(LS_PRICE_ALERTS, [alert, ...all]);
+}
+
+export async function removePriceAlert(id: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('remove_price_alert', { id });
+    return;
+  }
+  const all = readLS<PriceAlert[]>(LS_PRICE_ALERTS, []).filter((a) => a.id !== id);
+  writeLS(LS_PRICE_ALERTS, all);
+}
+
+export async function listAlertFeed(): Promise<AlertNotification[]> {
+  if (isTauriRuntime()) return await invoke<AlertNotification[]>('list_alert_feed');
+  return readLS<AlertNotification[]>(LS_ALERT_FEED, []);
+}
+
+export async function pushAlertNotification(
+  notification: AlertNotification,
+  showToast: boolean
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('push_alert_notification', { notification, showToast });
+    return;
+  }
+  const all = readLS<AlertNotification[]>(LS_ALERT_FEED, []).filter((n) => n.id !== notification.id);
+  writeLS(LS_ALERT_FEED, [notification, ...all].slice(0, 120));
+  if (showToast) {
+    window.dispatchEvent(new CustomEvent('nexus://browser-toast', { detail: notification }));
+  }
+}
+
+export async function clearAlertFeed(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('clear_alerts');
+    return;
+  }
+  writeLS(LS_ALERT_FEED, []);
+}
+
+export async function showOverlay(tab?: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('show_overlay', { tab: tab ?? null });
+  }
+}
+
+export async function hideOverlay(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('hide_overlay');
+  }
+}
+
+export async function setHudVisible(visible: boolean, locked: boolean): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('set_hud_visible', { visible, locked });
+  }
+}
+
+export async function hideToastWindow(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('hide_toast_window');
+  }
+}
+
+export async function focusMainWindow(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('focus_main_window');
+  }
+}
+
+export async function startDraggingCurrentWindow(): Promise<void> {
+  if (isTauriRuntime()) {
+    await getCurrentWindow().startDragging();
+  }
+}
+
+export async function minimizeCurrentWindow(): Promise<void> {
+  if (isTauriRuntime()) {
+    await getCurrentWindow().minimize();
+  }
+}
+
+export async function toggleMaximizeCurrentWindow(): Promise<void> {
+  if (isTauriRuntime()) {
+    await getCurrentWindow().toggleMaximize();
+  }
+}
+
+export async function closeCurrentWindow(): Promise<void> {
+  if (isTauriRuntime()) {
+    await getCurrentWindow().close();
+  }
+}
+
+export async function subscribeTauriEvent<T>(
+  eventName: string,
+  handler: (payload: T) => void
+): Promise<UnlistenFn> {
+  if (isTauriRuntime()) {
+    return await listen<T>(eventName, (ev) => handler(ev.payload));
+  }
+  const listener = (e: Event) => handler((e as CustomEvent<T>).detail);
+  window.addEventListener(eventName, listener);
+  return () => window.removeEventListener(eventName, listener);
+}
+
+// ============================================================
+// V2 Bridge: Build Planner, Official Skill Tree, Loot Filters,
+// Price Check, Client.txt Session, GGG OAuth 2.1 PKCE
+// ============================================================
+
+const LS_BUILDS = 'poe2nexus:v2:builds';
+const LS_FILTERS = 'poe2nexus:v2:filters';
+let browserTreeCache: CompactSkillTree | null = null;
+
+export interface DetectedPoe2Paths {
+  poe2DocsDir: string;
+  docsExists: boolean;
+  buildPlannerDir: string;
+  clientLogPath?: string | null;
+}
+
+export interface ClientLogTailPayload {
+  path: string;
+  found: boolean;
+  sizeBytes: number;
+  modifiedAt?: string | null;
+  tailText: string;
+}
+
+export async function detectPoe2Paths(
+  docsOverride: string,
+  logOverride: string
+): Promise<DetectedPoe2Paths> {
+  if (isTauriRuntime()) {
+    return await invoke<DetectedPoe2Paths>('detect_poe2_paths', {
+      docsOverride,
+      logOverride,
+    });
+  }
+  return {
+    poe2DocsDir: docsOverride || 'Documents/My Games/Path of Exile 2 (Browser Preview)',
+    docsExists: false,
+    buildPlannerDir: 'Documents/My Games/Path of Exile 2/BuildPlanner',
+    clientLogPath: logOverride || null,
+  };
+}
+
+export async function listLocalBuilds(docsOverride: string): Promise<LocalBuildSummary[]> {
+  if (isTauriRuntime()) {
+    return await invoke<LocalBuildSummary[]>('list_local_builds', { docsOverride });
+  }
+  const map = readLS<Record<string, { content: string; modifiedAt: string }>>(LS_BUILDS, {});
+  return Object.entries(map).map(([fileName, entry]) => {
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = JSON.parse(entry.content) as Record<string, unknown>;
+    } catch {
+      // ignore
+    }
+    return {
+      fileName,
+      name: String(parsed.name || fileName.replace(/\.build$/i, '')),
+      author: typeof parsed.author === 'string' ? parsed.author : undefined,
+      ascendancy: typeof parsed.ascendancy === 'string' ? parsed.ascendancy : undefined,
+      passiveCount: Array.isArray(parsed.passives) ? parsed.passives.length : 0,
+      skillCount: Array.isArray(parsed.skills) ? parsed.skills.length : 0,
+      slotCount: Array.isArray(parsed.inventory_slots) ? parsed.inventory_slots.length : 0,
+      modifiedAt: entry.modifiedAt,
+      sizeBytes: entry.content.length,
+    };
+  });
+}
+
+export async function readLocalBuild(docsOverride: string, fileName: string): Promise<string> {
+  if (isTauriRuntime()) {
+    return await invoke<string>('read_local_build', { docsOverride, fileName });
+  }
+  const map = readLS<Record<string, { content: string; modifiedAt: string }>>(LS_BUILDS, {});
+  if (!map[fileName]) throw new Error(`Build not found: ${fileName}`);
+  return map[fileName].content;
+}
+
+export async function saveLocalBuild(
+  docsOverride: string,
+  fileName: string,
+  jsonContent: string
+): Promise<string> {
+  if (isTauriRuntime()) {
+    return await invoke<string>('save_local_build', { docsOverride, fileName, jsonContent });
+  }
+  const map = readLS<Record<string, { content: string; modifiedAt: string }>>(LS_BUILDS, {});
+  map[fileName] = { content: jsonContent, modifiedAt: new Date().toISOString() };
+  writeLS(LS_BUILDS, map);
+  return `browser-preview://${fileName}`;
+}
+
+export async function deleteLocalBuild(docsOverride: string, fileName: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('delete_local_build', { docsOverride, fileName });
+    return;
+  }
+  const map = readLS<Record<string, { content: string; modifiedAt: string }>>(LS_BUILDS, {});
+  delete map[fileName];
+  writeLS(LS_BUILDS, map);
+}
+
+export async function fetchPoe2SkillTree(forceRefresh = false): Promise<CompactSkillTree> {
+  if (isTauriRuntime()) {
+    return await invoke<CompactSkillTree>('get_poe2_skilltree', { forceRefresh });
+  }
+  if (!forceRefresh && browserTreeCache) return browserTreeCache;
+  const resp = await fetch('/github-tree/data.json');
+  if (!resp.ok) throw new Error(`Skill tree HTTP ${resp.status}`);
+  const raw = (await resp.json()) as {
+    min_x?: number;
+    min_y?: number;
+    max_x?: number;
+    max_y?: number;
+    classes?: Array<{
+      name?: string;
+      base_str?: number;
+      base_dex?: number;
+      base_int?: number;
+      ascendancies?: Array<{ id?: string; name?: string | null; flavourText?: string }>;
+    }>;
+    nodes?: Record<string, Record<string, unknown>>;
+  };
+
+  const classes: CompactTreeClass[] = (raw.classes || []).map((c, idx) => ({
+    index: idx,
+    name: c.name || `Class ${idx}`,
+    baseStr: c.base_str ?? 7,
+    baseDex: c.base_dex ?? 7,
+    baseInt: c.base_int ?? 7,
+    ascendancies: (c.ascendancies || [])
+      .filter((a) => Boolean(a.name))
+      .map((a) => ({
+        id: a.id || String(a.name),
+        name: String(a.name),
+        flavourText: a.flavourText,
+      })),
+  }));
+
+  const nodes: CompactTreeNode[] = [];
+  for (const [skill, n] of Object.entries(raw.nodes || {})) {
+    if (typeof n.x !== 'number' || typeof n.y !== 'number') continue;
+    const csi = Array.isArray(n.classStartIndex)
+      ? (n.classStartIndex as number[])
+      : undefined;
+    const kind: CompactTreeNode['kind'] =
+      csi && csi.length > 0
+        ? 'classStart'
+        : n.isAscendancyStart
+          ? 'ascStart'
+          : n.isKeystone
+            ? 'keystone'
+            : n.isNotable
+              ? 'notable'
+              : n.isJewelSocket
+                ? 'jewel'
+                : 'normal';
+    const uc = n.unlockConstraint as { ascendancy?: string } | undefined;
+    nodes.push({
+      skill,
+      id: typeof n.id === 'string' ? n.id : skill,
+      name: typeof n.name === 'string' ? n.name : skill,
+      kind,
+      x: Math.round(n.x),
+      y: Math.round(n.y),
+      stats: Array.isArray(n.stats) ? (n.stats as string[]) : [],
+      out: n.hideConnection
+        ? []
+        : Array.isArray(n.out)
+          ? (n.out as Array<string | number>).map(String)
+          : [],
+      ascendancyId:
+        typeof n.ascendancyId === 'string'
+          ? n.ascendancyId
+          : typeof uc?.ascendancy === 'string'
+            ? uc.ascendancy
+            : undefined,
+      classStartIndices: csi && csi.length > 0 ? csi : undefined,
+      str: typeof n.grantedStrength === 'number' && n.grantedStrength ? n.grantedStrength : undefined,
+      dex: typeof n.grantedDexterity === 'number' && n.grantedDexterity ? n.grantedDexterity : undefined,
+      int: typeof n.grantedIntelligence === 'number' && n.grantedIntelligence ? n.grantedIntelligence : undefined,
+    });
+  }
+
+  browserTreeCache = {
+    version: 'poe2-1.0',
+    bounds: {
+      minX: Math.round(raw.min_x ?? -22000),
+      minY: Math.round(raw.min_y ?? -18000),
+      maxX: Math.round(raw.max_x ?? 22000),
+      maxY: Math.round(raw.max_y ?? 20000),
+    },
+    classes,
+    nodes,
+  };
+  return browserTreeCache;
+}
+
+export async function listLocalFilters(docsOverride: string): Promise<LocalFilterSummary[]> {
+  if (isTauriRuntime()) {
+    return await invoke<LocalFilterSummary[]>('list_local_filters', { docsOverride });
+  }
+  const map = readLS<Record<string, { content: string; modifiedAt: string }>>(LS_FILTERS, {});
+  return Object.entries(map).map(([fileName, entry]) => ({
+    fileName,
+    sizeBytes: entry.content.length,
+    modifiedAt: entry.modifiedAt,
+    ruleCount: (entry.content.match(/^(Show|Hide|Minimal)\b/gm) || []).length,
+  }));
+}
+
+export async function listLocalFilterSounds(docsOverride: string): Promise<string[]> {
+  if (isTauriRuntime()) {
+    return await invoke<string[]>('list_local_filter_sounds', { docsOverride });
+  }
+  return [];
+}
+
+export async function readLocalFilter(docsOverride: string, fileName: string): Promise<string> {
+  if (isTauriRuntime()) {
+    return await invoke<string>('read_local_filter', { docsOverride, fileName });
+  }
+  const map = readLS<Record<string, { content: string; modifiedAt: string }>>(LS_FILTERS, {});
+  if (!map[fileName]) throw new Error(`Filter not found: ${fileName}`);
+  return map[fileName].content;
+}
+
+export async function saveLocalFilter(
+  docsOverride: string,
+  fileName: string,
+  content: string
+): Promise<{ savedPath: string; backupPath?: string | null; bytes: number }> {
+  if (isTauriRuntime()) {
+    return await invoke<{ savedPath: string; backupPath?: string | null; bytes: number }>(
+      'save_local_filter',
+      { docsOverride, fileName, content }
+    );
+  }
+  const map = readLS<Record<string, { content: string; modifiedAt: string }>>(LS_FILTERS, {});
+  map[fileName] = { content, modifiedAt: new Date().toISOString() };
+  writeLS(LS_FILTERS, map);
+  return { savedPath: `browser-preview://${fileName}`, bytes: content.length };
+}
+
+export async function readClientLogTail(logOverride: string): Promise<ClientLogTailPayload> {
+  if (isTauriRuntime()) {
+    return await invoke<ClientLogTailPayload>('read_client_log_tail', { logOverride });
+  }
+  return {
+    path: logOverride || '',
+    found: false,
+    sizeBytes: 0,
+    modifiedAt: null,
+    tailText: '',
+  };
+}
+
+export async function readClipboardText(): Promise<string> {
+  if (isTauriRuntime()) {
+    return await invoke<string>('read_clipboard_text');
+  }
+  if (navigator.clipboard?.readText) {
+    return await navigator.clipboard.readText();
+  }
+  return '';
+}
+
+export async function copyClipboardText(text: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('copy_clipboard_text', { text });
+    return;
+  }
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+  }
+}
+
+export async function openPoeUrl(url: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('open_poe_url', { url });
+    return;
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+export async function fetchTrade2Leagues(workerUrl: string): Promise<PoeTradeLeague[]> {
+  if (isTauriRuntime()) {
+    const res = await invoke<{ leagues?: PoeTradeLeague[] }>('fetch_trade2_leagues', { workerUrl });
+    return res.leagues || [];
+  }
+  const trimmed = workerUrl.trim().replace(/\/+$/, '');
+  if (trimmed) {
+    try {
+      const r = await fetch(`${trimmed}/api/leagues`);
+      if (r.ok) {
+        const j = (await r.json()) as { leagues?: PoeTradeLeague[] };
+        if (j.leagues?.length) return j.leagues;
+      }
+    } catch {
+      // fallback
+    }
+  }
+  return [
+    { id: 'Conquerors of Wraeclast', realm: 'poe2', text: 'Conquerors of Wraeclast' },
+    { id: 'HC Conquerors of Wraeclast', realm: 'poe2', text: 'HC Conquerors of Wraeclast' },
+    { id: 'Standard', realm: 'poe2', text: 'Standard' },
+    { id: 'Hardcore', realm: 'poe2', text: 'Hardcore' },
+  ];
+}
+
+export async function queryTrade2PriceCheck(
+  league: string,
+  queryPayload: Record<string, unknown>,
+  options?: { reqId?: string; forceRefresh?: boolean }
+): Promise<Trade2PriceCheckResult> {
+  if (isTauriRuntime()) {
+    return await invoke<Trade2PriceCheckResult>('query_trade2_price_check', {
+      league,
+      queryPayload,
+      reqId: options?.reqId ?? null,
+      forceRefresh: options?.forceRefresh ?? false,
+    });
+  }
+  throw new Error('Live Trade2 queries require the native Windows PoE2 Nexus desktop app (CORS-free).');
+}
+
+let browserStatsCache: Trade2StatEntry[] | null = null;
+
+export async function fetchTrade2Stats(
+  locale: 'en' | 'fr',
+  forceRefresh = false
+): Promise<Trade2StatEntry[]> {
+  if (isTauriRuntime()) {
+    const res = await invoke<{ entries?: Trade2StatEntry[] }>('get_trade2_stats', {
+      locale,
+      forceRefresh,
+    });
+    return res.entries || [];
+  }
+  return browserStatsCache || [];
+}
+
+/**
+ * Loads BOTH English and French GGG Trade2 stat dictionaries simultaneously so
+ * sub-stat checkboxes work 100% even when PoE2 Nexus is in French and PoE2 is in English (or vice versa!).
+ */
+export async function fetchDualTrade2Stats(forceRefresh = false): Promise<Trade2StatEntry[]> {
+  const [en, fr] = await Promise.all([
+    fetchTrade2Stats('en', forceRefresh).catch(() => []),
+    fetchTrade2Stats('fr', forceRefresh).catch(() => []),
+  ]);
+  return [...en, ...fr];
+}
+
+export async function hidePriceCheckWindow(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('hide_pricecheck_window');
+  }
+}
+
+export async function triggerQuickPriceCheck(itemText: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('trigger_quick_pricecheck', { itemText });
+  }
+}
+
+export async function getOAuthStatus(): Promise<OAuthStatus> {
+  if (isTauriRuntime()) {
+    return await invoke<OAuthStatus>('get_oauth_status');
+  }
+  return {
+    connected: false,
+    scopes: [],
+    encryptedStorage: 'Windows DPAPI (Desktop Only)',
+  };
+}
+
+export async function startOAuthLogin(clientId: string, redirectPort: number): Promise<OAuthStatus> {
+  if (isTauriRuntime()) {
+    return await invoke<OAuthStatus>('start_oauth_login', { clientId, redirectPort });
+  }
+  throw new Error('OAuth 2.1 loopback PKCE flow runs in the native Windows desktop app.');
+}
+
+export async function disconnectOAuth(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('disconnect_oauth');
+  }
+}
+
+export async function fetchPoeCharacters(): Promise<PoeCharacterSummary[]> {
+  if (!isTauriRuntime()) return [];
+  const res = await invoke<{ characters?: PoeCharacterSummary[] }>('fetch_poe_characters');
+  return res.characters || [];
+}
+
+export async function fetchPoeCharacterDetail(
+  characterName: string
+): Promise<Record<string, unknown>> {
+  return await invoke<Record<string, unknown>>('fetch_poe_character_detail', { characterName });
+}
+
+export async function fetchPoeCloudFilters(): Promise<PoeCloudItemFilter[]> {
+  if (!isTauriRuntime()) return [];
+  const res = await invoke<{ filters?: PoeCloudItemFilter[] }>('fetch_poe_cloud_filters');
+  return res.filters || [];
+}
+
+export async function pushPoeCloudFilter(
+  filterName: string,
+  description: string,
+  filterText: string
+): Promise<unknown> {
+  return await invoke('push_poe_cloud_filter', { filterName, description, filterText });
+}
+
+export interface ReleaseCheckResult {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseUrl: string;
+  downloadUrl: string | null;
+  releaseName: string | null;
+  publishedAt: string | null;
+  notes: string | null;
+  unpublished?: boolean;
+}
+
+export async function checkLatestRelease(): Promise<ReleaseCheckResult> {
+  if (isTauriRuntime()) {
+    return await invoke<ReleaseCheckResult>('check_latest_release');
+  }
+  return {
+    currentVersion: BRAND.version,
+    latestVersion: BRAND.version,
+    updateAvailable: false,
+    releaseUrl: BRAND.releasesUrl,
+    downloadUrl: null,
+    releaseName: null,
+    publishedAt: null,
+    notes: null,
+  };
+}

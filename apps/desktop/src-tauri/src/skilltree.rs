@@ -1,0 +1,327 @@
+use crate::db;
+use reqwest::Client;
+use rusqlite::Connection;
+use serde::Serialize;
+use serde_json::Value;
+use std::sync::Mutex;
+
+const SKILLTREE_DATA_URL: &str =
+    "https://raw.githubusercontent.com/grindinggear/poe2-skilltree-export/main/data.json";
+const SKILLTREE_CACHE_KEY: &str = "poe2_skilltree_compact_v1";
+const MAX_SKILLTREE_BYTES: usize = 14 * 1024 * 1024; // 14 MB cap
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactTreeAscendancy {
+    pub id: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flavour_text: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactTreeClass {
+    pub index: usize,
+    pub name: String,
+    pub base_str: i64,
+    pub base_dex: i64,
+    pub base_int: i64,
+    pub ascendancies: Vec<CompactTreeAscendancy>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactTreeNode {
+    pub skill: String,
+    pub id: String,
+    pub name: String,
+    pub kind: &'static str,
+    pub x: i32,
+    pub y: i32,
+    pub stats: Vec<String>,
+    pub out: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ascendancy_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub class_start_indices: Option<Vec<usize>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub str: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dex: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub int: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactTreeBounds {
+    pub min_x: i32,
+    pub min_y: i32,
+    pub max_x: i32,
+    pub max_y: i32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactSkillTree {
+    pub version: String,
+    pub bounds: CompactTreeBounds,
+    pub classes: Vec<CompactTreeClass>,
+    pub nodes: Vec<CompactTreeNode>,
+}
+
+pub fn compact_raw_skilltree(raw_bytes: &[u8]) -> Result<CompactSkillTree, String> {
+    let root: Value =
+        serde_json::from_slice(raw_bytes).map_err(|e| format!("Invalid skilltree JSON: {e}"))?;
+
+    let min_x = root.get("min_x").and_then(|v| v.as_f64()).unwrap_or(-22000.0) as i32;
+    let min_y = root.get("min_y").and_then(|v| v.as_f64()).unwrap_or(-18000.0) as i32;
+    let max_x = root.get("max_x").and_then(|v| v.as_f64()).unwrap_or(22000.0) as i32;
+    let max_y = root.get("max_y").and_then(|v| v.as_f64()).unwrap_or(20000.0) as i32;
+
+    let mut classes = Vec::new();
+    if let Some(arr) = root.get("classes").and_then(|v| v.as_array()) {
+        for (idx, c) in arr.iter().enumerate() {
+            let Some(name) = c.get("name").and_then(|v| v.as_str()) else { continue };
+            let mut ascendancies = Vec::new();
+            if let Some(asc_arr) = c.get("ascendancies").and_then(|v| v.as_array()) {
+                for a in asc_arr {
+                    let Some(aname) = a.get("name").and_then(|v| v.as_str()) else { continue };
+                    let aid = a
+                        .get("id")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(aname)
+                        .to_string();
+                    let flavour = a
+                        .get("flavourText")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string());
+                    ascendancies.push(CompactTreeAscendancy {
+                        id: aid,
+                        name: aname.to_string(),
+                        flavour_text: flavour,
+                    });
+                }
+            }
+            classes.push(CompactTreeClass {
+                index: idx,
+                name: name.to_string(),
+                base_str: c.get("base_str").and_then(|v| v.as_i64()).unwrap_or(7),
+                base_dex: c.get("base_dex").and_then(|v| v.as_i64()).unwrap_or(7),
+                base_int: c.get("base_int").and_then(|v| v.as_i64()).unwrap_or(7),
+                ascendancies,
+            });
+        }
+    }
+
+    let mut nodes = Vec::new();
+    if let Some(map) = root.get("nodes").and_then(|v| v.as_object()) {
+        nodes.reserve(map.len());
+        for (skill_key, n) in map {
+            let Some(x) = n.get("x").and_then(|v| v.as_f64()) else { continue };
+            let Some(y) = n.get("y").and_then(|v| v.as_f64()) else { continue };
+
+            let id = n
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or(skill_key)
+                .to_string();
+            let name = n
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or(&id)
+                .to_string();
+
+            let class_start_indices = n
+                .get("classStartIndex")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_u64().map(|u| u as usize))
+                        .collect::<Vec<_>>()
+                })
+                .filter(|v| !v.is_empty());
+
+            let kind = if class_start_indices.is_some() {
+                "classStart"
+            } else if n.get("isAscendancyStart").and_then(|v| v.as_bool()).unwrap_or(false) {
+                "ascStart"
+            } else if n.get("isKeystone").and_then(|v| v.as_bool()).unwrap_or(false) {
+                "keystone"
+            } else if n.get("isNotable").and_then(|v| v.as_bool()).unwrap_or(false) {
+                "notable"
+            } else if n.get("isJewelSocket").and_then(|v| v.as_bool()).unwrap_or(false) {
+                "jewel"
+            } else {
+                "normal"
+            };
+
+            let stats = n
+                .get("stats")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|s| s.as_str().map(|t| t.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            let hide_conn = n.get("hideConnection").and_then(|v| v.as_bool()).unwrap_or(false);
+            let out = if hide_conn {
+                Vec::new()
+            } else {
+                n.get("out")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|s| {
+                                s.as_str()
+                                    .map(|t| t.to_string())
+                                    .or_else(|| s.as_i64().map(|k| k.to_string()))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+
+            let ascendancy_id = n
+                .get("ascendancyId")
+                .and_then(|v| v.as_str())
+                .or_else(|| {
+                    n.get("unlockConstraint")
+                        .and_then(|u| u.get("ascendancy"))
+                        .and_then(|v| v.as_str())
+                })
+                .map(|s| s.to_string());
+
+            let str_val = n.get("grantedStrength").and_then(|v| v.as_i64()).filter(|&v| v != 0);
+            let dex_val = n.get("grantedDexterity").and_then(|v| v.as_i64()).filter(|&v| v != 0);
+            let int_val = n.get("grantedIntelligence").and_then(|v| v.as_i64()).filter(|&v| v != 0);
+
+            nodes.push(CompactTreeNode {
+                skill: skill_key.clone(),
+                id,
+                name,
+                kind,
+                x: x.round() as i32,
+                y: y.round() as i32,
+                stats,
+                out,
+                ascendancy_id,
+                class_start_indices,
+                str: str_val,
+                dex: dex_val,
+                int: int_val,
+            });
+        }
+    }
+
+    Ok(CompactSkillTree {
+        version: "poe2-1.0".to_string(),
+        bounds: CompactTreeBounds {
+            min_x,
+            min_y,
+            max_x,
+            max_y,
+        },
+        classes,
+        nodes,
+    })
+}
+
+pub async fn load_or_fetch_skilltree(
+    client: &Client,
+    db_mutex: &Mutex<Connection>,
+    force_refresh: bool,
+) -> Result<Value, String> {
+    if !force_refresh {
+        if let Ok(conn) = db_mutex.lock() {
+            if let Ok(Some(cached)) = db::get_kv(&conn, SKILLTREE_CACHE_KEY) {
+                if let Ok(val) = serde_json::from_str::<Value>(&cached) {
+                    return Ok(val);
+                }
+            }
+        }
+    }
+
+    let mut resp = client
+        .get(SKILLTREE_DATA_URL)
+        .send()
+        .await
+        .map_err(|e| format!("Failed fetching official GGG skill tree: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("GitHub skill tree HTTP {}", resp.status().as_u16()));
+    }
+
+    let mut raw_bytes = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("Skill tree stream error: {e}"))?
+    {
+        if raw_bytes.len().saturating_add(chunk.len()) > MAX_SKILLTREE_BYTES {
+            return Err("Skill tree JSON exceeded 14 MB safety limit".to_string());
+        }
+        raw_bytes.extend_from_slice(&chunk);
+    }
+
+    let compact = tokio::task::spawn_blocking(move || compact_raw_skilltree(&raw_bytes))
+        .await
+        .map_err(|e| format!("Skill tree parse task error: {e}"))??;
+
+    let serialized =
+        serde_json::to_string(&compact).map_err(|e| format!("Skill tree serialize error: {e}"))?;
+    if let Ok(conn) = db_mutex.lock() {
+        let _ = db::set_kv(&conn, SKILLTREE_CACHE_KEY, &serialized);
+    }
+
+    serde_json::to_value(compact).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compacts_official_poe2_skilltree_nodes() {
+        let raw = serde_json::json!({
+            "min_x": -1000,
+            "min_y": -1000,
+            "max_x": 1000,
+            "max_y": 1000,
+            "classes": [
+                { "name": "Duelist", "base_str": 11, "base_dex": 11, "base_int": 7, "ascendancies": [{ "id": "Duelist1", "name": "Master at Arms" }] }
+            ],
+            "nodes": {
+                "52": {
+                    "id": "passive_keystone_zealots_oath",
+                    "name": "Zealot's Oath",
+                    "isKeystone": true,
+                    "stats": ["Excess Life Recovery applies to ES"],
+                    "x": -500.4,
+                    "y": 240.6,
+                    "out": ["100"]
+                },
+                "100": {
+                    "id": "strength1",
+                    "name": "Strength",
+                    "grantedStrength": 5,
+                    "stats": ["+5 to Strength"],
+                    "x": -400.0,
+                    "y": 240.0,
+                    "out": []
+                }
+            }
+        });
+        let bytes = serde_json::to_vec(&raw).unwrap();
+        let tree = compact_raw_skilltree(&bytes).unwrap();
+        assert_eq!(tree.classes.len(), 1);
+        assert_eq!(tree.classes[0].ascendancies[0].name, "Master at Arms");
+        assert_eq!(tree.nodes.len(), 2);
+        let ks = tree.nodes.iter().find(|n| n.skill == "52").unwrap();
+        assert_eq!(ks.kind, "keystone");
+        assert_eq!(ks.x, -500);
+        assert_eq!(ks.y, 241);
+    }
+}
