@@ -16,7 +16,7 @@ interface PassiveTreeCanvasProps {
   onClickNode: (node: CompactTreeNode) => void;
 }
 
-export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = ({
+export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(({
   tree,
   allocatedMap,
   searchQuery,
@@ -26,6 +26,7 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
 
   const [size, setSize] = useState({ width: 960, height: 640 });
   const [hovered, setHovered] = useState<{
@@ -34,10 +35,12 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = ({
     screenY: number;
   } | null>(null);
 
-  // Camera in tree world space (center = 0,0)
+  // Camera & hover refs so panning/zooming/hovering runs directly on canvas at 60fps with ZERO React churn!
   const camRef = useRef({ x: 0, y: 0, zoom: 0.032 });
   const dragRef = useRef({ active: false, moved: false, startX: 0, startY: 0, camX: 0, camY: 0 });
-  const [renderTick, setRenderTick] = useState(0);
+  const hoveredSkillRef = useRef<string | null>(null);
+  const bgGradRef = useRef<{ w: number; h: number; grad: CanvasGradient } | null>(null);
+  const drawRafRef = useRef<number | null>(null);
 
   // Index nodes by skill for O(1) edge lookup
   const { nodeBySkill, visibleNodes, edges, searchMatches } = useMemo(() => {
@@ -101,91 +104,82 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = ({
     return () => ro.disconnect();
   }, []);
 
-  // Center on class start node when class changes
-  useEffect(() => {
-    if (focusClassIndex === undefined) return;
-    const startNode = tree.nodes.find((n) => n.classStartIndices?.includes(focusClassIndex));
-    if (startNode) {
-      camRef.current = { x: startNode.x, y: startNode.y, zoom: 0.065 };
-      setRenderTick((t) => t + 1);
-    }
-  }, [focusClassIndex, tree]);
-
-  // World <-> Screen projection
-  const worldToScreen = (wx: number, wy: number) => {
-    const { x, y, zoom } = camRef.current;
-    return {
-      sx: (wx - x) * zoom + size.width / 2,
-      sy: (wy - y) * zoom + size.height / 2,
-    };
-  };
-
-  const screenToWorld = (sx: number, sy: number) => {
-    const { x, y, zoom } = camRef.current;
-    return {
-      wx: (sx - size.width / 2) / zoom + x,
-      wy: (sy - size.height / 2) / zoom + y,
-    };
-  };
-
-  // Draw 60 fps canvas frame
+  // Size GPU backing buffer ONLY when container dimensions change (never on drag/hover!)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.floor(size.width * dpr);
     canvas.height = Math.floor(size.height * dpr);
+    bgGradRef.current = null;
+  }, [size.width, size.height]);
+
+  const drawStateRef = useRef({ visibleNodes, edges, allocatedMap, searchMatches, size });
+  drawStateRef.current = { visibleNodes, edges, allocatedMap, searchMatches, size };
+
+  const drawNow = () => {
+    drawRafRef.current = null;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const { visibleNodes: nodes, edges: edgeList, allocatedMap: allocMap, searchMatches: matches, size: s } =
+      drawStateRef.current;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Obsidian radial backdrop
-    const bgGrad = ctx.createRadialGradient(
-      size.width / 2,
-      size.height / 2,
-      40,
-      size.width / 2,
-      size.height / 2,
-      Math.max(size.width, size.height) * 0.72
-    );
-    bgGrad.addColorStop(0, '#100f0d');
-    bgGrad.addColorStop(1, '#050507');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, size.width, size.height);
+    // Cached obsidian radial backdrop
+    if (!bgGradRef.current || bgGradRef.current.w !== s.width || bgGradRef.current.h !== s.height) {
+      const grad = ctx.createRadialGradient(
+        s.width * 0.5,
+        s.height * 0.5,
+        40,
+        s.width * 0.5,
+        s.height * 0.5,
+        Math.max(s.width, s.height) * 0.72
+      );
+      grad.addColorStop(0, '#100f0d');
+      grad.addColorStop(1, '#050507');
+      bgGradRef.current = { w: s.width, h: s.height, grad };
+    }
+    ctx.fillStyle = bgGradRef.current.grad;
+    ctx.fillRect(0, 0, s.width, s.height);
 
     const { x: camX, y: camY, zoom } = camRef.current;
-    const halfW = size.width / 2;
-    const halfH = size.height / 2;
+    const halfW = s.width * 0.5;
+    const halfH = s.height * 0.5;
     const pad = 80;
 
-    // 1) Base edges
+    // 1) Base edges + color-batched active edges (max 4 stroke() calls total!)
     ctx.lineWidth = Math.max(0.75, Math.min(2.2, zoom * 24));
     ctx.strokeStyle = 'rgba(130, 122, 108, 0.22)';
     ctx.beginPath();
-    const activeEdges: Array<[number, number, number, number, string]> = [];
+    const goldEdges: number[] = [];
+    const redEdges: number[] = [];
+    const blueEdges: number[] = [];
 
-    for (const [a, b] of edges) {
+    for (let i = 0; i < edgeList.length; i++) {
+      const [a, b] = edgeList[i];
       const ax = (a.x - camX) * zoom + halfW;
       const ay = (a.y - camY) * zoom + halfH;
       const bx = (b.x - camX) * zoom + halfW;
       const by = (b.y - camY) * zoom + halfH;
       if (
         (ax < -pad && bx < -pad) ||
-        (ax > size.width + pad && bx > size.width + pad) ||
+        (ax > s.width + pad && bx > s.width + pad) ||
         (ay < -pad && by < -pad) ||
-        (ay > size.height + pad && by > size.height + pad)
+        (ay > s.height + pad && by > s.height + pad)
       ) {
         continue;
       }
 
-      const allocA = allocatedMap.get(a.id);
-      const allocB = allocatedMap.get(b.id);
+      const allocA = allocMap.get(a.id);
+      const allocB = allocMap.get(b.id);
       if (allocA && allocB) {
         const ws = allocA.weaponSet || allocB.weaponSet;
-        const col =
-          ws === 1 ? '#e05858' : ws === 2 ? '#5aa8e8' : '#e4c580';
-        activeEdges.push([ax, ay, bx, by, col]);
+        const arr = ws === 1 ? redEdges : ws === 2 ? blueEdges : goldEdges;
+        arr.push(ax, ay, bx, by);
       } else {
         ctx.moveTo(ax, ay);
         ctx.lineTo(bx, by);
@@ -193,27 +187,32 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = ({
     }
     ctx.stroke();
 
-    // 2) Active allocated golden / weapon-set edges
-    if (activeEdges.length > 0) {
-      ctx.lineWidth = Math.max(1.8, Math.min(4, zoom * 42));
-      for (const [ax, ay, bx, by, col] of activeEdges) {
-        ctx.strokeStyle = col;
-        ctx.beginPath();
-        ctx.moveTo(ax, ay);
-        ctx.lineTo(bx, by);
-        ctx.stroke();
+    ctx.lineWidth = Math.max(1.8, Math.min(4, zoom * 42));
+    for (const [col, arr] of [
+      ['#e4c580', goldEdges],
+      ['#e05858', redEdges],
+      ['#5aa8e8', blueEdges],
+    ] as const) {
+      if (arr.length === 0) continue;
+      ctx.strokeStyle = col;
+      ctx.beginPath();
+      for (let i = 0; i < arr.length; i += 4) {
+        ctx.moveTo(arr[i], arr[i + 1]);
+        ctx.lineTo(arr[i + 2], arr[i + 3]);
       }
+      ctx.stroke();
     }
 
-    // 3) Passive nodes
-    const hoveredSkill = hovered?.node.skill;
-    for (const n of visibleNodes) {
+    // 2) Passive nodes
+    const hoveredSkill = hoveredSkillRef.current;
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
       const sx = (n.x - camX) * zoom + halfW;
       const sy = (n.y - camY) * zoom + halfH;
-      if (sx < -pad || sx > size.width + pad || sy < -pad || sy > size.height + pad) continue;
+      if (sx < -pad || sx > s.width + pad || sy < -pad || sy > s.height + pad) continue;
 
-      const alloc = allocatedMap.get(n.id);
-      const isMatch = searchMatches.has(n.skill);
+      const alloc = allocMap.get(n.id);
+      const isMatch = matches.has(n.skill);
       const isHover = hoveredSkill === n.skill;
 
       let baseRadius = 38;
@@ -227,7 +226,6 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = ({
         Math.min(20, baseRadius * zoom)
       );
 
-      // Search pulse ring
       if (isMatch) {
         ctx.beginPath();
         ctx.arc(sx, sy, r + 5, 0, Math.PI * 2);
@@ -238,7 +236,6 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = ({
         ctx.stroke();
       }
 
-      // Node fill & border
       let fill = '#18181b';
       let stroke = 'rgba(168, 162, 158, 0.42)';
       if (n.kind === 'keystone') {
@@ -270,7 +267,6 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = ({
 
       ctx.beginPath();
       if (n.kind === 'keystone' || n.kind === 'jewel') {
-        // Diamond seal for Keystones & Jewel Sockets
         ctx.moveTo(sx, sy - r * 1.2);
         ctx.lineTo(sx + r * 1.2, sy);
         ctx.lineTo(sx, sy + r * 1.2);
@@ -285,7 +281,6 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = ({
       ctx.strokeStyle = isHover ? '#ffffff' : stroke;
       ctx.stroke();
 
-      // Label keystones & hovered/zoomed notables
       if (
         (n.kind === 'keystone' && zoom >= 0.032) ||
         (n.kind === 'notable' && zoom >= 0.085) ||
@@ -301,7 +296,52 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = ({
         ctx.fillText(n.name, sx, sy + r + 11);
       }
     }
-  }, [visibleNodes, edges, allocatedMap, searchMatches, hovered, size, renderTick, nodeBySkill]);
+  };
+
+  const drawNowRef = useRef(drawNow);
+  drawNowRef.current = drawNow;
+
+  const scheduleDraw = () => {
+    if (drawRafRef.current !== null) return;
+    drawRafRef.current = requestAnimationFrame(() => drawNowRef.current());
+  };
+
+  useEffect(() => {
+    return () => {
+      if (drawRafRef.current !== null) cancelAnimationFrame(drawRafRef.current);
+    };
+  }, []);
+
+  // Center on class start node when class changes
+  useEffect(() => {
+    if (focusClassIndex === undefined) return;
+    const startNode = tree.nodes.find((n) => n.classStartIndices?.includes(focusClassIndex));
+    if (startNode) {
+      camRef.current = { x: startNode.x, y: startNode.y, zoom: 0.065 };
+      scheduleDraw();
+    }
+  }, [focusClassIndex, tree]);
+
+  // Redraw when tree data, selection, search, or size changes
+  useEffect(() => {
+    scheduleDraw();
+  }, [visibleNodes, edges, allocatedMap, searchMatches, size, nodeBySkill]);
+
+  const worldToScreen = (wx: number, wy: number) => {
+    const { x, y, zoom } = camRef.current;
+    return {
+      sx: (wx - x) * zoom + size.width * 0.5,
+      sy: (wy - y) * zoom + size.height * 0.5,
+    };
+  };
+
+  const screenToWorld = (sx: number, sy: number) => {
+    const { x, y, zoom } = camRef.current;
+    return {
+      wx: (sx - size.width * 0.5) / zoom + x,
+      wy: (sy - size.height * 0.5) / zoom + y,
+    };
+  };
 
   const findNearestNode = (sx: number, sy: number): CompactTreeNode | null => {
     const { wx, wy } = screenToWorld(sx, sy);
@@ -345,16 +385,26 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = ({
       if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragRef.current.moved = true;
       camRef.current.x = dragRef.current.camX - dx / camRef.current.zoom;
       camRef.current.y = dragRef.current.camY - dy / camRef.current.zoom;
-      setRenderTick((t) => t + 1);
+      scheduleDraw();
       return;
     }
 
     const hit = findNearestNode(sx, sy);
     if (hit) {
       const pos = worldToScreen(hit.x, hit.y);
-      setHovered({ node: hit, screenX: pos.sx, screenY: pos.sy });
-    } else if (hovered) {
+      const tx = Math.min(size.width - 310, Math.max(12, pos.sx + 16));
+      const ty = Math.min(size.height - 160, Math.max(12, pos.sy - 12));
+      if (hoveredSkillRef.current === hit.skill && tooltipRef.current) {
+        tooltipRef.current.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+      } else {
+        hoveredSkillRef.current = hit.skill;
+        setHovered({ node: hit, screenX: tx, screenY: ty });
+        scheduleDraw();
+      }
+    } else if (hoveredSkillRef.current !== null) {
+      hoveredSkillRef.current = null;
       setHovered(null);
+      scheduleDraw();
     }
   };
 
@@ -388,7 +438,7 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = ({
       camRef.current.zoom = nextZoom;
       camRef.current.x = beforeWx - (sx - s.width / 2) / nextZoom;
       camRef.current.y = beforeWy - (sy - s.height / 2) / nextZoom;
-      setRenderTick((t) => t + 1);
+      scheduleDraw();
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
@@ -396,12 +446,12 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = ({
 
   const adjustZoom = (mult: number) => {
     camRef.current.zoom = Math.max(0.016, Math.min(0.32, camRef.current.zoom * mult));
-    setRenderTick((t) => t + 1);
+    scheduleDraw();
   };
 
   const resetCamera = () => {
     camRef.current = { x: 0, y: 0, zoom: 0.032 };
-    setRenderTick((t) => t + 1);
+    scheduleDraw();
   };
 
   return (
@@ -413,7 +463,11 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = ({
         onMouseUp={handleMouseUp}
         onMouseLeave={() => {
           dragRef.current.active = false;
-          setHovered(null);
+          if (hoveredSkillRef.current !== null) {
+            hoveredSkillRef.current = null;
+            setHovered(null);
+            scheduleDraw();
+          }
         }}
         className="block h-full w-full cursor-grab active:cursor-grabbing"
       />
@@ -449,11 +503,11 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = ({
       {/* Crisp PoE2 Passive Node Tooltip */}
       {hovered && (
         <div
+          ref={tooltipRef}
           style={{
-            left: Math.min(size.width - 310, Math.max(12, hovered.screenX + 16)),
-            top: Math.min(size.height - 160, Math.max(12, hovered.screenY - 12)),
+            transform: `translate3d(${hovered.screenX}px, ${hovered.screenY}px, 0)`,
           }}
-          className="pointer-events-none absolute z-20 w-[296px] border border-[#c8a258]/50 bg-[#09090b]/96 px-3 py-2 text-[11px] shadow-2xl"
+          className="pointer-events-none absolute top-0 left-0 z-20 w-[296px] border border-[#c8a258]/50 bg-[#09090b]/96 px-3 py-2 text-[11px] shadow-2xl will-change-transform"
         >
           <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1">
             <span className="font-display text-xs font-bold text-[#f2dfb3]">
@@ -487,4 +541,4 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = ({
       )}
     </div>
   );
-};
+});

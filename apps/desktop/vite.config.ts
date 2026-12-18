@@ -38,5 +38,23 @@ export default defineConfig({
     target: 'es2022',
     minify: !process.env.TAURI_ENV_DEBUG ? 'esbuild' : false,
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/react') || id.includes('node_modules/react-dom') || id.includes('node_modules/scheduler')) {
+            return 'vendor-react';
+          }
+          if (id.includes('node_modules/lucide-react')) {
+            return 'vendor-icons';
+          }
+          if (id.includes('node_modules/@tauri-apps')) {
+            return 'vendor-tauri';
+          }
+          if (id.includes('packages/shared/dist/data/items-catalog') || id.includes('items-catalog.json')) {
+            return 'shared-catalog';
+          }
+        },
+      },
+    },
   },
 });

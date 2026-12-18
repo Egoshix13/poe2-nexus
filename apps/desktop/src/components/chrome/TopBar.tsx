@@ -72,7 +72,7 @@ interface TopBarProps {
 const DIV_ICON = resolveCatalogItem(CORE_CURRENCY_IDS.divine).icon;
 const EXA_ICON = resolveCatalogItem(CORE_CURRENCY_IDS.exalted).icon;
 
-export const TopBar: React.FC<TopBarProps> = ({
+export const TopBar: React.FC<TopBarProps> = React.memo(({
   activeTab,
   onSelectTab,
   alertCount,
@@ -148,7 +148,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header
       onMouseDown={handleDragMouseDown}
-      className="relative flex h-[50px] shrink-0 items-center justify-between gap-3 border-b border-white/[0.06] bg-[#0e1016]/95 px-3.5 backdrop-blur-md select-none"
+      className="relative flex h-[50px] shrink-0 items-center justify-between gap-3 border-b border-white/[0.06] bg-[#0e1016]/98 px-3.5 select-none"
     >
       {/* Left: Brand Lockup + Clean 4-Pill Primary Navigation */}
       <div className="flex min-w-0 items-center gap-4">
@@ -166,7 +166,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               type="button"
               onClick={() => onSelectTab(tab.id)}
               title={tab.hotkey ? `${tab.label} (${tab.hotkey})` : tab.label}
-              className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11.5px] font-medium whitespace-nowrap transition-all ${
+              className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11.5px] font-medium whitespace-nowrap transition-[background-color,color,box-shadow] duration-150 ${
                 tab.active
                   ? 'bg-gradient-to-b from-[#c8a258]/28 to-[#c8a258]/14 text-[#f8e9c6] shadow-[inset_0_1px_0_rgba(255,240,200,0.2)] ring-1 ring-[#c8a258]/40'
                   : 'text-stone-400 hover:bg-white/[0.05] hover:text-stone-100'
@@ -389,4 +389,4 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
     </header>
   );
-};
+});

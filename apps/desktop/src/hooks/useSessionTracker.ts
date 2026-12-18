@@ -135,19 +135,31 @@ export function useSessionTracker({
     void pollLog(true);
   }, [enabled, pollLog]);
 
-  // Fast metadata-gated polling loop (zero file reads when Client.txt is unchanged)
+  // Fast metadata-gated polling loop (zero file reads when Client.txt is unchanged or window hidden)
   useEffect(() => {
     if (!enabled || !autoPoll) return;
     const id = window.setInterval(() => {
+      if (document.hidden) return;
       void pollLog(false);
     }, Math.max(1000, pollIntervalMs));
-    return () => window.clearInterval(id);
+    const onVis = () => {
+      if (!document.hidden) {
+        setTickNowMs(Date.now());
+        void pollLog(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, [enabled, autoPoll, pollIntervalMs, pollLog]);
 
-  // Smooth 1-second local clock tick (never re-parses the full log text!)
+  // Smooth 1-second local clock tick (never re-parses the full log text, pauses when window hidden!)
   useEffect(() => {
     if (!enabled) return;
     const id = window.setInterval(() => {
+      if (document.hidden) return;
       setTickNowMs(Date.now());
     }, 1000);
     return () => window.clearInterval(id);

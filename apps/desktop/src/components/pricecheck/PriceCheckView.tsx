@@ -6,9 +6,11 @@ import {
   buildItemResearchLinks,
   buildTrade2StatIndex,
   computeSmartMinRoll,
+  computeWeaponDpsFilterPlan,
   evaluateWaystoneItem,
   getDictionary,
   getLocalizedItemName,
+  getWeaponArchetype,
   matchAlvaPriceCheck,
   matchItemModsToTrade2Stats,
   parsePoe2ClipboardItem,
@@ -151,7 +153,9 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
   const [listingMode, setListingMode] = useState<Trade2ListingMode>('securable');
   const [useBaseType, setUseBaseType] = useState(true);
   const [includeIlvl, setIncludeIlvl] = useState(false);
-  const [includeDps, setIncludeDps] = useState(true);
+  const [includeDps, setIncludeDps] = useState(false);
+  const [includePdps, setIncludePdps] = useState(false);
+  const [includeEdps, setIncludeEdps] = useState(false);
   const [includeDef, setIncludeDef] = useState(true);
 
   const [tradeResult, setTradeResult] = useState<Trade2PriceCheckResult | null>(null);
@@ -221,18 +225,32 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
     if (!parsedItem) {
       setModFilters([]);
       setExactRollMode(false);
+      setIncludeDps(false);
+      setIncludePdps(false);
+      setIncludeEdps(false);
       return;
     }
+    const plan = computeWeaponDpsFilterPlan(parsedItem);
     setExactRollMode(false);
     setUseBaseType(parsedItem.rarity === 'Unique' || parsedItem.rarity === 'Normal');
-    setModFilters(matchItemModsToTrade2Stats(parsedItem, statIndex));
+    setIncludeDps(plan.useTotalDps);
+    setIncludePdps(plan.usePhysicalDps);
+    setIncludeEdps(plan.useElementalDps);
+    setModFilters(
+      matchItemModsToTrade2Stats(parsedItem, statIndex, {
+        dpsFilterActive: plan.useTotalDps || plan.usePhysicalDps || plan.useElementalDps,
+      })
+    );
   }, [parsedItem]);
 
   useEffect(() => {
     if (!parsedItem || !statIndex) return;
+    const plan = computeWeaponDpsFilterPlan(parsedItem);
     setModFilters((prev) => {
       if (prev.length > 0 && prev.some((m) => m.statId !== null)) return prev;
-      return matchItemModsToTrade2Stats(parsedItem, statIndex);
+      return matchItemModsToTrade2Stats(parsedItem, statIndex, {
+        dpsFilterActive: plan.useTotalDps || plan.usePhysicalDps || plan.useElementalDps,
+      });
     });
   }, [parsedItem, statIndex]);
 
@@ -291,6 +309,8 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
         includeItemLevel: includeIlvl,
         includeSockets: Boolean(parsedItem.sockets && parsedItem.sockets >= 2),
         includeDps,
+        includePhysicalDps: includePdps,
+        includeElementalDps: includeEdps,
         includeDefenses: includeDef,
         includeSpirit: Boolean(parsedItem.spirit && parsedItem.spirit >= 40),
         corruptedFilter: parsedItem.corrupted ? 'yes' : 'any',
@@ -538,11 +558,25 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                       {parsedItem.sockets} Sockets
                     </span>
                   )}
+                  {getWeaponArchetype(parsedItem.tradeCategory) !== 'none' && (
+                    <span
+                      className={`border px-2 py-0.5 uppercase ${
+                        getWeaponArchetype(parsedItem.tradeCategory) === 'caster'
+                          ? 'border-violet-400/45 bg-violet-950/35 text-violet-200'
+                          : 'border-amber-500/40 bg-amber-950/30 text-amber-200'
+                      }`}
+                    >
+                      {getWeaponArchetype(parsedItem.tradeCategory)}
+                    </span>
+                  )}
                   {parsedItem.offense.totalDps !== undefined && (
                     <span className="border border-amber-500/40 bg-amber-950/30 px-2 py-0.5 text-amber-200">
-                      DPS {parsedItem.offense.totalDps}
+                      DPS {parsedItem.offense.q20TotalDps ?? parsedItem.offense.totalDps}
                       {parsedItem.offense.physicalDps
-                        ? ` (pDPS ${parsedItem.offense.physicalDps})`
+                        ? ` · pDPS ${parsedItem.offense.q20PhysicalDps ?? parsedItem.offense.physicalDps}`
+                        : ''}
+                      {parsedItem.offense.elementalDps
+                        ? ` · eDPS ${parsedItem.offense.elementalDps}`
                         : ''}
                     </span>
                   )}
@@ -582,9 +616,18 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
+                          title={
+                            locale === 'fr'
+                              ? 'Sélection auto intelligente (profil arme, T1/T2, perfection du roll, fracturé)'
+                              : 'Smart auto-select (weapon profile, T1/T2, roll perfection, fractured)'
+                          }
                           onClick={() => {
                             setExactRollMode(false);
-                            setModFilters(matchItemModsToTrade2Stats(parsedItem, statIndex));
+                            setModFilters(
+                              matchItemModsToTrade2Stats(parsedItem, statIndex, {
+                                dpsFilterActive: includeDps || includePdps || includeEdps,
+                              })
+                            );
                           }}
                           className="border border-white/12 px-1.5 py-0.5 text-[8.5px] text-stone-300 hover:border-[#c8a258] hover:text-[#e4c580]"
                         >
@@ -683,6 +726,14 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                           </span>
                         )}
                         <span
+                          title={
+                            [
+                              m.statId ? m.statId : '',
+                              m.enabled && m.autoReason ? `Auto: ${m.autoReason}` : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ') || undefined
+                          }
                           className={`min-w-0 flex-1 ${
                             m.isPseudo
                               ? 'text-emerald-300'
@@ -1004,6 +1055,29 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                   />
                   {t.priceCheck.includeDps}
                 </label>
+                {(parsedItem?.offense.q20PhysicalDps ?? parsedItem?.offense.physicalDps ?? 0) > 50 && (
+                    <label className="flex items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={includePdps}
+                        onChange={(e) => setIncludePdps(e.target.checked)}
+                        className="accent-orange-400"
+                      />
+                      pDPS
+                    </label>
+                  )}
+                {parsedItem?.offense.elementalDps !== undefined &&
+                  parsedItem.offense.elementalDps > 50 && (
+                    <label className="flex items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={includeEdps}
+                        onChange={(e) => setIncludeEdps(e.target.checked)}
+                        className="accent-cyan-400"
+                      />
+                      eDPS
+                    </label>
+                  )}
                 <label className="flex items-center gap-1.5">
                   <input
                     type="checkbox"

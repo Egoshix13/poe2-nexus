@@ -209,7 +209,7 @@ export const HudWindow: React.FC = () => {
 
   return (
     <div className="h-full w-full p-1.5 select-none" style={{ opacity: settings.hud.opacity }}>
-      <div className="flex h-full flex-col justify-between gap-1.5 rounded-2xl border border-white/[0.11] bg-[#0b0d13]/93 px-3 py-2 shadow-2xl backdrop-blur-md">
+      <div className="flex h-full flex-col justify-between gap-1.5 rounded-2xl border border-white/[0.11] bg-[#0b0d13]/96 px-3 py-2 shadow-2xl">
         {/* Top Header Strip (Draggable when unlocked) */}
         <div className="flex items-center justify-between gap-2 text-[10px]">
           <div

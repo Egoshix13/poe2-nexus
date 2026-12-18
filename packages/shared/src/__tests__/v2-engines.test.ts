@@ -21,10 +21,14 @@ import {
   buildTrade2SearchPayload,
   buildTrade2StatIndex,
   computeSmartMinRoll,
+  computeWeaponDpsFilterPlan,
   extractModRollValue,
+  getWeaponArchetype,
+  isRedundantLocalWeaponDpsMod,
   matchAlvaPriceCheck,
   matchItemModsToTrade2Stats,
   parsePoe2ClipboardItem,
+  scoreModForAutoSelect,
   shouldPreferLocalForStat,
 } from '../price-check.js';
 import {
@@ -1205,4 +1209,345 @@ test('news-engine classifies PoE2 updates and parses BBCode safely without raw H
   }
   const excerpt = buildNewsPlainExcerpt(sample, 80);
   assert.ok(excerpt.includes('Gold costs are halved'));
+});
+
+test('v1.2.1 competitor-parity weapon auto-check: archetypes, Q20 DPS split, ranked scoring, fractured, FR, and traps', () => {
+  // 1. Weapon archetype classification
+  assert.equal(getWeaponArchetype('weapon.wand'), 'caster');
+  assert.equal(getWeaponArchetype('weapon.staff'), 'caster');
+  assert.equal(getWeaponArchetype('weapon.sceptre'), 'caster');
+  assert.equal(getWeaponArchetype('armour.focus'), 'caster');
+  assert.equal(getWeaponArchetype('weapon.bow'), 'attack');
+  assert.equal(getWeaponArchetype('weapon.crossbow'), 'attack');
+  assert.equal(getWeaponArchetype('weapon.twosword'), 'attack');
+  assert.equal(getWeaponArchetype('weapon.warstaff'), 'attack');
+  assert.equal(getWeaponArchetype('armour.chest'), 'none');
+
+  const mkPayload = (
+    item: NonNullable<ReturnType<typeof parsePoe2ClipboardItem>>,
+    overrides: Partial<Parameters<typeof buildAdvancedTrade2Payload>[1]> = {}
+  ) =>
+    buildAdvancedTrade2Payload(item, {
+      listingMode: 'securable',
+      useBaseType: true,
+      useCategory: true,
+      includeItemLevel: false,
+      includeSockets: false,
+      includeDps: true,
+      includeDefenses: false,
+      includeSpirit: false,
+      corruptedFilter: 'any',
+      collapseByAccount: true,
+      modFilters: [],
+      ...overrides,
+    });
+
+  const getEq = (p: Record<string, unknown>) =>
+    ((p.query as Record<string, unknown>).filters as Record<string, { filters: Record<string, { min: number }> }>)
+      ?.equipment_filters?.filters;
+
+  // 2. Pure physical weapon (Q0 -> Q20 projection): pdps ONLY (no redundant total dps / edps)
+  const purePhysMace = parsePoe2ClipboardItem(
+    [
+      'Item Class: Two Hand Maces',
+      'Rarity: Rare',
+      'Skull Crusher',
+      'Great Mace',
+      '--------',
+      'Quality: +0%',
+      'Physical Damage: 250-550',
+      'Attacks per Second: 1.00',
+    ].join('\n')
+  );
+  assert.ok(purePhysMace);
+  assert.equal(purePhysMace.offense.physicalDps, 400);
+  assert.equal(purePhysMace.offense.q20PhysicalDps, 480);
+  const physPlan = computeWeaponDpsFilterPlan(purePhysMace);
+  assert.equal(physPlan.usePhysicalDps, true);
+  assert.equal(physPlan.useTotalDps, false);
+  assert.equal(physPlan.useElementalDps, false);
+  assert.equal(physPlan.physicalDpsMin, Math.floor(480 * 0.85));
+  const physEq = getEq(mkPayload(purePhysMace));
+  assert.equal(physEq?.pdps?.min, 408);
+  assert.equal(physEq?.dps, undefined);
+  assert.equal(physEq?.edps, undefined);
+
+  // 3. Dominant phys + meaningful ele (75% phys / 25% ele): pdps + dps (no restrictive edps lock!)
+  const physEleSword = parsePoe2ClipboardItem(
+    [
+      'Item Class: Two Hand Swords',
+      'Rarity: Rare',
+      'Storm Blade',
+      'Broad Greatsword',
+      '--------',
+      'Quality: +20%',
+      'Physical Damage: 200-400 (augmented)',
+      'Elemental Damage: 50-150 (augmented)',
+      'Attacks per Second: 1.50',
+    ].join('\n')
+  );
+  assert.ok(physEleSword);
+  const peEq = getEq(mkPayload(physEleSword));
+  assert.equal(peEq?.pdps?.min, Math.floor(450 * 0.85));
+  assert.equal(peEq?.dps?.min, Math.floor(600 * 0.85));
+  assert.equal(peEq?.edps, undefined);
+
+  // 4. Tri-elemental bow (15.8% phys / 84.2% ele): edps ONLY
+  const eleBow = parsePoe2ClipboardItem(
+    [
+      'Item Class: Bows',
+      'Rarity: Rare',
+      'Tempest Arc',
+      'Dualstring Bow',
+      '--------',
+      'Quality: +20%',
+      'Physical Damage: 40-80 (augmented)',
+      'Elemental Damage: 160-480 (augmented)',
+      'Attacks per Second: 1.50',
+    ].join('\n')
+  );
+  assert.ok(eleBow);
+  const eleEq = getEq(mkPayload(eleBow));
+  assert.equal(eleEq?.edps?.min, Math.floor(480 * 0.85));
+  assert.equal(eleEq?.pdps, undefined);
+  assert.equal(eleEq?.dps, undefined);
+
+  // 5. True 50/50 hybrid crossbow: total dps ONLY
+  const hybridXbow = parsePoe2ClipboardItem(
+    [
+      'Item Class: Crossbows',
+      'Rarity: Rare',
+      'Twin Fang',
+      'Heavy Crossbow',
+      '--------',
+      'Quality: +20%',
+      'Physical Damage: 140-260 (augmented)',
+      'Elemental Damage: 100-260 (augmented)',
+      'Attacks per Second: 1.40',
+    ].join('\n')
+  );
+  assert.ok(hybridXbow);
+  const hyEq = getEq(mkPayload(hybridXbow));
+  assert.equal(hyEq?.dps?.min, Math.floor(532 * 0.85));
+  assert.equal(hyEq?.pdps, undefined);
+  assert.equal(hyEq?.edps, undefined);
+
+  // 6. Caster Wand / Staff never auto-enables attack DPS, yet explicit chip toggle still works
+  const casterStaff = parsePoe2ClipboardItem(
+    [
+      'Item Class: Staves',
+      'Rarity: Rare',
+      'Astral Spire',
+      'Voltaic Staff',
+      '--------',
+      'Physical Damage: 40-60',
+      'Attacks per Second: 1.90',
+    ].join('\n')
+  );
+  assert.ok(casterStaff);
+  assert.equal(computeWeaponDpsFilterPlan(casterStaff).useTotalDps, false);
+  assert.equal(getEq(mkPayload(casterStaff)), undefined);
+  // Quality omitted (0%) projects to Q20 (95 * 1.2 = 114) when user manually enables DPS chip!
+  assert.equal(casterStaff.offense.q20TotalDps, 114);
+  assert.equal(
+    getEq(mkPayload(casterStaff, { includeDps: true, includePhysicalDps: false, includeElementalDps: false }))?.dps
+      ?.min,
+    Math.floor(114 * 0.85)
+  );
+
+  // 7. Xiletrade-aligned redundancy filter: drops raw local phys/fire/cold/light ONLY when DPS active on attack weapons
+  assert.equal(isRedundantLocalWeaponDpsMod('150% increased Physical Damage', 'weapon.bow', true), true);
+  assert.equal(isRedundantLocalWeaponDpsMod('Adds 22 to 44 Physical Damage', 'weapon.bow', true), true);
+  assert.equal(isRedundantLocalWeaponDpsMod('Ajoute de 14 à 26 Dégâts de Feu', 'weapon.crossbow', true), true);
+  assert.equal(isRedundantLocalWeaponDpsMod('22% increased Attack Speed', 'weapon.bow', true), false);
+  assert.equal(isRedundantLocalWeaponDpsMod('Adds 15 to 30 Chaos Damage', 'weapon.bow', true), false);
+  assert.equal(isRedundantLocalWeaponDpsMod('Adds 10 to 20 Fire Damage to Spells', 'weapon.wand', true), false);
+  assert.equal(isRedundantLocalWeaponDpsMod('150% increased Physical Damage', 'weapon.bow', false), false);
+  assert.equal(isRedundantLocalWeaponDpsMod('150% increased Physical Damage', 'weapon.staff', true), false);
+
+  // 8. Ranked auto-select ignores line order, suppresses local phys/fire on attack weapons, excludes traps, picks top 4!
+  const bowIdx = buildTrade2StatIndex([
+    { id: 'explicit.inc_phys', text: '#% increased Physical Damage', group: 'explicit' },
+    { id: 'explicit.add_fire', text: 'Adds # to # Fire Damage', group: 'explicit' },
+    { id: 'explicit.light_rad', text: '#% increased Light Radius', group: 'explicit' },
+    { id: 'explicit.leech', text: '#% of Physical Attack Damage Leeched as Life', group: 'explicit' },
+    { id: 'explicit.crit_red', text: '#% reduced Extra Damage from Critical Hits', group: 'explicit' },
+    { id: 'explicit.proj_lvl', text: '+# to Level of all Projectile Skills', group: 'explicit' },
+    { id: 'explicit.add_arrow', text: 'Bow Attacks fire an additional Arrow', group: 'explicit' },
+    { id: 'explicit.as_loc', text: '#% increased Attack Speed (Local)', group: 'explicit' },
+    { id: 'explicit.crit_dmg', text: '+#% to Critical Damage Bonus', group: 'explicit' },
+    { id: 'explicit.spell_lvl', text: '+# to Level of all Spell Skills', group: 'explicit' },
+    { id: 'explicit.gain_extra', text: 'Gain #% of Damage as Extra Lightning Damage', group: 'explicit' },
+    { id: 'explicit.cast_spd', text: '#% increased Cast Speed', group: 'explicit' },
+    { id: 'explicit.spell_dmg', text: '#% increased Spell Damage', group: 'explicit' },
+    { id: 'explicit.mana', text: '+# to maximum Mana', group: 'explicit' },
+    { id: 'explicit.attr_req', text: '#% reduced Attribute Requirements', group: 'explicit' },
+    { id: 'explicit.spirit', text: '+# to Spirit', group: 'explicit' },
+    { id: 'skill.skel_warrior', text: 'Grants Skill: Level # Skeletal Warrior Minion', group: 'skill' },
+    { id: 'explicit.minion_dmg', text: 'Minions deal #% increased Damage', group: 'explicit' },
+    { id: 'explicit.weird_t1', text: '#% increased Stun Buildup', group: 'explicit' },
+    { id: 'explicit.fire_res', text: '+#% to Fire Resistance', group: 'explicit' },
+    { id: 'explicit.cold_res', text: '+#% to Cold Resistance', group: 'explicit' },
+    { id: 'explicit.life', text: '+# to maximum Life', group: 'explicit' },
+    { id: 'explicit.rarity', text: '#% increased Rarity of Items found', group: 'explicit' },
+    { id: 'explicit.chaos_res', text: '+#% to Chaos Resistance', group: 'explicit' },
+    { id: 'pseudo.pseudo_total_elemental_resistance', text: '+#% total Elemental Resistance', group: 'pseudo' },
+    { id: 'explicit.fr_crit_dmg', text: '+#% aux Dégâts des Coups critiques', group: 'explicit' },
+    { id: 'explicit.fr_as', text: "#% d'augmentation de la vitesse d'attaque (Local)", group: 'explicit' },
+    { id: 'explicit.fr_skills', text: '+# au niveau de toutes les aptitudes de Projectile', group: 'explicit' },
+  ]);
+
+  const advBow = parsePoe2ClipboardItem(
+    [
+      'Item Class: Bows',
+      'Rarity: Rare',
+      'Eagle Song',
+      'Dualstring Bow',
+      '--------',
+      'Quality: +20%',
+      'Physical Damage: 180-360 (augmented)',
+      'Elemental Damage: 20-40 (augmented)',
+      'Attacks per Second: 1.50',
+      '--------',
+      '{ Prefix Modifier "Merciless" (Tier: 1) — Damage, Physical }',
+      '175(170-179)% increased Physical Damage',
+      '{ Prefix Modifier "Flaring" (Tier: 1) — Damage, Fire }',
+      'Adds 30(25-35) to 55(50-60) Fire Damage',
+      '{ Suffix Modifier "of the Leech" (Tier: 6) — Life }',
+      '1.2% of Physical Attack Damage Leeched as Life',
+      '{ Suffix Modifier "of Dampening" (Tier: 2) — Defence }',
+      '20% reduced Extra Damage from Critical Hits',
+      '{ Suffix Modifier "of the Bow" (Tier: 1) — Attack }',
+      '+4(4-4) to Level of all Projectile Skills',
+      '{ Suffix Modifier "of Splitting" (Tier: 1) — Projectile }',
+      'Bow Attacks fire an additional Arrow',
+      '{ Suffix Modifier "of Celebration" (Tier: 1) — Attack, Speed }',
+      '24(22-25)% increased Attack Speed',
+      '{ Suffix Modifier "of Destruction" (Tier: 1) — Critical }',
+      '+38(35-40)% to Critical Damage Bonus',
+    ].join('\n')
+  );
+  assert.ok(advBow);
+  const bowMods = matchItemModsToTrade2Stats(advBow, bowIdx);
+  const bowEnabled = bowMods.filter((m) => m.enabled).map((m) => m.statId).sort();
+  assert.deepEqual(bowEnabled, [
+    'explicit.add_arrow',
+    'explicit.as_loc',
+    'explicit.crit_dmg',
+    'explicit.proj_lvl',
+  ]);
+  assert.equal(bowMods.find((m) => m.statId === 'explicit.crit_red')?.enabled, false);
+  assert.equal(bowMods.find((m) => m.statId === 'explicit.inc_phys')?.enabled, false);
+  assert.equal(bowMods.find((m) => m.statId === 'explicit.add_fire')?.enabled, false);
+
+  // 9. Caster Wand picks top 4 caster mods (Spell Skills, Gain Extra, Cast Speed, Spell Dmg) over Mana / Attr Req
+  const advWand = parsePoe2ClipboardItem(
+    [
+      'Item Class: Wands',
+      'Rarity: Rare',
+      'Rift Rod',
+      'Siphoning Wand',
+      '--------',
+      '15% reduced Attribute Requirements',
+      '+140 to maximum Mana',
+      '{ Prefix Modifier "Archmage" (Tier: 1) — Spell }',
+      '+5 to Level of all Spell Skills',
+      'Gain 28% of Damage as Extra Lightning Damage',
+      '{ Suffix Modifier "of Casting" (Tier: 2) — Speed }',
+      '32% increased Cast Speed',
+      '{ Prefix Modifier "Runic" (Tier: 2) — Damage, Caster }',
+      '110% increased Spell Damage',
+    ].join('\n')
+  );
+  assert.ok(advWand);
+  const wandEnabled = matchItemModsToTrade2Stats(advWand, bowIdx)
+    .filter((m) => m.enabled)
+    .map((m) => m.statId)
+    .sort();
+  assert.deepEqual(wandEnabled, [
+    'explicit.cast_spd',
+    'explicit.gain_extra',
+    'explicit.spell_dmg',
+    'explicit.spell_lvl',
+  ]);
+
+  // 10. Sceptre honors Spirit + Lv19 Grants Skill + Minion Damage
+  const sceptre = parsePoe2ClipboardItem(
+    [
+      'Item Class: Sceptres',
+      'Rarity: Rare',
+      'Bone Call',
+      'Rattling Sceptre',
+      '--------',
+      'Spirit: 100',
+      'Grants Skill: Level 19 Skeletal Warrior Minion',
+      '--------',
+      '+100 to Spirit',
+      'Minions deal 40% increased Damage',
+    ].join('\n')
+  );
+  assert.ok(sceptre);
+  const scepEnabled = matchItemModsToTrade2Stats(sceptre, bowIdx)
+    .filter((m) => m.enabled)
+    .map((m) => m.statId)
+    .sort();
+  assert.deepEqual(scepEnabled, [
+    'explicit.minion_dmg',
+    'explicit.spirit',
+    'skill.skel_warrior',
+  ]);
+
+  // 11. Sidekick fractured priority + EE2 T1/T2 unknown mod fallback + Pseudo Res deduplication
+  const fracChest = parsePoe2ClipboardItem(
+    [
+      'Item Class: Body Armours',
+      'Rarity: Rare',
+      'Iron Ward',
+      'Waxed Jacket',
+      '--------',
+      '+40% to Fire Resistance',
+      '+38% to Cold Resistance',
+      '+110 to maximum Life',
+      '+30% increased Rarity of Items found',
+      '+28% to Chaos Resistance',
+      '{ Prefix Modifier "Brutal" (Tier: 1) — Attack }',
+      '25% increased Stun Buildup (fractured)',
+    ].join('\n')
+  );
+  assert.ok(fracChest);
+  const chestMods = matchItemModsToTrade2Stats(fracChest, bowIdx);
+  assert.equal(chestMods.find((m) => m.isPseudo)?.enabled, true);
+  assert.equal(chestMods.find((m) => m.statId === 'explicit.fire_res')?.enabled, false);
+  assert.equal(chestMods.find((m) => m.statId === 'explicit.cold_res')?.enabled, false);
+  assert.equal(chestMods.find((m) => m.statId === 'explicit.weird_t1')?.enabled, true);
+  assert.equal(scoreModForAutoSelect({ statId: 'explicit.weird_t1', text: '25% increased Stun Buildup', kind: 'explicit', tier: 1, rollValue: 25 }, fracChest).eligible, true);
+
+  // 12. French weapon auto-check (Arbalète)
+  const frXbow = parsePoe2ClipboardItem(
+    [
+      "Classe d'objet : Arbalètes",
+      'Rareté : Rare',
+      'Carreau Noir',
+      'Arbalète lourde',
+      '--------',
+      'Qualité : +20%',
+      'Dégâts physiques : 180-320',
+      'Attaques par seconde : 1.40',
+      '--------',
+      'Ajoute de 14 à 26 Dégâts de Feu',
+      '+35% aux Dégâts des Coups critiques',
+      "20% d'augmentation de la vitesse d'attaque",
+      '+4 au niveau de toutes les aptitudes de Projectile',
+    ].join('\n')
+  );
+  assert.ok(frXbow);
+  const frEnabled = matchItemModsToTrade2Stats(frXbow, bowIdx)
+    .filter((m) => m.enabled)
+    .map((m) => m.statId)
+    .sort();
+  assert.deepEqual(frEnabled, [
+    'explicit.fr_as',
+    'explicit.fr_crit_dmg',
+    'explicit.fr_skills',
+  ]);
 });

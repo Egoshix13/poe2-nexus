@@ -7,9 +7,11 @@ import {
   buildItemResearchLinks,
   buildTrade2StatIndex,
   computeSmartMinRoll,
+  computeWeaponDpsFilterPlan,
   evaluateWaystoneItem,
   getDefaultFatalIdsForArchetype,
   getLocalizedItemName,
+  getWeaponArchetype,
   matchAlvaPriceCheck,
   matchItemModsToTrade2Stats,
   parsePoe2ClipboardItem,
@@ -154,7 +156,9 @@ export const PriceCheckPopup: React.FC = () => {
   const [useBaseType, setUseBaseType] = useState(true);
   const [includeIlvl, setIncludeIlvl] = useState(false);
   const [includeSockets, setIncludeSockets] = useState(false);
-  const [includeDps, setIncludeDps] = useState(true);
+  const [includeDps, setIncludeDps] = useState(false);
+  const [includePdps, setIncludePdps] = useState(false);
+  const [includeEdps, setIncludeEdps] = useState(false);
   const [includeDef, setIncludeDef] = useState(true);
   const [includeSpirit, setIncludeSpirit] = useState(true);
   const [corruptedFilter, setCorruptedFilter] = useState<'any' | 'yes' | 'no'>('any');
@@ -184,6 +188,8 @@ export const PriceCheckPopup: React.FC = () => {
     ilvl: includeIlvl,
     socks: includeSockets,
     dps: includeDps,
+    pdps: includePdps,
+    edps: includeEdps,
     def: includeDef,
     spirit: includeSpirit,
     corr: corruptedFilter,
@@ -193,6 +199,8 @@ export const PriceCheckPopup: React.FC = () => {
     ilvl: includeIlvl,
     socks: includeSockets,
     dps: includeDps,
+    pdps: includePdps,
+    edps: includeEdps,
     def: includeDef,
     spirit: includeSpirit,
     corr: corruptedFilter,
@@ -253,6 +261,14 @@ export const PriceCheckPopup: React.FC = () => {
   }, []);
 
   const parsed = useMemo(() => parsePoe2ClipboardItem(rawText), [rawText]);
+  const weaponArchetype = useMemo(
+    () => (parsed ? getWeaponArchetype(parsed.tradeCategory) : 'none'),
+    [parsed]
+  );
+  const dpsPlan = useMemo(
+    () => (parsed ? computeWeaponDpsFilterPlan(parsed) : null),
+    [parsed]
+  );
 
   const alvaMatch = useMemo(
     () => (parsed ? matchAlvaPriceCheck(parsed, alvaOverview) : null),
@@ -282,6 +298,8 @@ export const PriceCheckPopup: React.FC = () => {
         ilvl: boolean;
         socks: boolean;
         dps: boolean;
+        pdps: boolean;
+        edps: boolean;
         def: boolean;
         spirit: boolean;
         corr: 'any' | 'yes' | 'no';
@@ -301,6 +319,8 @@ export const PriceCheckPopup: React.FC = () => {
           includeItemLevel: opts.ilvl,
           includeSockets: opts.socks,
           includeDps: opts.dps,
+          includePhysicalDps: opts.pdps,
+          includeElementalDps: opts.edps,
           includeDefenses: opts.def,
           includeSpirit: opts.spirit,
           corruptedFilter: opts.corr,
@@ -332,7 +352,10 @@ export const PriceCheckPopup: React.FC = () => {
     if (!parsed || !statIndex) return;
     const curMods = modFiltersRef.current;
     if (curMods.length > 0 && curMods.some((m) => m.statId !== null)) return;
-    const matched = matchItemModsToTrade2Stats(parsed, statIndex);
+    const matched = matchItemModsToTrade2Stats(parsed, statIndex, {
+      dpsFilterActive:
+        filterOptsRef.current.dps || filterOptsRef.current.pdps || filterOptsRef.current.edps,
+    });
     setModFilters(matched);
     if (matched.some((m) => m.enabled && m.statId)) {
       const instantAlva = matchAlvaPriceCheck(parsed, alvaRef.current);
@@ -392,14 +415,19 @@ export const PriceCheckPopup: React.FC = () => {
           .catch(() => {});
       }
 
-      const nextMods = matchItemModsToTrade2Stats(nextParsed, statIndexRef.current);
+      const dpsPlan = computeWeaponDpsFilterPlan(nextParsed);
+      const nextDps = dpsPlan.useTotalDps;
+      const nextPdps = dpsPlan.usePhysicalDps;
+      const nextEdps = dpsPlan.useElementalDps;
+      const nextMods = matchItemModsToTrade2Stats(nextParsed, statIndexRef.current, {
+        dpsFilterActive: nextDps || nextPdps || nextEdps,
+      });
       setExactRollMode(false);
       setModFilters(nextMods);
 
       const nextBase = nextParsed.rarity === 'Unique' || nextParsed.rarity === 'Normal';
       const nextIlvl = Boolean(nextParsed.itemLevel && nextParsed.itemLevel >= 81);
       const nextSocks = Boolean(nextParsed.sockets && nextParsed.sockets >= 2);
-      const nextDps = Boolean(nextParsed.offense.totalDps && nextParsed.offense.totalDps > 120);
       const nextDef = Boolean(
         (nextParsed.defenses.energyShield ?? 0) > 120 ||
           (nextParsed.defenses.evasion ?? 0) > 350 ||
@@ -412,6 +440,8 @@ export const PriceCheckPopup: React.FC = () => {
       setIncludeIlvl(nextIlvl);
       setIncludeSockets(nextSocks);
       setIncludeDps(nextDps);
+      setIncludePdps(nextPdps);
+      setIncludeEdps(nextEdps);
       setIncludeDef(nextDef);
       setIncludeSpirit(nextSpirit);
       setCorruptedFilter(nextCorr);
@@ -431,6 +461,8 @@ export const PriceCheckPopup: React.FC = () => {
         ilvl: nextIlvl,
         socks: nextSocks,
         dps: nextDps,
+        pdps: nextPdps,
+        edps: nextEdps,
         def: nextDef,
         spirit: nextSpirit,
         corr: nextCorr,
@@ -507,6 +539,8 @@ export const PriceCheckPopup: React.FC = () => {
       ilvl: boolean;
       socks: boolean;
       dps: boolean;
+      pdps: boolean;
+      edps: boolean;
       def: boolean;
       spirit: boolean;
       corr: 'any' | 'yes' | 'no';
@@ -524,6 +558,8 @@ export const PriceCheckPopup: React.FC = () => {
       ilvl: overrides?.ilvl ?? includeIlvl,
       socks: overrides?.socks ?? includeSockets,
       dps: overrides?.dps ?? includeDps,
+      pdps: overrides?.pdps ?? includePdps,
+      edps: overrides?.edps ?? includeEdps,
       def: overrides?.def ?? includeDef,
       spirit: overrides?.spirit ?? includeSpirit,
       corr: overrides?.corr ?? corruptedFilter,
@@ -824,6 +860,27 @@ export const PriceCheckPopup: React.FC = () => {
                 </button>
               )}
 
+              {weaponArchetype !== 'none' && (
+                <span
+                  title={
+                    weaponArchetype === 'caster'
+                      ? isFr
+                        ? 'Profil arme caster (+Sort, Vitesse d’incantation, Esprit, Crit — DPS attaque désactivé)'
+                        : 'Caster weapon profile (+Skills, Cast Speed, Spirit, Crit — attack DPS disabled)'
+                      : isFr
+                        ? 'Profil arme d’attaque (split Q20 pDPS/eDPS/DPS + priorité Crit/AS/+Skills/+Proj)'
+                        : 'Attack weapon profile (Q20 pDPS/eDPS/DPS split + Crit/AS/+Skills/+Proj priority)'
+                  }
+                  className={`border px-1.5 py-0.5 uppercase ${
+                    weaponArchetype === 'caster'
+                      ? 'border-violet-400/45 bg-violet-950/40 text-violet-200'
+                      : 'border-amber-500/40 bg-amber-950/30 text-amber-200'
+                  }`}
+                >
+                  {weaponArchetype}
+                </span>
+              )}
+
               {parsed.offense.totalDps !== undefined && (
                 <button
                   type="button"
@@ -832,14 +889,62 @@ export const PriceCheckPopup: React.FC = () => {
                     setIncludeDps(next);
                     scheduleRequery(modFilters, { dps: next });
                   }}
+                  title={isFr ? 'Filtre Total DPS (Q20, -15%)' : 'Total DPS filter (Q20, -15%)'}
                   className={`border px-1.5 py-0.5 ${
                     includeDps
                       ? 'border-amber-500/60 bg-amber-950/50 text-amber-200'
                       : 'border-white/10 text-stone-400'
                   }`}
                 >
-                  DPS {parsed.offense.totalDps}
-                  {parsed.offense.q20TotalDps ? ` → Q20 ${parsed.offense.q20TotalDps}` : ''}
+                  DPS {parsed.offense.q20TotalDps ?? parsed.offense.totalDps}
+                  {parsed.offense.q20TotalDps ? ' Q20' : ''}
+                </button>
+              )}
+
+              {(parsed.offense.q20PhysicalDps ?? parsed.offense.physicalDps ?? 0) > 50 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !includePdps;
+                    setIncludePdps(next);
+                    scheduleRequery(modFilters, { pdps: next });
+                  }}
+                  title={
+                    isFr
+                      ? `pDPS (${Math.round((dpsPlan?.physicalShare ?? 0) * 100)}% du total — auto ≥ 67%)`
+                      : `pDPS (${Math.round((dpsPlan?.physicalShare ?? 0) * 100)}% of total — auto ≥ 67%)`
+                  }
+                  className={`border px-1.5 py-0.5 ${
+                    includePdps
+                      ? 'border-orange-500/60 bg-orange-950/50 text-orange-200'
+                      : 'border-white/10 text-stone-400'
+                  }`}
+                >
+                  pDPS {parsed.offense.q20PhysicalDps ?? parsed.offense.physicalDps}
+                  {parsed.offense.q20PhysicalDps ? ' Q20' : ''}
+                </button>
+              )}
+
+              {parsed.offense.elementalDps !== undefined && parsed.offense.elementalDps > 50 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !includeEdps;
+                    setIncludeEdps(next);
+                    scheduleRequery(modFilters, { edps: next });
+                  }}
+                  title={
+                    isFr
+                      ? `eDPS (${Math.round((dpsPlan?.elementalShare ?? 0) * 100)}% du total — auto ≥ 67%)`
+                      : `eDPS (${Math.round((dpsPlan?.elementalShare ?? 0) * 100)}% of total — auto ≥ 67%)`
+                  }
+                  className={`border px-1.5 py-0.5 ${
+                    includeEdps
+                      ? 'border-cyan-500/60 bg-cyan-950/45 text-cyan-200'
+                      : 'border-white/10 text-stone-400'
+                  }`}
+                >
+                  eDPS {parsed.offense.elementalDps}
                 </button>
               )}
 
@@ -1164,6 +1269,8 @@ export const PriceCheckPopup: React.FC = () => {
                       ilvl: includeIlvl,
                       socks: includeSockets,
                       dps: includeDps,
+                      pdps: includePdps,
+                      edps: includeEdps,
                       def: includeDef,
                       spirit: includeSpirit,
                       corr: corruptedFilter,
@@ -1200,9 +1307,16 @@ export const PriceCheckPopup: React.FC = () => {
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
+                      title={
+                        isFr
+                          ? 'Sélection auto intelligente (profil arme, T1/T2, perfection du roll, fracturé)'
+                          : 'Smart auto-select (weapon profile, T1/T2, roll perfection, fractured)'
+                      }
                       onClick={() => {
                         if (!parsed) return;
-                        const next = matchItemModsToTrade2Stats(parsed, statIndexRef.current);
+                        const next = matchItemModsToTrade2Stats(parsed, statIndexRef.current, {
+                          dpsFilterActive: includeDps || includePdps || includeEdps,
+                        });
                         setExactRollMode(false);
                         setModFilters(next);
                         scheduleRequery(next, undefined, 0);
@@ -1305,7 +1419,14 @@ export const PriceCheckPopup: React.FC = () => {
                               ? 'border-sky-400/45 bg-sky-950/60 text-sky-200'
                               : modBadgeStyle(m.kind)
                         }`}
-                        title={m.modName ? `${m.modName} (${m.tags?.join(', ') || m.kind})` : m.kind}
+                        title={
+                          [
+                            m.modName ? `${m.modName} (${m.tags?.join(', ') || m.kind})` : m.kind,
+                            m.enabled && m.autoReason ? `Auto: ${m.autoReason}` : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')
+                        }
                       >
                         {m.generation === 'prefix' || m.generation === 'suffix'
                           ? `${m.generation === 'prefix' ? 'P' : 'S'}${m.tier ? `·T${m.tier}` : ''}`
@@ -1476,6 +1597,8 @@ export const PriceCheckPopup: React.FC = () => {
                             ilvl: includeIlvl,
                             socks: includeSockets,
                             dps: includeDps,
+                            pdps: includePdps,
+                            edps: includeEdps,
                             def: includeDef,
                             spirit: includeSpirit,
                             corr: corruptedFilter,
@@ -1624,6 +1747,8 @@ export const PriceCheckPopup: React.FC = () => {
                                   ilvl: includeIlvl,
                                   socks: includeSockets,
                                   dps: includeDps,
+                                  pdps: includePdps,
+                                  edps: includeEdps,
                                   def: includeDef,
                                   spirit: includeSpirit,
                                   corr: corruptedFilter,

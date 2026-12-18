@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_SETTINGS,
   getLocalizedItemName,
@@ -22,22 +22,8 @@ import {
   type WatchedCastle,
 } from '@poe2-nexus/shared';
 import { Flame } from 'lucide-react';
-import { AccountView } from './components/account/AccountView';
-import { AlertsView } from './components/alerts/AlertsView';
-import { AlvaView } from './components/alva/AlvaView';
-import { BuildPlannerView } from './components/builds/BuildPlannerView';
 import { TopBar, type PrimaryTab } from './components/chrome/TopBar';
-import {
-  ONBOARDING_STORAGE_KEY,
-  WelcomeGuideModal,
-} from './components/chrome/WelcomeGuideModal';
-import { LootFiltersView } from './components/filters/LootFiltersView';
-import { NewsPatchesView } from './components/news/NewsPatchesView';
-import { UpdateModal } from './components/news/UpdateModal';
-import { PriceCheckView } from './components/pricecheck/PriceCheckView';
-import { SessionTrackerView } from './components/session/SessionTrackerView';
-import { SettingsView } from './components/settings/SettingsView';
-import { ToolsRegexView } from './components/tools/ToolsRegexView';
+import { ONBOARDING_STORAGE_KEY } from './components/chrome/WelcomeGuideModal';
 import { WarMapView } from './components/war/WarMapView';
 import {
   checkLatestRelease,
@@ -66,9 +52,56 @@ import {
 } from './lib/bridge';
 import { currencyLabel, formatPrice } from './lib/format';
 import { playAlertChime } from './lib/sound';
-import { HudWindow } from './windows/HudWindow';
-import { PriceCheckPopup } from './windows/PriceCheckPopup';
-import { ToastWindow } from './windows/ToastWindow';
+
+// Code-split secondary windows & non-default tabs so Hud, Toast, Ctrl+E PriceCheckPopup, and main cold-start fast!
+const loadAlvaView = () => import('./components/alva/AlvaView').then((m) => ({ default: m.AlvaView }));
+const loadPriceCheckView = () =>
+  import('./components/pricecheck/PriceCheckView').then((m) => ({ default: m.PriceCheckView }));
+const AlvaView = lazy(loadAlvaView);
+const PriceCheckView = lazy(loadPriceCheckView);
+const AlertsView = lazy(() =>
+  import('./components/alerts/AlertsView').then((m) => ({ default: m.AlertsView }))
+);
+const SessionTrackerView = lazy(() =>
+  import('./components/session/SessionTrackerView').then((m) => ({ default: m.SessionTrackerView }))
+);
+const ToolsRegexView = lazy(() =>
+  import('./components/tools/ToolsRegexView').then((m) => ({ default: m.ToolsRegexView }))
+);
+const BuildPlannerView = lazy(() =>
+  import('./components/builds/BuildPlannerView').then((m) => ({ default: m.BuildPlannerView }))
+);
+const LootFiltersView = lazy(() =>
+  import('./components/filters/LootFiltersView').then((m) => ({ default: m.LootFiltersView }))
+);
+const AccountView = lazy(() =>
+  import('./components/account/AccountView').then((m) => ({ default: m.AccountView }))
+);
+const NewsPatchesView = lazy(() =>
+  import('./components/news/NewsPatchesView').then((m) => ({ default: m.NewsPatchesView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const UpdateModal = lazy(() =>
+  import('./components/news/UpdateModal').then((m) => ({ default: m.UpdateModal }))
+);
+const WelcomeGuideModal = lazy(() =>
+  import('./components/chrome/WelcomeGuideModal').then((m) => ({ default: m.WelcomeGuideModal }))
+);
+const HudWindow = lazy(() => import('./windows/HudWindow').then((m) => ({ default: m.HudWindow })));
+const PriceCheckPopup = lazy(() =>
+  import('./windows/PriceCheckPopup').then((m) => ({ default: m.PriceCheckPopup }))
+);
+const ToastWindow = lazy(() =>
+  import('./windows/ToastWindow').then((m) => ({ default: m.ToastWindow }))
+);
+
+const ViewFallback: React.FC = () => (
+  <div className="flex h-full w-full items-center justify-center bg-[#0b0c10]">
+    <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#c8a258]/25 border-t-[#e4c580]" />
+  </div>
+);
 
 function getWindowMode(): 'main' | 'overlay' | 'hud' | 'toast' | 'pricecheck' {
   const hash = window.location.hash.replace(/^#/, '');
@@ -80,9 +113,27 @@ function getWindowMode(): 'main' | 'overlay' | 'hud' | 'toast' | 'pricecheck' {
 
 export const App: React.FC = () => {
   const mode = getWindowMode();
-  if (mode === 'hud') return <HudWindow />;
-  if (mode === 'toast') return <ToastWindow />;
-  if (mode === 'pricecheck') return <PriceCheckPopup />;
+  if (mode === 'hud') {
+    return (
+      <Suspense fallback={null}>
+        <HudWindow />
+      </Suspense>
+    );
+  }
+  if (mode === 'toast') {
+    return (
+      <Suspense fallback={null}>
+        <ToastWindow />
+      </Suspense>
+    );
+  }
+  if (mode === 'pricecheck') {
+    return (
+      <Suspense fallback={null}>
+        <PriceCheckPopup />
+      </Suspense>
+    );
+  }
   return <CommandCenterApp isOverlay={mode === 'overlay'} />;
 };
 
@@ -273,6 +324,16 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
     }, 30 * 60 * 1000);
     return () => window.clearInterval(id);
   }, [bootstrapped, isOverlay, loadPoe2News]);
+
+  // Idle prefetch of the two hottest secondary tabs so switching feels instant (0ms!)
+  useEffect(() => {
+    if (!bootstrapped) return;
+    const t = window.setTimeout(() => {
+      void loadAlvaView();
+      void loadPriceCheckView();
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, [bootstrapped]);
 
   // Mark latest PoE2 news as seen when opening the News tab
   useEffect(() => {
@@ -734,6 +795,7 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
       />
 
       <main className="relative min-h-0 flex-1 overflow-hidden">
+        <Suspense fallback={<ViewFallback />}>
         {activeTab === 'war-map' && (
           <WarMapView
             league={warLeague}
@@ -855,7 +917,7 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
                       key={id}
                       type="button"
                       onClick={() => setActiveTab(id)}
-                      className={`rounded-lg px-3 py-1.5 text-[11px] font-medium transition-all ${
+                      className={`rounded-lg px-3 py-1.5 text-[11px] font-medium transition-[background-color,color,box-shadow] duration-150 ${
                         active
                           ? 'bg-[#c8a258]/20 text-[#f6e6be] ring-1 ring-[#c8a258]/40'
                           : 'text-stone-400 hover:bg-white/[0.05] hover:text-stone-100'
@@ -937,12 +999,14 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
           />
         )}
 
-        <UpdateModal
-          open={updateModalOpen}
-          releaseInfo={releaseInfo}
-          locale={settings.locale}
-          onClose={() => setUpdateModalOpen(false)}
-        />
+        {updateModalOpen && (
+          <UpdateModal
+            open={updateModalOpen}
+            releaseInfo={releaseInfo}
+            locale={settings.locale}
+            onClose={() => setUpdateModalOpen(false)}
+          />
+        )}
 
         {browserToast && (
           <div className="fixed right-4 bottom-12 z-50 w-80 border border-white/15 border-l-2 border-l-[#d94848] bg-[#09090b]/96 px-3.5 py-2.5 text-xs shadow-2xl">
@@ -954,18 +1018,19 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
           </div>
         )}
 
-        <WelcomeGuideModal
-          open={guideOpen}
-          settings={settings}
-          onClose={() => setGuideOpen(false)}
-          onUpdateSettings={async (next) => {
-            await handleSaveSettings(next);
-            setAlvaLeague(next.defaultAlvaLeague);
-            setWarLeague(next.defaultWarLeague);
-          }}
-          onJumpToTab={(tab) => setActiveTab(tab)}
-          onTryDemoPriceCheck={() => {
-            const demoRare = `Item Class: Two Hand Swords
+        {guideOpen && (
+          <WelcomeGuideModal
+            open={guideOpen}
+            settings={settings}
+            onClose={() => setGuideOpen(false)}
+            onUpdateSettings={async (next) => {
+              await handleSaveSettings(next);
+              setAlvaLeague(next.defaultAlvaLeague);
+              setWarLeague(next.defaultWarLeague);
+            }}
+            onJumpToTab={(tab) => setActiveTab(tab)}
+            onTryDemoPriceCheck={() => {
+              const demoRare = `Item Class: Two Hand Swords
 Rarity: Rare
 Rapture Cleaver
 Flamberge
@@ -988,10 +1053,12 @@ Adds 28(25-32) to 54(48-60) Physical Damage
 24(23-25)% increased Attack Speed
 { Suffix Modifier "of Mastery" (Tier: 2) — Skill }
 +3 to Level of all Melee Skills`;
-            setIncomingClipboard({ text: demoRare, nonce: Date.now() });
-            setActiveTab('price-check');
-          }}
-        />
+              setIncomingClipboard({ text: demoRare, nonce: Date.now() });
+              setActiveTab('price-check');
+            }}
+          />
+        )}
+        </Suspense>
       </main>
     </div>
   );

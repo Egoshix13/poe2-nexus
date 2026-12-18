@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   COW_LEAGUES,
   FACTION_COLORS,
@@ -215,10 +215,15 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
   const activeBloodMoons = useMemo(() => activeCastles.filter(isBloodMoonActive), [activeCastles]);
   const activeAttacks = useMemo(() => activeCastles.filter(isUnderAttack), [activeCastles]);
 
-  const handleSelectCastle = (idx: number | null) => {
+  const leagueWatches = useMemo(
+    () => watches.filter((w) => w.league === league),
+    [watches, league]
+  );
+
+  const handleSelectCastle = useCallback((idx: number | null) => {
     setSelectedCastleIndex(idx);
-    if (idx !== null && !drawerOpen) setDrawerOpen(true);
-  };
+    if (idx !== null) setDrawerOpen(true);
+  }, []);
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden bg-[#070708]">
@@ -231,7 +236,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
           showTerritories={showTerritories}
           frontlinesOnly={frontlinesOnly}
           searchQuery={searchQuery}
-          watches={watches.filter((w) => w.league === league)}
+          watches={leagueWatches}
           locale={locale}
           resetSignal={resetSignal}
           zoomSignal={zoomSignal}

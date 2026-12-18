@@ -299,7 +299,7 @@ function drawReticle(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: n
   ctx.restore();
 }
 
-export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
+export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
   castles,
   selectedCastleIndex,
   onSelectCastle,
@@ -318,11 +318,17 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
   const t = getDictionary(locale);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ width: 1200, height: 740 });
-  const [viewport, setViewport] = useState<Viewport>({ offsetX: 0, offsetY: 0, scale: 1 });
-  const [hovered, setHovered] = useState<{ castle: CastleRecord; x: number; y: number } | null>(
-    null
-  );
+  const [hoveredCastle, setHoveredCastle] = useState<{
+    castle: CastleRecord;
+    x: number;
+    y: number;
+  } | null>(null);
+  const viewportRef = useRef<Viewport>({ offsetX: 0, offsetY: 0, scale: 1 });
+  const hoveredCastleRef = useRef<number | null>(null);
+  const lastCoordsRef = useRef<string>('');
+  const vigCacheRef = useRef<{ w: number; h: number; grad: CanvasGradient } | null>(null);
   const initializedRef = useRef(false);
   const animTargetRef = useRef<Viewport | null>(null);
   const draggingRef = useRef({
@@ -333,6 +339,40 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
     origOffsetX: 0,
     origOffsetY: 0,
   });
+
+  // Pre-render offscreen brazier glow sprites ONCE (eliminates hundreds of per-frame createRadialGradient allocations!)
+  const glowSprites = useMemo(() => {
+    if (typeof document === 'undefined') return null;
+    const makeGlow = (r: number, g: number, b: number, innerAlpha: number) => {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 64;
+      const gctx = c.getContext('2d');
+      if (!gctx) return c;
+      const grad = gctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${innerAlpha})`);
+      grad.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, ${(innerAlpha * 0.35).toFixed(3)})`);
+      grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+      gctx.fillStyle = grad;
+      gctx.fillRect(0, 0, 64, 64);
+      return c;
+    };
+    return {
+      Ezomyte: makeGlow(91, 184, 232, 0.9),
+      Maraketh: makeGlow(217, 155, 56, 0.9),
+      Karui: makeGlow(217, 72, 72, 0.9),
+      clash: makeGlow(255, 168, 76, 0.85),
+    };
+  }, []);
+
+  // Pre-sort castles once per snapshot/selection change instead of sorting every frame!
+  const orderedCastles = useMemo(() => {
+    return [...castles].sort((a, b) => {
+      const sa = a.index === selectedCastleIndex ? 1e9 : a.commanders;
+      const sb = b.index === selectedCastleIndex ? 1e9 : b.commanders;
+      return sa - sb;
+    });
+  }, [castles, selectedCastleIndex]);
 
   const castleMap = useMemo(() => buildCastleMap(castles), [castles]);
   const edges = useMemo(() => extractEdges(castles), [castles]);
@@ -710,7 +750,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
   useEffect(() => {
     if (castles.length > 0 && !initializedRef.current) {
       initializedRef.current = true;
-      setViewport(computeFitViewport(drawerOpen));
+      viewportRef.current = computeFitViewport(drawerOpen);
     }
   }, [castles.length, computeFitViewport, drawerOpen]);
 
@@ -728,7 +768,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
     const safeCx = (size.width - padRight) / 2 - size.width / 2;
     const safeCy = 40;
     const factor = zoomSignal.delta > 0 ? 1.28 : 1 / 1.28;
-    const base = animTargetRef.current ?? viewport;
+    const base = animTargetRef.current ?? viewportRef.current;
     const nextScale = Math.max(0.45, Math.min(6, base.scale * factor));
     const ratio = nextScale / base.scale;
     animTargetRef.current = {
@@ -756,7 +796,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
     pendingFocusRef.current = null;
     const safeCenterX = (size.width - (drawerOpen ? 340 : 0)) / 2;
     const safeCenterY = (size.height + 84) / 2;
-    const base = animTargetRef.current ?? viewport;
+    const base = animTargetRef.current ?? viewportRef.current;
     const targetScale = Math.max(base.scale, 1.6);
     animTargetRef.current = {
       scale: targetScale,
@@ -767,51 +807,54 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
     };
   }, [focusRequest, castleMap, size.width, size.height, drawerOpen, cxWorld, cyWorld, baseUnitPx]);
 
-  // Smooth camera glide tick
-  useEffect(() => {
-    let raf = 0;
-    const tick = () => {
-      raf = requestAnimationFrame(tick);
-      const goal = animTargetRef.current;
-      if (!goal) return;
-      setViewport((prev) => {
-        const dx = goal.offsetX - prev.offsetX;
-        const dy = goal.offsetY - prev.offsetY;
-        const ds = goal.scale - prev.scale;
-        if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(ds) < 0.004) {
-          animTargetRef.current = null;
-          return goal;
-        }
-        const k = 0.22;
-        return {
-          offsetX: prev.offsetX + dx * k,
-          offsetY: prev.offsetY + dy * k,
-          scale: prev.scale + ds * k,
-        };
-      });
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, []);
+  // Keep live render inputs in a ref so the unified rAF loop never tears down/restarts on pan/zoom/hover!
+  const drawStateRef = useRef({
+    castles,
+    orderedCastles,
+    castleMap,
+    edges,
+    frontlineSet,
+    size,
+    baseUnitPx,
+    cxWorld,
+    cyWorld,
+    heatmap,
+    showTerritories,
+    frontlinesOnly,
+    selectedCastleIndex,
+    matchingSet,
+    watchedSets,
+    maxCommanders,
+    flatMapCanvas,
+    flatMapDecor,
+    glowSprites,
+  });
+  drawStateRef.current = {
+    castles,
+    orderedCastles,
+    castleMap,
+    edges,
+    frontlineSet,
+    size,
+    baseUnitPx,
+    cxWorld,
+    cyWorld,
+    heatmap,
+    showTerritories,
+    frontlinesOnly,
+    selectedCastleIndex,
+    matchingSet,
+    watchedSets,
+    maxCommanders,
+    flatMapCanvas,
+    flatMapDecor,
+    glowSprites,
+  };
 
-  // Exact invariant projection: centerX/Y are always size/2 -> zero drift on zoom or drawer toggle!
-  const project = useCallback(
-    (bx: number, by: number, vp = viewport) => ({
-      x: size.width / 2 + (bx - cxWorld) * baseUnitPx * vp.scale + vp.offsetX,
-      y: size.height / 2 - (by - cyWorld) * baseUnitPx * vp.scale + vp.offsetY,
-    }),
-    [size.width, size.height, cxWorld, cyWorld, baseUnitPx, viewport]
-  );
-
-  const unproject = useCallback(
-    (sx: number, sy: number) => ({
-      x: Math.round(cxWorld + (sx - size.width / 2 - viewport.offsetX) / (baseUnitPx * viewport.scale)),
-      y: Math.round(cyWorld - (sy - size.height / 2 - viewport.offsetY) / (baseUnitPx * viewport.scale)),
-    }),
-    [size.width, size.height, cxWorld, cyWorld, baseUnitPx, viewport]
-  );
-
-  // Throttled 30fps crisp Canvas renderer (low GPU overhead alongside PoE2)
+  // Single unified ref-driven rAF renderer:
+  // - 60fps silky pan/zoom/camera glide
+  // - ~30fps calm ambient pulse when idle
+  // - 0fps (paused) when window is hidden/minimized!
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -820,183 +863,218 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
 
     let rafId = 0;
     let lastRender = 0;
+    let lastDpr = 0;
+    let lastW = 0;
+    let lastH = 0;
 
     const draw = (timeMs: number) => {
       rafId = requestAnimationFrame(draw);
-      if (timeMs - lastRender < 32) return; // ~30fps cap for crisp animation without wasting GPU
+      if (document.hidden) return;
+
+      const s = drawStateRef.current;
+      const goal = animTargetRef.current;
+      let isMoving = draggingRef.current.active;
+      if (goal) {
+        isMoving = true;
+        const vp = viewportRef.current;
+        const dx = goal.offsetX - vp.offsetX;
+        const dy = goal.offsetY - vp.offsetY;
+        const ds = goal.scale - vp.scale;
+        if (Math.abs(dx) < 0.4 && Math.abs(dy) < 0.4 && Math.abs(ds) < 0.003) {
+          viewportRef.current = goal;
+          animTargetRef.current = null;
+        } else {
+          const k = 0.22;
+          viewportRef.current = {
+            offsetX: vp.offsetX + dx * k,
+            offsetY: vp.offsetY + dy * k,
+            scale: vp.scale + ds * k,
+          };
+        }
+      }
+
+      // 60fps while dragging/animating, ~30fps calm ambient refresh when stationary
+      if (!isMoving && timeMs - lastRender < 32) return;
       lastRender = timeMs;
 
-      const dpr = window.devicePixelRatio || 1;
-      const targetW = Math.floor(size.width * dpr);
-      const targetH = Math.floor(size.height * dpr);
-      if (canvas.width !== targetW || canvas.height !== targetH) {
+      const vp = viewportRef.current;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const targetW = Math.floor(s.size.width * dpr);
+      const targetH = Math.floor(s.size.height * dpr);
+      if (targetW !== lastW || targetH !== lastH || dpr !== lastDpr) {
         canvas.width = targetW;
         canvas.height = targetH;
+        lastW = targetW;
+        lastH = targetH;
+        lastDpr = dpr;
+        vigCacheRef.current = null;
       }
-      ctx.save();
-      ctx.scale(dpr, dpr);
 
-      // 1) Flat Matte Dark Obsidian-Slate War-Table Surface (100% flat 2D, zero sky/horizon/3D!)
+      const halfW = s.size.width * 0.5;
+      const halfH = s.size.height * 0.5;
+      const pxPerUnit = s.baseUnitPx * vp.scale;
+      const projX = (bx: number) => halfW + (bx - s.cxWorld) * pxPerUnit + vp.offsetX;
+      const projY = (by: number) => halfH - (by - s.cyWorld) * pxPerUnit + vp.offsetY;
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // 1) Flat Matte Dark Obsidian-Slate War-Table Surface
       ctx.fillStyle = '#0e1016';
-      ctx.fillRect(0, 0, size.width, size.height);
+      ctx.fillRect(0, 0, s.size.width, s.size.height);
 
       // 2) World-Space Flat 2D Topographic Contour Ink + Matte Faction Territory Wash
-      if (flatMapCanvas) {
-        const tl = project(flatMapCanvas.minX, flatMapCanvas.maxY);
-        const br = project(flatMapCanvas.maxX, flatMapCanvas.minY);
-        ctx.save();
+      if (s.flatMapCanvas) {
+        const x1 = projX(s.flatMapCanvas.minX);
+        const y1 = projY(s.flatMapCanvas.maxY);
+        const x2 = projX(s.flatMapCanvas.maxX);
+        const y2 = projY(s.flatMapCanvas.minY);
         ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(flatMapCanvas.canvas, tl.x, tl.y, br.x - tl.x, br.y - tl.y);
-        ctx.restore();
+        ctx.imageSmoothingQuality = isMoving ? 'low' : 'high';
+        ctx.drawImage(s.flatMapCanvas.canvas, x1, y1, x2 - x1, y2 - y1);
       }
 
       // 3) World-Space Flat 2D Illustrated Viking Cartography (Pine Tufts & Flat Inked Mountain Ranges)
-      const pxPerUnit = baseUnitPx * viewport.scale;
-      ctx.save();
-      // Flat Nordic pine tufts in low valleys
-      for (const pine of flatMapDecor.pines) {
-        const p = project(pine.wx, pine.wy);
-        if (p.x < -20 || p.x > size.width + 20 || p.y < -20 || p.y > size.height + 20) continue;
+      const pines = s.flatMapDecor.pines;
+      for (let i = 0; i < pines.length; i++) {
+        const pine = pines[i];
+        const px = projX(pine.wx);
+        const py = projY(pine.wy);
+        if (px < -20 || px > s.size.width + 20 || py < -20 || py > s.size.height + 20) continue;
         const hPx = pine.sizeUnits * pxPerUnit;
         if (hPx < 4) continue;
-        drawFlatCartoPine(ctx, p.x, p.y, hPx);
+        drawFlatCartoPine(ctx, px, py, hPx);
       }
 
-      // Flat hand-inked Viking / Tolkien cartographic mountain ranges (moving 1:1 with the War Map!)
-      for (const m of flatMapDecor.mountains) {
-        const p = project(m.wx, m.wy);
+      const mountains = s.flatMapDecor.mountains;
+      for (let i = 0; i < mountains.length; i++) {
+        const m = mountains[i];
+        const mx = projX(m.wx);
+        const my = projY(m.wy);
         const wPx = m.wUnits * pxPerUnit;
         const hPx = m.hUnits * pxPerUnit;
-        if (p.x + wPx < -20 || p.x - wPx > size.width + 20 || p.y < -20 || p.y - hPx > size.height + 20) {
+        if (mx + wPx < -20 || mx - wPx > s.size.width + 20 || my < -20 || my - hPx > s.size.height + 20) {
           continue;
         }
         if (wPx < 8) continue;
-        drawFlatCartoMountain(ctx, p.x, p.y, wPx, hPx, m.skew, m.tall, m.seed);
+        drawFlatCartoMountain(ctx, mx, my, wPx, hPx, m.skew, m.tall, m.seed);
       }
-      ctx.restore();
 
       // 4) Edges — Battle-Scarred Troop Supply Roads & Fiery Contested Siege Vectors
       const dashFlow = -(timeMs * 0.024) % 10;
-      for (const edge of edges) {
-        if (frontlinesOnly && !edge.isFrontline) continue;
-        const a = castleMap.get(edge.from);
-        const b = castleMap.get(edge.to);
+      const clashSprite = s.glowSprites?.clash;
+      for (let i = 0; i < s.edges.length; i++) {
+        const edge = s.edges[i];
+        if (s.frontlinesOnly && !edge.isFrontline) continue;
+        const a = s.castleMap.get(edge.from);
+        const b = s.castleMap.get(edge.to);
         if (!a || !b) continue;
-        const pa = project(a.block_x, a.block_y);
-        const pb = project(b.block_x, b.block_y);
+        const pax = projX(a.block_x);
+        const pay = projY(a.block_y);
+        const pbx = projX(b.block_x);
+        const pby = projY(b.block_y);
 
         const isSelEdge =
-          selectedCastleIndex !== null &&
-          (edge.from === selectedCastleIndex || edge.to === selectedCastleIndex);
+          s.selectedCastleIndex !== null &&
+          (edge.from === s.selectedCastleIndex || edge.to === s.selectedCastleIndex);
 
-        const dx = pb.x - pa.x;
-        const dy = pb.y - pa.y;
+        const dx = pbx - pax;
+        const dy = pby - pay;
         const dist = Math.hypot(dx, dy) || 1;
         const bendSign = (edge.from * 31 + edge.to * 17) % 2 === 0 ? 1 : -1;
         const bend = Math.min(12, dist * 0.08) * bendSign;
-        const cpx = (pa.x + pb.x) / 2 - (dy / dist) * bend;
-        const cpy = (pa.y + pb.y) / 2 + (dx / dist) * bend;
-        const midX = 0.25 * pa.x + 0.5 * cpx + 0.25 * pb.x;
-        const midY = 0.25 * pa.y + 0.5 * cpy + 0.25 * pb.y;
+        const cpx = (pax + pbx) * 0.5 - (dy / dist) * bend;
+        const cpy = (pay + pby) * 0.5 + (dx / dist) * bend;
 
-        ctx.save();
-        // Scorched shadow casing under every route for crisp readability over textured earth
+        // Shadow casing under every route
         ctx.beginPath();
-        ctx.moveTo(pa.x, pa.y);
-        ctx.quadraticCurveTo(cpx, cpy, pb.x, pb.y);
-        ctx.strokeStyle = edge.isFrontline ? 'rgba(220, 62, 26, 0.22)' : 'rgba(6, 5, 6, 0.62)';
-        ctx.lineWidth = isSelEdge ? 5 : edge.isFrontline ? 6 : 2.5;
+        ctx.moveTo(pax, pay);
+        ctx.quadraticCurveTo(cpx, cpy, pbx, pby);
+        ctx.strokeStyle = isSelEdge
+          ? 'rgba(240, 196, 110, 0.24)'
+          : edge.isFrontline
+            ? 'rgba(220, 62, 26, 0.22)'
+            : 'rgba(6, 5, 6, 0.6)';
+        ctx.lineWidth = isSelEdge ? 6.5 : edge.isFrontline ? 6 : 2.5;
         ctx.stroke();
 
         ctx.beginPath();
-        ctx.moveTo(pa.x, pa.y);
-        ctx.quadraticCurveTo(cpx, cpy, pb.x, pb.y);
-
+        ctx.moveTo(pax, pay);
+        ctx.quadraticCurveTo(cpx, cpy, pbx, pby);
         if (isSelEdge) {
           ctx.strokeStyle = '#f5d78e';
           ctx.lineWidth = 2.2;
-          ctx.shadowColor = 'rgba(240, 196, 110, 0.72)';
-          ctx.shadowBlur = 9;
+          ctx.stroke();
         } else if (edge.isFrontline) {
           ctx.strokeStyle = 'rgba(246, 94, 58, 0.88)';
           ctx.lineWidth = 1.55;
           ctx.setLineDash([6, 4]);
           ctx.lineDashOffset = dashFlow;
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          const midX = 0.25 * pax + 0.5 * cpx + 0.25 * pbx;
+          const midY = 0.25 * pay + 0.5 * cpy + 0.25 * pby;
+          if (clashSprite) {
+            const clashPulse = 0.78 + 0.22 * Math.sin(timeMs * 0.006 + edge.from + edge.to);
+            const gSize = 18 * clashPulse;
+            ctx.globalAlpha = 0.75 * clashPulse;
+            ctx.drawImage(clashSprite, midX - gSize * 0.5, midY - gSize * 0.5, gSize, gSize);
+            ctx.globalAlpha = 1;
+          }
+          drawDiamond(ctx, midX, midY, 2.4);
+          ctx.fillStyle = '#ffe2a6';
+          ctx.fill();
         } else {
           const [fr, fg, fb] = FACTION_RGB[edge.fromFaction];
           ctx.strokeStyle = `rgba(${fr}, ${fg}, ${fb}, 0.28)`;
           ctx.lineWidth = 1.05;
+          ctx.stroke();
         }
-        ctx.stroke();
-
-        if (edge.isFrontline && !isSelEdge) {
-          ctx.setLineDash([]);
-          const clashPulse = 0.75 + 0.25 * Math.sin(timeMs * 0.006 + edge.from + edge.to);
-          const clashGlow = ctx.createRadialGradient(midX, midY, 0, midX, midY, 9 * clashPulse);
-          clashGlow.addColorStop(0, 'rgba(255, 196, 108, 0.75)');
-          clashGlow.addColorStop(0.5, 'rgba(232, 74, 34, 0.35)');
-          clashGlow.addColorStop(1, 'rgba(217, 72, 72, 0)');
-          ctx.fillStyle = clashGlow;
-          ctx.beginPath();
-          ctx.arc(midX, midY, 9 * clashPulse, 0, Math.PI * 2);
-          ctx.fill();
-
-          drawDiamond(ctx, midX, midY, 2.4);
-          ctx.fillStyle = '#ffe2a6';
-          ctx.fill();
-        }
-        ctx.restore();
       }
 
-      const pulse = (Math.sin(timeMs / 360) + 1) / 2;
       const placedLabels: { x1: number; y1: number; x2: number; y2: number }[] = [];
+      const hoveredIdx = hoveredCastleRef.current;
+      const scaleClamp = Math.min(1.45, Math.max(0.75, Math.sqrt(vp.scale)));
 
-      // Draw Tier 1 -> Tier 2 -> Tier 3 -> Selected so big/selected citadels always stay on top
-      const ordered = [...castles].sort((a, b) => {
-        const sa = a.index === selectedCastleIndex ? 1e9 : a.commanders;
-        const sb = b.index === selectedCastleIndex ? 1e9 : b.commanders;
-        return sa - sb;
-      });
+      // 5) Stronghold Citadels (pre-sorted, pre-rendered glow sprites!)
+      for (let i = 0; i < s.orderedCastles.length; i++) {
+        const c = s.orderedCastles[i];
+        const isFront = s.frontlineSet.has(c.index);
+        if (s.frontlinesOnly && !isFront) continue;
 
-      // 5) Stronghold Citadels
-      for (const c of ordered) {
-        const isFront = frontlineSet.has(c.index);
-        if (frontlinesOnly && !isFront) continue;
+        const px = projX(c.block_x);
+        const py = projY(c.block_y);
+        if (px < -40 || px > s.size.width + 40 || py < -40 || py > s.size.height + 40) continue;
 
-        const p = project(c.block_x, c.block_y);
-        if (p.x < -40 || p.x > size.width + 40 || p.y < -40 || p.y > size.height + 40) continue;
-
-        const isSelected = c.index === selectedCastleIndex;
-        const isHovered = hovered?.castle.index === c.index;
+        const isSelected = c.index === s.selectedCastleIndex;
+        const isHovered = hoveredIdx === c.index;
         const isWatched =
-          watchedSets.ids.has(c.index) || watchedSets.accounts.has(c.account.toLowerCase());
-        const isSearchDimmed = matchingSet !== null && !matchingSet.has(c.index);
-        const isSearchMatch = matchingSet !== null && matchingSet.has(c.index);
+          s.watchedSets.ids.has(c.index) || s.watchedSets.accounts.has(c.account.toLowerCase());
+        const isSearchDimmed = s.matchingSet !== null && !s.matchingSet.has(c.index);
+        const isSearchMatch = s.matchingSet !== null && s.matchingSet.has(c.index);
         const bloodMoon = isBloodMoonActive(c);
         const underAttack = isUnderAttack(c);
 
         const tier: 1 | 2 | 3 = c.commanders >= 200 ? 3 : c.commanders >= 25 ? 2 : 1;
-        const scaleClamp = Math.min(1.45, Math.max(0.75, Math.sqrt(viewport.scale)));
         const r = (tier === 3 ? 11 : tier === 2 ? 7.4 : 5.2) * scaleClamp;
 
         let fillColor = FACTION_COLORS[c.faction].primary;
-        if (heatmap === 'commanders') {
-          const logCmd = Math.log10(1 + Math.max(0, c.commanders)) / Math.log10(1 + maxCommanders);
+        if (s.heatmap === 'commanders') {
+          const logCmd = Math.log10(1 + Math.max(0, c.commanders)) / Math.log10(1 + s.maxCommanders);
           fillColor = interpolateColor(logCmd, [
             [48, 48, 56],
             [184, 134, 58],
             [228, 197, 128],
             [255, 250, 232],
           ]);
-        } else if (heatmap === 'strength') {
+        } else if (s.heatmap === 'strength') {
           fillColor = interpolateColor(c.relative_strength, [
             [217, 72, 72],
             [217, 155, 56],
             [61, 184, 133],
           ]);
-        } else if (heatmap === 'vulnerability') {
-          const vuln = computeVulnerabilityScore(c, castleMap);
+        } else if (s.heatmap === 'vulnerability') {
+          const vuln = computeVulnerabilityScore(c, s.castleMap);
           fillColor =
             vuln === 0
               ? 'rgba(82, 82, 91, 0.45)'
@@ -1007,28 +1085,25 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
                 ]);
         }
 
-        ctx.save();
-        if (isSearchDimmed) ctx.globalAlpha = 0.16;
+        ctx.globalAlpha = isSearchDimmed ? 0.16 : 1;
 
-        // Flickering war-brazier light pool cast by every citadel onto the scorched battlefield
-        const [fr, fg, fb] = FACTION_RGB[c.faction];
-        const flicker = 0.92 + 0.08 * Math.sin(timeMs * 0.0055 + c.index * 1.9);
-        const haloR = r * (tier === 3 ? 3.8 : tier === 2 ? 2.8 : 2.1) * flicker;
-        const halo = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, haloR);
-        const haloAlpha = (isSelected ? 0.48 : tier === 3 ? 0.38 : tier === 2 ? 0.27 : 0.19) * flicker;
-        halo.addColorStop(0, `rgba(${fr}, ${fg}, ${fb}, ${haloAlpha.toFixed(3)})`);
-        halo.addColorStop(1, `rgba(${fr}, ${fg}, ${fb}, 0)`);
-        ctx.fillStyle = halo;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, haloR, 0, Math.PI * 2);
-        ctx.fill();
+        // Cached offscreen glow sprite instead of per-castle createRadialGradient()!
+        const sprite = s.glowSprites?.[c.faction];
+        if (sprite) {
+          const flicker = 0.92 + 0.08 * Math.sin(timeMs * 0.0055 + c.index * 1.9);
+          const haloR = r * (tier === 3 ? 3.8 : tier === 2 ? 2.8 : 2.1) * flicker;
+          const haloAlpha =
+            (isSelected ? 0.55 : tier === 3 ? 0.44 : tier === 2 ? 0.31 : 0.22) * flicker;
+          ctx.globalAlpha = (isSearchDimmed ? 0.16 : 1) * haloAlpha;
+          ctx.drawImage(sprite, px - haloR, py - haloR, haloR * 2, haloR * 2);
+          ctx.globalAlpha = isSearchDimmed ? 0.16 : 1;
+        }
 
         if (bloodMoon || underAttack) {
-          // Expanding dual siege shockwave diamond rings on active sieges / Blood Moons
           const wave1 = (timeMs * 0.0009 + c.index * 0.13) % 1;
           const wave2 = (wave1 + 0.5) % 1;
           for (const w of [wave1, wave2]) {
-            drawDiamond(ctx, p.x, p.y, r + 3 + w * 18);
+            drawDiamond(ctx, px, py, r + 3 + w * 18);
             ctx.strokeStyle = bloodMoon
               ? `rgba(235, 68, 52, ${((1 - w) * 0.72).toFixed(3)})`
               : `rgba(242, 158, 56, ${((1 - w) * 0.65).toFixed(3)})`;
@@ -1040,8 +1115,8 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
         if (tier === 3 || isSelected) {
           ctx.beginPath();
           ctx.arc(
-            p.x,
-            p.y,
+            px,
+            py,
             r + 4.5,
             -Math.PI / 2,
             -Math.PI / 2 + Math.PI * 2 * Math.max(0.05, c.relative_strength)
@@ -1052,27 +1127,27 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
         }
 
         if (tier === 3) {
-          drawOctagon(ctx, p.x, p.y, r);
+          drawOctagon(ctx, px, py, r);
           ctx.fillStyle = '#09090b';
           ctx.fill();
           ctx.strokeStyle = isHovered ? '#ffffff' : fillColor;
           ctx.lineWidth = 2;
           ctx.stroke();
-          drawDiamond(ctx, p.x, p.y, r * 0.54);
+          drawDiamond(ctx, px, py, r * 0.54);
           ctx.fillStyle = fillColor;
           ctx.fill();
         } else if (tier === 2) {
-          drawDiamond(ctx, p.x, p.y, r);
+          drawDiamond(ctx, px, py, r);
           ctx.fillStyle = '#09090b';
           ctx.fill();
           ctx.strokeStyle = isHovered ? '#ffffff' : fillColor;
           ctx.lineWidth = 1.6;
           ctx.stroke();
-          drawDiamond(ctx, p.x, p.y, r * 0.46);
+          drawDiamond(ctx, px, py, r * 0.46);
           ctx.fillStyle = fillColor;
           ctx.fill();
         } else {
-          drawDiamond(ctx, p.x, p.y, r);
+          drawDiamond(ctx, px, py, r);
           ctx.fillStyle = fillColor;
           ctx.fill();
           ctx.strokeStyle = isHovered ? '#ffffff' : '#070708';
@@ -1081,33 +1156,32 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
         }
 
         if (isSelected) {
-          drawReticle(ctx, p.x, p.y, r + 8.5, '#e4c580');
+          drawReticle(ctx, px, py, r + 8.5, '#e4c580');
         } else if (isSearchMatch) {
-          drawReticle(ctx, p.x, p.y, r + 6.5, '#ffffff');
+          drawReticle(ctx, px, py, r + 6.5, '#ffffff');
         }
 
         if (isWatched) {
           ctx.fillStyle = '#e4c580';
           ctx.beginPath();
-          ctx.moveTo(p.x, p.y - r - 9);
-          ctx.lineTo(p.x + 3.5, p.y - r - 4);
-          ctx.lineTo(p.x - 3.5, p.y - r - 4);
+          ctx.moveTo(px, py - r - 9);
+          ctx.lineTo(px + 3.5, py - r - 4);
+          ctx.lineTo(px - 3.5, py - r - 4);
           ctx.closePath();
           ctx.fill();
         }
 
-        // Collision-culled mono labels so dense strongholds never overlap into text soup
-        const wantsLabel = tier === 3 || viewport.scale >= 1.55 || isSelected || isSearchMatch;
+        const wantsLabel = tier === 3 || vp.scale >= 1.55 || isSelected || isSearchMatch;
         if (wantsLabel) {
           const tag =
-            tier === 3 && viewport.scale < 1.35
+            tier === 3 && vp.scale < 1.35
               ? `#${c.index} · ${formatNumber(c.commanders)}`
               : `#${c.index}`;
           ctx.font = `${isSelected || tier === 3 ? '600 ' : ''}10px "JetBrains Mono", monospace`;
           const tw = ctx.measureText(tag).width + 6;
-          const bx1 = p.x - tw / 2;
-          const by1 = p.y + r + 4;
-          const bx2 = p.x + tw / 2;
+          const bx1 = px - tw * 0.5;
+          const by1 = py + r + 4;
+          const bx2 = px + tw * 0.5;
           const by2 = by1 + 12;
 
           const collides =
@@ -1118,66 +1192,61 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
             placedLabels.push({ x1: bx1, y1: by1, x2: bx2, y2: by2 });
             ctx.textAlign = 'center';
             ctx.fillStyle = isSelected ? '#fff4d6' : 'rgba(230, 228, 222, 0.88)';
-            ctx.fillText(tag, p.x, by1 + 9);
+            ctx.fillText(tag, px, by1 + 9);
           }
         }
-
-        ctx.restore();
       }
 
-      // 6) Clean Flat War-Table Edge Vignette (calm & crisp, zero distracting snow/ember particles)
-      const vig = ctx.createRadialGradient(
-        size.width * 0.5,
-        size.height * 0.5,
-        Math.min(size.width, size.height) * 0.38,
-        size.width * 0.5,
-        size.height * 0.5,
-        Math.max(size.width, size.height) * 0.78
-      );
-      vig.addColorStop(0, 'rgba(10, 12, 18, 0)');
-      vig.addColorStop(1, 'rgba(5, 6, 10, 0.58)');
-      ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, size.width, size.height);
+      ctx.globalAlpha = 1;
 
-      ctx.restore();
+      // 6) Cached Flat War-Table Edge Vignette (never re-allocated per frame!)
+      if (!vigCacheRef.current || vigCacheRef.current.w !== s.size.width || vigCacheRef.current.h !== s.size.height) {
+        const vig = ctx.createRadialGradient(
+          halfW,
+          halfH,
+          Math.min(s.size.width, s.size.height) * 0.38,
+          halfW,
+          halfH,
+          Math.max(s.size.width, s.size.height) * 0.78
+        );
+        vig.addColorStop(0, 'rgba(10, 12, 18, 0)');
+        vig.addColorStop(1, 'rgba(5, 6, 10, 0.58)');
+        vigCacheRef.current = { w: s.size.width, h: s.size.height, grad: vig };
+      }
+      ctx.fillStyle = vigCacheRef.current.grad;
+      ctx.fillRect(0, 0, s.size.width, s.size.height);
     };
 
     rafId = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(rafId);
-  }, [
-    castles,
-    castleMap,
-    edges,
-    frontlineSet,
-    size,
-    viewport,
-    baseUnitPx,
-    heatmap,
-    showTerritories,
-    frontlinesOnly,
-    selectedCastleIndex,
-    hovered,
-    matchingSet,
-    watchedSets,
-    maxCommanders,
-    flatMapCanvas,
-    flatMapDecor,
-    project,
-    unproject,
-  ]);
+  }, []);
+
+  const unproject = (sx: number, sy: number) => {
+    const vp = viewportRef.current;
+    return {
+      x: Math.round(cxWorld + (sx - size.width * 0.5 - vp.offsetX) / (baseUnitPx * vp.scale)),
+      y: Math.round(cyWorld - (sy - size.height * 0.5 - vp.offsetY) / (baseUnitPx * vp.scale)),
+    };
+  };
 
   const findCastleAt = (clientX: number, clientY: number): CastleRecord | null => {
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return null;
     const mx = clientX - rect.left;
     const my = clientY - rect.top;
+    const vp = viewportRef.current;
+    const pxPerUnit = baseUnitPx * vp.scale;
+    const halfW = size.width * 0.5;
+    const halfH = size.height * 0.5;
 
     let closest: CastleRecord | null = null;
-    let minDist = Math.max(16, 14 * Math.sqrt(viewport.scale));
-    for (const c of castles) {
+    let minDist = Math.max(16, 14 * Math.sqrt(vp.scale));
+    for (let i = 0; i < castles.length; i++) {
+      const c = castles[i];
       if (frontlinesOnly && !frontlineSet.has(c.index)) continue;
-      const p = project(c.block_x, c.block_y);
-      const d = Math.hypot(p.x - mx, p.y - my);
+      const px = halfW + (c.block_x - cxWorld) * pxPerUnit + vp.offsetX;
+      const py = halfH - (c.block_y - cyWorld) * pxPerUnit + vp.offsetY;
+      const d = Math.hypot(px - mx, py - my);
       if (d < minDist) {
         minDist = d;
         closest = c;
@@ -1186,7 +1255,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
     return closest;
   };
 
-  // Non-passive native wheel listener so Chromium/WebView2 never logs passive preventDefault errors
+  // Non-passive native wheel listener mutating viewportRef directly (zero React re-renders per wheel notch!)
   const sizeRef = useRef(size);
   sizeRef.current = size;
   useEffect(() => {
@@ -1197,18 +1266,17 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
       animTargetRef.current = null;
       const rect = el.getBoundingClientRect();
       const s = sizeRef.current;
-      const mx = e.clientX - rect.left - s.width / 2;
-      const my = e.clientY - rect.top - s.height / 2;
+      const mx = e.clientX - rect.left - s.width * 0.5;
+      const my = e.clientY - rect.top - s.height * 0.5;
       const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
-      setViewport((prev) => {
-        const nextScale = Math.max(0.45, Math.min(6, prev.scale * factor));
-        const ratio = nextScale / prev.scale;
-        return {
-          scale: nextScale,
-          offsetX: mx - (mx - prev.offsetX) * ratio,
-          offsetY: my - (my - prev.offsetY) * ratio,
-        };
-      });
+      const prev = viewportRef.current;
+      const nextScale = Math.max(0.45, Math.min(6, prev.scale * factor));
+      const ratio = nextScale / prev.scale;
+      viewportRef.current = {
+        scale: nextScale,
+        offsetX: mx - (mx - prev.offsetX) * ratio,
+        offsetY: my - (my - prev.offsetY) * ratio,
+      };
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
@@ -1222,8 +1290,8 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
       moved: false,
       startX: e.clientX,
       startY: e.clientY,
-      origOffsetX: viewport.offsetX,
-      origOffsetY: viewport.offsetY,
+      origOffsetX: viewportRef.current.offsetX,
+      origOffsetY: viewportRef.current.offsetY,
     };
   };
 
@@ -1233,44 +1301,59 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
     onSelectCastle(hit.index);
     const safeCenterX = (size.width - (drawerOpen ? 340 : 0)) / 2;
     const safeCenterY = (size.height + 84) / 2;
-    const targetScale = Math.max(viewport.scale * 1.45, 2.0);
+    const targetScale = Math.min(5.5, Math.max(viewportRef.current.scale * 1.45, 2.0));
     animTargetRef.current = {
-      scale: Math.min(5.5, targetScale),
+      scale: targetScale,
       offsetX:
-        safeCenterX - size.width / 2 - (hit.block_x - cxWorld) * baseUnitPx * Math.min(5.5, targetScale),
+        safeCenterX - size.width / 2 - (hit.block_x - cxWorld) * baseUnitPx * targetScale,
       offsetY:
-        safeCenterY - size.height / 2 + (hit.block_y - cyWorld) * baseUnitPx * Math.min(5.5, targetScale),
+        safeCenterY - size.height / 2 + (hit.block_y - cyWorld) * baseUnitPx * targetScale,
     };
   };
+
+  const maxTooltipX = Math.max(12, size.width - (drawerOpen ? 565 : 225));
 
   const handleMouseMove = (e: React.MouseEvent) => {
     const rect = canvasRef.current?.getBoundingClientRect();
     if (rect && onCursorCoordsChange) {
-      onCursorCoordsChange(unproject(e.clientX - rect.left, e.clientY - rect.top));
+      const coords = unproject(e.clientX - rect.left, e.clientY - rect.top);
+      const key = `${coords.x},${coords.y}`;
+      if (key !== lastCoordsRef.current) {
+        lastCoordsRef.current = key;
+        onCursorCoordsChange(coords);
+      }
     }
 
     if (draggingRef.current.active) {
       const dx = e.clientX - draggingRef.current.startX;
       const dy = e.clientY - draggingRef.current.startY;
       if (Math.hypot(dx, dy) > 4) draggingRef.current.moved = true;
-      setViewport((prev) => ({
-        ...prev,
+      viewportRef.current = {
+        ...viewportRef.current,
         offsetX: draggingRef.current.origOffsetX + dx,
         offsetY: draggingRef.current.origOffsetY + dy,
-      }));
-      setHovered(null);
+      };
+      if (hoveredCastleRef.current !== null) {
+        hoveredCastleRef.current = null;
+        setHoveredCastle(null);
+      }
       return;
     }
 
     const hit = findCastleAt(e.clientX, e.clientY);
     if (hit && rect) {
-      setHovered({
-        castle: hit,
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top,
-      });
-    } else {
-      setHovered(null);
+      const tx = Math.min(maxTooltipX, Math.max(12, e.clientX - rect.left + 16));
+      const ty = Math.min(size.height - 110, Math.max(12, e.clientY - rect.top - 12));
+      if (hoveredCastleRef.current === hit.index && tooltipRef.current) {
+        // Move existing tooltip via GPU transform — ZERO React re-render!
+        tooltipRef.current.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+      } else {
+        hoveredCastleRef.current = hit.index;
+        setHoveredCastle({ castle: hit, x: tx, y: ty });
+      }
+    } else if (hoveredCastleRef.current !== null) {
+      hoveredCastleRef.current = null;
+      setHoveredCastle(null);
     }
   };
 
@@ -1284,8 +1367,6 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
     }
   };
 
-  const maxTooltipX = Math.max(12, size.width - (drawerOpen ? 565 : 225));
-
   return (
     <div ref={containerRef} className="relative h-full w-full overflow-hidden bg-[#070708] select-none">
       <canvas
@@ -1296,15 +1377,17 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
         onDoubleClick={handleDoubleClick}
         onMouseLeave={() => {
           draggingRef.current.active = false;
-          setHovered(null);
+          hoveredCastleRef.current = null;
+          lastCoordsRef.current = '';
+          setHoveredCastle(null);
           onCursorCoordsChange?.(null);
         }}
-        className={`h-full w-full ${hovered ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'}`}
+        className={`h-full w-full ${hoveredCastle ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'}`}
       />
 
       {/* Heatmap Gradient Pill (only displayed when a gradient heatmap is active) */}
       {heatmap !== 'factions' && (
-        <div className="pointer-events-none absolute top-16 left-3.5 z-10 flex items-center gap-2 rounded-full border border-white/[0.08] bg-[#101219]/88 px-3 py-1 font-mono-num text-[9.5px] tracking-wider text-stone-300 uppercase backdrop-blur-md">
+        <div className="pointer-events-none absolute top-16 left-3.5 z-10 flex items-center gap-2 rounded-full border border-white/[0.08] bg-[#101219]/94 px-3 py-1 font-mono-num text-[9.5px] tracking-wider text-stone-300 uppercase">
           {heatmap === 'commanders' ? (
             <>
               <span>{t.war.legendLow}</span>
@@ -1327,45 +1410,45 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
         </div>
       )}
 
-      {hovered && (
+      {hoveredCastle && (
         <div
-          className="pointer-events-none absolute z-30 w-54 rounded-xl border border-[#c8a258]/40 bg-[#11131b]/95 px-3.5 py-2.5 text-[11px] shadow-2xl backdrop-blur-md"
+          ref={tooltipRef}
+          className="pointer-events-none absolute top-0 left-0 z-30 w-54 rounded-xl border border-[#c8a258]/40 bg-[#10121a]/96 px-3.5 py-2.5 text-[11px] shadow-2xl will-change-transform"
           style={{
-            left: Math.min(maxTooltipX, Math.max(12, hovered.x + 16)),
-            top: Math.min(size.height - 110, Math.max(12, hovered.y - 12)),
+            transform: `translate3d(${hoveredCastle.x}px, ${hoveredCastle.y}px, 0)`,
           }}
         >
           <div className="flex items-center justify-between gap-2 pb-1.5">
             <span className="font-display text-xs font-bold text-[#e4c580] uppercase">
-              {t.war.citadel} #{hovered.castle.index}
+              {t.war.citadel} #{hoveredCastle.castle.index}
             </span>
             <span
               className="rounded-full px-2 py-0.5 font-mono-num text-[9.5px] font-semibold uppercase"
               style={{
-                backgroundColor: FACTION_COLORS[hovered.castle.faction].bg,
-                color: FACTION_COLORS[hovered.castle.faction].primary,
+                backgroundColor: FACTION_COLORS[hoveredCastle.castle.faction].bg,
+                color: FACTION_COLORS[hoveredCastle.castle.faction].primary,
               }}
             >
-              {hovered.castle.faction}
+              {hoveredCastle.castle.faction}
             </span>
           </div>
-          <div className="truncate font-medium text-stone-100">{hovered.castle.account}</div>
+          <div className="truncate font-medium text-stone-100">{hoveredCastle.castle.account}</div>
           <div className="mt-2 grid grid-cols-3 gap-2 border-t border-white/[0.06] pt-1.5 font-mono-num text-[10px] text-stone-400">
             <span>
-              CMD <strong className="text-stone-100">{formatNumber(hovered.castle.commanders)}</strong>
+              CMD <strong className="text-stone-100">{formatNumber(hoveredCastle.castle.commanders)}</strong>
             </span>
             <span>
               STR{' '}
               <strong className="text-[#3db885]">
-                {Math.round(hovered.castle.relative_strength * 100)}%
+                {Math.round(hoveredCastle.castle.relative_strength * 100)}%
               </strong>
             </span>
             <span className="text-right text-stone-500">
-              [{hovered.castle.block_x},{hovered.castle.block_y}]
+              [{hoveredCastle.castle.block_x},{hoveredCastle.castle.block_y}]
             </span>
           </div>
         </div>
       )}
     </div>
   );
-};
+});

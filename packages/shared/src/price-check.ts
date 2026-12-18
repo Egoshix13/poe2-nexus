@@ -169,6 +169,31 @@ export interface MatchedModFilter {
    *  UI keeps intuitive positive values (`min: 12` = "at least 12% reduced"), while Trade2 receives `{ max: -12 }`. */
   negated?: boolean;
   isPseudo?: boolean;
+  /** Internal smart auto-check score (tier + roll perfection + weapon archetype + chase weight). */
+  autoScore?: number;
+  /** Short human-readable reason explaining why this mod was auto-selected (for tooltip). */
+  autoReason?: string;
+}
+
+export type WeaponArchetype = 'caster' | 'attack' | 'none';
+
+export interface WeaponDpsFilterPlan {
+  archetype: WeaponArchetype;
+  useTotalDps: boolean;
+  usePhysicalDps: boolean;
+  useElementalDps: boolean;
+  totalDpsMin?: number;
+  physicalDpsMin?: number;
+  elementalDpsMin?: number;
+  physicalShare: number;
+  elementalShare: number;
+}
+
+export interface MatchModsOptions {
+  /** Override whether a weapon DPS equipment filter is currently active (suppresses raw local phys/ele dmg lines). */
+  dpsFilterActive?: boolean;
+  /** Max explicit/implicit mods auto-enabled on non-unique items (defaults to 4). */
+  maxAutoEnable?: number;
 }
 
 export interface Trade2PriceHistogramBucket {
@@ -197,6 +222,10 @@ export interface AdvancedTrade2QueryOptions {
   includeItemLevel: boolean;
   includeSockets: boolean;
   includeDps: boolean;
+  /** Optional explicit pDPS filter toggle (when omitted alongside includeElementalDps, uses smart Q20 split). */
+  includePhysicalDps?: boolean;
+  /** Optional explicit eDPS filter toggle (when omitted alongside includePhysicalDps, uses smart Q20 split). */
+  includeElementalDps?: boolean;
   includeDefenses: boolean;
   includeSpirit: boolean;
   corruptedFilter: 'any' | 'yes' | 'no';
@@ -1198,34 +1227,512 @@ function pickBestStatEntry(
   return candidates[0];
 }
 
-function isHighValueMod(text: string): boolean {
-  const low = text.toLowerCase();
+const CASTER_WEAPON_CATEGORIES = new Set([
+  'weapon.wand',
+  'weapon.staff',
+  'weapon.sceptre',
+  'armour.focus',
+]);
+
+const ATTACK_WEAPON_CATEGORIES = new Set([
+  'weapon.bow',
+  'weapon.crossbow',
+  'weapon.claw',
+  'weapon.dagger',
+  'weapon.flail',
+  'weapon.oneaxe',
+  'weapon.onemace',
+  'weapon.onesword',
+  'weapon.twoaxe',
+  'weapon.twomace',
+  'weapon.twosword',
+  'weapon.warstaff',
+  'weapon.spear',
+  'weapon.talisman',
+  'weapon.trap',
+]);
+
+const PDPS_IMPORTANT_CATEGORIES = new Set([
+  'weapon.oneaxe',
+  'weapon.twoaxe',
+  'weapon.onesword',
+  'weapon.twosword',
+  'weapon.onemace',
+  'weapon.twomace',
+  'weapon.bow',
+  'weapon.warstaff',
+  'weapon.crossbow',
+  'weapon.spear',
+  'weapon.flail',
+  'weapon.trap',
+  'weapon.dagger',
+  'weapon.claw',
+]);
+
+/** Classify an item into a PoE2 weapon archetype (`caster`, `attack`, or `none`). */
+export function getWeaponArchetype(tradeCategory: string | undefined): WeaponArchetype {
+  if (!tradeCategory) return 'none';
+  if (CASTER_WEAPON_CATEGORIES.has(tradeCategory)) return 'caster';
+  if (ATTACK_WEAPON_CATEGORIES.has(tradeCategory)) return 'attack';
+  return 'none';
+}
+
+/** True for attack weapon classes where high physical DPS is a primary pricing axis (EE2 `isPdpsImportant`). */
+export function isPdpsImportantCategory(tradeCategory: string | undefined): boolean {
+  return Boolean(tradeCategory && PDPS_IMPORTANT_CATEGORIES.has(tradeCategory));
+}
+
+/**
+ * Compute an Exiled Exchange 2 / Xiletrade-inspired Q20 DPS split plan for Trade2 `equipment_filters`:
+ * - Caster weapons (Wand / Staff / Sceptre / Focus) never auto-enable attack DPS.
+ * - Dominant physical (>= 67% share on physical-relevant bases) auto-enables `pDPS` (plus `DPS` if ele >= 15%).
+ * - Dominant elemental (>= 67% share) auto-enables `eDPS` without constraining low base phys.
+ * - Hybrid attack weapons auto-enable `total DPS` only (avoiding 0-result double-filtering).
+ */
+export function computeWeaponDpsFilterPlan(
+  parsed: ParsedClipboardItem,
+  tolerance = 0.85
+): WeaponDpsFilterPlan {
+  const archetype = getWeaponArchetype(parsed.tradeCategory);
+  const totalVal = parsed.offense.q20TotalDps ?? parsed.offense.totalDps ?? 0;
+  const physVal = parsed.offense.q20PhysicalDps ?? parsed.offense.physicalDps ?? 0;
+  const eleVal = parsed.offense.elementalDps ?? 0;
+  const physicalShare = totalVal > 0 ? Math.min(1, physVal / totalVal) : 0;
+  const elementalShare = totalVal > 0 ? Math.min(1, eleVal / totalVal) : 0;
+
+  if (archetype !== 'attack' || totalVal <= 50) {
+    return {
+      archetype,
+      useTotalDps: false,
+      usePhysicalDps: false,
+      useElementalDps: false,
+      physicalShare,
+      elementalShare,
+    };
+  }
+
+  const physImportant = isPdpsImportantCategory(parsed.tradeCategory);
+  const isDominantPhys = physImportant && physVal > 50 && physicalShare >= 0.67;
+  const isDominantEle = eleVal > 50 && elementalShare >= 0.67;
+  const hasMeaningfulEle = eleVal > 50 && elementalShare >= 0.15;
+
+  if (isDominantPhys) {
+    return {
+      archetype,
+      useTotalDps: hasMeaningfulEle,
+      usePhysicalDps: true,
+      useElementalDps: false,
+      ...(hasMeaningfulEle ? { totalDpsMin: Math.floor(totalVal * tolerance) } : {}),
+      physicalDpsMin: Math.floor(physVal * tolerance),
+      physicalShare,
+      elementalShare,
+    };
+  }
+
+  if (isDominantEle) {
+    return {
+      archetype,
+      useTotalDps: false,
+      usePhysicalDps: false,
+      useElementalDps: true,
+      elementalDpsMin: Math.floor(eleVal * tolerance),
+      physicalShare,
+      elementalShare,
+    };
+  }
+
+  return {
+    archetype,
+    useTotalDps: true,
+    usePhysicalDps: false,
+    useElementalDps: false,
+    totalDpsMin: Math.floor(totalVal * tolerance),
+    physicalShare,
+    elementalShare,
+  };
+}
+
+/**
+ * Xiletrade-aligned PoE2 redundancy check: only suppresses the 5 raw local weapon damage lines
+ * already absorbed by `pDPS`/`eDPS`/`DPS` on attack weapons when a DPS filter is active.
+ * Intentionally keeps Attack Speed, Crit Chance/Damage, +Skills, +Projectiles, Chaos Damage,
+ * Gain % as Extra, Elemental Damage with Attacks, and all Spell/Caster lines!
+ */
+export function isRedundantLocalWeaponDpsMod(
+  text: string,
+  tradeCategory: string | undefined,
+  dpsFilterActive: boolean
+): boolean {
+  if (!dpsFilterActive || getWeaponArchetype(tradeCategory) !== 'attack') return false;
+  const tmpl = normalizeStatTemplate(text);
   return (
-    low.includes('to level of') ||
-    low.includes('au niveau de') ||
-    low.includes('movement speed') ||
-    low.includes('vitesse de déplacement') ||
-    low.includes('to spirit') ||
-    low.includes("à l'esprit") ||
-    low.includes('maximum life') ||
-    low.includes('vie maximale') ||
-    low.includes('maximum energy shield') ||
-    low.includes("bouclier d'énergie maximal") ||
-    low.includes('critical') ||
-    low.includes('critique') ||
-    low.includes('attack speed') ||
-    low.includes("vitesse d'attaque") ||
-    low.includes('cast speed') ||
-    low.includes("vitesse d'incantation") ||
-    low.includes('rarity of items found') ||
-    low.includes('rareté des objets trouvés') ||
-    low.includes('increased spell damage') ||
-    low.includes('dégâts des sorts') ||
-    low.includes('increased physical damage') ||
-    low.includes('dégâts physiques') ||
+    tmpl === '#% increased physical damage' ||
+    tmpl === "#% d'augmentation des dégâts physiques" ||
+    /^adds # to # (?:physical|fire|cold|lightning) damage$/.test(tmpl) ||
+    /^ajoute (?:de )?# à # dégâts (?:physiques|de feu|de froid|de foudre)$/.test(tmpl)
+  );
+}
+
+interface ModAutoScoreResult {
+  score: number;
+  eligible: boolean;
+  reason?: string;
+  isIndividualEleRes: boolean;
+}
+
+function isIndividualElementalResistanceLine(low: string): boolean {
+  if (
     low.includes('all elemental resistances') ||
     low.includes('toutes les résistances élémentaires')
+  ) {
+    return false;
+  }
+  return (
+    /\bto (?:fire|cold|lightning) resistance\b/.test(low) ||
+    /(?:^|[^a-zà-ÿ])[àa] la r[ée]sistance (?:au feu|au froid|[àa] la foudre)(?=$|[^a-zà-ÿ])/.test(low)
   );
+}
+
+function isJunkOrDefensiveTrapMod(low: string): boolean {
+  const tmpl = normalizeStatTemplate(low);
+  return (
+    low.includes('reduced extra damage from critical') ||
+    low.includes('extra damage from critical hits') ||
+    low.includes('réduit les dégâts supplémentaires des coups critiques') ||
+    low.includes('dégâts supplémentaires des coups critiques') ||
+    low.includes('reduced attribute requirements') ||
+    low.includes('réduit les prérequis') ||
+    low.includes('prérequis réduits') ||
+    low.includes('light radius') ||
+    low.includes('rayon de lumière') ||
+    low.includes('thorns') ||
+    low.includes('épines') ||
+    low.includes('reflects ') ||
+    low.includes('renvoie ') ||
+    /\b(?:life|mana) on kill\b/.test(low) ||
+    /(?:vie|mana) par ennemi tu[ée]/.test(low) ||
+    tmpl === '# to accuracy rating' ||
+    tmpl === '# au score de précision' ||
+    low.includes('stun threshold') ||
+    low.includes("seuil d'étourdissement")
+  );
+}
+
+/**
+ * Score a resolved item modifier for automatic Trade2 price-check selection by combining:
+ * - Weapon archetype awareness (`caster` / `sceptre` / `attack` / non-weapon)
+ * - Universal PoE2 chase mods (`+Level of Skills`, `+Arrows/Projectiles`, `Gain % as Extra`, `Spirit`, etc.)
+ * - `Ctrl+Alt+C` affix tier (`T1` +40, `T2` +25, `T3` +12, `T5+` -18) + EE2-style `T1/T2` fallback
+ * - Roll perfection % within tier (`>=80%` +10, `>=50%` +4, `<20%` -6)
+ * - Sidekick-style `fractured` priority (+60) & `desecrated` bonus (+20)
+ */
+export function scoreModForAutoSelect(
+  mod: {
+    statId: string | null;
+    text: string;
+    kind: ParsedClipboardMod['kind'] | 'pseudo';
+    tier?: number;
+    rollPerfectionPct?: number;
+    rollValue: number | null;
+  },
+  parsed: ParsedClipboardItem
+): ModAutoScoreResult {
+  const low = mod.text.toLowerCase();
+  const isIndividualEleRes = isIndividualElementalResistanceLine(low);
+
+  if (!mod.statId || isJunkOrDefensiveTrapMod(low)) {
+    return { score: 0, eligible: false, isIndividualEleRes };
+  }
+
+  const archetype = getWeaponArchetype(parsed.tradeCategory);
+  const isSceptre = parsed.tradeCategory === 'weapon.sceptre';
+  const isCrossbow = parsed.tradeCategory === 'weapon.crossbow';
+  const isNonPlayerTarget =
+    /\b(?:minion|minions|monster|monsters|enem|allies|ally|totem|totems|companion|companions)\b/.test(
+      low
+    ) ||
+    /(?:^|[^a-zà-ÿ])(?:sbire|sbires|monstre|monstres|ennemi|ennemis|alli[ée]s?|totem|totems|compagnon|compagnons)(?=$|[^a-zà-ÿ])/.test(
+      low
+    );
+
+  // Granted Skill lines on Sceptres/Staves/Wands (EE2 checks >= 19)
+  if (/^(?:grants skill|conf[èe]re l'aptitude)\s*:/i.test(mod.text)) {
+    const lvl = mod.rollValue ?? 0;
+    const isStrongSkill = lvl >= 19;
+    return {
+      score: isStrongSkill ? 96 : 30,
+      eligible: isStrongSkill,
+      reason: isStrongSkill ? `Skill Lv${lvl}` : undefined,
+      isIndividualEleRes: false,
+    };
+  }
+
+  let base = 0;
+  let tag = '';
+
+  // 1) Universal S-Tier chase mods
+  if (
+    /\bto level of (?:all )?.*(?:skill|spell|attack|melee|projectile|minion|chaos|fire|cold|lightning|physical)/i.test(
+      low
+    ) ||
+    /au niveau de (?:toutes les )?.*(?:aptitude|sort|attaque|m[êe]l[ée]e|projectile|sbire)/i.test(
+      low
+    )
+  ) {
+    base = 120;
+    tag = '+Skills';
+  } else if (
+    /\b(?:fire|fires) #? ?additional arrow|\badditional (?:arrow|projectile)|\badditional arrows\b|\b\d+ additional (?:arrow|projectile)/i.test(
+      low
+    ) ||
+    /(?:fl[èe]che|projectile)s? suppl[ée]mentaire/i.test(low)
+  ) {
+    base = 115;
+    tag = '+Proj';
+  } else if (
+    /\bgain\s+\d+%?\s+of .*as extra (?:fire|cold|lightning|chaos|physical)/i.test(low) ||
+    /(?:gagne|ajoute)\s+\d+%?\s+.*(?:en tant que |en )d[ée]g[âa]ts .*suppl[ée]mentaires/i.test(low) ||
+    /\d+%\s+des d[ée]g[âa]ts gagn[ée]s en tant que d[ée]g[âa]ts .*suppl[ée]mentaires/i.test(low)
+  ) {
+    base = 105;
+    tag = 'Gain Extra';
+  } else if (/\bmovement speed\b|vitesse de d[ée]placement/.test(low) && !low.includes('penalty')) {
+    base = 105;
+    tag = 'Move Speed';
+  } else if (/\bcharm slot\b|emplacement de charme/.test(low)) {
+    base = 95;
+    tag = '+Charm Slot';
+  } else if (/\bto spirit\b|\bincreased spirit\b|[àa] l'esprit|augmentation de l'esprit/.test(low)) {
+    base = isSceptre || parsed.tradeCategory === 'accessory.amulet' || parsed.tradeCategory === 'armour.chest' ? 95 : 70;
+    tag = 'Spirit';
+  } else if (/\bchance to deal double damage\b|d[ée]g[âa]ts doubl[ée]s/.test(low)) {
+    base = 90;
+    tag = 'Double Dmg';
+  } else if (/\bculling strike\b|coup de gr[âa]ce/.test(low)) {
+    base = 85;
+    tag = 'Culling';
+  } else if (/\bskills chain\b|encha[îi]nent/.test(low)) {
+    base = 82;
+    tag = '+Chain';
+  }
+
+  // 2) Archetype-specific weapon / offhand multipliers
+  if (base === 0 && archetype === 'caster') {
+    if (/\bcast speed\b|vitesse d'incantation/.test(low) && !isNonPlayerTarget) {
+      base = 90;
+      tag = 'Cast Speed';
+    } else if (
+      /\bincreased (?:spell|(?:fire|cold|lightning|chaos|physical|elemental)(?: spell)?) damage\b/.test(
+        low
+      ) ||
+      /d'augmentation des d[ée]g[âa]ts (?:des sorts|de feu|de froid|de foudre|de chaos|[ée]l[ée]mentaires)/.test(
+        low
+      )
+    ) {
+      if (!isNonPlayerTarget && !low.includes('with attacks') && !low.includes('avec les attaques')) {
+        base = 85;
+        tag = 'Spell/Ele Dmg';
+      } else if (isSceptre && (low.includes('minion') || low.includes('allies') || low.includes('sbire') || low.includes('alli'))) {
+        base = 90;
+        tag = 'Minion/Ally Dmg';
+      }
+    } else if (
+      isSceptre &&
+      /\b(?:minions|allies in your presence)\b|sbires|alli[ée]s/.test(low) &&
+      /\b(?:damage|attack speed|cast speed)\b|d[ée]g[âa]ts|vitesse/.test(low)
+    ) {
+      base = 82;
+      tag = 'Sceptre Aura';
+    } else if (
+      /\bcritical (?:hit |strike )?damage bonus\b|\bcritical (?:strike )?multiplier\b|(?:bonus de |aux )d[ée]g[âa]ts (?:des coups )?critiques/.test(
+        low
+      )
+    ) {
+      base = 86;
+      tag = 'Crit Dmg';
+    } else if (
+      /\bcritical (?:hit |strike )?chance\b|chances de coup critique/.test(low) &&
+      !isNonPlayerTarget
+    ) {
+      base = 80;
+      tag = 'Crit Chance';
+    } else if (/\bmaximum mana\b|mana maximal/.test(low) && !isNonPlayerTarget) {
+      base = 75;
+      tag = 'Mana';
+    } else if (/\bto intelligence\b|[àa] l'intelligence/.test(low)) {
+      base = 55;
+      tag = 'Int';
+    }
+  } else if (base === 0 && archetype === 'attack') {
+    if (
+      /\bcritical (?:hit |strike )?damage bonus\b|\bcritical (?:strike )?multiplier\b|(?:bonus de |aux )d[ée]g[âa]ts (?:des coups )?critiques/.test(
+        low
+      )
+    ) {
+      base = 95;
+      tag = 'Crit Dmg';
+    } else if (
+      /\bcritical (?:hit |strike )?chance\b|chances de coup critique/.test(low) &&
+      !isNonPlayerTarget
+    ) {
+      base = 92;
+      tag = 'Crit Chance';
+    } else if (/\battack speed\b|vitesse d'attaque/.test(low) && !isNonPlayerTarget) {
+      base = 88;
+      tag = 'Attack Speed';
+    } else if (
+      /\belemental damage with attacks\b|\belemental damage with attack skills\b|d[ée]g[âa]ts [ée]l[ée]mentaires avec les attaques/.test(
+        low
+      )
+    ) {
+      base = 88;
+      tag = 'EDWA';
+    } else if (
+      /\bincreased (?:attack|projectile) damage\b|d'augmentation des d[ée]g[âa]ts (?:d'attaque|des projectiles)/.test(
+        low
+      ) &&
+      !isNonPlayerTarget
+    ) {
+      base = 78;
+      tag = 'Attack Dmg';
+    } else if (isCrossbow && /\breduced reload time\b|temps de rechargement/.test(low)) {
+      base = 78;
+      tag = 'Reload';
+    } else if (
+      /\badds \d+(?:\.\d+)? to \d+(?:\.\d+)? chaos damage\b|ajoute (?:de )?\d+(?:\.\d+)? [àa] \d+(?:\.\d+)? d[ée]g[âa]ts de chaos/.test(
+        low
+      )
+    ) {
+      base = 72;
+      tag = 'Flat Chaos';
+    } else if (
+      /\b(?:onslaught|tailwind|elusive|intimidate|unnerve)\b|\bassaut\b/.test(low)
+    ) {
+      base = 76;
+      tag = 'Chase Buff';
+    } else if (/\bprojectile speed\b|vitesse des projectiles/.test(low)) {
+      base = 62;
+      tag = 'Proj Speed';
+    } else if (/\bleeched as (?:life|mana)\b|drain[ée]s? en (?:vie|mana)/.test(low)) {
+      base = 60;
+      tag = 'Leech';
+    }
+  }
+
+  // 3) Universal gear / jewellery / armour high-value mods
+  if (base === 0) {
+    if (/\brarity of items found\b|raret[ée] des objets trouv[ée]s/.test(low)) {
+      base = 85;
+      tag = 'Rarity';
+    } else if (/\bmaximum life\b|vie maximale/.test(low) && !isNonPlayerTarget) {
+      base = 85;
+      tag = 'Life';
+    } else if (/\bmaximum energy shield\b|bouclier d'[ée]nergie maximal/.test(low) && !isNonPlayerTarget) {
+      base = 82;
+      tag = 'Energy Shield';
+    } else if (/\bcast speed\b|vitesse d'incantation/.test(low) && !isNonPlayerTarget) {
+      base = 84;
+      tag = 'Cast Speed';
+    } else if (/\battack speed\b|vitesse d'attaque/.test(low) && !isNonPlayerTarget) {
+      base = 82;
+      tag = 'Attack Speed';
+    } else if (
+      /\bcritical (?:hit |strike )?damage bonus\b|\bcritical (?:strike )?multiplier\b|(?:bonus de |aux )d[ée]g[âa]ts (?:des coups )?critiques/.test(
+        low
+      )
+    ) {
+      base = 84;
+      tag = 'Crit Dmg';
+    } else if (/\bcritical (?:hit |strike )?chance\b|chances de coup critique/.test(low) && !isNonPlayerTarget) {
+      base = 80;
+      tag = 'Crit Chance';
+    } else if (
+      (/\ball elemental resistances\b|toutes les r[ée]sistances [ée]l[ée]mentaires/.test(low)) &&
+      !isNonPlayerTarget
+    ) {
+      base = 82;
+      tag = 'All Ele Res';
+    } else if (/\bchaos resistance\b|r[ée]sistance au chaos/.test(low) && !isNonPlayerTarget) {
+      base = 78;
+      tag = 'Chaos Res';
+    } else if (
+      /\bincreased (?:spell damage|elemental damage with attacks|elemental damage with attack skills)\b|d'augmentation des d[ée]g[âa]ts (?:des sorts|[ée]l[ée]mentaires avec les attaques)/.test(
+        low
+      ) &&
+      !isNonPlayerTarget
+    ) {
+      base = 82;
+      tag = 'Dmg Mult';
+    } else if (
+      /\badds \d+(?:\.\d+)? to \d+(?:\.\d+)? (?:physical|fire|cold|lightning|chaos) damage to attacks\b|ajoute (?:de )?\d+(?:\.\d+)? [àa] \d+(?:\.\d+)? d[ée]g[âa]ts .* aux attaques/.test(
+        low
+      )
+    ) {
+      base = 72;
+      tag = 'Flat Attack';
+    } else if (/\bto all attributes\b|[àa] tous les attributs/.test(low)) {
+      base = 72;
+      tag = 'All Attrs';
+    } else if (isIndividualEleRes && !isNonPlayerTarget) {
+      base = 62;
+      tag = 'Ele Res';
+    } else if (/\bmaximum mana\b|mana maximal/.test(low) && !isNonPlayerTarget) {
+      base = 60;
+      tag = 'Mana';
+    } else if (/\bto (?:strength|dexterity|intelligence)\b|[àa] la (?:force|dext[ée]rit[ée]|intelligence)/.test(low)) {
+      base = 55;
+      tag = 'Attribute';
+    } else if (/\bincreased physical damage\b|d'augmentation des d[ée]g[âa]ts physiques/.test(low) && !isNonPlayerTarget) {
+      base = 78;
+      tag = 'Phys Dmg';
+    }
+  }
+
+  // 4) Special mod kind bonuses (Sidekick fractured rule + PoE2 desecrated)
+  let kindBonus = 0;
+  let kindTag = '';
+  if (mod.kind === 'fractured') {
+    kindBonus = 60;
+    kindTag = 'Fractured';
+  } else if (mod.kind === 'desecrated') {
+    kindBonus = 20;
+    kindTag = 'Desecrated';
+  }
+
+  // 5) EE2-style Tier fallback: if Ctrl+Alt+C reports T1/T2 on any non-junk explicit mod, treat it as valuable!
+  if (base === 0 && (mod.tier === 1 || mod.tier === 2) && (mod.kind === 'explicit' || mod.kind === 'fractured' || mod.kind === 'desecrated')) {
+    base = 50;
+    tag = 'High Tier';
+  }
+
+  // 6) Tier weighting (so T1/T2 strictly outrank T5/T6 regardless of item line order!)
+  let tierBonus = 0;
+  let tierTag = '';
+  if (mod.tier !== undefined) {
+    tierTag = `T${mod.tier}`;
+    if (mod.tier === 1) tierBonus = 40;
+    else if (mod.tier === 2) tierBonus = 25;
+    else if (mod.tier === 3) tierBonus = 12;
+    else if (mod.tier >= 5) tierBonus = -18;
+  }
+
+  // 7) Roll perfection weighting within tier (0-100%)
+  let perfBonus = 0;
+  if (mod.rollPerfectionPct !== undefined) {
+    if (mod.rollPerfectionPct >= 80) perfBonus = 10;
+    else if (mod.rollPerfectionPct >= 50) perfBonus = 4;
+    else if (mod.rollPerfectionPct < 20) perfBonus = -6;
+  }
+
+  const totalScore = base + kindBonus + tierBonus + perfBonus;
+  const eligible = (base > 0 || mod.kind === 'fractured') && totalScore >= 65;
+  const reasonParts = [tierTag, kindTag, tag].filter(Boolean);
+  return {
+    score: totalScore,
+    eligible,
+    reason: reasonParts.length > 0 ? reasonParts.join(' · ') : undefined,
+    isIndividualEleRes,
+  };
 }
 
 /**
@@ -1304,17 +1811,23 @@ function resolveStatEntryForText(
   return { matched, negated, tmpl };
 }
 
-/** Match every parsed item mod to GGG's live Trade2 stat IDs + synthesize Pseudo Total Elemental Res */
+/** Match every parsed item mod to GGG's live Trade2 stat IDs + synthesize Pseudo Total Elemental Res
+ *  + smart ranked auto-check (weapon archetype + tier + roll perfection + fractured + Xiletrade/EE2 DPS split). */
 export function matchItemModsToTrade2Stats(
   parsed: ParsedClipboardItem,
-  index: Trade2StatIndex | null
+  index: Trade2StatIndex | null,
+  options?: MatchModsOptions
 ): MatchedModFilter[] {
   const out: MatchedModFilter[] = [];
   let totalEleRes = 0;
   let eleResCount = 0;
 
-  let autoEnabledCount = 0;
-  const maxAutoEnable = parsed.rarity === 'Unique' ? 1 : 4;
+  const maxAutoEnable = parsed.rarity === 'Unique' ? 0 : (options?.maxAutoEnable ?? 4);
+  const autoPlan = computeWeaponDpsFilterPlan(parsed);
+  const dpsFilterActive =
+    options?.dpsFilterActive !== undefined
+      ? options.dpsFilterActive
+      : autoPlan.useTotalDps || autoPlan.usePhysicalDps || autoPlan.useElementalDps;
 
   for (let i = 0; i < parsed.mods.length; i++) {
     const mod = parsed.mods[i];
@@ -1389,25 +1902,6 @@ export function matchItemModsToTrade2Stats(
       }
     }
 
-    // Avoid auto-selecting local weapon DPS mods when weapon DPS filter is already active (EN + FR)
-    const isRedundantLocalWeaponMod =
-      parsed.offense.totalDps !== undefined &&
-      (low.includes('increased physical damage') ||
-        low.includes("d'augmentation des dégâts physiques") ||
-        low.includes('adds ') ||
-        low.includes('ajoute ') ||
-        low.includes('attack speed') ||
-        low.includes("vitesse d'attaque"));
-
-    const shouldAutoEnable =
-      Boolean(matched) &&
-      parsed.rarity !== 'Unique' &&
-      !isRedundantLocalWeaponMod &&
-      autoEnabledCount < maxAutoEnable &&
-      isHighValueMod(effectiveText);
-
-    if (shouldAutoEnable) autoEnabledCount++;
-
     out.push({
       key: `mod:${i}:${matched?.id ?? tmpl}`,
       statId: matched?.id ?? null,
@@ -1419,10 +1913,57 @@ export function matchItemModsToTrade2Stats(
       tags: mod.tags,
       rollPerfectionPct: mod.rollRange?.perfectionPct,
       rollValue,
-      enabled: shouldAutoEnable,
+      enabled: false,
       min: computeSmartMinRoll(rollValue),
       ...(negated ? { negated: true } : {}),
     });
+  }
+
+  const pseudoEleResEnabled =
+    eleResCount >= 2 && totalEleRes >= 30 && Boolean(index?.pseudoResId) && parsed.rarity !== 'Unique';
+
+  // Ranked auto-selection: score all non-redundant mods first, then enable top N regardless of line order!
+  if (parsed.rarity !== 'Unique' && maxAutoEnable > 0) {
+    const candidates: Array<{
+      idx: number;
+      score: number;
+      tier: number;
+      perf: number;
+      reason?: string;
+    }> = [];
+
+    for (let idx = 0; idx < out.length; idx++) {
+      const m = out[idx];
+      if (!m.statId) continue;
+      if (isRedundantLocalWeaponDpsMod(m.text, parsed.tradeCategory, dpsFilterActive)) {
+        continue;
+      }
+      const scored = scoreModForAutoSelect(m, parsed);
+      m.autoScore = scored.score;
+      if (scored.reason) m.autoReason = scored.reason;
+      if (!scored.eligible) continue;
+      // Avoid double-filtering Fire/Cold/Lightning Res when Pseudo Total Elemental Resistance is active
+      if (pseudoEleResEnabled && scored.isIndividualEleRes) continue;
+
+      candidates.push({
+        idx,
+        score: scored.score,
+        tier: m.tier ?? 99,
+        perf: m.rollPerfectionPct ?? -1,
+        reason: scored.reason,
+      });
+    }
+
+    candidates.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (a.tier !== b.tier) return a.tier - b.tier;
+      if (b.perf !== a.perf) return b.perf - a.perf;
+      return a.idx - b.idx;
+    });
+
+    for (const c of candidates.slice(0, maxAutoEnable)) {
+      out[c.idx].enabled = true;
+    }
   }
 
   // Prepend synthesized Pseudo Total Elemental Resistance if >= 2 res lines (just like EE2!)
@@ -1436,6 +1977,7 @@ export function matchItemModsToTrade2Stats(
       enabled: parsed.rarity !== 'Unique',
       min: Math.floor(totalEleRes * 0.85),
       isPseudo: true,
+      autoReason: 'Pseudo Ele Res',
     });
   }
 
@@ -1667,10 +2209,31 @@ export function buildAdvancedTrade2Payload(
   if (opts.includeSockets && parsed.sockets && parsed.sockets >= 2) {
     eqFilters.rune_sockets = { min: parsed.sockets };
   }
-  if (opts.includeDps) {
+  const hasExplicitDpsToggles =
+    opts.includePhysicalDps !== undefined || opts.includeElementalDps !== undefined;
+  if (hasExplicitDpsToggles) {
     const dpsVal = parsed.offense.q20TotalDps ?? parsed.offense.totalDps;
-    if (dpsVal && dpsVal > 50) {
+    const pdpsVal = parsed.offense.q20PhysicalDps ?? parsed.offense.physicalDps;
+    const edpsVal = parsed.offense.elementalDps;
+    if (opts.includeDps && dpsVal && dpsVal > 50) {
       eqFilters.dps = { min: Math.floor(dpsVal * 0.85) };
+    }
+    if (opts.includePhysicalDps && pdpsVal && pdpsVal > 50) {
+      eqFilters.pdps = { min: Math.floor(pdpsVal * 0.85) };
+    }
+    if (opts.includeElementalDps && edpsVal && edpsVal > 50) {
+      eqFilters.edps = { min: Math.floor(edpsVal * 0.85) };
+    }
+  } else if (opts.includeDps) {
+    const plan = computeWeaponDpsFilterPlan(parsed, 0.85);
+    if (plan.useTotalDps && plan.totalDpsMin) {
+      eqFilters.dps = { min: plan.totalDpsMin };
+    }
+    if (plan.usePhysicalDps && plan.physicalDpsMin) {
+      eqFilters.pdps = { min: plan.physicalDpsMin };
+    }
+    if (plan.useElementalDps && plan.elementalDpsMin) {
+      eqFilters.edps = { min: plan.elementalDpsMin };
     }
   }
   if (opts.includeDefenses) {
