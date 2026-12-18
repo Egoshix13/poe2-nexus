@@ -39,6 +39,7 @@ import {
   readLocalBuild,
   saveLocalBuild,
 } from '../../lib/bridge';
+import { MetaBuildsPanel } from './MetaBuildsPanel';
 import { PassiveTreeCanvas } from './PassiveTreeCanvas';
 
 interface BuildPlannerViewProps {
@@ -48,7 +49,7 @@ interface BuildPlannerViewProps {
   onConsumedExternalBuild?: () => void;
 }
 
-type BuildSubTab = 'tree' | 'skills' | 'gear' | 'summary';
+type BuildSubTab = 'meta' | 'tree' | 'skills' | 'gear' | 'summary';
 
 function createBlankBuild(): Poe2BuildFile {
   return {
@@ -70,7 +71,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
 }) => {
   const t = getDictionary(locale);
 
-  const [subTab, setSubTab] = useState<BuildSubTab>('tree');
+  const [subTab, setSubTab] = useState<BuildSubTab>('meta');
   const [localBuilds, setLocalBuilds] = useState<LocalBuildSummary[]>([]);
   const [activeFileName, setActiveFileName] = useState<string | null>(null);
   const [build, setBuild] = useState<Poe2BuildFile>(createBlankBuild);
@@ -120,6 +121,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
     if (!externalBuildToImport) return;
     setBuild(externalBuildToImport);
     setActiveFileName(null);
+    setSubTab('tree');
     setStatusBanner(
       locale === 'fr'
         ? `« ${externalBuildToImport.name} » chargé — clique sur Sauvegarder pour l'installer dans PoE2.`
@@ -316,7 +318,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
             {t.builds.title}
           </h1>
           <div className="flex items-center gap-0.5 rounded-xl border border-white/[0.06] bg-[#0b0d13] p-0.5">
-            {(['tree', 'skills', 'gear', 'summary'] as BuildSubTab[]).map((tab) => (
+            {(['meta', 'tree', 'skills', 'gear', 'summary'] as BuildSubTab[]).map((tab) => (
               <button
                 key={tab}
                 type="button"
@@ -327,13 +329,17 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                     : 'text-stone-400 hover:bg-white/[0.05] hover:text-stone-200'
                 }`}
               >
-                {tab === 'tree'
-                  ? t.builds.tabTree
-                  : tab === 'skills'
-                    ? t.builds.tabSkills
-                    : tab === 'gear'
-                      ? t.builds.tabGear
-                      : t.builds.tabSummary}
+                {tab === 'meta'
+                  ? locale === 'fr'
+                    ? 'Méta 1.0 Vérifiés'
+                    : 'Verified Meta 1.0'
+                  : tab === 'tree'
+                    ? t.builds.tabTree
+                    : tab === 'skills'
+                      ? t.builds.tabSkills
+                      : tab === 'gear'
+                        ? t.builds.tabGear
+                        : t.builds.tabSummary}
               </button>
             ))}
           </div>
@@ -548,6 +554,36 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
 
         {/* Right Workspace Card */}
         <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-white/[0.06] bg-[#11131a] shadow-sm">
+          {subTab === 'meta' && (
+            <MetaBuildsPanel
+              locale={locale}
+              onLoadTemplate={(template) => {
+                setBuild(template);
+                setActiveFileName(null);
+                setSubTab('tree');
+                setStatusBanner(
+                  locale === 'fr'
+                    ? `Modèle « ${template.name} » chargé — tu peux annoter ton arbre ou importer le .build officiel de l’auteur.`
+                    : `Loaded template "${template.name}" — customize your tree or drop the author's official .build file.`
+                );
+              }}
+              onInstallImportedBuild={async (imported, srcName) => {
+                const safeFn = sanitizeBuildFilename(imported.name || srcName);
+                const json = serializeBuildFile(imported);
+                const savedPath = await saveLocalBuild(poe2DocsPath, safeFn, json);
+                setBuild(imported);
+                setActiveFileName(safeFn);
+                setSubTab('tree');
+                setStatusBanner(
+                  locale === 'fr'
+                    ? `« ${imported.name} » installé dans BuildPlanner/ (${savedPath})`
+                    : `Installed "${imported.name}" into BuildPlanner/ (${savedPath})`
+                );
+                await refreshBuilds();
+              }}
+            />
+          )}
+
           {subTab === 'tree' && (
             <>
               {/* Tree Toolbar */}

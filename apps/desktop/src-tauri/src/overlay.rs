@@ -8,6 +8,8 @@ const ALLOWED_OVERLAY_TABS: &[&str] = &[
     "war-map",
     "alva",
     "price-check",
+    "session",
+    "news",
     "tools",
     "build-planner",
     "loot-filters",

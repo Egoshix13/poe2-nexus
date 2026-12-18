@@ -335,8 +335,26 @@ pub fn hide_toast_window(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn focus_main_window(app: AppHandle) {
+pub fn focus_main_window(app: AppHandle, tab: Option<String>) {
     if let Some(win) = app.get_webview_window("main") {
+        if let Some(ref t) = tab {
+            if matches!(
+                t.as_str(),
+                "war-map"
+                    | "alva"
+                    | "price-check"
+                    | "session"
+                    | "news"
+                    | "tools"
+                    | "build-planner"
+                    | "loot-filters"
+                    | "alerts"
+                    | "oauth-profile"
+                    | "settings"
+            ) {
+                let _ = app.emit_to("main", "nexus://main-tab", t);
+            }
+        }
         let _ = win.show();
         let _ = win.unminimize();
         let _ = win.set_focus();
@@ -416,6 +434,48 @@ pub fn save_local_filter(
 #[tauri::command]
 pub fn read_client_log_tail(log_override: String) -> Result<poe2_fs::ClientLogTailPayload, String> {
     poe2_fs::read_client_log_tail(&log_override)
+}
+
+#[tauri::command]
+pub fn read_client_log_tail_if_changed(
+    log_override: String,
+    known_size: Option<u64>,
+    known_modified_at: Option<String>,
+) -> Result<poe2_fs::ClientLogTailPayload, String> {
+    poe2_fs::read_client_log_tail_if_changed(
+        &log_override,
+        known_size,
+        known_modified_at.as_deref(),
+    )
+}
+
+#[tauri::command]
+pub fn get_session_state(state: State<'_, AppState>) -> Result<Value, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    let raw = db::get_kv(&conn, "session_tracker_state")?;
+    match raw {
+        Some(s) => Ok(serde_json::from_str(&s)
+            .unwrap_or_else(|_| serde_json::json!({ "resetAtIso": null, "scope": "current" }))),
+        None => Ok(serde_json::json!({ "resetAtIso": null, "scope": "current" })),
+    }
+}
+
+#[tauri::command]
+pub fn save_session_state(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    session_state: Value,
+) -> Result<(), String> {
+    let serialized = serde_json::to_string(&session_state).map_err(|e| e.to_string())?;
+    if serialized.len() > 4096 {
+        return Err("Session state payload too large".to_string());
+    }
+    {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::set_kv(&conn, "session_tracker_state", &serialized)?;
+    }
+    let _ = app.emit("nexus://session-state-updated", &session_state);
+    Ok(())
 }
 
 #[tauri::command]
@@ -524,6 +584,30 @@ pub async fn fetch_poe_character_detail(
 #[tauri::command]
 pub async fn fetch_poe_cloud_filters(state: State<'_, AppState>) -> Result<Value, String> {
     oauth::fetch_poe_cloud_filters(&state.http, &state.db).await
+}
+
+#[tauri::command]
+pub async fn get_poe2_news(
+    state: State<'_, AppState>,
+    force_refresh: bool,
+) -> Result<Value, String> {
+    crate::news::load_or_fetch_poe2_news(&state.http, &state.db, force_refresh).await
+}
+
+#[tauri::command]
+pub async fn install_latest_update(
+    app: AppHandle,
+    download_url: String,
+    expected_sha256: String,
+    version: String,
+) -> Result<(), String> {
+    crate::updater::download_verify_and_launch_update(
+        &app,
+        &download_url,
+        &expected_sha256,
+        &version,
+    )
+    .await
 }
 
 #[tauri::command]

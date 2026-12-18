@@ -18,6 +18,7 @@ import {
   HelpCircle,
   LayoutGrid,
   Minus,
+  Newspaper,
   SearchCheck,
   Settings,
   Square,
@@ -40,6 +41,8 @@ export type PrimaryTab =
   | 'war-map'
   | 'alva'
   | 'price-check'
+  | 'session'
+  | 'news'
   | 'tools'
   | 'build-planner'
   | 'loot-filters'
@@ -62,6 +65,8 @@ interface TopBarProps {
   onToggleHud: () => void;
   onOpenGuide?: () => void;
   releaseInfo?: ReleaseCheckResult | null;
+  onOpenUpdateModal?: () => void;
+  hasUnreadNews?: boolean;
 }
 
 const DIV_ICON = resolveCatalogItem(CORE_CURRENCY_IDS.divine).icon;
@@ -82,11 +87,16 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleHud,
   onOpenGuide,
   releaseInfo,
+  onOpenUpdateModal,
+  hasUnreadNews,
 }) => {
   const t = getDictionary(locale);
 
   const isToolsGroup =
-    activeTab === 'tools' || activeTab === 'build-planner' || activeTab === 'loot-filters';
+    activeTab === 'session' ||
+    activeTab === 'tools' ||
+    activeTab === 'build-planner' ||
+    activeTab === 'loot-filters';
 
   const primaryNav: {
     id: PrimaryTab;
@@ -117,7 +127,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       hotkey: settings.hotkeys.priceCheck,
     },
     {
-      id: 'tools',
+      id: 'session',
       label: locale === 'fr' ? 'Outils' : 'Tools',
       icon: <Wrench className="h-3.5 w-3.5" />,
       active: isToolsGroup,
@@ -198,7 +208,10 @@ export const TopBar: React.FC<TopBarProps> = ({
         {releaseInfo?.updateAvailable && (
           <button
             type="button"
-            onClick={() => void openPoeUrl(releaseInfo.releaseUrl)}
+            onClick={() => {
+              if (onOpenUpdateModal) onOpenUpdateModal();
+              else void openPoeUrl(releaseInfo.releaseUrl);
+            }}
             title={`${t.settings.updateAvailable}: v${releaseInfo.latestVersion}`}
             className="flex items-center gap-1 rounded-full border border-[#3db885]/45 bg-[#3db885]/15 px-2.5 py-1 font-mono-num text-[10px] font-semibold text-[#8be9c0] transition-colors hover:bg-[#3db885]/25"
           >
@@ -224,6 +237,22 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         {/* Compact Utility Icon Group */}
         <div className="flex items-center gap-0.5 rounded-xl border border-white/[0.06] bg-[#141720] p-1">
+          <button
+            type="button"
+            onClick={() => onSelectTab('news')}
+            title={locale === 'fr' ? 'Patch Notes & Annonces PoE2' : 'PoE2 Patch Notes & News'}
+            className={`relative flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
+              activeTab === 'news'
+                ? 'bg-[#c8a258]/20 text-[#f2dfb3]'
+                : 'text-stone-400 hover:bg-white/[0.06] hover:text-stone-100'
+            }`}
+          >
+            <Newspaper className="h-3.5 w-3.5" />
+            {hasUnreadNews && (
+              <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-[#3db885] ring-2 ring-[#141720]" />
+            )}
+          </button>
+
           <button
             type="button"
             onClick={() => onSelectTab('alerts')}

@@ -129,19 +129,26 @@ export interface Trade2PriceCheckResult {
   fetchMs?: number;
   elapsedMs?: number;
   cached?: boolean;
+  staleFallback?: boolean;
   superseded?: boolean;
   fallbackNote?: string | null;
+  fetchError?: string | null;
+  retriesUsed?: number;
 }
 
 export interface Trade2SearchProgressEvent {
   reqId?: string | null;
+  stage?: 'searching' | 'retrying' | 'fetching';
   league: string;
-  queryId: string;
-  tradeUrl: string;
-  total: number;
-  searchMs: number;
+  queryId?: string;
+  tradeUrl?: string;
+  total?: number;
+  searchMs?: number;
   rateLimit?: Trade2RateLimitInfo;
   fallbackNote?: string | null;
+  retryingAttempt?: number;
+  retryingMax?: number;
+  retryingStatus?: number;
 }
 
 export interface MatchedModFilter {

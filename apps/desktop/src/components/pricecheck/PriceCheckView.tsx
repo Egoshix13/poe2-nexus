@@ -1,18 +1,16 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ALVA_LEAGUES,
   analyzeTrade2Listings,
   buildAdvancedTrade2Payload,
   buildItemResearchLinks,
   buildTrade2StatIndex,
-  buildTradeWhisperReplies,
   computeSmartMinRoll,
   evaluateWaystoneItem,
   getDictionary,
   getLocalizedItemName,
   matchAlvaPriceCheck,
   matchItemModsToTrade2Stats,
-  parseClientLogLines,
   parsePoe2ClipboardItem,
   resolveCatalogItem,
   type AlvaLeague,
@@ -27,17 +25,12 @@ import {
 import {
   Activity,
   AlertTriangle,
-  Check,
   Clipboard,
-  Clock,
-  Copy,
   ExternalLink,
-  MessageSquare,
   RefreshCw,
   Search,
   ShieldAlert,
   ShieldCheck,
-  Skull,
   Sparkles,
   Swords,
   Zap,
@@ -47,11 +40,11 @@ import {
   fetchDualTrade2Stats,
   openPoeUrl,
   queryTrade2PriceCheck,
-  readClientLogTail,
   readClipboardText,
   subscribeTauriEvent,
   triggerQuickPriceCheck,
 } from '../../lib/bridge';
+import { SessionTrackerView } from '../session/SessionTrackerView';
 import { loadWaystoneProfile } from '../tools/ToolsRegexView';
 import { formatNumber, formatPrice, formatRelativeTime } from '../../lib/format';
 
@@ -62,6 +55,9 @@ interface PriceCheckViewProps {
   clientLogPath: string;
   incomingClipboard?: { text: string; nonce: number } | null;
   locale: Locale;
+  hudEnabled?: boolean;
+  onToggleHud?: () => void;
+  onOpenSettings?: () => void;
 }
 
 type PcSubTab = 'price' | 'session';
@@ -115,17 +111,6 @@ Players have 40% less Recovery Rate of Life and Energy Shield
 Area has patches of Burning Ground
 Monsters gain 28% of Damage as Extra Chaos Damage`;
 
-function formatDuration(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  if (m >= 60) {
-    const h = Math.floor(m / 60);
-    return `${h}h ${m % 60}m`;
-  }
-  return `${m}m ${String(rem).padStart(2, '0')}s`;
-}
-
 function rarityBorderClass(rarity: string): string {
   switch (rarity) {
     case 'Unique':
@@ -150,6 +135,9 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
   clientLogPath,
   incomingClipboard,
   locale,
+  hudEnabled,
+  onToggleHud,
+  onOpenSettings,
 }) => {
   const t = getDictionary(locale);
 
@@ -207,13 +195,6 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
       .catch(() => {});
   }, []);
 
-  // Client.txt Session state
-  const [logFound, setLogFound] = useState(false);
-  const [logPathUsed, setLogPathUsed] = useState('');
-  const [logTailText, setLogTailText] = useState('');
-  const [logLoading, setLogLoading] = useState(false);
-  const [autoTail, setAutoTail] = useState(true);
-  const [nowMs, setNowMs] = useState(Date.now());
   const [copiedPlayer, setCopiedPlayer] = useState<string | null>(null);
 
   // Respond to global Alt+D hotkey clipboard push
@@ -331,38 +312,6 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
     }
   };
 
-  const refreshClientLog = useCallback(async () => {
-    setLogLoading(true);
-    try {
-      const res = await readClientLogTail(clientLogPath);
-      setLogFound(res.found);
-      setLogPathUsed(res.path);
-      setLogTailText(res.tailText);
-      setNowMs(Date.now());
-    } catch {
-      setLogFound(false);
-    } finally {
-      setLogLoading(false);
-    }
-  }, [clientLogPath]);
-
-  useEffect(() => {
-    void refreshClientLog();
-  }, [refreshClientLog]);
-
-  useEffect(() => {
-    if (!autoTail || subTab !== 'session') return;
-    const id = window.setInterval(() => {
-      void refreshClientLog();
-    }, 3000);
-    return () => window.clearInterval(id);
-  }, [autoTail, subTab, refreshClientLog]);
-
-  const session = useMemo(
-    () => parseClientLogLines(logTailText, nowMs),
-    [logTailText, nowMs]
-  );
-
   return (
     <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden bg-[#0b0c10] p-3.5 text-xs">
       {/* Floating Rounded Header Bar */}
@@ -395,7 +344,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
             >
               <Activity className="h-3 w-3" />
               {t.priceCheck.tabSession}
-              {logFound && <span className="h-1.5 w-1.5 rounded-full bg-[#3db885]" />}
+              <span className="h-1.5 w-1.5 rounded-full bg-[#3db885]" />
             </button>
           </div>
         </div>
@@ -413,7 +362,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
             ))}
           </select>
 
-          {subTab === 'price' ? (
+          {subTab === 'price' && (
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -432,29 +381,6 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
               >
                 <Clipboard className="h-3.5 w-3.5" />
                 {t.priceCheck.readClipboard}
-              </button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setAutoTail((v) => !v)}
-                className={`flex h-7.5 items-center gap-1.5 rounded-lg border px-2.5 font-mono-num text-[10px] uppercase ${
-                  autoTail
-                    ? 'border-[#3db885]/45 bg-[#3db885]/15 text-emerald-200'
-                    : 'border-white/10 text-stone-400'
-                }`}
-              >
-                <Clock className="h-3 w-3" />
-                {t.priceCheck.sessionAutoRefresh}
-              </button>
-              <button
-                type="button"
-                onClick={() => void refreshClientLog()}
-                className="nx-btn flex h-7.5 items-center gap-1.5 px-2.5 text-[10px] text-stone-300 uppercase"
-              >
-                <RefreshCw className={`h-3 w-3 ${logLoading ? 'animate-spin' : ''}`} />
-                {t.app.refresh}
               </button>
             </div>
           )}
@@ -1132,22 +1058,49 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                 <div className="mt-3 flex items-center justify-between border border-[#c8a258]/30 bg-[#12100a] px-3 py-2 font-mono-num text-[10.5px] text-[#e4c580]">
                   <span className="flex items-center gap-2">
                     <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                    {tradeProgress
-                      ? `${tradeProgress.total} matches (${(tradeProgress.searchMs / 1000).toFixed(1)}s) · fetching top 10 listings...`
-                      : 'Querying GGG Trade2 (HTTP/2)...'}
+                    {tradeProgress?.stage === 'retrying'
+                      ? locale === 'fr'
+                        ? `Serveur GGG chargé (HTTP ${tradeProgress.retryingStatus ?? 502}) · nouvelle tentative ${tradeProgress.retryingAttempt ?? 1}/${tradeProgress.retryingMax ?? 2}...`
+                        : `GGG Trade2 busy (HTTP ${tradeProgress.retryingStatus ?? 502}) · retry ${tradeProgress.retryingAttempt ?? 1}/${tradeProgress.retryingMax ?? 2}...`
+                      : tradeProgress && tradeProgress.total !== undefined
+                        ? `${tradeProgress.total} matches (${((tradeProgress.searchMs ?? 0) / 1000).toFixed(1)}s) · fetching top 10 listings...`
+                        : 'Querying GGG Trade2 (HTTP/2)...'}
                   </span>
                 </div>
               )}
 
               {tradeResult?.fallbackNote && !tradeLoading && (
-                <div className="mt-2 border-l-2 border-l-amber-500 bg-amber-950/20 px-3 py-1.5 font-mono-num text-[10px] text-amber-300">
-                  {tradeResult.fallbackNote}
+                <div className="mt-2 rounded-lg border-l-2 border-l-amber-500 bg-amber-950/20 px-3 py-1.5 font-mono-num text-[10px] text-amber-300">
+                  {tradeResult.staleFallback && locale === 'fr'
+                    ? 'Serveur GGG saturé (502) — affichage des prix récents en cache.'
+                    : tradeResult.fallbackNote}
                 </div>
               )}
 
               {tradeError && (
-                <div className="mt-3 border-l-2 border-l-rose-500 bg-rose-950/25 px-3 py-2 font-mono-num text-[11px] text-rose-200">
-                  {tradeError}
+                <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border-l-2 border-l-rose-500 bg-rose-950/25 px-3 py-2 font-mono-num text-[11px] text-rose-200">
+                  <div className="min-w-0">
+                    {/HTTP 50[0234]|HTTP 52[0-6]|overloaded|Bad Gateway/i.test(tradeError) ? (
+                      <>
+                        <div className="font-semibold text-amber-200">
+                          {locale === 'fr'
+                            ? 'Serveurs Trade2 de GGG temporairement saturés (HTTP 502)'
+                            : 'GGG Trade2 servers temporarily overloaded (HTTP 502)'}
+                        </div>
+                        <div className="text-[10px] text-rose-200/80">{tradeError}</div>
+                      </>
+                    ) : (
+                      tradeError
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={tradeLoading}
+                    onClick={() => void handleTrade2Search(true)}
+                    className="shrink-0 rounded-lg border border-[#c8a258]/50 bg-[#c8a258]/15 px-2.5 py-1 text-[10px] font-semibold text-[#f2dfb3] hover:bg-[#c8a258]/25 disabled:opacity-50"
+                  >
+                    {locale === 'fr' ? 'Réessayer' : 'Retry'}
+                  </button>
                 </div>
               )}
 
@@ -1158,7 +1111,35 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     {tradeResult.listings.length}
                   </div>
                   {tradeResult.listings.length === 0 ? (
-                    <p className="text-stone-500">{t.priceCheck.noListings}</p>
+                    tradeResult.fetchError && tradeResult.total > 0 ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-950/20 px-3.5 py-2.5 font-mono-num text-[11px] text-amber-200">
+                        <span>
+                          {locale === 'fr'
+                            ? `${tradeResult.total} annonces trouvées, mais /fetch GGG est saturé (${tradeResult.fetchError}).`
+                            : `${tradeResult.total} matches found, but GGG /fetch is overloaded (${tradeResult.fetchError}).`}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleTrade2Search(true)}
+                            className="rounded-lg border border-[#c8a258]/50 bg-[#c8a258]/15 px-2.5 py-1 text-[10px] font-semibold text-[#f2dfb3]"
+                          >
+                            {locale === 'fr' ? 'Réessayer' : 'Retry'}
+                          </button>
+                          {tradeResult.tradeUrl && (
+                            <button
+                              type="button"
+                              onClick={() => void openPoeUrl(tradeResult.tradeUrl)}
+                              className="rounded-lg border border-white/15 bg-white/[0.05] px-2.5 py-1 text-[10px] text-stone-200"
+                            >
+                              {t.priceCheck.openOnTrade2}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-stone-500">{t.priceCheck.noListings}</p>
+                    )
                   ) : (
                     <div className="overflow-y-auto border border-white/10">
                       <table className="w-full border-collapse text-left font-mono-num text-[11px]">
@@ -1247,236 +1228,16 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
         </div>
       )}
 
-      {/* TAB 2: CLIENT.TXT LIVE SESSION TRACKER */}
+      {/* TAB 2: CLIENT.TXT LIVE SESSION TRACKER (Unified Modern Obsidian Component) */}
       {subTab === 'session' && (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {!logFound ? (
-            <div className="m-6 border border-[#c8a258]/35 bg-[#12100a] p-5 text-stone-300">
-              <p className="font-semibold text-[#f2dfb3]">{t.priceCheck.sessionNotFound}</p>
-              <p className="mt-1 font-mono-num text-[11px] text-stone-500">
-                Checked Steam libraries & Grinding Gear Games default install paths (read-only).
-              </p>
-            </div>
-          ) : (
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-              {/* KPI Strip */}
-              <div className="grid grid-cols-2 divide-x divide-y divide-white/[0.08] border-b border-white/[0.08] bg-[#0a0a0c] font-mono-num sm:grid-cols-3 lg:grid-cols-6 lg:divide-y-0">
-                <div className="p-3">
-                  <div className="text-[9px] text-stone-500 uppercase">
-                    {t.priceCheck.sessionActiveZone}
-                  </div>
-                  <div className="mt-0.5 truncate font-sans text-xs font-bold text-[#f2dfb3]">
-                    {session.currentZone || '—'}
-                  </div>
-                  <div className="text-[10px] text-[#c8a258]">
-                    {session.currentZoneLevel ? `Area Lv ${session.currentZoneLevel} · ` : ''}
-                    {session.recentZones[0] ? formatDuration(session.recentZones[0].durationSec) : '—'}
-                  </div>
-                </div>
-                <div className="p-3">
-                  <div className="text-[9px] text-stone-500 uppercase">
-                    {t.priceCheck.sessionMapsRun}
-                  </div>
-                  <div className="mt-0.5 text-base font-bold text-stone-100">
-                    {session.totalMapsRun}
-                  </div>
-                  <div className="text-[10px] text-stone-500">{session.linesParsed} log lines</div>
-                </div>
-                <div className="p-3">
-                  <div className="text-[9px] text-stone-500 uppercase">
-                    {t.priceCheck.sessionAvgMap}
-                  </div>
-                  <div className="mt-0.5 text-base font-bold text-emerald-300">
-                    {formatDuration(session.avgMapDurationSec)}
-                  </div>
-                  <div className="text-[10px] text-stone-500">completed maps</div>
-                </div>
-                <div className="p-3">
-                  <div className="text-[9px] text-stone-500 uppercase">
-                    {t.priceCheck.sessionMapsHr}
-                  </div>
-                  <div className="mt-0.5 text-base font-bold text-[#e4c580]">
-                    {session.mapsPerHour.toFixed(1)}
-                  </div>
-                  <div className="text-[10px] text-stone-500">pace</div>
-                </div>
-                <div className="p-3">
-                  <div className="text-[9px] text-stone-500 uppercase">
-                    {t.priceCheck.sessionHideout}
-                  </div>
-                  <div className="mt-0.5 text-base font-bold text-sky-300">
-                    {session.hideoutRatioPct}%
-                  </div>
-                  <div className="text-[10px] text-stone-500">downtime</div>
-                </div>
-                <div className="p-3">
-                  <div className="text-[9px] text-stone-500 uppercase">
-                    {t.priceCheck.sessionDeaths}
-                  </div>
-                  <div className="mt-0.5 flex items-center gap-1.5 text-base font-bold text-rose-400">
-                    <Skull className="h-4 w-4" />
-                    {session.deathsCount}
-                    <span className="text-xs text-emerald-300">+{session.levelUpsCount} Lv</span>
-                  </div>
-                  <div className="truncate text-[9px] text-stone-600" title={logPathUsed}>
-                    {logPathUsed.split(/[/\\]/).slice(-2).join('/')}
-                  </div>
-                </div>
-              </div>
-
-              {/* 3-Column Operational Feed */}
-              <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-white/[0.08] lg:grid-cols-12 lg:divide-x lg:divide-y-0">
-                {/* Recent Zones */}
-                <div className="flex flex-col lg:col-span-5">
-                  <div className="border-b border-white/[0.08] bg-[#09090b] px-3 py-2 font-mono-num text-[10px] font-semibold tracking-wider text-[#c8a258] uppercase">
-                    {t.priceCheck.sessionRecentZones} ({session.recentZones.length})
-                  </div>
-                  <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-white/[0.05] font-mono-num text-[11px]">
-                    {session.recentZones.map((z) => (
-                      <div key={z.id} className="flex items-center justify-between px-3 py-1.5">
-                        <div className="min-w-0">
-                          <span
-                            className={`font-sans font-medium ${
-                              z.isHideoutOrTown ? 'text-stone-400' : 'text-stone-100'
-                            }`}
-                          >
-                            {z.zoneName}
-                          </span>
-                          {z.areaLevel && (
-                            <span className="ml-2 text-[10px] text-[#c8a258]">Lv {z.areaLevel}</span>
-                          )}
-                          {z.loadTimeSec !== undefined && (
-                            <span className="ml-2 text-[9px] text-stone-600">
-                              load {z.loadTimeSec.toFixed(1)}s
-                            </span>
-                          )}
-                        </div>
-                        <span className="shrink-0 text-stone-300">{formatDuration(z.durationSec)}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Whispers */}
-                <div className="flex flex-col lg:col-span-4">
-                  <div className="flex items-center gap-1.5 border-b border-white/[0.08] bg-[#09090b] px-3 py-2 font-mono-num text-[10px] font-semibold tracking-wider text-[#c8a258] uppercase">
-                    <MessageSquare className="h-3 w-3" />
-                    {t.priceCheck.sessionWhispers} ({session.whispers.length})
-                  </div>
-                  <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-white/[0.05]">
-                    {session.whispers.length === 0 ? (
-                      <p className="p-3 text-stone-500">No whispers in the recent log tail.</p>
-                    ) : (
-                      session.whispers.map((w) => (
-                        <div key={w.id} className="px-3 py-2">
-                          <div className="flex items-center justify-between gap-2 font-mono-num text-[10px]">
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                className={
-                                  w.direction === 'in' ? 'text-fuchsia-300' : 'text-sky-300'
-                                }
-                              >
-                                {w.direction === 'in' ? 'FROM' : 'TO'} {w.player}
-                              </span>
-                              {w.isTrade && (
-                                <span className="bg-[#c8a258]/20 px-1 text-[9px] text-[#e4c580]">
-                                  TRADE
-                                </span>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void copyClipboardText(`@${w.player} `);
-                                setCopiedPlayer(w.id);
-                                setTimeout(() => setCopiedPlayer(null), 1200);
-                              }}
-                              className="flex items-center gap-1 text-stone-500 hover:text-[#e4c580]"
-                            >
-                              {copiedPlayer === w.id ? (
-                                <Check className="h-3 w-3 text-[#3db885]" />
-                              ) : (
-                                <Copy className="h-3 w-3" />
-                              )}
-                            </button>
-                          </div>
-                          {(w.tradeItem || w.tradePrice) && (
-                            <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono-num text-[9.5px]">
-                              {w.tradeItem && (
-                                <span className="border border-white/10 bg-white/[0.03] px-1.5 py-0.5 text-stone-200">
-                                  {w.tradeItem}
-                                </span>
-                              )}
-                              {w.tradePrice && (
-                                <span className="border border-[#c8a258]/40 bg-[#c8a258]/15 px-1.5 py-0.5 font-bold text-[#e4c580]">
-                                  {w.tradePrice}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                          <p className="mt-0.5 text-[11px] text-stone-300">{w.message}</p>
-                          {w.direction === 'in' && (
-                            <div className="mt-1.5 flex flex-wrap gap-1 font-mono-num text-[9px]">
-                              {buildTradeWhisperReplies(w.player).map((rep) => {
-                                const rk = `${w.id}:${rep.id}`;
-                                return (
-                                  <button
-                                    key={rep.id}
-                                    type="button"
-                                    onClick={() => {
-                                      void copyClipboardText(rep.command);
-                                      setCopiedPlayer(rk);
-                                      setTimeout(() => setCopiedPlayer(null), 1200);
-                                    }}
-                                    title={rep.command}
-                                    className={`border px-1.5 py-0.5 uppercase transition-colors ${
-                                      copiedPlayer === rk
-                                        ? 'border-emerald-500/60 bg-emerald-950/50 text-emerald-300'
-                                        : 'border-white/10 bg-white/[0.02] text-stone-400 hover:border-[#c8a258]/60 hover:text-[#e4c580]'
-                                    }`}
-                                  >
-                                    {copiedPlayer === rk
-                                      ? '✓'
-                                      : locale === 'fr'
-                                        ? rep.labelFr
-                                        : rep.labelEn}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-
-                {/* Milestones */}
-                <div className="flex flex-col lg:col-span-3">
-                  <div className="border-b border-white/[0.08] bg-[#09090b] px-3 py-2 font-mono-num text-[10px] font-semibold tracking-wider text-[#c8a258] uppercase">
-                    {t.priceCheck.sessionMilestones} ({session.milestones.length})
-                  </div>
-                  <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-white/[0.05] font-mono-num text-[11px]">
-                    {session.milestones.map((ms) => (
-                      <div key={ms.id} className="px-3 py-1.5">
-                        <span
-                          className={
-                            ms.kind === 'death' ? 'text-rose-400' : 'text-emerald-300'
-                          }
-                        >
-                          {ms.character}
-                        </span>
-                        <span className="ml-1.5 text-stone-400">{ms.detail}</span>
-                        <div className="text-[9px] text-stone-600">
-                          {new Date(ms.timestamp).toLocaleTimeString()}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
+        <div className="min-h-0 flex-1 overflow-hidden rounded-2xl border border-white/[0.06]">
+          <SessionTrackerView
+            clientLogPath={clientLogPath}
+            locale={locale}
+            hudEnabled={hudEnabled}
+            onToggleHud={onToggleHud}
+            onOpenSettings={onOpenSettings}
+          />
         </div>
       )}
     </div>

@@ -24,13 +24,45 @@ const MAX_STATS_BYTES: usize = 6 * 1024 * 1024;
 const MAX_CLIPBOARD_BYTES: usize = 64 * 1024;
 const CAPTURE_SENTINEL: &str = "__POE2NEXUS_CAPTURE__";
 const TRADE2_CACHE_TTL_SECS: u64 = 45;
+const TRADE2_CACHE_STALE_SECS: u64 = 600;
 const TRADE2_CACHE_MAX_ENTRIES: usize = 96;
+const TRADE2_SEARCH_MAX_RETRIES: u8 = 2;
+const TRADE2_FETCH_MAX_RETRIES: u8 = 2;
 
-/// Bounded TTL LRU cache for Trade2 price checks (< 1ms repeat / toggle-back queries + preserves GGG rate limits).
+/// True for transient GGG / Cloudflare gateway failures where automatic retry usually succeeds.
+pub fn is_transient_gateway_status(status: u16) -> bool {
+    matches!(
+        status,
+        500 | 502 | 503 | 504 | 520 | 521 | 522 | 523 | 524 | 525 | 526
+    )
+}
+
+/// True when the Trade2 query has no localized `type` or `name` (uses only category & language-neutral stat IDs),
+/// so search+fetch can safely fail over between `www.pathofexile.com` and `fr.pathofexile.com` during 502 spikes.
+pub fn is_locale_agnostic_query(payload: &Value) -> bool {
+    let Some(q) = payload.get("query").and_then(|v| v.as_object()) else {
+        return false;
+    };
+    let has_type = q
+        .get("type")
+        .and_then(|v| v.as_str())
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
+    let has_name = q
+        .get("name")
+        .and_then(|v| v.as_str())
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
+    !has_type && !has_name
+}
+
+/// Bounded TTL LRU cache for Trade2 price checks (< 1ms repeat / toggle-back queries + preserves GGG rate limits),
+/// plus stale-while-error fallback up to 10 minutes when GGG Trade2 returns transient HTTP 502/503/504 spikes.
 pub struct Trade2QueryCache {
     entries: HashMap<String, (Instant, Value)>,
     order: VecDeque<String>,
     ttl: Duration,
+    stale_ttl: Duration,
     max_entries: usize,
 }
 
@@ -44,16 +76,33 @@ impl Trade2QueryCache {
             entries: HashMap::new(),
             order: VecDeque::new(),
             ttl,
+            stale_ttl: Duration::from_secs(TRADE2_CACHE_STALE_SECS).max(ttl),
             max_entries: max_entries.max(1),
         }
     }
 
     pub fn get(&mut self, key: &str) -> Option<Value> {
-        let expired = match self.entries.get(key) {
-            Some((ts, _)) => ts.elapsed() >= self.ttl,
+        let elapsed = match self.entries.get(key) {
+            Some((ts, _)) => ts.elapsed(),
             None => return None,
         };
-        if expired {
+        if elapsed >= self.stale_ttl {
+            self.entries.remove(key);
+            self.order.retain(|k| k != key);
+            return None;
+        }
+        if elapsed >= self.ttl {
+            return None;
+        }
+        self.entries.get(key).map(|(_, v)| v.clone())
+    }
+
+    pub fn get_stale(&mut self, key: &str) -> Option<Value> {
+        let elapsed = match self.entries.get(key) {
+            Some((ts, _)) => ts.elapsed(),
+            None => return None,
+        };
+        if elapsed >= self.stale_ttl {
             self.entries.remove(key);
             self.order.retain(|k| k != key);
             return None;
@@ -149,10 +198,17 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "fr.pathofexile.com",
     "pathofexile2.com",
     "www.pathofexile2.com",
+    "store.steampowered.com",
+    "steamcommunity.com",
     "poe2db.tw",
     "www.poe2wiki.net",
     "poe2wiki.net",
     "www.craftofexile.com",
+    "maxroll.gg",
+    "mobalytics.gg",
+    "poe-vault.com",
+    "www.poe-vault.com",
+    "poe.ninja",
     "github.com",
     "discord.gg",
     "ko-fi.com",
@@ -658,23 +714,25 @@ pub async fn load_or_fetch_trade2_stats(
     };
     let cache_key = format!("trade2_stats_{lang}_v1");
 
-    if !force_refresh {
-        if let Ok(conn) = db_mutex.lock() {
-            if let Ok(Some(cached)) = db::get_kv(&conn, &cache_key) {
-                if let Ok(val) = serde_json::from_str::<Value>(&cached) {
+    let mut stale_cached_val: Option<Value> = None;
+    if let Ok(conn) = db_mutex.lock() {
+        if let Ok(Some(cached)) = db::get_kv(&conn, &cache_key) {
+            if let Ok(val) = serde_json::from_str::<Value>(&cached) {
+                let has_entries = val
+                    .get("entries")
+                    .and_then(|v| v.as_array())
+                    .map(|a| !a.is_empty())
+                    .unwrap_or(false);
+                if has_entries {
                     let fresh = val
                         .get("fetchedAtTs")
                         .and_then(|v| v.as_i64())
                         .map(|ts| Utc::now().timestamp() - ts < 86400)
                         .unwrap_or(false);
-                    let has_entries = val
-                        .get("entries")
-                        .and_then(|v| v.as_array())
-                        .map(|a| !a.is_empty())
-                        .unwrap_or(false);
-                    if fresh && has_entries {
+                    if !force_refresh && fresh {
                         return Ok(val);
                     }
+                    stale_cached_val = Some(val);
                 }
             }
         }
@@ -686,26 +744,58 @@ pub async fn load_or_fetch_trade2_stats(
         TRADE2_STATS_EN_URL
     };
 
-    let mut resp = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| format!("Failed fetching Trade2 stats ({lang}): {e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("Trade2 stats HTTP {}", resp.status().as_u16()));
+    let mut last_err = String::new();
+    let mut bytes_opt: Option<Vec<u8>> = None;
+
+    for attempt in 0..=1u8 {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(550)).await;
+        }
+        match client
+            .get(url)
+            .header("Accept", "application/json")
+            .send()
+            .await
+        {
+            Ok(mut resp) => {
+                let code = resp.status().as_u16();
+                if resp.status().is_success() {
+                    let mut buf = Vec::new();
+                    let mut read_ok = true;
+                    while let Ok(Some(chunk)) = resp.chunk().await {
+                        if buf.len().saturating_add(chunk.len()) > MAX_STATS_BYTES {
+                            last_err = "Trade2 stats exceeded 6 MB limit".to_string();
+                            read_ok = false;
+                            break;
+                        }
+                        buf.extend_from_slice(&chunk);
+                    }
+                    if read_ok && !buf.is_empty() {
+                        bytes_opt = Some(buf);
+                        break;
+                    }
+                } else {
+                    last_err = format!("Trade2 stats HTTP {code}");
+                    if !is_transient_gateway_status(code) {
+                        break;
+                    }
+                }
+            }
+            Err(e) => {
+                last_err = format!("Failed fetching Trade2 stats ({lang}): {e}");
+            }
+        }
     }
 
-    let mut bytes = Vec::new();
-    while let Some(chunk) = resp
-        .chunk()
-        .await
-        .map_err(|e| format!("Trade2 stats read error: {e}"))?
-    {
-        if bytes.len().saturating_add(chunk.len()) > MAX_STATS_BYTES {
-            return Err("Trade2 stats exceeded 6 MB limit".to_string());
+    let bytes = match bytes_opt {
+        Some(b) => b,
+        None => {
+            if let Some(stale) = stale_cached_val {
+                return Ok(stale);
+            }
+            return Err(last_err);
         }
-        bytes.extend_from_slice(&chunk);
-    }
+    };
 
     let compacted = tokio::task::spawn_blocking(move || compact_trade2_stats(&bytes))
         .await
@@ -839,6 +929,7 @@ async fn execute_trade2_search_post(
     let resp = client
         .post(search_url)
         .header("Content-Type", "application/json")
+        .header("Accept", "application/json")
         .body(body_str)
         .send()
         .await
@@ -861,6 +952,113 @@ async fn execute_trade2_search_post(
     }
 
     Ok((status, rate_limit, retry_after, bytes.to_vec()))
+}
+
+struct ResilientSearchOutcome {
+    status: u16,
+    rate_limit: Option<RateLimitSnapshot>,
+    retry_after: Option<String>,
+    bytes: Vec<u8>,
+    active_host: &'static str,
+    retries_used: u8,
+    superseded: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn execute_trade2_search_with_retry(
+    app: &AppHandle,
+    client: &Client,
+    req_seq: &AtomicU64,
+    my_seq: u64,
+    req_id: Option<&str>,
+    valid_league: &str,
+    primary_host: &'static str,
+    allow_alt_host: bool,
+    body_str: &str,
+) -> Result<ResilientSearchOutcome, String> {
+    let alt_host = if primary_host == TRADE2_HOST_FR {
+        TRADE2_HOST_EN
+    } else {
+        TRADE2_HOST_FR
+    };
+    let backoff_ms: [u64; 2] = [450, 1050];
+    let mut last_net_err: Option<String> = None;
+
+    for attempt in 0..=TRADE2_SEARCH_MAX_RETRIES {
+        if req_seq.load(Ordering::SeqCst) != my_seq {
+            return Ok(ResilientSearchOutcome {
+                status: 0,
+                rate_limit: None,
+                retry_after: None,
+                bytes: Vec::new(),
+                active_host: primary_host,
+                retries_used: attempt,
+                superseded: true,
+            });
+        }
+
+        // On final retry of a locale-agnostic query (no localized base/unique name), fail over to alternate regional host
+        let chosen_host = if attempt == TRADE2_SEARCH_MAX_RETRIES && allow_alt_host {
+            alt_host
+        } else {
+            primary_host
+        };
+        let search_url = format!(
+            "{chosen_host}/api/trade2/search/poe2/{}",
+            urlencoding::encode(valid_league)
+        );
+
+        match execute_trade2_search_post(client, &search_url, body_str.to_string()).await {
+            Ok((status, rate_limit, retry_after, bytes)) => {
+                if is_transient_gateway_status(status) && attempt < TRADE2_SEARCH_MAX_RETRIES {
+                    let next_attempt = attempt + 1;
+                    let _ = app.emit(
+                        "nexus://trade2-search-progress",
+                        serde_json::json!({
+                            "reqId": req_id,
+                            "stage": "retrying",
+                            "league": valid_league,
+                            "retryingAttempt": next_attempt,
+                            "retryingMax": TRADE2_SEARCH_MAX_RETRIES,
+                            "retryingStatus": status,
+                        }),
+                    );
+                    tokio::time::sleep(Duration::from_millis(backoff_ms[attempt as usize])).await;
+                    continue;
+                }
+                return Ok(ResilientSearchOutcome {
+                    status,
+                    rate_limit,
+                    retry_after,
+                    bytes,
+                    active_host: chosen_host,
+                    retries_used: attempt,
+                    superseded: false,
+                });
+            }
+            Err(err) => {
+                last_net_err = Some(err);
+                if attempt < TRADE2_SEARCH_MAX_RETRIES {
+                    let next_attempt = attempt + 1;
+                    let _ = app.emit(
+                        "nexus://trade2-search-progress",
+                        serde_json::json!({
+                            "reqId": req_id,
+                            "stage": "retrying",
+                            "league": valid_league,
+                            "retryingAttempt": next_attempt,
+                            "retryingMax": TRADE2_SEARCH_MAX_RETRIES,
+                            "retryingStatus": 502,
+                        }),
+                    );
+                    tokio::time::sleep(Duration::from_millis(backoff_ms[attempt as usize])).await;
+                    continue;
+                }
+            }
+        }
+    }
+
+    Err(last_net_err.unwrap_or_else(|| "Trade2 search network error".to_string()))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -903,14 +1101,64 @@ pub async fn query_trade2_price_check(
 
     let my_seq = req_seq.fetch_add(1, Ordering::SeqCst) + 1;
     let t_start = Instant::now();
+    let allow_alt_host = is_locale_agnostic_query(&query_payload);
 
-    let search_url = format!(
-        "{host_base}/api/trade2/search/poe2/{}",
-        urlencoding::encode(valid_league)
-    );
-    let (mut status, mut rate_limit, mut retry_after, mut bytes) =
-        execute_trade2_search_post(client, &search_url, body_str).await?;
+    let outcome = match execute_trade2_search_with_retry(
+        app,
+        client,
+        req_seq,
+        my_seq,
+        req_id,
+        valid_league,
+        host_base,
+        allow_alt_host,
+        &body_str,
+    )
+    .await
+    {
+        Ok(res) => res,
+        Err(err) => {
+            if let Ok(mut guard) = cache.lock() {
+                if let Some(mut stale) = guard.get_stale(&cache_key) {
+                    if let Some(obj) = stale.as_object_mut() {
+                        obj.insert("cached".to_string(), Value::Bool(true));
+                        obj.insert("staleFallback".to_string(), Value::Bool(true));
+                        obj.insert(
+                            "fallbackNote".to_string(),
+                            Value::String(
+                                "GGG Trade2 busy — showing recent cached listings".to_string(),
+                            ),
+                        );
+                    }
+                    return Ok(stale);
+                }
+            }
+            return Err(err);
+        }
+    };
 
+    if outcome.superseded {
+        return Ok(serde_json::json!({
+            "league": valid_league,
+            "queryId": "",
+            "tradeUrl": "",
+            "total": 0,
+            "listings": [],
+            "searchMs": t_start.elapsed().as_millis() as u64,
+            "fetchMs": 0,
+            "elapsedMs": t_start.elapsed().as_millis() as u64,
+            "cached": false,
+            "superseded": true,
+            "retriesUsed": outcome.retries_used
+        }));
+    }
+
+    let mut status = outcome.status;
+    let mut rate_limit = outcome.rate_limit;
+    let mut retry_after = outcome.retry_after;
+    let mut bytes = outcome.bytes;
+    let mut active_host = outcome.active_host;
+    let mut total_retries = outcome.retries_used;
     let mut fallback_note: Option<String> = None;
 
     // Auto-fallback when GGG returns code 2 ("Unknown item base type") and item class category is present
@@ -919,15 +1167,29 @@ pub async fn query_trade2_price_check(
             if code == 2 || msg.to_ascii_lowercase().contains("unknown item base type") {
                 if let Some(broadened) = strip_unknown_base_type(&query_payload) {
                     if let Ok(broad_str) = serde_json::to_string(&broadened) {
-                        if let Ok((s2, rl2, ra2, b2)) =
-                            execute_trade2_search_post(client, &search_url, broad_str).await
+                        if let Ok(res2) = execute_trade2_search_with_retry(
+                            app,
+                            client,
+                            req_seq,
+                            my_seq,
+                            req_id,
+                            valid_league,
+                            active_host,
+                            is_locale_agnostic_query(&broadened),
+                            &broad_str,
+                        )
+                        .await
                         {
-                            status = s2;
-                            rate_limit = rl2.or(rate_limit);
-                            retry_after = ra2;
-                            bytes = b2;
-                            fallback_note =
-                                Some("Base type auto-broadened to item class".to_string());
+                            if !res2.superseded {
+                                status = res2.status;
+                                rate_limit = res2.rate_limit.or(rate_limit);
+                                retry_after = res2.retry_after;
+                                bytes = res2.bytes;
+                                active_host = res2.active_host;
+                                total_retries = total_retries.saturating_add(res2.retries_used);
+                                fallback_note =
+                                    Some("Base type auto-broadened to item class".to_string());
+                            }
                         }
                     }
                 }
@@ -940,6 +1202,27 @@ pub async fn query_trade2_price_check(
         return Err(format!("GGG Trade2 rate limit reached — retry after {retry}s"));
     }
     if !(200..300).contains(&status) {
+        if is_transient_gateway_status(status) {
+            if let Ok(mut guard) = cache.lock() {
+                if let Some(mut stale) = guard.get_stale(&cache_key) {
+                    if let Some(obj) = stale.as_object_mut() {
+                        obj.insert("cached".to_string(), Value::Bool(true));
+                        obj.insert("staleFallback".to_string(), Value::Bool(true));
+                        obj.insert(
+                            "fallbackNote".to_string(),
+                            Value::String(format!(
+                                "GGG Trade2 overloaded (HTTP {status}) — showing recent cached prices"
+                            )),
+                        );
+                    }
+                    return Ok(stale);
+                }
+            }
+            return Err(format!(
+                "GGG Trade2 server overloaded (HTTP {status}) after {} attempts",
+                total_retries + 1
+            ));
+        }
         if let Some((_code, msg)) = extract_ggg_error(&bytes) {
             return Err(format!("GGG Trade2 (HTTP {status}): {msg}"));
         }
@@ -970,7 +1253,7 @@ pub async fn query_trade2_price_check(
         .unwrap_or_default();
 
     let trade_url = format!(
-        "{host_base}/trade2/search/poe2/{}/{}",
+        "{active_host}/trade2/search/poe2/{}/{}",
         urlencoding::encode(valid_league),
         urlencoding::encode(query_id)
     );
@@ -989,7 +1272,8 @@ pub async fn query_trade2_price_check(
             "elapsedMs": search_ms,
             "cached": false,
             "superseded": true,
-            "fallbackNote": fallback_note
+            "fallbackNote": fallback_note,
+            "retriesUsed": total_retries
         }));
     }
 
@@ -1006,7 +1290,8 @@ pub async fn query_trade2_price_check(
             "elapsedMs": search_ms,
             "cached": false,
             "superseded": false,
-            "fallbackNote": fallback_note
+            "fallbackNote": fallback_note,
+            "retriesUsed": total_retries
         });
         if let Ok(mut guard) = cache.lock() {
             guard.insert(cache_key, empty_res.clone());
@@ -1019,6 +1304,7 @@ pub async fn query_trade2_price_check(
         "nexus://trade2-search-progress",
         serde_json::json!({
             "reqId": req_id,
+            "stage": "fetching",
             "league": valid_league,
             "queryId": query_id,
             "tradeUrl": trade_url,
@@ -1031,30 +1317,106 @@ pub async fn query_trade2_price_check(
 
     let t_fetch = Instant::now();
     let fetch_url = format!(
-        "{host_base}/api/trade2/fetch/{}?query={}&realm=poe2",
+        "{active_host}/api/trade2/fetch/{}?query={}&realm=poe2",
         ids.join(","),
         urlencoding::encode(query_id)
     );
-    let fetch_resp = client
-        .get(&fetch_url)
-        .send()
-        .await
-        .map_err(|e| format!("Trade2 fetch error: {e}"))?;
+
+    let fetch_backoff_ms: [u64; 2] = [380, 900];
+    let mut fetch_json: Option<Value> = None;
+    let mut fetch_err_msg: Option<String> = None;
+
+    for f_attempt in 0..=TRADE2_FETCH_MAX_RETRIES {
+        if req_seq.load(Ordering::SeqCst) != my_seq {
+            return Ok(serde_json::json!({
+                "league": valid_league,
+                "queryId": query_id,
+                "tradeUrl": trade_url,
+                "total": total,
+                "listings": [],
+                "rateLimit": rate_limit,
+                "searchMs": search_ms,
+                "fetchMs": t_fetch.elapsed().as_millis() as u64,
+                "elapsedMs": t_start.elapsed().as_millis() as u64,
+                "cached": false,
+                "superseded": true,
+                "fallbackNote": fallback_note,
+                "retriesUsed": total_retries
+            }));
+        }
+
+        match client
+            .get(&fetch_url)
+            .header("Accept", "application/json")
+            .send()
+            .await
+        {
+            Ok(resp) => {
+                let f_status = resp.status().as_u16();
+                if f_status == 429 {
+                    let retry = resp
+                        .headers()
+                        .get("retry-after")
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("30");
+                    return Err(format!(
+                        "GGG Trade2 fetch rate limit reached ({total} matches found) — retry after {retry}s"
+                    ));
+                }
+                if resp.status().is_success() {
+                    if let Ok(parsed_json) = resp.json::<Value>().await {
+                        fetch_json = Some(parsed_json);
+                        fetch_err_msg = None;
+                        break;
+                    }
+                    fetch_err_msg = Some("GGG Trade2 /fetch returned invalid JSON".to_string());
+                } else {
+                    fetch_err_msg = Some(format!("GGG Trade2 /fetch HTTP {f_status}"));
+                    if is_transient_gateway_status(f_status) && f_attempt < TRADE2_FETCH_MAX_RETRIES
+                    {
+                        total_retries = total_retries.saturating_add(1);
+                        let _ = app.emit(
+                            "nexus://trade2-search-progress",
+                            serde_json::json!({
+                                "reqId": req_id,
+                                "stage": "retrying",
+                                "league": valid_league,
+                                "queryId": query_id,
+                                "tradeUrl": trade_url,
+                                "total": total,
+                                "searchMs": search_ms,
+                                "retryingAttempt": f_attempt + 1,
+                                "retryingMax": TRADE2_FETCH_MAX_RETRIES,
+                                "retryingStatus": f_status,
+                            }),
+                        );
+                        tokio::time::sleep(Duration::from_millis(
+                            fetch_backoff_ms[f_attempt as usize],
+                        ))
+                        .await;
+                        continue;
+                    }
+                    break;
+                }
+            }
+            Err(e) => {
+                fetch_err_msg = Some(format!("Trade2 fetch error: {e}"));
+                if f_attempt < TRADE2_FETCH_MAX_RETRIES {
+                    total_retries = total_retries.saturating_add(1);
+                    tokio::time::sleep(Duration::from_millis(
+                        fetch_backoff_ms[f_attempt as usize],
+                    ))
+                    .await;
+                    continue;
+                }
+            }
+        }
+    }
+
     let fetch_ms = t_fetch.elapsed().as_millis() as u64;
     let elapsed_ms = t_start.elapsed().as_millis() as u64;
 
-    if fetch_resp.status().as_u16() == 429 {
-        let retry = fetch_resp
-            .headers()
-            .get("retry-after")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("30");
-        return Err(format!(
-            "GGG Trade2 fetch rate limit reached ({total} matches found) — retry after {retry}s"
-        ));
-    }
-
-    if !fetch_resp.status().is_success() {
+    let Some(fetch_json) = fetch_json else {
         return Ok(serde_json::json!({
             "league": valid_league,
             "queryId": query_id,
@@ -1067,13 +1429,11 @@ pub async fn query_trade2_price_check(
             "elapsedMs": elapsed_ms,
             "cached": false,
             "superseded": false,
-            "fallbackNote": fallback_note
+            "fallbackNote": fallback_note,
+            "fetchError": fetch_err_msg,
+            "retriesUsed": total_retries
         }));
-    }
-    let fetch_json: Value = fetch_resp
-        .json()
-        .await
-        .unwrap_or_else(|_| serde_json::json!({ "result": [] }));
+    };
 
     let listings: Vec<Value> = fetch_json
         .get("result")
@@ -1161,7 +1521,8 @@ pub async fn query_trade2_price_check(
         "elapsedMs": elapsed_ms,
         "cached": false,
         "superseded": false,
-        "fallbackNote": fallback_note
+        "fallbackNote": fallback_note,
+        "retriesUsed": total_retries
     });
 
     if let Ok(mut guard) = cache.lock() {
@@ -1187,6 +1548,12 @@ mod tests {
         assert!(validate_poe_external_url("https://poe2db.tw/us/Waxed_Jacket").is_ok());
         assert!(validate_poe_external_url("https://www.poe2wiki.net/wiki/Divine_Orb").is_ok());
         assert!(validate_poe_external_url("https://www.craftofexile.com/?game=poe2").is_ok());
+        assert!(validate_poe_external_url("https://maxroll.gg/poe2/build-guides/lightning-arrow-deadeye").is_ok());
+        assert!(validate_poe_external_url("https://mobalytics.gg/poe-2/builds").is_ok());
+        assert!(validate_poe_external_url("https://www.poe-vault.com/poe2").is_ok());
+        assert!(validate_poe_external_url("https://poe.ninja/poe2/builds/conquerorsofwraeclast").is_ok());
+        assert!(validate_poe_external_url("https://steamcommunity.com/games/2694490/announcements/detail/1852363463733708").is_ok());
+        assert!(validate_poe_external_url("https://store.steampowered.com/news/app/2694490").is_ok());
         assert!(validate_poe_external_url("https://discord.gg/SF8yBt2559").is_ok());
         assert!(validate_poe_external_url("https://ko-fi.com/egoshix").is_ok());
         assert!(validate_poe_external_url("https://github.com/sponsors/Egoshix13").is_ok());
@@ -1268,11 +1635,29 @@ mod tests {
         assert_eq!(cache.get("k2").unwrap()["total"], 20);
         assert_eq!(cache.get("k3").unwrap()["total"], 30);
 
-        // TTL expiration also cleans up order queue so reinserted/newer items aren't prematurely evicted
+        // TTL expiration hides fresh hits, while stale fallback still serves recent prices during GGG 502 spikes
         std::thread::sleep(Duration::from_millis(65));
         assert!(cache.get("k2").is_none());
         assert!(cache.get("k3").is_none());
-        assert_eq!(cache.order.len(), 0);
+        assert_eq!(cache.get_stale("k2").unwrap()["total"], 20);
+        assert_eq!(cache.get_stale("k3").unwrap()["total"], 30);
+
+        // Gateway status & locale-agnostic failover helpers
+        assert!(is_transient_gateway_status(502));
+        assert!(is_transient_gateway_status(503));
+        assert!(is_transient_gateway_status(504));
+        assert!(is_transient_gateway_status(524));
+        assert!(!is_transient_gateway_status(400));
+        assert!(!is_transient_gateway_status(429));
+        assert!(is_locale_agnostic_query(&serde_json::json!({
+            "query": { "filters": { "type_filters": { "filters": { "category": { "option": "armour.chest" } } } } }
+        })));
+        assert!(!is_locale_agnostic_query(&serde_json::json!({
+            "query": { "type": "Waxed Jacket" }
+        })));
+        assert!(!is_locale_agnostic_query(&serde_json::json!({
+            "query": { "name": "Headhunter" }
+        })));
 
         // Multi-byte UTF-8 truncation never panics on accented French / emoji characters
         let fr = "Rareté : Épée à deux mains — 🔥";

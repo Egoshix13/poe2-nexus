@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 const MAX_BUILD_BYTES: usize = 512 * 1024; // 512 KB
 const MAX_FILTER_BYTES: usize = 4 * 1024 * 1024; // 4 MB
-const CLIENT_TAIL_BYTES: u64 = 512 * 1024; // Read last 512 KB of Client.txt
+const CLIENT_TAIL_BYTES: u64 = 768 * 1024; // Read last 768 KB of Client.txt
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -39,6 +39,7 @@ pub struct LocalFilterSummary {
 pub struct ClientLogTailPayload {
     pub path: String,
     pub found: bool,
+    pub changed: bool,
     pub size_bytes: u64,
     pub modified_at: Option<String>,
     pub tail_text: String,
@@ -546,19 +547,49 @@ pub fn save_local_filter(
 // ============================================================
 
 pub fn read_client_log_tail(log_override: &str) -> Result<ClientLogTailPayload, String> {
+    read_client_log_tail_if_changed(log_override, None, None)
+}
+
+/// Metadata-gated read-only tail reader: checks `fs::metadata()` first so 2s live polling
+/// does zero disk reads when PoE2 hasn't appended new lines to `Client.txt`.
+pub fn read_client_log_tail_if_changed(
+    log_override: &str,
+    known_size: Option<u64>,
+    known_modified_at: Option<&str>,
+) -> Result<ClientLogTailPayload, String> {
     let Some(path) = auto_detect_client_log(log_override) else {
         return Ok(ClientLogTailPayload {
             path: log_override.to_string(),
             found: false,
+            changed: true,
             size_bytes: 0,
             modified_at: None,
             tail_text: String::new(),
         });
     };
 
-    let mut file = File::open(&path).map_err(|e| format!("Unable to open Client.txt read-only: {e}"))?;
-    let meta = file.metadata().map_err(|e| format!("Unable to stat Client.txt: {e}"))?;
+    let meta = fs::metadata(&path).map_err(|e| format!("Unable to stat Client.txt: {e}"))?;
     let total_len = meta.len();
+    let modified_iso = system_time_iso(&meta);
+
+    if let Some(prev_size) = known_size {
+        let same_mtime = known_modified_at
+            .map(|m| m == modified_iso)
+            .unwrap_or(false);
+        if total_len == prev_size && same_mtime {
+            return Ok(ClientLogTailPayload {
+                path: path.to_string_lossy().to_string(),
+                found: true,
+                changed: false,
+                size_bytes: total_len,
+                modified_at: Some(modified_iso),
+                tail_text: String::new(),
+            });
+        }
+    }
+
+    let mut file =
+        File::open(&path).map_err(|e| format!("Unable to open Client.txt read-only: {e}"))?;
 
     let start_pos = total_len.saturating_sub(CLIENT_TAIL_BYTES);
     file.seek(SeekFrom::Start(start_pos))
@@ -578,8 +609,9 @@ pub fn read_client_log_tail(log_override: &str) -> Result<ClientLogTailPayload, 
     Ok(ClientLogTailPayload {
         path: path.to_string_lossy().to_string(),
         found: true,
+        changed: true,
         size_bytes: total_len,
-        modified_at: Some(system_time_iso(&meta)),
+        modified_at: Some(modified_iso),
         tail_text: text,
     })
 }
@@ -634,5 +666,49 @@ mod tests {
         let libs = parse_steam_library_paths(sample);
         assert_eq!(libs.len(), 2);
         assert_eq!(libs[1], PathBuf::from(r"D:\SteamLibrary"));
+    }
+
+    #[test]
+    fn client_log_metadata_gate_skips_unchanged_reads() {
+        let dir = std::env::temp_dir().join(format!(
+            "poe2_nexus_log_test_{}",
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let log_path = dir.join("Client.txt");
+        let path_str = log_path.to_string_lossy().to_string();
+
+        fs::write(&log_path, "2026/12/18 16:41:26 1 2caa [DEBUG Client 1] Generating level 79 area \"MapFrozenFalls\" with seed 99\n").unwrap();
+
+        let first = read_client_log_tail_if_changed(&path_str, None, None).unwrap();
+        assert!(first.found);
+        assert!(first.changed);
+        assert!(first.tail_text.contains("MapFrozenFalls"));
+
+        let second = read_client_log_tail_if_changed(
+            &path_str,
+            Some(first.size_bytes),
+            first.modified_at.as_deref(),
+        )
+        .unwrap();
+        assert!(second.found);
+        assert!(!second.changed);
+        assert!(second.tail_text.is_empty());
+
+        let mut updated = first.tail_text.clone();
+        updated.push_str("2026/12/18 16:45:00 2 775a [INFO Client 1] [SCENE] Set Source [Frozen Falls]\n");
+        fs::write(&log_path, updated).unwrap();
+
+        let third = read_client_log_tail_if_changed(
+            &path_str,
+            Some(first.size_bytes),
+            first.modified_at.as_deref(),
+        )
+        .unwrap();
+        assert!(third.found);
+        assert!(third.changed);
+        assert!(third.tail_text.contains("Frozen Falls"));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -310,6 +310,7 @@ export interface HudSettings {
   showFactions: boolean;
   showAlerts: boolean;
   showWatchedCount: boolean;
+  showSessionTimer: boolean;
 }
 
 export interface AppSettings {
@@ -320,6 +321,7 @@ export interface AppSettings {
   workerUrl: string;
   soundEnabled: boolean;
   toastsEnabled: boolean;
+  autoCheckUpdates?: boolean;
   poe2DocsPath: string;
   clientLogPath: string;
   oauthClientId: string;
@@ -342,6 +344,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   workerUrl: BRAND.defaultWorkerUrl,
   soundEnabled: true,
   toastsEnabled: true,
+  autoCheckUpdates: true,
   poe2DocsPath: '',
   clientLogPath: '',
   oauthClientId: '',
@@ -362,6 +365,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     showFactions: true,
     showAlerts: true,
     showWatchedCount: true,
+    showSessionTimer: true,
   },
 };
 

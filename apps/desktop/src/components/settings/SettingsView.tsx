@@ -38,6 +38,7 @@ interface SettingsViewProps {
   onSave: (next: AppSettings) => Promise<string[]>;
   releaseInfo?: ReleaseCheckResult | null;
   onReleaseInfoUpdate?: (info: ReleaseCheckResult) => void;
+  onOpenUpdateModal?: () => void;
 }
 
 function validateWorkerUrlInput(raw: string): string | null {
@@ -75,6 +76,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onSave,
   releaseInfo,
   onReleaseInfoUpdate,
+  onOpenUpdateModal,
 }) => {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const lastSettingsRef = React.useRef<AppSettings>(settings);
@@ -439,6 +441,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     className="h-3.5 w-3.5 accent-[#c8a258]"
                   />
                 </label>
+                <label className="flex cursor-pointer items-center justify-between">
+                  <span className="text-stone-200">{t.settings.hudShowSessionTimer}</span>
+                  <input
+                    type="checkbox"
+                    checked={draft.hud.showSessionTimer ?? true}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        hud: { ...draft.hud, showSessionTimer: e.target.checked },
+                      })
+                    }
+                    className="h-3.5 w-3.5 accent-[#c8a258]"
+                  />
+                </label>
+                <label className="flex cursor-pointer items-center justify-between">
+                  <span className="text-stone-200">{t.settings.hudShowFactions}</span>
+                  <input
+                    type="checkbox"
+                    checked={draft.hud.showFactions ?? true}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        hud: { ...draft.hud, showFactions: e.target.checked },
+                      })
+                    }
+                    className="h-3.5 w-3.5 accent-[#c8a258]"
+                  />
+                </label>
                 <label className="block space-y-1.5 pt-1">
                   <div className="flex justify-between font-mono-num text-[10px] text-stone-400">
                     <span>{t.settings.hudOpacity}</span>
@@ -477,6 +507,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     type="checkbox"
                     checked={draft.soundEnabled}
                     onChange={(e) => setDraft({ ...draft, soundEnabled: e.target.checked })}
+                    className="h-3.5 w-3.5 accent-[#c8a258]"
+                  />
+                </label>
+                <label className="flex cursor-pointer items-center justify-between">
+                  <span className="text-stone-200">
+                    {draft.locale === 'fr'
+                      ? 'Vérifier les mises à jour PoE2 Nexus automatiquement'
+                      : 'Automatically check for PoE2 Nexus updates'}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={draft.autoCheckUpdates ?? true}
+                    onChange={(e) =>
+                      setDraft({ ...draft, autoCheckUpdates: e.target.checked })
+                    }
                     className="h-3.5 w-3.5 accent-[#c8a258]"
                   />
                 </label>
@@ -539,12 +584,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     updateCheckState.info.updateAvailable ? (
                       <button
                         type="button"
-                        onClick={() => void openPoeUrl(updateCheckState.info!.releaseUrl)}
-                        className="flex items-center gap-1 border border-[#3db885]/50 bg-[#3db885]/15 px-1.5 py-0.5 text-[9.5px] text-[#3db885] hover:bg-[#3db885]/25"
+                        onClick={() => {
+                          if (onOpenUpdateModal) onOpenUpdateModal();
+                          else void openPoeUrl(updateCheckState.info!.releaseUrl);
+                        }}
+                        className="flex items-center gap-1 rounded-full border border-[#3db885]/50 bg-[#3db885]/15 px-2 py-0.5 text-[9.5px] text-[#3db885] hover:bg-[#3db885]/25"
                       >
                         <ArrowUpCircle className="h-3 w-3" />
                         {t.settings.updateAvailable}: v{updateCheckState.info.latestVersion} ·{' '}
-                        {t.settings.downloadUpdate}
+                        {draft.locale === 'fr' ? 'Installer' : t.settings.downloadUpdate}
                       </button>
                     ) : (
                       <span className="border border-[#3db885]/30 bg-[#3db885]/10 px-1.5 py-0.5 text-[9.5px] text-[#3db885]">

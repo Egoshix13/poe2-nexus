@@ -1440,29 +1440,84 @@ export const PriceCheckPopup: React.FC = () => {
               </div>
             )}
 
-            {/* Error Banner */}
+            {/* Error Banner (with GGG 502/503/504 detection & 1-click Retry) */}
             {error && (
               <div className="border-b border-rose-500/40 bg-rose-950/30 px-3 py-2 font-mono-num text-[10.5px] text-rose-200">
-                {error}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 space-y-0.5">
+                    {/HTTP 50[0234]|HTTP 52[0-6]|overloaded|Bad Gateway/i.test(error) ? (
+                      <>
+                        <div className="font-semibold text-amber-200">
+                          {isFr
+                            ? 'Serveurs Trade2 de GGG saturés (HTTP 502)'
+                            : 'GGG Trade2 servers overloaded (HTTP 502)'}
+                        </div>
+                        <div className="text-[9.5px] text-rose-200/80">
+                          {isFr
+                            ? '3 tentatives auto effectuées — surcharge côté Grinding Gear Games.'
+                            : '3 automatic attempts made — temporary Grinding Gear Games gateway spike.'}
+                        </div>
+                      </>
+                    ) : (
+                      <div>{error}</div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => {
+                      if (parsed) {
+                        void runTrade2Query(
+                          parsed,
+                          modFilters,
+                          {
+                            mode: listingMode,
+                            base: useBaseType,
+                            ilvl: includeIlvl,
+                            socks: includeSockets,
+                            dps: includeDps,
+                            def: includeDef,
+                            spirit: includeSpirit,
+                            corr: corruptedFilter,
+                          },
+                          true
+                        );
+                      }
+                    }}
+                    className="shrink-0 rounded-lg border border-[#c8a258]/50 bg-[#c8a258]/15 px-2 py-1 text-[9.5px] font-semibold text-[#f2dfb3] hover:bg-[#c8a258]/25 disabled:opacity-50"
+                  >
+                    {isFr ? 'Réessayer' : 'Retry'}
+                  </button>
+                </div>
               </div>
             )}
 
-            {/* Progressive Streaming Banner (fires immediately after POST /search while GET /fetch runs) */}
+            {/* Progressive Streaming Banner (shows live auto-retry on 502 AND search->fetch milestone) */}
             {loading && (
               <div className="border-b border-[#c8a258]/25 bg-[#0c0b09] px-3 py-2 font-mono-num">
                 <div className="flex items-center justify-between gap-2 text-[10px]">
                   <span className="flex items-center gap-1.5 text-[#e4c580]">
                     <RefreshCw className="h-3 w-3 animate-spin" />
-                    {progress
+                    {progress?.stage === 'retrying'
                       ? isFr
-                        ? `${progress.total} annonces (${formatLatency(progress.searchMs)}) · récupération du top 10...`
-                        : `${progress.total} matches (${formatLatency(progress.searchMs)}) · fetching top 10...`
-                      : isFr
-                        ? 'Recherche GGG Trade2 (HTTP/2)...'
-                        : 'Querying GGG Trade2 (HTTP/2)...'}
+                        ? `Serveur GGG chargé (HTTP ${progress.retryingStatus ?? 502}) · tentative ${progress.retryingAttempt ?? 1}/${progress.retryingMax ?? 2}...`
+                        : `GGG Trade2 busy (HTTP ${progress.retryingStatus ?? 502}) · retrying ${progress.retryingAttempt ?? 1}/${progress.retryingMax ?? 2}...`
+                      : progress && progress.total !== undefined
+                        ? isFr
+                          ? `${progress.total} annonces (${formatLatency(progress.searchMs)}) · récupération du top 10...`
+                          : `${progress.total} matches (${formatLatency(progress.searchMs)}) · fetching top 10...`
+                        : isFr
+                          ? 'Recherche GGG Trade2 (HTTP/2)...'
+                          : 'Querying GGG Trade2 (HTTP/2)...'}
                   </span>
                   {progress && (
-                    <span className="text-[9px] text-emerald-400 uppercase">Live</span>
+                    <span
+                      className={`text-[9px] uppercase ${
+                        progress.stage === 'retrying' ? 'text-amber-300' : 'text-emerald-400'
+                      }`}
+                    >
+                      {progress.stage === 'retrying' ? 'Retry' : 'Live'}
+                    </span>
                   )}
                 </div>
                 {!tradeResult && (
@@ -1481,12 +1536,16 @@ export const PriceCheckPopup: React.FC = () => {
               </div>
             )}
 
-            {/* Fallback Info Notice when GGG auto-broadened unknown base type */}
+            {/* Fallback Info Notice when GGG auto-broadened unknown base type or served stale cache on 502 */}
             {tradeResult?.fallbackNote && !loading && (
               <div className="border-b border-amber-500/25 bg-amber-950/20 px-3 py-1 font-mono-num text-[9.5px] text-amber-300">
-                {isFr
-                  ? "Base exacte inconnue sur Trade2 — élargie automatiquement à la classe d'objet."
-                  : tradeResult.fallbackNote}
+                {tradeResult.staleFallback
+                  ? isFr
+                    ? 'Serveur GGG saturé (502) — affichage des prix récents en cache.'
+                    : tradeResult.fallbackNote
+                  : isFr
+                    ? "Base exacte inconnue sur Trade2 — élargie automatiquement à la classe d'objet."
+                    : tradeResult.fallbackNote}
               </div>
             )}
 
@@ -1544,11 +1603,57 @@ export const PriceCheckPopup: React.FC = () => {
             {tradeResult && (
               <div className="divide-y divide-white/[0.05] font-mono-num text-[10.5px]">
                 {tradeResult.listings.length === 0 ? (
-                  <div className="p-4 text-center text-stone-500">
-                    {isFr
-                      ? 'Aucune annonce trouvée — essayez de décocher un mod ou passer en "Any Base".'
-                      : 'No listings found — uncheck a mod or switch to "Any Class Base".'}
-                  </div>
+                  tradeResult.fetchError && tradeResult.total > 0 ? (
+                    <div className="space-y-2 p-3 text-center">
+                      <div className="text-[10.5px] font-semibold text-amber-200">
+                        {isFr
+                          ? `${tradeResult.total} annonces trouvées, mais le serveur /fetch de GGG est saturé (${tradeResult.fetchError})`
+                          : `${tradeResult.total} matches found, but GGG /fetch is overloaded (${tradeResult.fetchError})`}
+                      </div>
+                      <div className="flex items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (parsed) {
+                              void runTrade2Query(
+                                parsed,
+                                modFilters,
+                                {
+                                  mode: listingMode,
+                                  base: useBaseType,
+                                  ilvl: includeIlvl,
+                                  socks: includeSockets,
+                                  dps: includeDps,
+                                  def: includeDef,
+                                  spirit: includeSpirit,
+                                  corr: corruptedFilter,
+                                },
+                                true
+                              );
+                            }
+                          }}
+                          className="rounded-lg border border-[#c8a258]/50 bg-[#c8a258]/15 px-2.5 py-1 text-[9.5px] font-semibold text-[#f2dfb3] hover:bg-[#c8a258]/25"
+                        >
+                          {isFr ? 'Réessayer' : 'Retry'}
+                        </button>
+                        {tradeResult.tradeUrl && (
+                          <button
+                            type="button"
+                            onClick={() => void openPoeUrl(tradeResult.tradeUrl)}
+                            className="rounded-lg border border-white/15 bg-white/[0.05] px-2.5 py-1 text-[9.5px] text-stone-200 hover:border-[#c8a258]"
+                          >
+                            {isFr ? 'Ouvrir sur Trade2' : 'Open on Trade2'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-4 text-center text-stone-500">
+                      {isFr
+                        ? 'Aucune annonce trouvée — essayez de décocher un mod ou passer en "Any Base".'
+                        : 'No listings found — uncheck a mod or switch to "Any Class Base".'}
+                    </div>
+                  )
                 ) : (
                   (analytics?.enrichedListings || tradeResult.listings).map((l) => (
                     <button

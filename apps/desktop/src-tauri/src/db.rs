@@ -543,11 +543,15 @@ mod tests {
         set_kv(&conn, "test_key", "test_val").unwrap();
         assert_eq!(get_kv(&conn, "test_key").unwrap().as_deref(), Some("test_val"));
 
+        let t0 = (chrono::Utc::now() - chrono::Duration::hours(3)).to_rfc3339();
+        let t1 = (chrono::Utc::now() - chrono::Duration::hours(2)).to_rfc3339();
+        let t2 = (chrono::Utc::now() - chrono::Duration::hours(1)).to_rfc3339();
+
         let snap1 = vec![serde_json::json!({
             "index": 1,
             "block_x": 0,
             "block_y": 1,
-            "captured": "2026-12-16T10:00:00Z",
+            "captured": t1,
             "faction": "Ezomyte",
             "account": "Alpha#1",
             "relative_strength": 0.9,
@@ -555,14 +559,14 @@ mod tests {
             "adjacent_castle_indices": [],
             "flags": {}
         })];
-        let ev1 = save_castle_snapshot_and_diff(&conn, "Conquerors of Wraeclast", "2026-12-16T10:00:00Z", &snap1).unwrap();
+        let ev1 = save_castle_snapshot_and_diff(&conn, "Conquerors of Wraeclast", &t1, &snap1).unwrap();
         assert!(ev1.is_empty());
 
         let snap2 = vec![serde_json::json!({
             "index": 1,
             "block_x": 0,
             "block_y": 1,
-            "captured": "2026-12-17T10:00:00Z",
+            "captured": t2,
             "faction": "Karui",
             "account": "Beta#2",
             "relative_strength": 0.5,
@@ -570,14 +574,14 @@ mod tests {
             "adjacent_castle_indices": [],
             "flags": { "blood_moon": true, "under_attack": true }
         })];
-        let ev2 = save_castle_snapshot_and_diff(&conn, "Conquerors of Wraeclast", "2026-12-17T10:00:00Z", &snap2).unwrap();
+        let ev2 = save_castle_snapshot_and_diff(&conn, "Conquerors of Wraeclast", &t2, &snap2).unwrap();
         let types: Vec<&str> = ev2.iter().map(|e| e.event_type.as_str()).collect();
         assert!(types.contains(&"captured"));
         assert!(types.contains(&"blood_moon_started"));
         assert!(types.contains(&"under_attack_started"));
 
         // Stale out-of-order CDN snapshot (older last_update) MUST be ignored without generating reversed events
-        let stale_ev = save_castle_snapshot_and_diff(&conn, "Conquerors of Wraeclast", "2026-12-16T09:00:00Z", &snap1).unwrap();
+        let stale_ev = save_castle_snapshot_and_diff(&conn, "Conquerors of Wraeclast", &t0, &snap1).unwrap();
         assert!(stale_ev.is_empty());
 
         let hist = load_local_castle_history(&conn, "Conquerors of Wraeclast", 24).unwrap();

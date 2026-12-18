@@ -1,0 +1,229 @@
+/**
+ * Official PoE2 News & Patch Notes Engine
+ * Parses official Grinding Gear Games announcements (Steam Community Announcements BBCode)
+ * into safe, structured React-renderable blocks — ZERO raw HTML / dangerouslySetInnerHTML.
+ */
+
+export type Poe2NewsCategory = 'patch' | 'dev' | 'league' | 'event' | 'news';
+
+export interface Poe2NewsItem {
+  gid: string;
+  title: string;
+  author: string;
+  url: string;
+  dateTs: number; // Unix seconds
+  contents: string; // Raw BBCode or plain text
+  feedLabel: string;
+  category: Poe2NewsCategory;
+}
+
+export interface Poe2NewsPayload {
+  items: Poe2NewsItem[];
+  fetchedAtTs: number;
+  source: 'steam' | 'cache' | 'preview';
+  stale?: boolean;
+}
+
+export type NewsInlineSpan =
+  | { kind: 'text'; text: string }
+  | { kind: 'bold'; text: string }
+  | { kind: 'italic'; text: string }
+  | { kind: 'link'; text: string; url: string };
+
+export type NewsBlock =
+  | { kind: 'heading'; text: string }
+  | { kind: 'paragraph'; spans: NewsInlineSpan[] }
+  | { kind: 'list'; items: NewsInlineSpan[][] }
+  | { kind: 'quote'; spans: NewsInlineSpan[] };
+
+export function classifyPoe2News(title: string, contents = ''): Poe2NewsCategory {
+  const t = title.toLowerCase();
+  if (/patch\s*notes?|hotfix|restart|maintenance|\b1\.\d+\.\d+[a-z]?\b/.test(t)) {
+    return 'patch';
+  }
+  if (/what we are working on|dev(?:eloper)?\s*(?:post|update|q&a|interview)|balance|changes coming|upcoming/.test(t)) {
+    return 'dev';
+  }
+  if (/conquerors|challenge rewards|full release is here|fully releases|expansion|league|cinematic|new .* uniques|ascendancy/.test(t)) {
+    return 'league';
+  }
+  if (/twitch drops|mystery box|discord quest|refer a friend|giveaway|race|event|supporter/.test(t)) {
+    return 'event';
+  }
+  if (/halved the gold|patch notes|bug fix/i.test(contents)) {
+    return 'dev';
+  }
+  return 'news';
+}
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ');
+}
+
+function sanitizeSafeHttpsUrl(raw: string): string | null {
+  const trimmed = raw.trim().replace(/^["']|["']$/g, '');
+  if (!trimmed.startsWith('https://')) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function parseNewsInlineSpans(raw: string): NewsInlineSpan[] {
+  const cleaned = decodeHtmlEntities(
+    raw
+      .replace(/\[img\][\s\S]*?\[\/img\]/gi, '')
+      .replace(/\[previewyoutube=[^\]]*\][\s\S]*?\[\/previewyoutube\]/gi, '')
+      .replace(/\[(?:carousel|img|video|dynamiclink|expand)[^\]]*\]/gi, '')
+      .replace(/\[\/(?:carousel|img|video|dynamiclink|expand|u|strike|spoiler|noparse|color|size)\]/gi, '')
+      .replace(/\[(?:u|strike|spoiler|noparse|color|size)(?:=[^\]]*)?\]/gi, '')
+  );
+
+  const tokenRe =
+    /\[url=(?:"([^"]+)"|'([^']+)'|([^\]]+))\]([\s\S]*?)\[\/url\]|\[b\]([\s\S]*?)\[\/b\]|\[i\]([\s\S]*?)\[\/i\]/gi;
+
+  const spans: NewsInlineSpan[] = [];
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = tokenRe.exec(cleaned)) !== null) {
+    if (match.index > cursor) {
+      const text = stripResidualTags(cleaned.slice(cursor, match.index));
+      if (text) spans.push({ kind: 'text', text });
+    }
+    if (match[4] !== undefined) {
+      const href = sanitizeSafeHttpsUrl(match[1] || match[2] || match[3] || '');
+      const label = stripResidualTags(match[4]).trim() || href || '';
+      if (href && label) {
+        spans.push({ kind: 'link', text: label, url: href });
+      } else if (label) {
+        spans.push({ kind: 'text', text: label });
+      }
+    } else if (match[5] !== undefined) {
+      const label = stripResidualTags(match[5]);
+      if (label) spans.push({ kind: 'bold', text: label });
+    } else if (match[6] !== undefined) {
+      const label = stripResidualTags(match[6]);
+      if (label) spans.push({ kind: 'italic', text: label });
+    }
+    cursor = match.index + match[0].length;
+  }
+
+  if (cursor < cleaned.length) {
+    const tail = stripResidualTags(cleaned.slice(cursor));
+    if (tail) spans.push({ kind: 'text', text: tail });
+  }
+
+  // Trim only outer whitespace on the first and last span, keeping spaces between inline bold/link tokens!
+  if (spans.length > 0 && spans[0].kind === 'text') {
+    spans[0] = { ...spans[0], text: spans[0].text.replace(/^\s+/, '') };
+  }
+  const lastIdx = spans.length - 1;
+  if (lastIdx >= 0 && spans[lastIdx].kind === 'text') {
+    spans[lastIdx] = { ...spans[lastIdx], text: spans[lastIdx].text.replace(/\s+$/, '') };
+  }
+
+  return spans.filter((sp) => sp.text.length > 0);
+}
+
+function stripResidualTags(s: string): string {
+  return s
+    .replace(/\[\/?(?:p|h[1-6]|list|olist|quote|\*|b|i|code|table|tr|th|td|hr)(?:\s+[^\]]*)?\]/gi, '')
+    .replace(/\{STEAM_CLAN_IMAGE\}[^\s\[]*/gi, '')
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * Converts official Steam BBCode (e.g. `[h1]`, `[p]`, `[list][*]...[/list]`, `[quote]`)
+ * into clean structured blocks with zero HTML injection risk.
+ */
+export function parseSteamNewsBlocks(rawContents: string): NewsBlock[] {
+  if (!rawContents || !rawContents.trim()) return [];
+
+  // Normalize closing tags & extract top-level structured tokens
+  const src = rawContents
+    .replace(/\r\n/g, '\n')
+    .replace(/\[previewyoutube=[^\]]*\][\s\S]*?\[\/previewyoutube\]/gi, '')
+    .replace(/\[img\][\s\S]*?\[\/img\]/gi, '')
+    .replace(/\[hr\]\[\/hr\]|\[hr\]/gi, '\n')
+    .replace(/\[\/\*\]/gi, '')
+    .replace(/\{STEAM_CLAN_IMAGE\}[^\s\[]*/gi, '');
+
+  const blocks: NewsBlock[] = [];
+  const blockRe =
+    /\[h[1-6][^\]]*\]([\s\S]*?)\[\/h[1-6]\]|\[(?:list|olist)[^\]]*\]([\s\S]*?)\[\/(?:list|olist)\]|\[quote[^\]]*\]([\s\S]*?)\[\/quote\]|\[p[^\]]*\]([\s\S]*?)\[\/p\]/gi;
+
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  let matchedAny = false;
+
+  const pushPlainChunk = (chunk: string) => {
+    for (const part of chunk.split(/\n{2,}/)) {
+      const trimmed = stripResidualTags(part).trim();
+      if (trimmed.length >= 2) {
+        blocks.push({ kind: 'paragraph', spans: parseNewsInlineSpans(part.trim()) });
+      }
+    }
+  };
+
+  while ((match = blockRe.exec(src)) !== null) {
+    matchedAny = true;
+    if (match.index > cursor) {
+      pushPlainChunk(src.slice(cursor, match.index));
+    }
+    if (match[1] !== undefined) {
+      const heading = stripResidualTags(decodeHtmlEntities(match[1])).trim();
+      if (heading) blocks.push({ kind: 'heading', text: heading });
+    } else if (match[2] !== undefined) {
+      const items = match[2]
+        .split(/\[\*\]/i)
+        .map((it) => it.trim())
+        .filter((it) => stripResidualTags(it).trim().length > 0)
+        .map((it) => parseNewsInlineSpans(it))
+        .filter((sp) => sp.length > 0);
+      if (items.length > 0) blocks.push({ kind: 'list', items });
+    } else if (match[3] !== undefined) {
+      const spans = parseNewsInlineSpans(match[3].trim());
+      if (spans.length > 0) blocks.push({ kind: 'quote', spans });
+    } else if (match[4] !== undefined) {
+      const inner = match[4].trim();
+      if (stripResidualTags(inner).trim().length > 0) {
+        blocks.push({ kind: 'paragraph', spans: parseNewsInlineSpans(inner) });
+      }
+    }
+    cursor = match.index + match[0].length;
+  }
+
+  if (!matchedAny) {
+    pushPlainChunk(src);
+  } else if (cursor < src.length) {
+    pushPlainChunk(src.slice(cursor));
+  }
+
+  return blocks.slice(0, 120);
+}
+
+export function buildNewsPlainExcerpt(rawContents: string, maxChars = 190): string {
+  const blocks = parseSteamNewsBlocks(rawContents);
+  const parts: string[] = [];
+  for (const b of blocks) {
+    if (b.kind === 'paragraph') {
+      parts.push(b.spans.map((s) => s.text).join(''));
+    } else if (b.kind === 'list' && b.items[0]) {
+      parts.push(b.items[0].map((s) => s.text).join(''));
+    }
+    if (parts.join(' ').length >= maxChars) break;
+  }
+  const joined = parts.join(' ').replace(/\s+/g, ' ').trim();
+  if (joined.length <= maxChars) return joined;
+  return `${joined.slice(0, maxChars).trimEnd()}…`;
+}

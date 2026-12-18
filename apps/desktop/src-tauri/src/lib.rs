@@ -2,11 +2,13 @@ mod alva;
 mod commands;
 mod db;
 mod ggg;
+mod news;
 mod oauth;
 mod overlay;
 mod poe2_fs;
 mod skilltree;
 mod trade2;
+mod updater;
 
 use reqwest::Client;
 use rusqlite::Connection;
@@ -223,6 +225,9 @@ pub fn run() {
             commands::read_local_filter,
             commands::save_local_filter,
             commands::read_client_log_tail,
+            commands::read_client_log_tail_if_changed,
+            commands::get_session_state,
+            commands::save_session_state,
             commands::read_clipboard_text,
             commands::copy_clipboard_text,
             commands::open_poe_url,
@@ -238,6 +243,8 @@ pub fn run() {
             commands::fetch_poe_character_detail,
             commands::fetch_poe_cloud_filters,
             commands::push_poe_cloud_filter,
+            commands::get_poe2_news,
+            commands::install_latest_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running poe2-nexus");

@@ -2,6 +2,30 @@
 
 All notable changes to **PoE2 Nexus** are documented in this file.
 
+## [1.2.0] — 2026-12-18 — Flat 2D War Map, Live Session Tracker & Mini-HUD Chrono, Meta Builds 1.0, PoE2 News & SHA-256 Auto-Updater
+
+### Added
+- **Live Map & Session Tracker (`Client.txt` Read-Only) + Mini-HUD Chrono:**
+  - Calibrated `session-engine.ts` for real PoE2 1.0 `Client.txt` logs: deduplicates portal re-entries by `(areaId, areaSeed)`, subtracts AFK time (EN/FR), splits sessions on game restart (PID change) or >45m idle gaps, extracts Waystone tiers (`T1–T16`), detects Pinnacle/Uber Boss arenas, tracks deaths per map, and detects character/ascendancy/level.
+  - Added metadata-gated Rust polling (`read_client_log_tail_if_changed`) with zero disk reads when `Client.txt` hasn't changed, plus cross-window SQLite session reset/scope synchronization.
+  - Added the new **Outils → Session & Maps** view (and unified **Price → Session Client.txt**) featuring a live ticking Hero Chrono banner, 5 KPI cards (Maps Completed + Bosses, Avg + Best, Maps/h, Hideout is Lava %, Deaths & Levels), 20-map pace bar chart, filterable run history, trade whispers with 1-click replies, and events feed.
+  - Upgraded the floating **Mini-HUD** (`424×156`, Modern Obsidian) with a live 1-second Map/Hideout chrono, Waystone tier badge, session pace (`Maps / Avg / /h / HO% / Deaths`), quick Reset & Open Session controls, and independent Settings toggles for the timer and faction bar.
+- **Verified PoE2 1.0 Meta Builds Directory + 1-Click `.build` Import (`Outils → Build Planner → Méta 1.0 Vérifiés`):**
+  - Added 18 live-verified PoE2 1.0 (`Conquerors of Wraeclast`) build guide entries across S-Tier, A-Tier, and Leveling (Maxroll guides updated Dec 16–18, 2026 with official creator attribution), plus 1-click links to Maxroll, Mobalytics, PoE Vault, and the live `poe.ninja` ladder.
+  - Added drag-and-drop / file-picker `.build` installer that validates and saves directly into `Documents\My Games\Path of Exile 2\BuildPlanner\`, plus `.build Stub` template pre-filling inside the interactive 5,592-node passive tree editor.
+  - Added `maxroll.gg`, `mobalytics.gg`, `poe-vault.com`, `www.poe-vault.com`, and `poe.ninja` to the strict HTTPS external URL allowlist.
+- **Automatic Official PoE2 Patch Notes & News Feed:**
+  - Pulls official Grinding Gear Games announcements via the Steam Web API (`appid=2694490`, `steam_community_announcements` only) every 30 minutes with SQLite caching and stale offline fallback.
+  - Safe pure-React BBCode renderer (zero raw HTML / XSS), category badges (`PATCH / HOTFIX`, `DEV UPDATE`, `1.0 & LEAGUE`, `EVENT / DROPS`), search/filter, TopBar unread indicator dot, and HTTPS allowlisting for `steamcommunity.com` / `store.steampowered.com`.
+- **SHA-256 Verified In-App Auto-Updater:**
+  - Silent background check on launch (4s) and every 4 hours (toggleable in Settings) with a discreet update toast and green TopBar `vX.Y.Z` pill.
+  - In-app `UpdateModal` downloads the official NSIS `-setup.exe` strictly from `github.com/Egoshix13/poe2-nexus/releases/download/` (redirect-pinned to GitHub asset hosts, 45 MB cap), mandates exact **SHA-256 verification** (`asset.digest` or release `SHA256SUMS.txt`), displays live `%` progress, installs silently, and relaunches automatically.
+
+### Improved & Fixed
+- **Flat 2D Viking War-Table Map:** Replaced the 3D side-view mountain horizon with a clean 100% flat 2D top-down cartographic obsidian-slate map anchored 1:1 in world space — featuring hairline topographic contour lines, hand-inked Viking mountain ranges & pine tufts avoiding strongholds, seamless edge feathering, flat matte faction washes, and no cross-river lines or distracting particles.
+- **Trade2 `HTTP 502` Resilience:** Added up to 2 automatic retries with backoff on transient `500/502/503/504/52x` responses across `/search`, `/fetch`, and `/stats`, cross-host (`www` ↔ `fr`) failover for locale-agnostic queries, 10-minute stale-while-error fallback cache, live retry progress status, and 1-click Retry / Open on Trade2 actions when `/fetch` is overloaded.
+- **Unit Test Stability:** Made `db::tests::sqlite_crud_and_castle_diff_events` timestamps relative to `Utc::now()` so tests never rot past 24h windows; added Rust unit tests for `Client.txt` metadata gating, Steam news parsing, and updater SHA-256/URL guards; fixed inline BBCode spacing after `<strong>`/`<a>` tags.
+
 ## [1.1.7] — 2026-12-17 — Viking Mountain War Map & Modern Obsidian Tools Overhaul
 
 ### Added & Redesigned

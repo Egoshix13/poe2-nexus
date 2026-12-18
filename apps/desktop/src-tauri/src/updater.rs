@@ -1,0 +1,302 @@
+use reqwest::{redirect::Policy, Client, Url};
+use sha2::{Digest, Sha256};
+use std::fs::{self, File};
+use std::io::Write;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter};
+
+const ALLOWED_DOWNLOAD_PREFIX: &str = "https://github.com/Egoshix13/poe2-nexus/releases/download/";
+const MAX_INSTALLER_BYTES: u64 = 45 * 1024 * 1024; // 45 MB safety cap (real NSIS installer is ~5.3 MB)
+
+pub fn is_valid_sha256_hex(hash: &str) -> bool {
+    let trimmed = hash.trim();
+    trimmed.len() == 64 && trimmed.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+pub fn extract_asset_sha256(raw_digest: Option<&str>) -> Option<String> {
+    let raw = raw_digest?.trim();
+    let hex = raw
+        .strip_prefix("sha256:")
+        .or_else(|| raw.strip_prefix("SHA256:"))
+        .unwrap_or(raw)
+        .trim();
+    if is_valid_sha256_hex(hex) {
+        Some(hex.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+pub fn parse_sha256sums_for_asset(sums_text: &str, asset_name: &str) -> Option<String> {
+    let target = asset_name.trim().to_ascii_lowercase();
+    for line in sums_text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut parts = trimmed.split_whitespace();
+        let Some(hash) = parts.next() else { continue };
+        let Some(name) = parts.next() else { continue };
+        let clean_name = name.trim_start_matches('*').to_ascii_lowercase();
+        if clean_name == target && is_valid_sha256_hex(hash) {
+            return Some(hash.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+pub fn validate_installer_download_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    let parsed = Url::parse(trimmed).map_err(|_| "Invalid installer URL".to_string())?;
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("Installer URL must be credential-free HTTPS".to_string());
+    }
+    let normalized = parsed.to_string();
+    if !normalized.starts_with(ALLOWED_DOWNLOAD_PREFIX) {
+        return Err("Installer download must originate from Egoshix13/poe2-nexus GitHub Releases".to_string());
+    }
+    if !parsed.path().to_ascii_lowercase().ends_with("-setup.exe") {
+        return Err("Only NSIS -setup.exe installers are supported for automatic update".to_string());
+    }
+    Ok(normalized)
+}
+
+fn build_github_download_client() -> Result<Client, String> {
+    let redirect_policy = Policy::custom(|attempt| {
+        if attempt.previous().len() >= 4 {
+            return attempt.error("Too many redirects during update download");
+        }
+        let url = attempt.url();
+        let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+        let allowed_host = host == "github.com"
+            || host == "objects.githubusercontent.com"
+            || host == "release-assets.githubusercontent.com";
+        if url.scheme() == "https" && allowed_host {
+            attempt.follow()
+        } else {
+            attempt.error("Redirected to untrusted update host")
+        }
+    });
+
+    Client::builder()
+        .user_agent("poe2-nexus-updater/1.0")
+        .redirect(redirect_policy)
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(120))
+        .build()
+        .map_err(|e| format!("Failed creating updater HTTP client: {e}"))
+}
+
+fn sanitize_version_tag(raw: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .trim_start_matches(['v', 'V'])
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-')
+        .take(24)
+        .collect();
+    if cleaned.is_empty() {
+        "latest".to_string()
+    } else {
+        cleaned
+    }
+}
+
+/// Downloads the official NSIS installer from GitHub Releases, verifies its exact SHA-256
+/// digest before writing execution handoff, silently installs after the app exits, and relaunches.
+pub async fn download_verify_and_launch_update(
+    app: &AppHandle,
+    download_url: &str,
+    expected_sha256: &str,
+    version: &str,
+) -> Result<(), String> {
+    let safe_url = validate_installer_download_url(download_url)?;
+    let expected = expected_sha256.trim().to_ascii_lowercase();
+    if !is_valid_sha256_hex(&expected) {
+        return Err("Missing valid SHA-256 digest — refusing to execute unverified installer".to_string());
+    }
+
+    let safe_ver = sanitize_version_tag(version);
+    let client = build_github_download_client()?;
+
+    let mut resp = client
+        .get(&safe_url)
+        .send()
+        .await
+        .map_err(|e| format!("Update download failed: {e}"))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("Update download HTTP {}", resp.status().as_u16()));
+    }
+
+    let total_bytes = resp.content_length().unwrap_or(0);
+    if total_bytes > MAX_INSTALLER_BYTES {
+        return Err("Installer exceeds 45 MB safety limit".to_string());
+    }
+
+    let update_dir = std::env::temp_dir().join("poe2-nexus-update");
+    fs::create_dir_all(&update_dir)
+        .map_err(|e| format!("Unable to create temp update dir: {e}"))?;
+    let installer_path = update_dir.join(format!("PoE2-Nexus-{safe_ver}-setup.exe"));
+
+    let mut file = File::create(&installer_path)
+        .map_err(|e| format!("Unable to create temp installer file: {e}"))?;
+    let mut hasher = Sha256::new();
+    let mut downloaded: u64 = 0;
+    let mut last_pct: u32 = 0;
+
+    let _ = app.emit(
+        "nexus://update-progress",
+        serde_json::json!({
+            "stage": "downloading",
+            "downloadedBytes": 0,
+            "totalBytes": total_bytes,
+            "pct": 0
+        }),
+    );
+
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("Update stream error: {e}"))?
+    {
+        downloaded = downloaded.saturating_add(chunk.len() as u64);
+        if downloaded > MAX_INSTALLER_BYTES {
+            drop(file);
+            let _ = fs::remove_file(&installer_path);
+            return Err("Installer download exceeded 45 MB safety limit".to_string());
+        }
+        hasher.update(&chunk);
+        file.write_all(&chunk)
+            .map_err(|e| format!("Failed writing installer chunk: {e}"))?;
+
+        if total_bytes > 0 {
+            let pct = ((downloaded as f64 / total_bytes as f64) * 100.0).round() as u32;
+            if pct >= last_pct + 2 || pct == 100 {
+                last_pct = pct;
+                let _ = app.emit(
+                    "nexus://update-progress",
+                    serde_json::json!({
+                        "stage": "downloading",
+                        "downloadedBytes": downloaded,
+                        "totalBytes": total_bytes,
+                        "pct": pct.min(100)
+                    }),
+                );
+            }
+        }
+    }
+
+    file.flush().map_err(|e| format!("Flush error: {e}"))?;
+    drop(file);
+
+    let _ = app.emit(
+        "nexus://update-progress",
+        serde_json::json!({
+            "stage": "verifying",
+            "downloadedBytes": downloaded,
+            "totalBytes": total_bytes.max(downloaded),
+            "pct": 100
+        }),
+    );
+
+    let actual_hex = format!("{:x}", hasher.finalize());
+    if actual_hex != expected {
+        let _ = fs::remove_file(&installer_path);
+        return Err(
+            "SHA-256 verification failed — downloaded installer was deleted for your security"
+                .to_string(),
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let current_exe = std::env::current_exe()
+            .map_err(|e| format!("Unable to locate current executable: {e}"))?;
+        let pid = std::process::id();
+
+        // Pure env-var handoff (zero untrusted shell interpolation!): waits for this process to exit,
+        // runs the SHA-256-verified NSIS installer silently, cleans up temp installer, and relaunches.
+        let script = format!(
+            "Wait-Process -Id {pid} -Timeout 25 -ErrorAction SilentlyContinue; \
+             Start-Sleep -Milliseconds 350; \
+             Start-Process -FilePath $env:NX_UPDATER_EXE -ArgumentList '/S' -Wait; \
+             Remove-Item -LiteralPath $env:NX_UPDATER_EXE -Force -ErrorAction SilentlyContinue; \
+             if (Test-Path -LiteralPath $env:NX_RELAUNCH_EXE) {{ Start-Process -FilePath $env:NX_RELAUNCH_EXE }}"
+        );
+
+        let _ = app.emit(
+            "nexus://update-progress",
+            serde_json::json!({
+                "stage": "launching",
+                "downloadedBytes": downloaded,
+                "totalBytes": total_bytes.max(downloaded),
+                "pct": 100
+            }),
+        );
+
+        Command::new("powershell.exe")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
+            .env("NX_UPDATER_EXE", &installer_path)
+            .env("NX_RELAUNCH_EXE", &current_exe)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Failed launching silent updater: {e}"))?;
+
+        let exit_handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(320)).await;
+            exit_handle.exit(0);
+        });
+        Ok(())
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = installer_path;
+        Err("Silent NSIS self-update is supported on Windows builds".to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn updater_validates_url_and_sha256_strictly() {
+        assert!(validate_installer_download_url(
+            "https://github.com/Egoshix13/poe2-nexus/releases/download/v1.2.0/PoE2.Nexus_1.2.0_x64-setup.exe"
+        )
+        .is_ok());
+
+        for bad in [
+            "http://github.com/Egoshix13/poe2-nexus/releases/download/v1.2.0/PoE2.Nexus_1.2.0_x64-setup.exe",
+            "https://github.com/attacker/poe2-nexus/releases/download/v1.2.0/PoE2.Nexus_1.2.0_x64-setup.exe",
+            "https://evil.example/setup.exe",
+            "https://github.com/Egoshix13/poe2-nexus/releases/download/v1.2.0/not-an-installer.zip",
+        ] {
+            assert!(
+                validate_installer_download_url(bad).is_err(),
+                "Expected rejection: {bad}"
+            );
+        }
+
+        let valid_hash = "584a3c9b82e1dda673fbb4cd11678db1b9800df519a5aa6130bd2f9541afe375";
+        assert_eq!(
+            extract_asset_sha256(Some(&format!("sha256:{valid_hash}"))),
+            Some(valid_hash.to_string())
+        );
+        assert_eq!(extract_asset_sha256(Some("sha256:short")), None);
+
+        let sums = format!("{valid_hash}  PoE2.Nexus_1.1.7_x64-setup.exe\n");
+        assert_eq!(
+            parse_sha256sums_for_asset(&sums, "PoE2.Nexus_1.1.7_x64-setup.exe"),
+            Some(valid_hash.to_string())
+        );
+        assert_eq!(parse_sha256sums_for_asset(&sums, "other.exe"), None);
+    }
+}

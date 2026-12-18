@@ -29,6 +29,8 @@ import {
 } from '../price-check.js';
 import {
   buildTradeWhisperReplies,
+  computeLiveZoneElapsedSec,
+  formatClockDuration,
   parseClientLogLines,
 } from '../session-engine.js';
 import {
@@ -37,6 +39,17 @@ import {
   buildWaystoneRegex,
   evaluateWaystoneItem,
 } from '../waystone-regex.js';
+import {
+  META_BUILDS_CATALOG,
+  META_BUILD_HUBS,
+  buildMetaTemplateFile,
+  filterMetaBuilds,
+} from '../meta-builds.js';
+import {
+  buildNewsPlainExcerpt,
+  classifyPoe2News,
+  parseSteamNewsBlocks,
+} from '../news-engine.js';
 import { CORE_CURRENCY_IDS } from '../brand.js';
 import { resolveCatalogItem } from '../catalog.js';
 import { buildAlvaOverview } from '../alva-engine.js';
@@ -1054,4 +1067,142 @@ test('v1.1.6 full-app bug hunt regressions: FR polarity, Minion Res, Magic/Super
   assert.ok(div25);
   assert.equal(div25.volume24hDivine, 240); // Strictly 24 hours * 10 div = 240 (NOT 250!)
   assert.equal(div25.change7dPct, null); // Only 25h of data (<48h) -> must NOT emit misleading 7d %!
+});
+
+test('session-engine v2 handles real PoE2 1.0 seeds/portals, AFK subtraction, PID splits, Uber Bosses, and live chrono', () => {
+  const realStyleLog = [
+    // Session 1 (PID 9056) — yesterday: 1 Uber Boss + 1 T16 Academy with 2 portals + 10m AFK + 1 death
+    '2026/12/17 19:00:00 100 2caa05ff [DEBUG Client 9056] Generating level 65 area "HideoutBlankJungle" with seed 1',
+    '2026/12/17 19:00:01 101 775ae813 [INFO Client 9056] [SCENE] Set Source [Jungle Clearing Hideout]',
+    '2026/12/17 19:00:30 130 775ae813 [INFO Client 9056] [SCENE] Set Source [Atlas]',
+    '2026/12/17 19:00:40 140 775ae813 [INFO Client 9056] [SCENE] Set Source [(null)]',
+    '2026/12/17 19:00:40 140 775ae813 [INFO Client 9056] [SCENE] Set Source [Jungle Clearing Hideout]',
+    '2026/12/17 19:01:00 160 2caa05ff [DEBUG Client 9056] Generating level 80 area "MapAcademy" with seed 3924886919',
+    '2026/12/17 19:01:01 161 775ae813 [INFO Client 9056] [SCENE] Set Source [Academy]',
+    '2026/12/17 19:03:00 280 3ef23181 [INFO Client 9056] : AFK mode is now ON. Autoreply "This player is AFK."',
+    '2026/12/17 19:13:00 880 3ef23181 [INFO Client 9056] : AFK mode is now OFF.',
+    '2026/12/17 19:15:00 1000 3ef23181 [INFO Client 9056] : EGOsHIX has been slain.',
+    '2026/12/17 19:16:00 1060 2caa05ff [DEBUG Client 9056] Generating level 65 area "HideoutBlankJungle" with seed 1',
+    '2026/12/17 19:16:01 1061 775ae813 [INFO Client 9056] [SCENE] Set Source [Jungle Clearing Hideout]',
+    // Re-enter EXACT same MapAcademy instance via Portal #2 (same seed 3924886919) for 120s
+    '2026/12/17 19:17:00 1120 2caa05ff [DEBUG Client 9056] Generating level 80 area "MapAcademy" with seed 3924886919',
+    '2026/12/17 19:17:01 1121 775ae813 [INFO Client 9056] [SCENE] Set Source [Academy]',
+    '2026/12/17 19:19:00 1240 2caa05ff [DEBUG Client 9056] Generating level 65 area "HideoutBlankJungle" with seed 1',
+    '2026/12/17 19:19:01 1241 775ae813 [INFO Client 9056] [SCENE] Set Source [Jungle Clearing Hideout]',
+    // Session 2 (PID 23512) — today after game restart: 1 Uber Boss + currently active inside Frozen Falls T15
+    '2026/12/18 16:31:38 500 775ae813 [INFO Client 23512] [SCENE] Set Source [(unknown)]',
+    '2026/12/18 16:37:36 900 2caa05ff [DEBUG Client 23512] Generating level 65 area "HideoutBlankJungle" with seed 1',
+    '2026/12/18 16:37:37 901 775ae813 [INFO Client 23512] [SCENE] Set Source [Jungle Clearing Hideout]',
+    '2026/12/18 16:38:00 924 2caa05ff [DEBUG Client 23512] Generating level 79 area "MapUberBoss_Delirium" with seed 3970059997',
+    '2026/12/18 16:40:00 1044 2caa05ff [DEBUG Client 23512] Generating level 65 area "HideoutBlankJungle" with seed 1',
+    '2026/12/18 16:40:01 1045 775ae813 [INFO Client 23512] [SCENE] Set Source [Jungle Clearing Hideout]',
+    '2026/12/18 16:41:00 1104 2caa05ff [DEBUG Client 23512] Generating level 79 area "MapFrozenFalls" with seed 2795429318',
+    '2026/12/18 16:41:01 1105 775ae813 [INFO Client 23512] [SCENE] Set Source [Frozen Falls]',
+    '2026/12/18 16:42:00 1164 3ef23181 [INFO Client 23512] : EGOsHIX (Master at Arms) is now level 89',
+  ].join('\n');
+
+  const nowMs = new Date('2026-12-18T16:44:05').getTime();
+
+  // Scope 'all': sees BOTH sessions without overnight 21h inflation!
+  const allSum = parseClientLogLines(realStyleLog, { nowMs, scope: 'all' });
+  assert.equal(allSum.sessionCountInLog, 2);
+  assert.equal(allSum.totalMapsRun, 2); // Academy (deduped 2 portals!) + Uber Boss Delirium; Frozen Falls is still active
+  assert.equal(allSum.bossesRun, 1);
+  assert.equal(allSum.currentZone, 'Frozen Falls');
+  assert.equal(allSum.currentZoneWaystoneTier, 15);
+  assert.equal(allSum.currentZoneKind, 'map');
+  assert.equal(allSum.characterName, 'EGOsHIX');
+  assert.equal(allSum.characterAscendancy, 'Master at Arms');
+  assert.equal(allSum.characterLevel, 89);
+
+  const academyRun = allSum.mapRuns.find((r) => r.zoneName === 'Academy');
+  assert.ok(academyRun);
+  assert.equal(academyRun.portals, 2);
+  assert.equal(academyRun.waystoneTier, 16);
+  assert.equal(academyRun.deaths, 1);
+  assert.equal(academyRun.afkSec, 600);
+  // Visit 1 = 15m (900s) - 10m AFK (600s) = 300s; Visit 2 = 2m (120s) -> Total active = 420s!
+  assert.equal(academyRun.activeDurationSec, 420);
+
+  const bossRun = allSum.mapRuns.find((r) => r.areaId === 'MapUberBoss_Delirium');
+  assert.ok(bossRun);
+  assert.equal(bossRun.kind, 'boss');
+  assert.equal(bossRun.zoneName, 'Uber Boss: Delirium');
+  assert.equal(bossRun.activeDurationSec, 120);
+
+  // Scope 'current': isolates today's PID 23512 launch cleanly!
+  const curSum = parseClientLogLines(realStyleLog, { nowMs, scope: 'current' });
+  assert.equal(curSum.totalMapsRun, 1); // Only Uber Boss Delirium completed today; Frozen Falls active
+  assert.equal(curSum.deathsCount, 0);
+  assert.equal(curSum.activeMapRun?.zoneName, 'Frozen Falls');
+  assert.equal(computeLiveZoneElapsedSec(curSum, nowMs), 185);
+  assert.equal(formatClockDuration(185), '03:05');
+  assert.equal(formatClockDuration(3665), '1:01:05');
+
+  // Manual reset timestamp filters out earlier runs while keeping live ongoing zone
+  const resetSum = parseClientLogLines(realStyleLog, {
+    nowMs,
+    scope: 'current',
+    sessionResetAtIso: new Date('2026-12-18T16:40:30').toISOString(),
+  });
+  assert.equal(resetSum.totalMapsRun, 0);
+  assert.equal(resetSum.currentZone, 'Frozen Falls');
+});
+
+test('meta-builds catalog has unique IDs, verified HTTPS hosts, clean filters, and valid .build templates', () => {
+  const allowedHosts = new Set(['maxroll.gg', 'mobalytics.gg', 'www.poe-vault.com', 'poe-vault.com', 'poe.ninja']);
+  const ids = new Set<string>();
+  for (const b of META_BUILDS_CATALOG) {
+    assert.ok(!ids.has(b.id), `Duplicate build id: ${b.id}`);
+    ids.add(b.id);
+    const u = new URL(b.guideUrl);
+    assert.equal(u.protocol, 'https:');
+    assert.ok(allowedHosts.has(u.hostname), `Unexpected host: ${u.hostname}`);
+    assert.ok(b.author.trim().length > 0);
+    assert.equal(b.patch, '1.0');
+  }
+  for (const h of META_BUILD_HUBS) {
+    const u = new URL(h.url);
+    assert.equal(u.protocol, 'https:');
+    assert.ok(allowedHosts.has(u.hostname));
+  }
+
+  const sTier = filterMetaBuilds(META_BUILDS_CATALOG, { tier: 'S' });
+  assert.ok(sTier.length >= 4);
+  const shadow = filterMetaBuilds(META_BUILDS_CATALOG, { baseClass: 'Shadow', query: 'goratha' });
+  assert.equal(shadow.length, 1);
+  assert.equal(shadow[0]?.ascendancy, 'Infiltrator');
+
+  const stub = buildMetaTemplateFile(shadow[0]!);
+  assert.equal(stub.author, 'goratha');
+  assert.equal(stub.ascendancy, 'Infiltrator');
+  assert.equal(stub.link, shadow[0]!.guideUrl);
+  assert.ok(stub.skills && stub.skills.length >= 2);
+});
+
+test('news-engine classifies PoE2 updates and parses BBCode safely without raw HTML', () => {
+  assert.equal(classifyPoe2News('1.0.0c Patch Notes & Hotfix 4'), 'patch');
+  assert.equal(classifyPoe2News('Path of Exile 2 Full Release - What We Are Working On'), 'dev');
+  assert.equal(classifyPoe2News('Path of Exile 2: Conquerors of Wraeclast Challenge Rewards'), 'league');
+  assert.equal(classifyPoe2News('Path of Exile 2 Full Release Launch Twitch Drops'), 'event');
+
+  const sample =
+    '[h1][b]Conquerors Balance[/b][/h1]' +
+    '[p]Gold costs are [b]halved[/b] — see [url=https://www.pathofexile.com/forum]Forum[/url] and [url=javascript:alert(1)]Bad[/url].[/p]' +
+    '[list][*][p]Veteran units +50% power[/p][/*][*][p]Elite units +100% power[/p][/*][/list]';
+
+  const blocks = parseSteamNewsBlocks(sample);
+  assert.equal(blocks[0]?.kind, 'heading');
+  assert.equal(blocks[1]?.kind, 'paragraph');
+  if (blocks[1]?.kind === 'paragraph') {
+    assert.ok(blocks[1].spans.some((s) => s.kind === 'link' && s.url === 'https://www.pathofexile.com/forum'));
+    assert.ok(!blocks[1].spans.some((s) => s.kind === 'link' && s.url.includes('javascript')));
+    assert.ok(blocks[1].spans.map((s) => s.text).join('').includes('halved — see Forum'));
+  }
+  assert.equal(blocks[2]?.kind, 'list');
+  if (blocks[2]?.kind === 'list') {
+    assert.equal(blocks[2].items.length, 2);
+  }
+  const excerpt = buildNewsPlainExcerpt(sample, 80);
+  assert.ok(excerpt.includes('Gold costs are halved'));
 });

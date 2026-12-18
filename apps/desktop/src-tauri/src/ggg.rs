@@ -10,7 +10,7 @@ const GITHUB_RELEASES_LATEST_URL: &str =
     "https://api.github.com/repos/Egoshix13/poe2-nexus/releases/latest";
 const GITHUB_RELEASES_PREFIX: &str = "https://github.com/Egoshix13/poe2-nexus/releases/";
 const USER_AGENT: &str =
-    "poe2-nexus/1.1.7 (contact: egoshix30@gmail.com; https://github.com/Egoshix13/poe2-nexus)";
+    "poe2-nexus/1.2.0 (contact: egoshix30@gmail.com; https://github.com/Egoshix13/poe2-nexus)";
 const CASTLES_BASE: &str = "https://web.poecdn.com/api/endgame-castles";
 const ALVA_BASE: &str = "https://web.poecdn.com/api/currency-exchange/poe2";
 
@@ -44,7 +44,7 @@ pub fn build_http_client() -> Client {
         .http2_keep_alive_timeout(std::time::Duration::from_secs(10))
         .http2_keep_alive_while_idle(true)
         .connect_timeout(std::time::Duration::from_secs(8))
-        .timeout(std::time::Duration::from_secs(18))
+        .timeout(std::time::Duration::from_secs(22))
         .build()
         .expect("Failed to initialize reqwest HTTP client")
 }
@@ -541,22 +541,75 @@ pub async fn check_latest_release(client: &Client) -> Result<Value, String> {
         .and_then(validate_github_release_url)
         .unwrap_or_else(|| format!("{GITHUB_RELEASES_PREFIX}latest"));
 
-    let download_url = body
-        .get("assets")
-        .and_then(|a| a.as_array())
-        .and_then(|assets| {
-            assets.iter().find_map(|asset| {
-                let name = asset.get("name").and_then(|n| n.as_str())?.to_ascii_lowercase();
-                if name.ends_with("-setup.exe") || name.ends_with(".msi") {
-                    asset
-                        .get("browser_download_url")
-                        .and_then(|u| u.as_str())
-                        .and_then(validate_github_release_url)
-                } else {
-                    None
+    let mut selected_url: Option<String> = None;
+    let mut selected_name: Option<String> = None;
+    let mut selected_sha256: Option<String> = None;
+    let mut selected_size: u64 = 0;
+    let mut sums_url: Option<String> = None;
+
+    if let Some(assets) = body.get("assets").and_then(|a| a.as_array()) {
+        for asset in assets {
+            let Some(name) = asset.get("name").and_then(|n| n.as_str()) else { continue };
+            let low = name.to_ascii_lowercase();
+            let valid_url = asset
+                .get("browser_download_url")
+                .and_then(|u| u.as_str())
+                .and_then(validate_github_release_url);
+
+            if low == "sha256sums.txt" {
+                sums_url = valid_url;
+                continue;
+            }
+            if low.ends_with("-setup.exe") && valid_url.is_some() {
+                selected_url = valid_url;
+                selected_name = Some(name.to_string());
+                selected_sha256 = crate::updater::extract_asset_sha256(
+                    asset.get("digest").and_then(|d| d.as_str()),
+                );
+                selected_size = asset.get("size").and_then(|s| s.as_u64()).unwrap_or(0);
+            } else if selected_url.is_none() && low.ends_with(".msi") && valid_url.is_some() {
+                selected_url = valid_url;
+                selected_name = Some(name.to_string());
+                selected_sha256 = crate::updater::extract_asset_sha256(
+                    asset.get("digest").and_then(|d| d.as_str()),
+                );
+                selected_size = asset.get("size").and_then(|s| s.as_u64()).unwrap_or(0);
+            }
+        }
+    }
+
+    // Fallback: if GitHub asset.digest wasn't populated, fetch SHA256SUMS.txt from the exact same release
+    if selected_sha256.is_none() {
+        if let (Some(ref target_name), Some(ref sums_href)) = (&selected_name, &sums_url) {
+            let dl_client = Client::builder()
+                .user_agent(USER_AGENT)
+                .redirect(Policy::custom(|attempt| {
+                    let host = attempt.url().host_str().unwrap_or("").to_ascii_lowercase();
+                    if attempt.previous().len() < 4
+                        && attempt.url().scheme() == "https"
+                        && (host == "github.com"
+                            || host == "objects.githubusercontent.com"
+                            || host == "release-assets.githubusercontent.com")
+                    {
+                        attempt.follow()
+                    } else {
+                        attempt.stop()
+                    }
+                }))
+                .timeout(std::time::Duration::from_secs(6))
+                .build();
+            if let Ok(dc) = dl_client {
+                if let Ok(r) = dc.get(sums_href).send().await {
+                    if r.status().is_success() {
+                        if let Ok(text) = r.text().await {
+                            selected_sha256 =
+                                crate::updater::parse_sha256sums_for_asset(&text, target_name);
+                        }
+                    }
                 }
-            })
-        });
+            }
+        }
+    }
 
     let release_name = body
         .get("name")
@@ -569,14 +622,17 @@ pub async fn check_latest_release(client: &Client) -> Result<Value, String> {
     let notes = body
         .get("body")
         .and_then(|v| v.as_str())
-        .map(|s| s.chars().take(600).collect::<String>());
+        .map(|s| s.chars().take(1200).collect::<String>());
 
     Ok(serde_json::json!({
         "currentVersion": CURRENT_VERSION,
         "latestVersion": latest_clean,
         "updateAvailable": update_available,
         "releaseUrl": release_url,
-        "downloadUrl": download_url,
+        "downloadUrl": selected_url,
+        "installerName": selected_name,
+        "expectedSha256": selected_sha256,
+        "fileSizeBytes": selected_size,
         "releaseName": release_name,
         "publishedAt": published_at,
         "notes": notes,

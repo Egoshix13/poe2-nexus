@@ -87,373 +87,156 @@ function fbm2D(x: number, y: number): number {
   return sum;
 }
 
-// Continuous multi-octave 1D ridged alpine profile for majestic, wide-angled Viking / Nordic mountains
-function hash1i(ix: number, seed: number): number {
-  let n = Math.imul(ix, 374761393) + Math.imul(seed, 668265263);
-  n = (n ^ (n >>> 13)) >>> 0;
-  n = Math.imul(n, 1274126177) >>> 0;
-  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
-}
-
-function valueNoise1D(x: number, seed: number): number {
-  const ix = Math.floor(x);
-  const fx = x - ix;
-  const u = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
-  const a = hash1i(ix, seed);
-  const b = hash1i(ix + 1, seed);
-  return a + (b - a) * u;
-}
-
-function alpineRidge1D(x: number, seed: number): number {
-  let sum = 0;
-  let amp = 0.56;
-  let freq = 1;
-  let weight = 1;
-  for (let o = 0; o < 5; o++) {
-    const raw = valueNoise1D(x * freq + o * 19.7, seed + o * 31);
-    let r = 1 - Math.abs(raw * 2 - 1);
-    r = r * r * weight;
-    weight = Math.max(0.22, Math.min(1, r * 1.45));
-    sum += r * amp;
-    freq *= 2.08;
-    amp *= 0.47;
-  }
-  return Math.max(0, Math.min(1.15, sum));
-}
-
-interface NordicRangeSpec {
+// Flat 2D Cartographic Viking War-Table Map symbols & deterministic layout (100% flat top-down, zero 3D!)
+interface FlatMountainPeak {
+  wx: number;
+  wy: number;
+  wUnits: number; // width in world units
+  hUnits: number; // height in world units
+  skew: number;
+  tall: boolean;
   seed: number;
-  baseYFrac: number; // valley baseline Y fraction
-  ampScale: number; // peak height scaled by min(h, w*0.65) so mountains stay wide & majestic!
-  freq: number; // horizontal mountain wave frequency (lower = wider sweeping massifs)
-  parallax: number;
-  rockTop: string;
-  rockMid: string;
-  rockBot: string;
-  shadowSlopeColor: string;
-  litSlopeColor: string;
-  snowThreshold: number; // height normalized (0..1) above which snowfields cling
-  snowAlpha: number;
-  crestGlow: string;
-  mistColor: string;
-  mistHeightFrac: number;
-  hasPines?: boolean;
 }
 
-const NORDIC_RANGES: readonly NordicRangeSpec[] = [
-  // Layer 1: Towering distant icy Jotunheim / fjord peaks fading into storm mist
-  {
-    seed: 17,
-    baseYFrac: 0.44,
-    ampScale: 0.36,
-    freq: 2.9,
-    parallax: 0.035,
-    rockTop: '#2e3e54',
-    rockMid: '#1d293a',
-    rockBot: '#131c29',
-    shadowSlopeColor: 'rgba(9, 14, 22, 0.38)',
-    litSlopeColor: 'rgba(182, 210, 238, 0.12)',
-    snowThreshold: 0.44,
-    snowAlpha: 0.34,
-    crestGlow: 'rgba(212, 230, 248, 0.28)',
-    mistColor: 'rgba(26, 38, 56, 0.68)',
-    mistHeightFrac: 0.22,
-  },
-  // Layer 2: Majestic rugged mid-distance Viking highland chain with wide glacial shoulders
-  {
-    seed: 43,
-    baseYFrac: 0.58,
-    ampScale: 0.33,
-    freq: 3.4,
-    parallax: 0.07,
-    rockTop: '#222f41',
-    rockMid: '#141d2a',
-    rockBot: '#0d131c',
-    shadowSlopeColor: 'rgba(7, 10, 17, 0.46)',
-    litSlopeColor: 'rgba(162, 190, 220, 0.10)',
-    snowThreshold: 0.50,
-    snowAlpha: 0.26,
-    crestGlow: 'rgba(190, 212, 236, 0.22)',
-    mistColor: 'rgba(20, 30, 45, 0.66)',
-    mistHeightFrac: 0.20,
-  },
-  // Layer 3: Sweeping dark iron-granite battlefield ridge right behind the citadels
-  {
-    seed: 79,
-    baseYFrac: 0.73,
-    ampScale: 0.28,
-    freq: 3.9,
-    parallax: 0.115,
-    rockTop: '#1b2432',
-    rockMid: '#101621',
-    rockBot: '#090d14',
-    shadowSlopeColor: 'rgba(5, 8, 13, 0.54)',
-    litSlopeColor: 'rgba(142, 168, 198, 0.08)',
-    snowThreshold: 0.58,
-    snowAlpha: 0.18,
-    crestGlow: 'rgba(168, 192, 218, 0.16)',
-    mistColor: 'rgba(14, 21, 32, 0.64)',
-    mistHeightFrac: 0.18,
-  },
-  // Layer 4: Foreground shadowed Viking foothills & jagged Nordic pine-forest treeline
-  {
-    seed: 131,
-    baseYFrac: 0.89,
-    ampScale: 0.19,
-    freq: 4.6,
-    parallax: 0.165,
-    rockTop: '#121822',
-    rockMid: '#0b0f16',
-    rockBot: '#06080d',
-    shadowSlopeColor: 'rgba(4, 6, 10, 0.62)',
-    litSlopeColor: 'rgba(110, 134, 162, 0.05)',
-    snowThreshold: 0.76,
-    snowAlpha: 0.07,
-    crestGlow: 'rgba(130, 154, 180, 0.10)',
-    mistColor: 'rgba(8, 12, 19, 0.70)',
-    mistHeightFrac: 0.16,
-    hasPines: true,
-  },
-];
+interface FlatPineTuft {
+  wx: number;
+  wy: number;
+  sizeUnits: number;
+  seed: number;
+}
 
-function drawVikingMountainPanorama(
+function drawFlatCartoMountain(
   ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  panX: number,
-  panY: number
+  cx: number,
+  baseY: number,
+  wPx: number,
+  hPx: number,
+  skew: number,
+  tall: boolean,
+  seed: number
 ) {
-  // 1) Moody Nordic Storm-Night Sky & Pale Glacial Horizon Behind the Peaks
-  const sky = ctx.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, '#070a10');
-  sky.addColorStop(0.20, '#0d1522');
-  sky.addColorStop(0.46, '#1a273a');
-  sky.addColorStop(0.72, '#101723');
-  sky.addColorStop(1, '#06080d');
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, w, h);
+  const halfW = wPx * 0.5;
+  const tipX = cx + skew * halfW * 0.28;
+  const tipY = baseY - hPx;
+  const lx = cx - halfW;
+  const rx = cx + halfW;
 
-  // Cold northern moon glow diffusing behind the left-center alpine summits
-  const moonX = w * 0.30 + panX * 0.018;
-  const moonY = h * 0.17 + panY * 0.012;
-  const moonR = Math.max(w, h) * 0.38;
-  const moonGlow = ctx.createRadialGradient(moonX, moonY, 6, moonX, moonY, moonR);
-  moonGlow.addColorStop(0, 'rgba(196, 222, 248, 0.15)');
-  moonGlow.addColorStop(0.30, 'rgba(126, 164, 204, 0.075)');
-  moonGlow.addColorStop(1, 'rgba(12, 18, 28, 0)');
-  ctx.fillStyle = moonGlow;
-  ctx.fillRect(0, 0, w, h);
+  // Slightly broken organic left/right shoulders (hand-inked flat map silhouette)
+  const lMidX = lx + (tipX - lx) * 0.48;
+  const lMidY = baseY - hPx * (0.44 + (seed % 0.12));
+  const rMidX = tipX + (rx - tipX) * 0.52;
+  const rMidY = baseY - hPx * (0.42 + ((seed * 3.7) % 0.14));
 
-  // Subtle horizontal cold Nordic storm-cloud bands in the upper sky
-  const cloudGlow = ctx.createRadialGradient(w * 0.72, h * 0.28, 12, w * 0.72, h * 0.28, Math.max(w, h) * 0.44);
-  cloudGlow.addColorStop(0, 'rgba(124, 158, 194, 0.085)');
-  cloudGlow.addColorStop(1, 'rgba(10, 15, 24, 0)');
-  ctx.fillStyle = cloudGlow;
-  ctx.fillRect(0, 0, w, h);
+  // Spine descending from summit to base (splits flat inked face & flat shaded hatch side)
+  const sp1X = tipX + (0.04 + skew * 0.18) * halfW;
+  const sp1Y = tipY + hPx * 0.48;
+  const sp2X = cx + skew * halfW * 0.12;
 
-  // Aspect-balanced reference height so mountain slopes stay naturally broad (never skinny spikes!)
-  const refH = Math.min(h, Math.max(360, w * 0.68));
-  const samples = Math.min(260, Math.max(120, Math.round(w / 6)));
+  // 1) Matte dark parchment base fill so overlapping peaks mask the ones behind cleanly
+  ctx.fillStyle = '#10131b';
+  ctx.beginPath();
+  ctx.moveTo(lx, baseY);
+  ctx.lineTo(lMidX, lMidY);
+  ctx.lineTo(tipX, tipY);
+  ctx.lineTo(rMidX, rMidY);
+  ctx.lineTo(rx, baseY);
+  ctx.closePath();
+  ctx.fill();
 
-  // 2) Draw 4 Continuous Fractal-Ridged Viking Mountain Ranges
-  for (const spec of NORDIC_RANGES) {
-    const pxShift = Math.max(-w * 0.18, Math.min(w * 0.18, panX * spec.parallax));
-    const pyShift = Math.max(-h * 0.07, Math.min(h * 0.07, panY * spec.parallax * 0.55));
-    const baseY = h * spec.baseYFrac + pyShift;
-    const ampPx = refH * spec.ampScale;
+  // 2) Subtle flat matte fill on the lit left slope (flat 2-tone ink, NO 3D gradient!)
+  ctx.fillStyle = tall ? 'rgba(148, 162, 184, 0.10)' : 'rgba(138, 152, 174, 0.075)';
+  ctx.beginPath();
+  ctx.moveTo(lx, baseY);
+  ctx.lineTo(lMidX, lMidY);
+  ctx.lineTo(tipX, tipY);
+  ctx.lineTo(sp1X, sp1Y);
+  ctx.lineTo(sp2X, baseY);
+  ctx.closePath();
+  ctx.fill();
 
-    const xs = new Float32Array(samples + 1);
-    const ys = new Float32Array(samples + 1);
-    const hs = new Float32Array(samples + 1);
+  // 3) Flat inked shadow fill on the right slope
+  ctx.fillStyle = 'rgba(6, 8, 12, 0.52)';
+  ctx.beginPath();
+  ctx.moveTo(tipX, tipY);
+  ctx.lineTo(rMidX, rMidY);
+  ctx.lineTo(rx, baseY);
+  ctx.lineTo(sp2X, baseY);
+  ctx.lineTo(sp1X, sp1Y);
+  ctx.closePath();
+  ctx.fill();
 
-    for (let i = 0; i <= samples; i++) {
-      const u = i / samples;
-      const sx = u * w;
-      // Macro valley carving + multi-octave ridged alpine peaks
-      const sampleCoord = (u - pxShift / Math.max(1, w)) * spec.freq;
-      const macro =
-        0.58 +
-        0.42 *
-          Math.pow(
-            0.5 + 0.5 * Math.sin(sampleCoord * 1.45 + spec.seed * 0.55) * Math.cos(sampleCoord * 0.62 - 0.8),
-            1.15
-          );
-      const ridge = alpineRidge1D(sampleCoord, spec.seed);
-      const normH = Math.min(1.08, ridge * (0.48 + 0.52 * macro));
-      xs[i] = sx;
-      hs[i] = normH;
-      ys[i] = baseY - normH * ampPx;
-    }
+  // 4) Flat Viking / Tolkien ink pen-hatch strokes on the shaded flank
+  ctx.strokeStyle = 'rgba(146, 158, 178, 0.18)';
+  ctx.lineWidth = Math.max(0.7, Math.min(1.15, wPx * 0.022));
+  ctx.beginPath();
+  const hatches = tall ? 3 : 2;
+  for (let i = 1; i <= hatches; i++) {
+    const f = i / (hatches + 0.85);
+    const hx1 = tipX + (sp1X - tipX) * f + (i === hatches ? (sp2X - sp1X) * 0.45 : 0);
+    const hy1 = tipY + hPx * (f * 0.72);
+    const hx2 = hx1 + halfW * (0.28 + f * 0.28);
+    const hy2 = Math.min(baseY - 1, hy1 + hPx * 0.24);
+    ctx.moveTo(hx1, hy1);
+    ctx.lineTo(hx2, hy2);
+  }
+  ctx.stroke();
 
-    // A) Main Mountain Massif Silhouette
-    const massifGrad = ctx.createLinearGradient(0, baseY - ampPx, 0, baseY + h * 0.18);
-    massifGrad.addColorStop(0, spec.rockTop);
-    massifGrad.addColorStop(0.55, spec.rockMid);
-    massifGrad.addColorStop(1, spec.rockBot);
-    ctx.fillStyle = massifGrad;
+  // 5) Crisp flat snow-crest ink cap on tall peaks (minimal flat 2D wedge)
+  if (tall && hPx >= 11) {
+    ctx.fillStyle = 'rgba(208, 220, 236, 0.14)';
     ctx.beginPath();
-    ctx.moveTo(0, h);
-    for (let i = 0; i <= samples; i++) {
-      ctx.lineTo(xs[i], ys[i]);
-    }
-    ctx.lineTo(w, h);
+    ctx.moveTo(tipX, tipY);
+    ctx.lineTo(tipX - halfW * 0.28, tipY + hPx * 0.30);
+    ctx.lineTo(tipX - halfW * 0.06, tipY + hPx * 0.23);
+    ctx.lineTo(tipX + (sp1X - tipX) * 0.62, tipY + hPx * 0.31);
     ctx.closePath();
     ctx.fill();
-
-    // B) Directional Moonlit vs Shadowed Alpine Cliff Faces (carved along every natural summit & saddle!)
-    // Clip to the mountain body so sculpted cliff shadows & snowfields stay strictly inside the massif
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(0, h);
-    for (let i = 0; i <= samples; i++) {
-      ctx.lineTo(xs[i], ys[i]);
-    }
-    ctx.lineTo(w, h);
-    ctx.closePath();
-    ctx.clip();
-
-    // Carve clean, non-overlapping directional shadow gullies strictly on east-facing (falling) slopes
-    let segStart = 0;
-    let inFalling = false;
-    for (let i = 1; i <= samples; i++) {
-      const falling = i < samples && ys[i] > ys[i - 1] + 0.15;
-      if (falling && !inFalling) {
-        inFalling = true;
-        segStart = i - 1;
-      } else if ((!falling || i === samples) && inFalling) {
-        inFalling = false;
-        const segEnd = i;
-        if (segEnd - segStart >= 2) {
-          const dropY = baseY + h * 0.06;
-          const peakX = xs[segStart];
-          const peakY = ys[segStart];
-          const valX = xs[segEnd];
-          const spineX = peakX + (valX - peakX) * 0.22;
-          const spineMidY = peakY + (dropY - peakY) * 0.52;
-
-          const shGrad = ctx.createLinearGradient(peakX, peakY, valX, dropY);
-          shGrad.addColorStop(0, spec.shadowSlopeColor);
-          shGrad.addColorStop(1, 'rgba(6, 9, 15, 0.08)');
-          ctx.fillStyle = shGrad;
-          ctx.beginPath();
-          ctx.moveTo(peakX, peakY);
-          for (let k = segStart + 1; k <= segEnd; k++) {
-            ctx.lineTo(xs[k], ys[k]);
-          }
-          ctx.lineTo(valX, dropY);
-          ctx.lineTo(spineX, dropY);
-          ctx.lineTo(peakX + (valX - peakX) * 0.08, spineMidY);
-          ctx.closePath();
-          ctx.fill();
-        }
-      }
-    }
-
-    // C) Crisp Alpine Snowfields & Glacial Frost Ridges clinging to the highest windward crests
-    if (spec.snowAlpha > 0.05) {
-      let inSnow = false;
-      let s0 = 0;
-      for (let i = 0; i <= samples; i++) {
-        const snowy = i < samples && hs[i] >= spec.snowThreshold;
-        if (snowy && !inSnow) {
-          inSnow = true;
-          s0 = i;
-        } else if ((!snowy || i === samples) && inSnow) {
-          inSnow = false;
-          const s1 = i;
-          if (s1 - s0 >= 2) {
-            // Find summit inside this snowy crest
-            let topY = h;
-            let topX = xs[s0];
-            for (let k = s0; k <= s1; k++) {
-              if (ys[k] < topY) {
-                topY = ys[k];
-                topX = xs[k];
-              }
-            }
-            const snowDepth = Math.max(14, (baseY - topY) * 0.42);
-            const snowGrad = ctx.createLinearGradient(topX, topY, topX + 18, topY + snowDepth);
-            snowGrad.addColorStop(0, `rgba(222, 236, 250, ${spec.snowAlpha.toFixed(3)})`);
-            snowGrad.addColorStop(0.6, `rgba(182, 206, 232, ${(spec.snowAlpha * 0.42).toFixed(3)})`);
-            snowGrad.addColorStop(1, 'rgba(150, 180, 212, 0)');
-            ctx.fillStyle = snowGrad;
-            ctx.beginPath();
-            ctx.moveTo(xs[s0], ys[s0]);
-            for (let k = s0 + 1; k <= s1; k++) {
-              ctx.lineTo(xs[k], ys[k]);
-            }
-            // Jagged irregular lower snowline following alpine gullies
-            for (let k = s1; k >= s0; k--) {
-              const excess = Math.max(0, hs[k] - spec.snowThreshold);
-              const gully = 0.55 + 0.9 * valueNoise1D(k * 0.42, spec.seed + 701);
-              const drop = Math.min(snowDepth, excess * ampPx * 0.78 * gully);
-              ctx.lineTo(xs[k] - drop * 0.14, ys[k] + drop);
-            }
-            ctx.closePath();
-            ctx.fill();
-          }
-        }
-      }
-    }
-    ctx.restore();
-
-    // D) Fine Moonlit Rim Highlight tracing only sunlit (rising left-to-right) mountain ridges
-    ctx.strokeStyle = spec.crestGlow;
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    let drawingRim = false;
-    for (let i = 1; i <= samples; i++) {
-      const litSlope = ys[i] <= ys[i - 1];
-      if (litSlope) {
-        if (!drawingRim) {
-          ctx.moveTo(xs[i - 1], ys[i - 1]);
-          drawingRim = true;
-        }
-        ctx.lineTo(xs[i], ys[i]);
-      } else {
-        drawingRim = false;
-      }
-    }
-    ctx.stroke();
-
-    // E) Subtle Jagged Nordic Conifer / Pine Forest Silhouette hugging the lowest foothill slopes
-    if (spec.hasPines) {
-      ctx.fillStyle = '#06080d';
-      const treeStep = 10;
-      const count = Math.ceil(w / treeStep);
-      ctx.beginPath();
-      ctx.moveTo(0, h);
-      for (let ti = 0; ti <= count; ti++) {
-        const tx = ti * treeStep;
-        const idx = Math.min(samples, Math.max(0, Math.round((tx / Math.max(1, w)) * samples)));
-        const groundY = Math.min(h - 4, ys[idx] + 8);
-        const treeH = (4 + hash1i(ti * 17, 991) * 11) * Math.min(1.15, refH / 640);
-        ctx.lineTo(tx - 3.5, groundY);
-        ctx.lineTo(tx, groundY - treeH);
-        ctx.lineTo(tx + 3.5, groundY);
-      }
-      ctx.lineTo(w, h);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // F) Cold Fjord / Alpine Valley Mist separating each receding mountain chain
-    const mistTop = baseY - refH * spec.mistHeightFrac;
-    const mistBot = baseY + refH * 0.14;
-    const mist = ctx.createLinearGradient(0, mistTop, 0, mistBot);
-    mist.addColorStop(0, 'rgba(18, 28, 42, 0)');
-    mist.addColorStop(0.62, spec.mistColor);
-    mist.addColorStop(1, 'rgba(7, 10, 16, 0)');
-    ctx.fillStyle = mist;
-    ctx.fillRect(0, mistTop, w, mistBot - mistTop);
   }
 
-  // Ground shadowed dark Nordic valley basin along the bottom edge
-  const floor = ctx.createLinearGradient(0, h * 0.80, 0, h);
-  floor.addColorStop(0, 'rgba(6, 8, 13, 0)');
-  floor.addColorStop(1, 'rgba(4, 6, 10, 0.90)');
-  ctx.fillStyle = floor;
-  ctx.fillRect(0, h * 0.80, w, h * 0.20);
+  // 6) Clean hand-drawn ink outer ridge outline & central spine
+  ctx.strokeStyle = tall ? 'rgba(176, 188, 206, 0.36)' : 'rgba(154, 168, 188, 0.27)';
+  ctx.lineWidth = Math.max(0.85, Math.min(1.45, wPx * 0.026));
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(lx, baseY);
+  ctx.lineTo(lMidX, lMidY);
+  ctx.lineTo(tipX, tipY);
+  ctx.lineTo(rMidX, rMidY);
+  ctx.lineTo(rx, baseY);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(154, 168, 188, 0.22)';
+  ctx.lineWidth = Math.max(0.75, Math.min(1.15, wPx * 0.02));
+  ctx.beginPath();
+  ctx.moveTo(tipX, tipY);
+  ctx.lineTo(sp1X, sp1Y);
+  ctx.lineTo(sp2X, baseY - hPx * 0.08);
+  ctx.stroke();
+}
+
+function drawFlatCartoPine(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  baseY: number,
+  hPx: number
+) {
+  const halfW = hPx * 0.42;
+  ctx.strokeStyle = 'rgba(126, 146, 160, 0.24)';
+  ctx.fillStyle = 'rgba(18, 24, 32, 0.65)';
+  ctx.lineWidth = Math.max(0.7, Math.min(1.1, hPx * 0.09));
+  ctx.beginPath();
+  ctx.moveTo(cx, baseY - hPx);
+  ctx.lineTo(cx - halfW, baseY - hPx * 0.22);
+  ctx.lineTo(cx + halfW, baseY - hPx * 0.22);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(cx, baseY - hPx * 0.22);
+  ctx.lineTo(cx, baseY);
+  ctx.stroke();
 }
 
 function interpolateColor(t: number, stops: [number, number, number][]): string {
@@ -614,13 +397,11 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
     [bounds, baseUnitPx, size.width, size.height]
   );
 
-  // Transparent world-space Faction Territory Banner Wash (lightweight & airy so the Viking mountains
-  // stay clearly visible right behind the strongholds!). Computed once per league/castle update.
-  const territoryCanvas = useMemo(() => {
-    if (typeof document === 'undefined' || !showTerritories || frontlinesOnly || castles.length === 0) {
-      return null;
-    }
-    const pad = 10;
+  // World-space Flat 2D Cartographic Base: clean flat topographic contour lines + matte faction territory washes
+  // (100% flat top-down Viking war-table aesthetic — zero 3D heightmap shading, zero sky, zero globe!)
+  const flatMapCanvas = useMemo(() => {
+    if (typeof document === 'undefined') return null;
+    const pad = 26;
     const minX = bounds.minX - pad;
     const maxX = bounds.maxX + pad;
     const minY = bounds.minY - pad;
@@ -628,8 +409,8 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
     const spanX = Math.max(1, maxX - minX);
     const spanY = Math.max(1, maxY - minY);
 
-    const vw = 520;
-    const vh = Math.max(260, Math.min(420, Math.round(vw * (spanY / spanX))));
+    const vw = 820;
+    const vh = Math.max(420, Math.min(640, Math.round(vw * (spanY / spanX))));
     const off = document.createElement('canvas');
     off.width = vw;
     off.height = vh;
@@ -637,78 +418,250 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
     if (!octx) return null;
 
     const img = octx.createImageData(vw, vh);
+    const topoField = new Float32Array(vw * vh);
     const factionCode: Record<FactionName, number> = { Ezomyte: 1, Maraketh: 2, Karui: 3 };
     const codeToRgb: Record<number, [number, number, number]> = {
       1: FACTION_RGB.Ezomyte,
       2: FACTION_RGB.Maraketh,
       3: FACTION_RGB.Karui,
     };
-    const maxR = 4.6;
+    const showFacWash = showTerritories && !frontlinesOnly && castles.length > 0;
+    const maxR = 4.9;
     const maxRSq = maxR * maxR;
 
+    // Pass 1: Smooth flat topographic elevation field for crisp 2D map contour lines
     for (let py = 0; py < vh; py++) {
       const wy = maxY - (py / (vh - 1)) * spanY;
       for (let px = 0; px < vw; px++) {
         const wx = minX + (px / (vw - 1)) * spanX;
-        const warpX = (fbm2D(wx * 0.16 + 3.1, wy * 0.16 - 2.4) - 0.5) * 1.1;
-        const warpY = (fbm2D(wx * 0.16 - 2.9, wy * 0.16 + 4.7) - 0.5) * 1.1;
-        const vwx = wx + warpX;
-        const vwy = wy + warpY;
+        topoField[py * vw + px] = fbm2D(wx * 0.085 + 2.4, wy * 0.085 - 1.7);
+      }
+    }
 
-        let best1Sq = maxRSq;
-        let best2Sq = maxRSq;
-        let f1 = 0;
-        let f2 = 0;
-        for (let i = 0; i < castles.length; i++) {
-          const c = castles[i];
-          const dxv = vwx - c.block_x;
-          const dyv = vwy - c.block_y;
-          const d2v = dxv * dxv + dyv * dyv;
-          if (d2v < best1Sq) {
-            best2Sq = best1Sq;
-            f2 = f1;
-            best1Sq = d2v;
-            f1 = factionCode[c.faction];
-          } else if (d2v < best2Sq) {
-            best2Sq = d2v;
-            f2 = factionCode[c.faction];
+    // Pass 2: Render crisp flat hairline contour lines + flat matte faction territories & contested ink borders
+    for (let py = 0; py < vh; py++) {
+      const wy = maxY - (py / (vh - 1)) * spanY;
+      for (let px = 0; px < vw; px++) {
+        const wx = minX + (px / (vw - 1)) * spanX;
+        const idx = py * vw + px;
+        const h = topoField[idx];
+
+        const dhx =
+          (topoField[py * vw + Math.min(vw - 1, px + 1)] -
+            topoField[py * vw + Math.max(0, px - 1)]) *
+          0.5;
+        const dhy =
+          (topoField[Math.min(vh - 1, py + 1) * vw + px] -
+            topoField[Math.max(0, py - 1) * vw + px]) *
+          0.5;
+        const grad = Math.max(0.0022, Math.hypot(dhx, dhy));
+
+        // Flat matte parchment-slate base (subtle grain only, zero 3D lighting!)
+        const grain = (hash2i(px * 3 + 5, py * 3 + 11) - 0.5) * 3.0;
+        let r = 14 + grain;
+        let g = 16 + grain;
+        let b = 22 + grain;
+
+        // Subtle flat elevation step tint (very subtle 2D atlas zones)
+        if (h > 0.62) {
+          r += 4;
+          g += 4.5;
+          b += 5.5;
+        } else if (h < 0.36) {
+          r -= 2.5;
+          g -= 2.5;
+          b -= 2.5;
+        }
+
+        // Crisp flat 2D cartographic contour lines (Nordic stone-parchment ink)
+        for (const lvl of [0.34, 0.46, 0.58, 0.70]) {
+          const pxDist = Math.abs(h - lvl) / grad;
+          if (pxDist < 0.85) {
+            const ink = (1 - pxDist / 0.85) * (lvl === 0.58 ? 0.14 : 0.085);
+            r = r * (1 - ink) + 158 * ink;
+            g = g * (1 - ink) + 168 * ink;
+            b = b * (1 - ink) + 186 * ink;
           }
         }
 
-        if (f1 === 0) continue;
-        const d1 = Math.sqrt(best1Sq);
-        const fade = Math.max(0, 1 - d1 / maxR);
-        const [fr, fg, fb] = codeToRgb[f1];
+        // Flat matte faction territory watercolor wash & clean contested border ink
+        if (showFacWash) {
+          const warpX = (fbm2D(wx * 0.14 + 3.1, wy * 0.14 - 2.4) - 0.5) * 1.15;
+          const warpY = (fbm2D(wx * 0.14 - 2.9, wy * 0.14 + 4.7) - 0.5) * 1.15;
+          const vwx = wx + warpX;
+          const vwy = wy + warpY;
 
-        let r = fr;
-        let g = fg;
-        let b = fb;
-        let alpha = fade * fade * 0.15;
+          let best1Sq = maxRSq;
+          let best2Sq = maxRSq;
+          let f1 = 0;
+          let f2 = 0;
+          for (let i = 0; i < castles.length; i++) {
+            const c = castles[i];
+            const dxv = vwx - c.block_x;
+            const dyv = vwy - c.block_y;
+            const d2v = dxv * dxv + dyv * dyv;
+            if (d2v < best1Sq) {
+              best2Sq = best1Sq;
+              f2 = f1;
+              best1Sq = d2v;
+              f1 = factionCode[c.faction];
+            } else if (d2v < best2Sq) {
+              best2Sq = d2v;
+              f2 = factionCode[c.faction];
+            }
+          }
 
-        // Crisp subtle contested frontline border between rival faction territories
-        if (f2 && f2 !== f1 && d1 < 3.4) {
-          const margin = Math.sqrt(best2Sq) - d1;
-          if (margin < 0.22) {
-            const near = Math.max(0, 1 - d1 / 3.4);
-            const border = (1 - margin / 0.22) * near;
-            r = 228;
-            g = 186;
-            b = 112;
-            alpha = Math.max(alpha, border * 0.34);
+          if (f1 > 0) {
+            const d1 = Math.sqrt(best1Sq);
+            const fade = Math.max(0, 1 - d1 / maxR);
+            const [fr, fg, fb] = codeToRgb[f1];
+            // Soft flat territorial ink wash
+            const wash = Math.min(0.18, 0.025 + fade * fade * 0.145);
+            r = r * (1 - wash) + fr * wash;
+            g = g * (1 - wash) + fg * wash;
+            b = b * (1 - wash) + fb * wash;
+
+            // Crisp flat inked border line between rival factions
+            if (f2 && f2 !== f1 && d1 < 3.6) {
+              const margin = Math.sqrt(best2Sq) - d1;
+              if (margin < 0.22) {
+                const near = Math.max(0, 1 - d1 / 3.6);
+                const border = (1 - margin / 0.22) * near * 0.42;
+                r = r * (1 - border) + 216 * border;
+                g = g * (1 - border) + 178 * border;
+                b = b * (1 - border) + 112 * border;
+              }
+            }
           }
         }
 
-        const pIdx = (py * vw + px) * 4;
-        img.data[pIdx] = r;
-        img.data[pIdx + 1] = g;
-        img.data[pIdx + 2] = b;
-        img.data[pIdx + 3] = Math.min(255, Math.round(alpha * 255));
+        // Seamless edge feathering so the flat topographic map melts invisibly into #0e1016 at any zoom level
+        const edgeX = Math.min(px, vw - 1 - px) / (vw * 0.14);
+        const edgeY = Math.min(py, vh - 1 - py) / (vh * 0.14);
+        const edgeAlpha = Math.max(0, Math.min(1, Math.min(edgeX, edgeY)));
+        const pIdx = idx * 4;
+        img.data[pIdx] = Math.max(0, Math.min(255, Math.round(r)));
+        img.data[pIdx + 1] = Math.max(0, Math.min(255, Math.round(g)));
+        img.data[pIdx + 2] = Math.max(0, Math.min(255, Math.round(b)));
+        img.data[pIdx + 3] = Math.round(edgeAlpha * 255);
       }
     }
 
     octx.putImageData(img, 0, 0);
     return { canvas: off, minX, maxX, minY, maxY };
   }, [castles, bounds, showTerritories, frontlinesOnly]);
+
+  // Deterministic Flat 2D Illustrated Viking Mountains & Valley Pine Clusters in world space
+  // (moves 1:1 with pan/zoom and stays strictly clear of castle icons for clean tactical readability!)
+  const flatMapDecor = useMemo(() => {
+    const pad = 19;
+    const minX = bounds.minX - pad;
+    const maxX = bounds.maxX + pad;
+    const minY = bounds.minY - pad;
+    const maxY = bounds.maxY + pad;
+    const spanX = Math.max(8, maxX - minX);
+    const spanY = Math.max(8, maxY - minY);
+
+    const minDistToCastle = (wx: number, wy: number) => {
+      let bestSq = Infinity;
+      for (let i = 0; i < castles.length; i++) {
+        const dx = wx - castles[i].block_x;
+        const dy = wy - castles[i].block_y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < bestSq) bestSq = d2;
+      }
+      return Math.sqrt(bestSq);
+    };
+
+    const mountains: FlatMountainPeak[] = [];
+    const pines: FlatPineTuft[] = [];
+
+    // 1) Natural flat cartographic mountain ranges placed along highland bands & framing the war theater
+    const rangeCount = 16;
+    for (let ri = 0; ri < rangeCount; ri++) {
+      const rx = minX + 2 + hash2i(ri * 23 + 7, 41) * Math.max(1, spanX - 4);
+      const ry = minY + 2 + hash2i(ri * 37 + 13, 83) * Math.max(1, spanY - 4);
+      const angle = (hash2i(ri * 19, 131) - 0.5) * 1.1; // sweeping east-west / diagonal ranges
+      const peaksInRange = 4 + Math.floor(hash2i(ri * 11, 173) * 5);
+
+      for (let pi = 0; pi < peaksInRange; pi++) {
+        const t = pi - (peaksInRange - 1) / 2;
+        const step = 1.15 + hash2i(ri * 41 + pi * 7, 211) * 0.45;
+        const wx = rx + Math.cos(angle) * t * step + (hash2i(ri * 13 + pi, 251) - 0.5) * 0.7;
+        const wy = ry + Math.sin(angle) * t * step + (hash2i(ri * 29 + pi, 281) - 0.5) * 0.65;
+
+        // Only place where clear of castles so strongholds always remain crisp and readable
+        const distCastle = minDistToCastle(wx, wy);
+        if (distCastle < 1.65) continue;
+        // Favor outer highland rings and natural topographic high ground inside the map
+        const elev = fbm2D(wx * 0.085 + 2.4, wy * 0.085 - 1.7);
+        if (distCastle < 4.5 && elev < 0.46) continue;
+
+        const isCenterPeak = Math.abs(t) < 1.1;
+        const scale = (isCenterPeak ? 1.05 : 0.72) + hash2i(ri * 53 + pi * 17, 307) * 0.55;
+        mountains.push({
+          wx,
+          wy,
+          wUnits: 1.65 * scale,
+          hUnits: 1.02 * scale,
+          skew: (hash2i(ri * 61 + pi * 19, 349) - 0.5) * 0.9,
+          tall: isCenterPeak && scale > 1.15,
+          seed: hash2i(ri * 73 + pi * 31, 401),
+        });
+      }
+    }
+
+    // Add gentle outer flanking mountain chains framing north, west, east, south edges of the War Map
+    const rimBands = 18;
+    for (let i = 0; i < rimBands; i++) {
+      const theta = (i / rimBands) * Math.PI * 2 + hash2i(i * 17, 509) * 0.25;
+      const radX = (bounds.maxX - bounds.minX) * 0.56 + 2.5 + hash2i(i * 31, 541) * 4.5;
+      const radY = (bounds.maxY - bounds.minY) * 0.56 + 2.0 + hash2i(i * 43, 577) * 3.8;
+      const baseWx = cxWorld + Math.cos(theta) * radX;
+      const baseWy = cyWorld + Math.sin(theta) * radY;
+
+      for (let k = -1; k <= 1; k++) {
+        const wx = baseWx + k * 1.45 + (hash2i(i * 19 + k, 613) - 0.5) * 0.6;
+        const wy = baseWy + (hash2i(i * 29 + k, 641) - 0.5) * 1.0;
+        if (minDistToCastle(wx, wy) < 1.75) continue;
+        const sc = (k === 0 ? 1.25 : 0.85) + hash2i(i * 37 + k, 673) * 0.45;
+        mountains.push({
+          wx,
+          wy,
+          wUnits: 1.8 * sc,
+          hUnits: 1.1 * sc,
+          skew: (hash2i(i * 47 + k, 701) - 0.5) * 0.8,
+          tall: k === 0,
+          seed: hash2i(i * 59 + k, 733),
+        });
+      }
+    }
+
+    // Sort north-to-south (high wy -> low wy) so southern peaks naturally overlap northern bases in 2D map order
+    mountains.sort((a, b) => b.wy - a.wy);
+
+    // 2) Subtle flat Viking pine clusters tucked into lowlands & foothill clearings
+    for (let ci = 0; ci < 22; ci++) {
+      const px = minX + 3 + hash2i(ci * 29 + 3, 811) * Math.max(1, spanX - 6);
+      const py = minY + 3 + hash2i(ci * 41 + 9, 853) * Math.max(1, spanY - 6);
+      const elev = fbm2D(px * 0.085 + 2.4, py * 0.085 - 1.7);
+      if (elev > 0.58 || elev < 0.34) continue;
+      for (let t = 0; t < 4; t++) {
+        const wx = px + (hash2i(ci * 13 + t, 881) - 0.5) * 1.8;
+        const wy = py + (hash2i(ci * 17 + t, 911) - 0.5) * 1.4;
+        if (minDistToCastle(wx, wy) < 1.55) continue;
+        pines.push({
+          wx,
+          wy,
+          sizeUnits: 0.36 + hash2i(ci * 23 + t, 947) * 0.22,
+          seed: hash2i(ci * 31 + t, 977),
+        });
+      }
+    }
+    pines.sort((a, b) => b.wy - a.wy);
+
+    return { mountains, pines };
+  }, [castles, bounds, cxWorld, cyWorld]);
 
   const watchedSets = useMemo(() => {
     const ids = new Set<number>();
@@ -883,37 +836,43 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      // 1) Viking / Nordic Jagged Mountain Panorama with subtle pan parallax
-      drawVikingMountainPanorama(ctx, size.width, size.height, viewport.offsetX, viewport.offsetY);
+      // 1) Flat Matte Dark Obsidian-Slate War-Table Surface (100% flat 2D, zero sky/horizon/3D!)
+      ctx.fillStyle = '#0e1016';
+      ctx.fillRect(0, 0, size.width, size.height);
 
-      // 2) Airy Translucent Faction Territory Banners & Contested Frontier Borders (keeps mountains crisp!)
-      if (territoryCanvas) {
-        const tl = project(territoryCanvas.minX, territoryCanvas.maxY);
-        const br = project(territoryCanvas.maxX, territoryCanvas.minY);
+      // 2) World-Space Flat 2D Topographic Contour Ink + Matte Faction Territory Wash
+      if (flatMapCanvas) {
+        const tl = project(flatMapCanvas.minX, flatMapCanvas.maxY);
+        const br = project(flatMapCanvas.maxX, flatMapCanvas.minY);
         ctx.save();
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(territoryCanvas.canvas, tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+        ctx.drawImage(flatMapCanvas.canvas, tl.x, tl.y, br.x - tl.x, br.y - tl.y);
         ctx.restore();
       }
 
-      // 3) Drifting Cold Nordic Highland Mist Clouds across the mountain valleys
+      // 3) World-Space Flat 2D Illustrated Viking Cartography (Pine Tufts & Flat Inked Mountain Ranges)
+      const pxPerUnit = baseUnitPx * viewport.scale;
       ctx.save();
-      const mistT = timeMs * 0.000045;
-      for (let i = 0; i < 6; i++) {
-        const baseX = ((i * 239 + 61) % 997) / 997;
-        const baseY = 0.28 + ((i * 193 + 47) % 503) / 900;
-        const sx = (((baseX + mistT * (0.45 + (i % 3) * 0.22)) % 1.35) - 0.175) * size.width;
-        const sy = (baseY + Math.sin(mistT * 2.5 + i) * 0.025) * size.height;
-        const sr = Math.max(170, Math.min(size.width, size.height) * (0.24 + (i % 3) * 0.08));
-        const mistCloud = ctx.createRadialGradient(sx, sy, 8, sx, sy, sr);
-        mistCloud.addColorStop(0, 'rgba(136, 168, 202, 0.055)');
-        mistCloud.addColorStop(0.55, 'rgba(26, 38, 56, 0.035)');
-        mistCloud.addColorStop(1, 'rgba(10, 14, 22, 0)');
-        ctx.fillStyle = mistCloud;
-        ctx.beginPath();
-        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-        ctx.fill();
+      // Flat Nordic pine tufts in low valleys
+      for (const pine of flatMapDecor.pines) {
+        const p = project(pine.wx, pine.wy);
+        if (p.x < -20 || p.x > size.width + 20 || p.y < -20 || p.y > size.height + 20) continue;
+        const hPx = pine.sizeUnits * pxPerUnit;
+        if (hPx < 4) continue;
+        drawFlatCartoPine(ctx, p.x, p.y, hPx);
+      }
+
+      // Flat hand-inked Viking / Tolkien cartographic mountain ranges (moving 1:1 with the War Map!)
+      for (const m of flatMapDecor.mountains) {
+        const p = project(m.wx, m.wy);
+        const wPx = m.wUnits * pxPerUnit;
+        const hPx = m.hUnits * pxPerUnit;
+        if (p.x + wPx < -20 || p.x - wPx > size.width + 20 || p.y < -20 || p.y - hPx > size.height + 20) {
+          continue;
+        }
+        if (wPx < 8) continue;
+        drawFlatCartoMountain(ctx, p.x, p.y, wPx, hPx, m.skew, m.tall, m.seed);
       }
       ctx.restore();
 
@@ -1166,39 +1125,17 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
         ctx.restore();
       }
 
-      // 6) Wind-Swept Nordic Snow & Highland Ash Flurries + Deep Iron Vignette
-      ctx.save();
-      const windSpeed = timeMs * 0.000038;
-      for (let i = 0; i < 56; i++) {
-        const seedX = hash2i(i * 13 + 7, 31);
-        const seedY = hash2i(i * 23 + 5, 97);
-        const spd = 0.55 + (i % 5) * 0.24;
-        const progY = (seedY + windSpeed * spd * 0.82) % 1;
-        const driftX = (seedX + windSpeed * spd * 1.15) % 1;
-        const sway = Math.sin(timeMs * 0.0014 + i * 2.3) * 14;
-        const sx = driftX * size.width + sway;
-        const sy = progY * size.height;
-        const lifeAlpha = Math.sin(progY * Math.PI);
-        const alpha = lifeAlpha * (i % 4 === 0 ? 0.42 : 0.22);
-        const sr = i % 6 === 0 ? 1.65 : 1.05;
-
-        ctx.fillStyle = `rgba(208, 224, 242, ${alpha.toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-
+      // 6) Clean Flat War-Table Edge Vignette (calm & crisp, zero distracting snow/ember particles)
       const vig = ctx.createRadialGradient(
         size.width * 0.5,
-        size.height * 0.48,
-        Math.min(size.width, size.height) * 0.36,
+        size.height * 0.5,
+        Math.min(size.width, size.height) * 0.38,
         size.width * 0.5,
-        size.height * 0.48,
-        Math.max(size.width, size.height) * 0.76
+        size.height * 0.5,
+        Math.max(size.width, size.height) * 0.78
       );
-      vig.addColorStop(0, 'rgba(7, 10, 16, 0)');
-      vig.addColorStop(1, 'rgba(4, 6, 10, 0.62)');
+      vig.addColorStop(0, 'rgba(10, 12, 18, 0)');
+      vig.addColorStop(1, 'rgba(5, 6, 10, 0.58)');
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, size.width, size.height);
 
@@ -1214,6 +1151,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
     frontlineSet,
     size,
     viewport,
+    baseUnitPx,
     heatmap,
     showTerritories,
     frontlinesOnly,
@@ -1222,7 +1160,8 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = ({
     matchingSet,
     watchedSets,
     maxCommanders,
-    territoryCanvas,
+    flatMapCanvas,
+    flatMapDecor,
     project,
     unproject,
   ]);

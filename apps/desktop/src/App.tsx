@@ -17,6 +17,7 @@ import {
   type FactionCountPoint,
   type OAuthStatus,
   type Poe2BuildFile,
+  type Poe2NewsPayload,
   type PriceAlert,
   type WatchedCastle,
 } from '@poe2-nexus/shared';
@@ -31,7 +32,10 @@ import {
   WelcomeGuideModal,
 } from './components/chrome/WelcomeGuideModal';
 import { LootFiltersView } from './components/filters/LootFiltersView';
+import { NewsPatchesView } from './components/news/NewsPatchesView';
+import { UpdateModal } from './components/news/UpdateModal';
 import { PriceCheckView } from './components/pricecheck/PriceCheckView';
+import { SessionTrackerView } from './components/session/SessionTrackerView';
 import { SettingsView } from './components/settings/SettingsView';
 import { ToolsRegexView } from './components/tools/ToolsRegexView';
 import { WarMapView } from './components/war/WarMapView';
@@ -42,6 +46,7 @@ import {
   fetchAlvaOverview,
   fetchCastlesHistory,
   fetchCastlesLatest,
+  fetchPoe2News,
   getOAuthStatus,
   hideOverlay,
   isTauriRuntime,
@@ -122,6 +127,18 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
   } | null>(null);
   const [externalBuildToImport, setExternalBuildToImport] = useState<Poe2BuildFile | null>(null);
   const [releaseInfo, setReleaseInfo] = useState<ReleaseCheckResult | null>(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [poeNews, setPoeNews] = useState<Poe2NewsPayload | null>(null);
+  const [newsLoading, setNewsLoading] = useState(false);
+  const [newsError, setNewsError] = useState<string | null>(null);
+  const [lastSeenNewsGid, setLastSeenNewsGid] = useState<string>(() => {
+    try {
+      return localStorage.getItem('poe2nexus:last_seen_news_gid') || '';
+    } catch {
+      return '';
+    }
+  });
+  const announcedReleaseRef = useRef<string>('');
   const [guideOpen, setGuideOpen] = useState<boolean>(() => {
     if (isOverlay) return false;
     try {
@@ -183,22 +200,93 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
     };
   }, []);
 
-  // Silent 1-time background release check (4s after launch, non-blocking, main window only)
+  const loadPoe2News = useCallback(async (force = false) => {
+    setNewsLoading(true);
+    setNewsError(null);
+    try {
+      const data = await fetchPoe2News(force);
+      setPoeNews(data);
+    } catch (err) {
+      setNewsError(String(err));
+    } finally {
+      setNewsLoading(false);
+    }
+  }, []);
+
+  const emitNotification = useCallback(async (notif: AlertNotification) => {
+    const s = settingsRef.current;
+    await pushAlertNotification(notif, s.toastsEnabled);
+    setAlertFeed((prev) => [notif, ...prev.filter((x) => x.id !== notif.id)].slice(0, 120));
+    if (!isTauriRuntime() && s.toastsEnabled) {
+      if (s.soundEnabled) playAlertChime(notif.severity);
+      setBrowserToast(notif);
+      window.setTimeout(() => setBrowserToast((cur) => (cur?.id === notif.id ? null : cur)), 5500);
+    }
+  }, []);
+
+  // Silent automatic release check (4s after launch + every 4h when enabled)
   useEffect(() => {
-    if (isOverlay || !isTauriRuntime()) return;
+    if (isOverlay || !isTauriRuntime() || !bootstrapped) return;
+    if (settings.autoCheckUpdates === false) return;
     let active = true;
-    const timer = window.setTimeout(() => {
+    const runCheck = () => {
       void checkLatestRelease()
         .then((info) => {
-          if (active) setReleaseInfo(info);
+          if (!active) return;
+          setReleaseInfo(info);
+          if (info.updateAvailable && announcedReleaseRef.current !== info.latestVersion) {
+            announcedReleaseRef.current = info.latestVersion;
+            const isFr = settingsRef.current.locale === 'fr';
+            void emitNotification({
+              id: `update:${info.latestVersion}`,
+              kind: 'price_alert',
+              severity: 'profit',
+              title: isFr
+                ? `PoE2 Nexus v${info.latestVersion} disponible`
+                : `PoE2 Nexus v${info.latestVersion} available`,
+              message: isFr
+                ? 'Clique sur le badge vert en haut à droite pour installer et relancer en 1 clic.'
+                : 'Click the green version badge in the top bar to verify SHA-256 and update in 1 click.',
+              league: warLeagueRef.current,
+              timestamp: new Date().toISOString(),
+            });
+          }
         })
         .catch(() => {});
-    }, 4000);
+    };
+    const timer = window.setTimeout(runCheck, 4000);
+    const interval = window.setInterval(runCheck, 4 * 60 * 60 * 1000);
     return () => {
       active = false;
       window.clearTimeout(timer);
+      window.clearInterval(interval);
     };
-  }, [isOverlay]);
+  }, [isOverlay, bootstrapped, settings.autoCheckUpdates, emitNotification]);
+
+  // Automatic PoE2 official patch notes & news polling (on launch + every 30m)
+  useEffect(() => {
+    if (!bootstrapped) return;
+    void loadPoe2News(false);
+    if (isOverlay) return;
+    const id = window.setInterval(() => {
+      void loadPoe2News(false);
+    }, 30 * 60 * 1000);
+    return () => window.clearInterval(id);
+  }, [bootstrapped, isOverlay, loadPoe2News]);
+
+  // Mark latest PoE2 news as seen when opening the News tab
+  useEffect(() => {
+    if (activeTab !== 'news') return;
+    const newest = poeNews?.items?.[0]?.gid;
+    if (newest && newest !== lastSeenNewsGid) {
+      setLastSeenNewsGid(newest);
+      try {
+        localStorage.setItem('poe2nexus:last_seen_news_gid', newest);
+      } catch {
+        // ignore
+      }
+    }
+  }, [activeTab, poeNews, lastSeenNewsGid]);
 
   // ESC closes overlay cleanly (unless a child handled it or user is typing in an input)
   useEffect(() => {
@@ -220,17 +308,6 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [isOverlay]);
-
-  const emitNotification = useCallback(async (notif: AlertNotification) => {
-    const s = settingsRef.current;
-    await pushAlertNotification(notif, s.toastsEnabled);
-    setAlertFeed((prev) => [notif, ...prev.filter((x) => x.id !== notif.id)].slice(0, 120));
-    if (!isTauriRuntime() && s.toastsEnabled) {
-      if (s.soundEnabled) playAlertChime(notif.severity);
-      setBrowserToast(notif);
-      window.setTimeout(() => setBrowserToast((cur) => (cur?.id === notif.id ? null : cur)), 5500);
-    }
-  }, []);
 
   const evaluateCastleEvents = useCallback(
     async (incoming: CastleEvent[]) => {
@@ -440,11 +517,13 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
       });
     };
 
-    register<string>('nexus://overlay-tab', (tab) => {
+    const applyTab = (tab: string) => {
       if (
         tab === 'war-map' ||
         tab === 'alva' ||
         tab === 'price-check' ||
+        tab === 'session' ||
+        tab === 'news' ||
         tab === 'tools' ||
         tab === 'build-planner' ||
         tab === 'loot-filters' ||
@@ -454,7 +533,10 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
       ) {
         setActiveTab(tab);
       }
-    });
+    };
+
+    register<string>('nexus://overlay-tab', applyTab);
+    register<string>('nexus://main-tab', applyTab);
 
     // Store captured clipboard passively for PriceCheckView without hijacking active tab / unsaved edits!
     register<string>('nexus://price-check-clipboard', (clipText) => {
@@ -647,6 +729,8 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
         onToggleHud={() => void handleToggleHudQuick()}
         onOpenGuide={isOverlay ? undefined : () => setGuideOpen(true)}
         releaseInfo={releaseInfo}
+        onOpenUpdateModal={() => setUpdateModalOpen(true)}
+        hasUnreadNews={Boolean(poeNews?.items?.[0]?.gid && poeNews.items[0].gid !== lastSeenNewsGid)}
       />
 
       <main className="relative min-h-0 flex-1 overflow-hidden">
@@ -743,16 +827,23 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
             clientLogPath={settings.clientLogPath}
             incomingClipboard={incomingClipboard}
             locale={settings.locale}
+            hudEnabled={settings.hud.enabled}
+            onToggleHud={() => void handleToggleHudQuick()}
+            onOpenSettings={() => setActiveTab('settings')}
           />
         )}
 
-        {(activeTab === 'tools' || activeTab === 'build-planner' || activeTab === 'loot-filters') && (
+        {(activeTab === 'session' ||
+          activeTab === 'tools' ||
+          activeTab === 'build-planner' ||
+          activeTab === 'loot-filters') && (
           <div className="flex h-full w-full flex-col overflow-hidden bg-[#0b0c10]">
             {/* Unified Tools Sub-Navigation Strip */}
             <div className="flex shrink-0 items-center justify-between border-b border-white/[0.06] bg-[#0e1016]/85 px-4 py-2">
-              <div className="flex items-center gap-1 rounded-xl border border-white/[0.06] bg-[#141720] p-1">
+              <div className="flex flex-wrap items-center gap-1 rounded-xl border border-white/[0.06] bg-[#141720] p-1">
                 {(
                   [
+                    ['session', settings.locale === 'fr' ? 'Session & Maps' : 'Session & Maps'],
                     ['tools', settings.locale === 'fr' ? 'Regex & Antisèches' : 'Regex & Cheat Sheets'],
                     ['build-planner', settings.locale === 'fr' ? 'Build Planner (.build)' : 'Build Planner (.build)'],
                     ['loot-filters', settings.locale === 'fr' ? 'Filtres de Loot (.filter)' : 'Loot Filters (.filter)'],
@@ -777,12 +868,21 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
               </div>
               <span className="hidden text-[11px] text-stone-500 md:inline">
                 {settings.locale === 'fr'
-                  ? 'Outils locaux PoE2 — zéro modification de fichiers du jeu'
-                  : 'Local PoE2 companion tools — zero game-file tampering'}
+                  ? 'Outils locaux PoE2 — lecture seule, zéro modification du jeu'
+                  : 'Local PoE2 companion tools — read-only, zero game tampering'}
               </span>
             </div>
 
             <div className="min-h-0 flex-1 overflow-hidden">
+              {activeTab === 'session' && (
+                <SessionTrackerView
+                  clientLogPath={settings.clientLogPath}
+                  locale={settings.locale}
+                  hudEnabled={settings.hud.enabled}
+                  onToggleHud={() => void handleToggleHudQuick()}
+                  onOpenSettings={() => setActiveTab('settings')}
+                />
+              )}
               {activeTab === 'tools' && <ToolsRegexView locale={settings.locale} />}
               {activeTab === 'build-planner' && (
                 <BuildPlannerView
@@ -817,14 +917,32 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
           />
         )}
 
+        {activeTab === 'news' && (
+          <NewsPatchesView
+            payload={poeNews}
+            loading={newsLoading}
+            error={newsError}
+            onRefresh={() => void loadPoe2News(true)}
+            locale={settings.locale}
+          />
+        )}
+
         {activeTab === 'settings' && (
           <SettingsView
             settings={settings}
             onSave={handleSaveSettings}
             releaseInfo={releaseInfo}
             onReleaseInfoUpdate={setReleaseInfo}
+            onOpenUpdateModal={() => setUpdateModalOpen(true)}
           />
         )}
+
+        <UpdateModal
+          open={updateModalOpen}
+          releaseInfo={releaseInfo}
+          locale={settings.locale}
+          onClose={() => setUpdateModalOpen(false)}
+        />
 
         {browserToast && (
           <div className="fixed right-4 bottom-12 z-50 w-80 border border-white/15 border-l-2 border-l-[#d94848] bg-[#09090b]/96 px-3.5 py-2.5 text-xs shadow-2xl">

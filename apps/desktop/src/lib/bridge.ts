@@ -22,6 +22,7 @@ import {
   type LocalFilterSummary,
   type Locale,
   type OAuthStatus,
+  type Poe2NewsPayload,
   type PoeCharacterSummary,
   type PoeCloudItemFilter,
   type PoeTradeLeague,
@@ -474,9 +475,13 @@ export async function hideToastWindow(): Promise<void> {
   }
 }
 
-export async function focusMainWindow(): Promise<void> {
+export async function focusMainWindow(tab?: string): Promise<void> {
   if (isTauriRuntime()) {
-    await invoke('focus_main_window');
+    await invoke('focus_main_window', { tab: tab ?? null });
+    return;
+  }
+  if (tab) {
+    window.dispatchEvent(new CustomEvent('nexus://main-tab', { detail: tab }));
   }
 }
 
@@ -535,9 +540,56 @@ export interface DetectedPoe2Paths {
 export interface ClientLogTailPayload {
   path: string;
   found: boolean;
+  changed?: boolean;
   sizeBytes: number;
   modifiedAt?: string | null;
   tailText: string;
+}
+
+export interface SessionTrackerPrefs {
+  resetAtIso: string | null;
+  scope: 'current' | 'all';
+}
+
+const LS_SESSION_PREFS = 'poe2nexus:session_prefs_v1';
+
+function buildBrowserPreviewClientLog(): string {
+  const now = Date.now();
+  const fmt = (offsetSec: number) => {
+    const d = new Date(now + offsetSec * 1000);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  };
+  return [
+    `${fmt(-1820)} 100000 2caa05ff [DEBUG Client 23512] Generating level 65 area "HideoutBlankJungle" with seed 1`,
+    `${fmt(-1819)} 100001 775ae813 [INFO Client 23512] [SCENE] Set Source [Jungle Clearing Hideout]`,
+    `${fmt(-1740)} 100080 2caa05ff [DEBUG Client 23512] Generating level 79 area "MapUberBoss_Delirium" with seed 3970059997`,
+    `${fmt(-1738)} 100082 4cba6a99 [INFO Client 23512] [LOADING SCREEN] (Uber Boss: Delirium) Duration = 2.41 seconds`,
+    `${fmt(-1510)} 100310 2caa05ff [DEBUG Client 23512] Generating level 65 area "HideoutBlankJungle" with seed 1`,
+    `${fmt(-1509)} 100311 775ae813 [INFO Client 23512] [SCENE] Set Source [Jungle Clearing Hideout]`,
+    `${fmt(-1450)} 100370 2caa05ff [DEBUG Client 23512] Generating level 80 area "MapAcademy" with seed 3924886919`,
+    `${fmt(-1449)} 100371 775ae813 [INFO Client 23512] [SCENE] Set Source [Academy]`,
+    `${fmt(-1280)} 100540 3ef23181 [INFO Client 23512] : EGOsHIX has been slain.`,
+    `${fmt(-1260)} 100560 2caa05ff [DEBUG Client 23512] Generating level 65 area "HideoutBlankJungle" with seed 1`,
+    `${fmt(-1259)} 100561 775ae813 [INFO Client 23512] [SCENE] Set Source [Jungle Clearing Hideout]`,
+    `${fmt(-1235)} 100585 2caa05ff [DEBUG Client 23512] Generating level 80 area "MapAcademy" with seed 3924886919`,
+    `${fmt(-1234)} 100586 775ae813 [INFO Client 23512] [SCENE] Set Source [Academy]`,
+    `${fmt(-1115)} 100705 2caa05ff [DEBUG Client 23512] Generating level 65 area "HideoutBlankJungle" with seed 1`,
+    `${fmt(-1114)} 100706 775ae813 [INFO Client 23512] [SCENE] Set Source [Jungle Clearing Hideout]`,
+    `${fmt(-1040)} 100780 2caa05ff [DEBUG Client 23512] Generating level 79 area "MapSinterRift" with seed 2027943069`,
+    `${fmt(-1039)} 100781 775ae813 [INFO Client 23512] [SCENE] Set Source [Sinter Rift]`,
+    `${fmt(-890)} 100930 3ef23181 [INFO Client 23512] : EGOsHIX (Master at Arms) is now level 89`,
+    `${fmt(-780)} 101040 2caa05ff [DEBUG Client 23512] Generating level 65 area "HideoutBlankJungle" with seed 1`,
+    `${fmt(-779)} 101041 775ae813 [INFO Client 23512] [SCENE] Set Source [Jungle Clearing Hideout]`,
+    `${fmt(-710)} 101110 2caa05ff [DEBUG Client 23512] Generating level 79 area "MapPort" with seed 4005247536`,
+    `${fmt(-709)} 101111 775ae813 [INFO Client 23512] [SCENE] Set Source [Port]`,
+    `${fmt(-520)} 101300 3ef23181 [INFO Client 23512] @From ExileBuyer: Hi, I would like to buy your Waxed Jacket listed for 4 divine in Conquerors of Wraeclast`,
+    `${fmt(-460)} 101360 2caa05ff [DEBUG Client 23512] Generating level 65 area "HideoutBlankJungle" with seed 1`,
+    `${fmt(-459)} 101361 775ae813 [INFO Client 23512] [SCENE] Set Source [Jungle Clearing Hideout]`,
+    `${fmt(-165)} 101655 2caa05ff [DEBUG Client 23512] Generating level 79 area "MapFrozenFalls" with seed 2795429318`,
+    `${fmt(-164)} 101656 775ae813 [INFO Client 23512] [SCENE] Set Source [Frozen Falls]`,
+    `${fmt(-161)} 101659 4cba6a99 [INFO Client 23512] [LOADING SCREEN] (Frozen Falls) Duration = 2.84 seconds`,
+  ].join('\n');
 }
 
 export async function detectPoe2Paths(
@@ -760,16 +812,68 @@ export async function saveLocalFilter(
 }
 
 export async function readClientLogTail(logOverride: string): Promise<ClientLogTailPayload> {
+  return readClientLogTailIfChanged(logOverride, null, null);
+}
+
+export async function readClientLogTailIfChanged(
+  logOverride: string,
+  knownSize: number | null,
+  knownModifiedAt: string | null
+): Promise<ClientLogTailPayload> {
   if (isTauriRuntime()) {
-    return await invoke<ClientLogTailPayload>('read_client_log_tail', { logOverride });
+    return await invoke<ClientLogTailPayload>('read_client_log_tail_if_changed', {
+      logOverride,
+      knownSize,
+      knownModifiedAt,
+    });
+  }
+  const sample = buildBrowserPreviewClientLog();
+  if (knownSize === sample.length && knownModifiedAt === 'browser-preview') {
+    return {
+      path: logOverride || 'Path of Exile 2/logs/Client.txt (Preview)',
+      found: true,
+      changed: false,
+      sizeBytes: sample.length,
+      modifiedAt: 'browser-preview',
+      tailText: '',
+    };
   }
   return {
-    path: logOverride || '',
-    found: false,
-    sizeBytes: 0,
-    modifiedAt: null,
-    tailText: '',
+    path: logOverride || 'Path of Exile 2/logs/Client.txt (Preview)',
+    found: true,
+    changed: true,
+    sizeBytes: sample.length,
+    modifiedAt: 'browser-preview',
+    tailText: sample,
   };
+}
+
+export async function loadSessionState(): Promise<SessionTrackerPrefs> {
+  if (isTauriRuntime()) {
+    try {
+      const res = await invoke<Partial<SessionTrackerPrefs>>('get_session_state');
+      return {
+        resetAtIso: typeof res?.resetAtIso === 'string' ? res.resetAtIso : null,
+        scope: res?.scope === 'all' ? 'all' : 'current',
+      };
+    } catch {
+      return { resetAtIso: null, scope: 'current' };
+    }
+  }
+  const saved = readLS<Partial<SessionTrackerPrefs>>(LS_SESSION_PREFS, {});
+  return {
+    resetAtIso: typeof saved.resetAtIso === 'string' ? saved.resetAtIso : null,
+    scope: saved.scope === 'all' ? 'all' : 'current',
+  };
+}
+
+export async function saveSessionState(prefs: SessionTrackerPrefs): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('save_session_state', { sessionState: prefs });
+    return;
+  }
+  writeLS(LS_SESSION_PREFS, prefs);
+  window.dispatchEvent(new CustomEvent('nexus://session-state-updated', { detail: prefs }));
 }
 
 export async function readClipboardText(): Promise<string> {
@@ -938,10 +1042,20 @@ export interface ReleaseCheckResult {
   updateAvailable: boolean;
   releaseUrl: string;
   downloadUrl: string | null;
+  installerName?: string | null;
+  expectedSha256?: string | null;
+  fileSizeBytes?: number;
   releaseName: string | null;
   publishedAt: string | null;
   notes: string | null;
   unpublished?: boolean;
+}
+
+export interface UpdateProgressEvent {
+  stage: 'downloading' | 'verifying' | 'launching';
+  downloadedBytes: number;
+  totalBytes: number;
+  pct: number;
 }
 
 export async function checkLatestRelease(): Promise<ReleaseCheckResult> {
@@ -954,8 +1068,82 @@ export async function checkLatestRelease(): Promise<ReleaseCheckResult> {
     updateAvailable: false,
     releaseUrl: BRAND.releasesUrl,
     downloadUrl: null,
+    installerName: null,
+    expectedSha256: null,
+    fileSizeBytes: 0,
     releaseName: null,
     publishedAt: null,
     notes: null,
   };
+}
+
+export async function installLatestUpdate(
+  downloadUrl: string,
+  expectedSha256: string,
+  version: string
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('install_latest_update', {
+      downloadUrl,
+      expectedSha256,
+      version,
+    });
+    return;
+  }
+  throw new Error('Automatic self-update runs in the native Windows desktop app.');
+}
+
+function buildBrowserPreviewNews(): Poe2NewsPayload {
+  const nowSec = Math.floor(Date.now() / 1000);
+  return {
+    source: 'preview',
+    fetchedAtTs: nowSec,
+    items: [
+      {
+        gid: '1852363463733708',
+        title: 'Path of Exile 2 Full Release - What We Are Working On',
+        author: 'Natalia_GGG',
+        url: 'https://steamcommunity.com/games/2694490/announcements/detail/1852363463733708',
+        dateTs: nowSec - 86400,
+        feedLabel: 'Community Announcements',
+        category: 'dev',
+        contents:
+          '[p]It has been four days since Path of Exile 2 went into 1.0! Here are the changes rolling out across Conquerors of Wraeclast.[/p]' +
+          '[h1][b]Conquerors League Adjustments[/b][/h1]' +
+          '[list][*][p]Halved the [b]Gold cost[/b] of recruiting and upgrading units in Endgame.[/p][/*]' +
+          '[*][p]Added a dedicated Gold cache exclusively for the Map Owner at the end of every mission.[/p][/*]' +
+          '[*][p]Introduced [b]Veteran (+50%)[/b] and [b]Elite (+100%)[/b] units at Atlas recruitment outposts.[/p][/*][/list]' +
+          '[p]Follow full updates on the [url=https://www.pathofexile.com/forum]Official PoE Forum[/url].[/p]',
+      },
+      {
+        gid: '1852363463734180',
+        title: '1.0 Loading Screens Wallpapers',
+        author: 'Natalia_GGG',
+        url: 'https://steamcommunity.com/games/2694490/announcements/detail/1852363463734180',
+        dateTs: nowSec - 72000,
+        feedLabel: 'Community Announcements',
+        category: 'news',
+        contents:
+          '[p]High-resolution wallpapers featuring the artwork from Acts 1 through 6 loading screens are now available for download.[/p]',
+      },
+      {
+        gid: '1851729137124912',
+        title: 'Path of Exile 2 1.0 Full Release is Here!',
+        author: 'Natalia_GGG',
+        url: 'https://steamcommunity.com/games/2694490/announcements/detail/1851729137124912',
+        dateTs: nowSec - 432000,
+        feedLabel: 'Community Announcements',
+        category: 'league',
+        contents:
+          '[p]Path of Exile 2 has launched into [b]1.0 Full Release[/b], free-to-play, featuring Acts 5 & 6, Shadow & Duelist classes, and the Conquerors of Wraeclast endgame league.[/p]',
+      },
+    ],
+  };
+}
+
+export async function fetchPoe2News(forceRefresh = false): Promise<Poe2NewsPayload> {
+  if (isTauriRuntime()) {
+    return await invoke<Poe2NewsPayload>('get_poe2_news', { forceRefresh });
+  }
+  return buildBrowserPreviewNews();
 }
