@@ -7,12 +7,12 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish (e.g. v1.1.0)'
+        description: 'Release tag to publish (e.g. v1.2.1)'
         required: true
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   verify:
@@ -34,21 +34,41 @@ jobs:
     name: Build Windows Installers (NSIS + MSI) & Publish Release
     needs: verify
     runs-on: windows-latest
+    permissions:
+      contents: write
     outputs:
       release_tag: ${{ steps.meta.outputs.tag }}
       release_url: ${{ steps.publish.outputs.url }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Resolve release tag
+      - name: Resolve and validate release tag against manifests
         id: meta
         shell: pwsh
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          $tag = "${{ inputs.tag }}"
+          $tag = $env:INPUT_TAG
           if ([string]::IsNullOrWhiteSpace($tag)) {
-            $tag = "${{ github.ref_name }}"
+            $tag = $env:REF_NAME
           }
-          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+          $tag = $tag.Trim()
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') {
+            throw "Invalid release tag format: '$tag' (expected vX.Y.Z)"
+          }
+          $ver = $tag.Substring(1)
+          $rootPkg = (Get-Content -Raw "package.json" | ConvertFrom-Json).version
+          $tauriConf = (Get-Content -Raw "apps/desktop/src-tauri/tauri.conf.json" | ConvertFrom-Json).version
+          $cargoToml = Get-Content -Raw "apps/desktop/src-tauri/Cargo.toml"
+          if ($cargoToml -notmatch '(?m)^version\s*=\s*"([^"]+)"') {
+            throw "Could not read version from Cargo.toml"
+          }
+          $cargoVer = $Matches[1]
+          if ($rootPkg -ne $ver -or $tauriConf -ne $ver -or $cargoVer -ne $ver) {
+            throw "Release tag version ($ver) does not match manifests (package.json=$rootPkg, tauri.conf.json=$tauriConf, Cargo.toml=$cargoVer)"
+          }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -71,8 +91,9 @@ jobs:
       - name: Build production Tauri v2 Windows installers
         run: npm --workspace=@poe2-nexus/desktop run tauri:build
 
-      - name: Optional Azure Trusted Signing (skipped automatically unless secrets are configured)
-        if: ${{ env.AZURE_SIGNING_ENDPOINT != '' }}
+      - name: Check Azure Trusted Signing secrets
+        id: signing
+        shell: pwsh
         env:
           AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
           AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
@@ -80,14 +101,28 @@ jobs:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: |
+          $allSet = @(
+            $env:AZURE_SIGNING_ENDPOINT,
+            $env:AZURE_SIGNING_ACCOUNT,
+            $env:AZURE_SIGNING_PROFILE,
+            $env:AZURE_CLIENT_ID,
+            $env:AZURE_TENANT_ID,
+            $env:AZURE_CLIENT_SECRET
+          ) | ForEach-Object { -not [string]::IsNullOrWhiteSpace($_) }
+          $enabled = -not ($allSet -contains $false)
+          "enabled=$($enabled.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Optional Azure Trusted Signing (runs only when all 6 secrets are configured)
+        if: steps.signing.outputs.enabled == 'true'
         uses: azure/trusted-signing-action@v0.5.9
         with:
-          azure-tenant-id: ${{ env.AZURE_TENANT_ID }}
-          azure-client-id: ${{ env.AZURE_CLIENT_ID }}
-          azure-client-secret: ${{ env.AZURE_CLIENT_SECRET }}
-          endpoint: ${{ env.AZURE_SIGNING_ENDPOINT }}
-          trusted-signing-account-name: ${{ env.AZURE_SIGNING_ACCOUNT }}
-          certificate-profile-name: ${{ env.AZURE_SIGNING_PROFILE }}
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
           files-folder: apps/desktop/src-tauri/target/release/bundle
           files-folder-filter: exe,msi
           file-digest: SHA256
@@ -158,12 +193,16 @@ jobs:
             const validHost = ["discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com"].includes(parsed.hostname);
             const validPath = /^\/api\/(?:v\d+\/)?webhooks\/\d{15,25}\/[A-Za-z0-9_-]{20,128}$/.test(parsed.pathname);
             const validQuery = !parsed.search || /^\?thread_id=\d{15,25}$/.test(parsed.search);
-            if (parsed.protocol !== "https:" || !validHost || !validPath || !validQuery || parsed.hash) {
+            if (parsed.protocol !== "https:" || parsed.username || parsed.password || !validHost || !validPath || !validQuery || parsed.hash) {
               console.error("Invalid Discord webhook URL format in GitHub Actions secret.");
               process.exit(1);
             }
-            const tag = (process.env.RELEASE_TAG || "v1.1.4").slice(0, 64);
-            const releaseUrl = process.env.RELEASE_URL || `https://github.com/Egoshix13/poe2-nexus/releases/tag/${tag}`;
+            const tag = (process.env.RELEASE_TAG || "").trim().slice(0, 64);
+            if (!/^v\d+\.\d+\.\d+$/.test(tag)) {
+              console.error("Invalid or missing RELEASE_TAG for Discord notification.");
+              process.exit(1);
+            }
+            const releaseUrl = process.env.RELEASE_URL || `https://github.com/Egoshix13/poe2-nexus/releases/tag/${encodeURIComponent(tag)}`;
             const payload = {
               username: "PoE2 Nexus Releases",
               allowed_mentions: { parse: [] },
@@ -183,6 +222,7 @@ jobs:
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(payload),
               redirect: "manual",
+              signal: AbortSignal.timeout(8000),
             }).then(async (r) => {
               if (!r.ok) {
                 console.error("Discord webhook returned HTTP", r.status);

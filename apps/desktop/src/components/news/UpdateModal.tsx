@@ -40,6 +40,15 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!open || installing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, installing, onClose]);
+
+  useEffect(() => {
     if (!open) return;
     let active = true;
     let unsub: (() => void) | null = null;
@@ -82,8 +91,18 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-2xl border border-[#3db885]/35 bg-[#10131b] p-5 shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+      onMouseDown={(e) => {
+        if (!installing && e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={isFr ? 'Mise à jour disponible' : 'Update Available'}
+        className="w-full max-w-md rounded-2xl border border-[#3db885]/35 bg-[#10131b] p-5 shadow-2xl"
+      >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#3db885]/40 bg-[#3db885]/15 text-[#8be9c0]">
@@ -102,6 +121,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           {!installing && (
             <button
               type="button"
+              aria-label={isFr ? 'Fermer' : 'Close'}
               onClick={onClose}
               className="rounded-lg p-1 text-stone-400 hover:bg-white/[0.06] hover:text-stone-100"
             >

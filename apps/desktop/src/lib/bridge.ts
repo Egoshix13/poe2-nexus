@@ -946,8 +946,6 @@ export async function queryTrade2PriceCheck(
   throw new Error('Live Trade2 queries require the native Windows PoE2 Nexus desktop app (CORS-free).');
 }
 
-let browserStatsCache: Trade2StatEntry[] | null = null;
-
 export async function fetchTrade2Stats(
   locale: 'en' | 'fr',
   forceRefresh = false
@@ -959,7 +957,7 @@ export async function fetchTrade2Stats(
     });
     return res.entries || [];
   }
-  return browserStatsCache || [];
+  return [];
 }
 
 /**

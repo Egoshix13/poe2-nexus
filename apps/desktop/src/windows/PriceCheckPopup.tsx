@@ -56,7 +56,7 @@ import {
   loadWaystoneProfile,
   saveWaystoneProfile,
   type SavedWaystoneProfile,
-} from '../components/tools/ToolsRegexView';
+} from '../lib/waystoneProfile';
 import { formatNumber, formatPrice, formatRelativeTime } from '../lib/format';
 import { NexusCrest } from '../components/chrome/Sigils';
 
@@ -206,15 +206,26 @@ export const PriceCheckPopup: React.FC = () => {
     corr: corruptedFilter,
   };
 
+  const settingsReadyRef = useRef<Promise<AppSettings> | null>(null);
+  const settingsLoadedRef = useRef(false);
+  const incomingQuickSeqRef = useRef(0);
+
   // Warm up settings, Alva Exchange rates, and DUAL EN+FR GGG Trade2 stats in background
   useEffect(() => {
     let active = true;
+    const settingsPromise = loadSettings().catch(() => DEFAULT_SETTINGS);
+    settingsReadyRef.current = settingsPromise;
     void (async () => {
-      const s = await loadSettings();
+      const s = await settingsPromise;
       if (!active) return;
-      setSettings(s);
+      if (!settingsLoadedRef.current) {
+        settingsLoadedRef.current = true;
+        settingsRef.current = s;
+        setSettings(s);
+      }
+      const effectiveSettings = settingsRef.current;
       const [overview, stats] = await Promise.all([
-        fetchAlvaOverview(s.defaultAlvaLeague, 12, s.workerUrl).catch(() => null),
+        fetchAlvaOverview(effectiveSettings.defaultAlvaLeague, 12, effectiveSettings.workerUrl).catch(() => null),
         fetchDualTrade2Stats(false).catch(() => []),
       ]);
       if (!active) return;
@@ -484,12 +495,28 @@ export const PriceCheckPopup: React.FC = () => {
 
     register<{ text: string; nonce: number }>('nexus://quick-price-check', (ev) => {
       if (!ev?.text) return;
+      const seq = ++incomingQuickSeqRef.current;
+      const ready = settingsReadyRef.current;
+      if (ready && !settingsLoadedRef.current) {
+        void ready.then((loaded) => {
+          if (disposed || seq !== incomingQuickSeqRef.current) return;
+          if (!settingsLoadedRef.current) {
+            settingsLoadedRef.current = true;
+            settingsRef.current = loaded;
+            setSettings(loaded);
+          }
+          evaluateIncomingItemText(ev.text, true);
+        });
+        return;
+      }
       evaluateIncomingItemText(ev.text, true);
     });
 
     register<AppSettings>('nexus://settings-updated', (s) => {
       if (!s) return;
       const prev = settingsRef.current;
+      settingsLoadedRef.current = true;
+      settingsRef.current = s;
       setSettings(s);
       if (s.defaultAlvaLeague !== prev.defaultAlvaLeague || s.workerUrl !== prev.workerUrl) {
         void fetchAlvaOverview(s.defaultAlvaLeague, 12, s.workerUrl)

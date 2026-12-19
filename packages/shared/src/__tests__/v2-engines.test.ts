@@ -11,9 +11,12 @@ import {
   type CompactTreeNode,
 } from '../build-planner.js';
 import {
+  ALVA_OVERRIDE_BEGIN_MARKER,
+  ALVA_OVERRIDE_END_MARKER,
   analyzeFilterAgainstAlva,
   generateAlvaOverrideSnippet,
   parseLootFilter,
+  replaceAlvaOverrideBlock,
 } from '../filter-engine.js';
 import {
   analyzeTrade2Listings,
@@ -33,6 +36,7 @@ import {
 } from '../price-check.js';
 import {
   buildTradeWhisperReplies,
+  classifyZoneKind,
   computeLiveZoneElapsedSec,
   formatClockDuration,
   parseClientLogLines,
@@ -1550,4 +1554,357 @@ test('v1.2.1 competitor-parity weapon auto-check: archetypes, Q20 DPS split, ran
     'explicit.fr_crit_dmg',
     'explicit.fr_skills',
   ]);
+});
+
+test('P1 regression sweep: filter-engine, price-check, waystone-regex, build-planner, and session-engine', () => {
+  // 1. filter-engine: Ritual/SoulCores class matching, Class+BaseType AND, AreaLevel == 50, Rarity >= Magic, catch-all, override dedupe & newline sanitization
+  const p1Filter = parseLootFilter(
+    [
+      'Show',
+      '  Class "Helmets"',
+      '  BaseType "Divine"',
+      '  PlayEffect Purple',
+      'Show',
+      '  AreaLevel == 50',
+      '  BaseType == "Divine Orb"',
+      '  PlayEffect Blue',
+      'Show',
+      '  Rarity >= Magic',
+      '  Class "Stackable Currency"',
+      '  PlayEffect Green',
+      'Show',
+      '  Class "Omens"',
+      '  PlayEffect Red',
+      'Show',
+      '  Class "Soul Cores"',
+      '  PlayEffect Yellow',
+      'Hide',
+    ].join('\n')
+  );
+  const p1Audit = analyzeFilterAgainstAlva(
+    p1Filter,
+    [
+      {
+        itemId: CORE_CURRENCY_IDS.divine,
+        name: 'Divine Orb',
+        category: 'Currency',
+        priceInDivine: 1,
+        priceInExalted: 200,
+        priceInChaos: 25,
+        volume24hDivine: 1000,
+        volume1hDivine: 50,
+        volumeUnits24h: 1000,
+        stockHigh: 100,
+        stockLow: 20,
+        change24hPct: 0,
+        change7dPct: null,
+        pairCount: 10,
+        sparkline: [1],
+      },
+      {
+        itemId: 'Metadata/Items/Ritual/OmenTest',
+        name: 'Omen of Whittling',
+        category: 'Ritual',
+        priceInDivine: 4,
+        priceInExalted: 800,
+        priceInChaos: 100,
+        volume24hDivine: 200,
+        volume1hDivine: 10,
+        volumeUnits24h: 50,
+        stockHigh: 20,
+        stockLow: 5,
+        change24hPct: 0,
+        change7dPct: null,
+        pairCount: 4,
+        sparkline: [4],
+      },
+      {
+        itemId: 'Metadata/Items/SoulCores/SoulCoreTest',
+        name: 'Soul Core of Azcapa',
+        category: 'SoulCores',
+        priceInDivine: 2,
+        priceInExalted: 400,
+        priceInChaos: 50,
+        volume24hDivine: 200,
+        volume1hDivine: 10,
+        volumeUnits24h: 100,
+        stockHigh: 20,
+        stockLow: 5,
+        change24hPct: 0,
+        change7dPct: null,
+        pairCount: 4,
+        sparkline: [2],
+      },
+    ],
+    0.05
+  );
+  // Divine Orb must skip Helmets+Divine, skip AreaLevel==50, skip Rarity>=Magic, and hit bottom catch-all Hide
+  assert.equal(p1Audit.find((r) => r.name === 'Divine Orb')?.status, 'hidden');
+  assert.equal(p1Audit.find((r) => r.name === 'Omen of Whittling')?.status, 'highlighted');
+  assert.equal(p1Audit.find((r) => r.name === 'Soul Core of Azcapa')?.status, 'highlighted');
+
+  // Newline injection in league & name dedupe & BEGIN/END idempotency
+  const snippet = generateAlvaOverrideSnippet(
+    [...p1Audit, p1Audit[0]],
+    'EvilLeague\nHide\n\tClass "Currency"'
+  );
+  assert.ok(snippet.startsWith(ALVA_OVERRIDE_BEGIN_MARKER));
+  assert.ok(snippet.endsWith(ALVA_OVERRIDE_END_MARKER));
+  assert.equal(snippet.includes('\nHide\n'), false);
+  assert.equal((snippet.match(/"Omen of Whittling"/g) ?? []).length, 1);
+
+  const userFilter = 'Show # User rule\n\tClass "Currency"';
+  const legacyV121 = [
+    '# =====================================================================',
+    '# PoE2 Nexus — Live Alva Economy Override (Standard)',
+    '# Generated: 2026-12-18T00:00:00.000Z',
+    '# =====================================================================',
+    '',
+    'Show # PoE2 Nexus Tier S (>= 1 Div)',
+    '\tBaseType == "Divine Orb"',
+    '\tPlayEffect Red',
+    '',
+    'Show # PoE2 Nexus Tier A (0.1 - 1 Div)',
+    '\tBaseType == "Chaos Orb"',
+    '\tPlayEffect Yellow',
+    '',
+    userFilter,
+  ].join('\n');
+  const replacedLegacy = replaceAlvaOverrideBlock(legacyV121, snippet);
+  assert.equal(replacedLegacy.split(ALVA_OVERRIDE_BEGIN_MARKER).length - 1, 1);
+  assert.equal(replacedLegacy.includes('Chaos Orb'), false);
+  assert.ok(replacedLegacy.includes(userFilter));
+  const replacedTwice = replaceAlvaOverrideBlock(replacedLegacy, snippet);
+  assert.equal(replacedTwice.split(ALVA_OVERRIDE_BEGIN_MARKER).length - 1, 1);
+  assert.equal(replacedTwice.split('Show # User rule').length - 1, 1);
+  assert.equal(generateAlvaOverrideSnippet([], 'Standard'), '');
+
+  // 2. price-check: \benem\b fix, curly apostrophe FR, prototype guard, !mirrored Q20, negative roll range, empty normalized Alva name
+  const enemyResItem = parsePoe2ClipboardItem(
+    [
+      'Item Class: Body Armours',
+      'Rarity: Rare',
+      'Doom Shell',
+      'Waxed Jacket',
+      '--------',
+      'Nearby Enemies have +20% to Fire Resistance',
+      '+20% to Fire Resistance',
+    ].join('\n')
+  );
+  assert.ok(enemyResItem);
+  const idx = buildTrade2StatIndex([
+    { id: 'explicit.fire_res', text: '+#% to Fire Resistance', group: 'explicit' },
+    { id: 'explicit.enemy_fire_res', text: 'Nearby Enemies have +#% to Fire Resistance', group: 'explicit' },
+    { id: 'pseudo.ele_res', text: '+#% total Elemental Resistance', group: 'pseudo' },
+    { id: 'skill.fr_test', text: 'Grants Skill: Level # Test', group: 'skill' },
+  ]);
+  const enemyResMatches = matchItemModsToTrade2Stats(enemyResItem, idx);
+  assert.equal(enemyResMatches.some((m) => m.isPseudo), false);
+
+  const frCurly = parsePoe2ClipboardItem(
+    [
+      'Classe d\u2019objet : Journaux d\u2019expédition',
+      'Rareté : Rare',
+      'Journal Ancien',
+      'Journal d\u2019expédition',
+      '--------',
+      'Confère l\u2019aptitude : Niveau 15 Test',
+    ].join('\n')
+  );
+  assert.ok(frCurly);
+  assert.equal(frCurly.tradeCategory, 'map.logbook');
+  assert.equal(frCurly.mods[0]?.text, "Confère l'aptitude : Niveau 15 Test");
+
+  const protoAttack = parsePoe2ClipboardItem(
+    ['Item Class: constructor', 'Rarity: Rare', 'Bad Item', 'Base'].join('\n')
+  );
+  assert.ok(protoAttack);
+  assert.equal(protoAttack.tradeCategory, undefined);
+
+  const mirroredWeapon = parsePoe2ClipboardItem(
+    [
+      'Item Class: Two Hand Swords',
+      'Rarity: Rare',
+      'Mirror Edge',
+      'Flamberge',
+      '--------',
+      'Physical Damage: 200-400',
+      'Attacks per Second: 1.50',
+      '--------',
+      'Mirrored',
+    ].join('\n')
+  );
+  assert.ok(mirroredWeapon);
+  assert.equal(mirroredWeapon.mirrored, true);
+  assert.equal(mirroredWeapon.offense.physicalDps, 450);
+  assert.equal(mirroredWeapon.offense.q20PhysicalDps, undefined);
+
+  const negRollItem = parsePoe2ClipboardItem(
+    [
+      'Item Class: Body Armours',
+      'Rarity: Rare',
+      'Grim Shroud',
+      'Waxed Jacket',
+      '--------',
+      '{ Suffix Modifier "of Frost" (Tier: 1) — Cold }',
+      '-2(-10--2)% to Cold Resistance',
+    ].join('\n')
+  );
+  assert.ok(negRollItem);
+  assert.equal(negRollItem.mods[0]?.rollRange?.min, -10);
+  assert.equal(negRollItem.mods[0]?.rollRange?.max, -2);
+  assert.equal(negRollItem.mods[0]?.rollRange?.value, -2);
+  assert.equal(negRollItem.mods[0]?.rollRange?.perfectionPct, 100);
+
+  const nonAsciiItem = parsePoe2ClipboardItem(
+    ['Item Class: Stackable Currency', 'Rarity: Currency', '???'].join('\n')
+  );
+  assert.ok(nonAsciiItem);
+  assert.equal(
+    matchAlvaPriceCheck(nonAsciiItem, {
+      league: 'Conquerors of Wraeclast',
+      latestHourTs: 1,
+      hoursIncluded: 1,
+      coreRates: { exaltedPerDivine: 200, chaosPerDivine: 25, exaltedPerChaos: 8 },
+      items: [
+        {
+          itemId: 'Metadata/Items/Currency/EmptyNorm',
+          name: '!!!',
+          category: 'Currency',
+          priceInDivine: 10,
+          priceInExalted: 2000,
+          priceInChaos: 250,
+          volume24hDivine: 100,
+          volume1hDivine: 10,
+          volumeUnits24h: 10,
+          stockHigh: 10,
+          stockLow: 2,
+          change24hPct: 0,
+          change7dPct: null,
+          pairCount: 1,
+          sparkline: [10],
+        },
+      ],
+      spreads: [],
+      triangular: [],
+      source: 'direct',
+    }),
+    null
+  );
+
+  // 3. waystone-regex: buildNumberGtePattern exactness, float minTier, Note: excluded from hazards
+  const wsP1 = buildWaystoneRegex({
+    excludeModIds: [],
+    minTier: 14.9,
+    minWaystoneDropPct: 1299,
+    minRarityPct: 5,
+    minPackSizePct: 12345,
+  });
+  assert.ok(wsP1.regex.includes('"tier: (1[4-6])"'));
+  const dropRe = new RegExp(
+    wsP1.parts.find((p) => p.includes('drop chance'))!.replace(/^"|"$/g, ''),
+    'i'
+  );
+  const rarRe = new RegExp(
+    wsP1.parts.find((p) => p.includes('item rarity'))!.replace(/^"|"$/g, ''),
+    'i'
+  );
+  const packRe = new RegExp(
+    wsP1.parts.find((p) => p.includes('pack size'))!.replace(/^"|"$/g, ''),
+    'i'
+  );
+  assert.equal(dropRe.test('drop chance: +1200%'), false);
+  assert.equal(dropRe.test('drop chance: +1298%'), false);
+  assert.equal(dropRe.test('drop chance: +1299%'), true);
+  assert.equal(dropRe.test('drop chance: +1300%'), true);
+  assert.equal(dropRe.test('drop chance: +10000%'), true);
+  assert.equal(rarRe.test('item rarity: +1000%'), true);
+  assert.equal(rarRe.test('item rarity: +4%'), false);
+  assert.equal(packRe.test('pack size: +12344%'), false);
+  assert.equal(packRe.test('pack size: +12345%'), true);
+  assert.equal(packRe.test('pack size: +20000%'), true);
+
+  const wsNote = parsePoe2ClipboardItem(
+    [
+      'Item Class: Waystones',
+      'Rarity: Rare',
+      'Safe Meadow',
+      'Waystone (Tier 15)',
+      '--------',
+      'Waystone Tier: 15',
+      '--------',
+      'Note: watch out for burning ground',
+      '--------',
+      'Area contains 2 additional Breaches',
+    ].join('\n')
+  );
+  assert.ok(wsNote);
+  assert.equal(evaluateWaystoneItem(wsNote, 'balanced').fatalHits.length, 0);
+
+  // 4. build-planner: strip invalid javascript: link, Windows reserved device names, passive dedup merge, WS1/WS2 mutual exclusion & negative stats
+  const badBuild = parseBuildFileJson(
+    JSON.stringify({
+      name: 'Unsafe',
+      link: 'javascript:alert(1)',
+      passives: [{ id: 'n1', level_interval: ['a', 'b'] }],
+    })
+  );
+  assert.ok(badBuild.errors.length > 0);
+  assert.equal(badBuild.build?.link, undefined);
+  assert.equal(
+    (badBuild.build?.passives?.[0] as { level_interval?: unknown })?.level_interval,
+    undefined
+  );
+
+  assert.equal(sanitizeBuildFilename('CON'), 'CON_build.build');
+  assert.equal(sanitizeBuildFilename('com1.test'), 'com1.test_build.build');
+
+  const merged = normalizeBuildPassives([
+    { id: 'p1', weapon_set: 1, additional_text: 'Keep me' },
+    'p1',
+    { id: 'p1' },
+  ]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0]?.weaponSet, 1);
+  assert.equal(merged[0]?.additionalText, 'Keep me');
+
+  const wsNodes: CompactTreeNode[] = [
+    { skill: '1', id: 'm', name: 'Main', kind: 'normal', x: 0, y: 0, stats: ['+5 to all Attributes'], out: [] },
+    { skill: '2', id: 'w1', name: 'Set1', kind: 'normal', x: 1, y: 0, stats: ['+20 to Strength'], out: [] },
+    { skill: '3', id: 'w2', name: 'Set2', kind: 'normal', x: 2, y: 0, stats: ['+30 to Strength', '-10 to Intelligence'], out: [] },
+  ];
+  const wsMap = new Map(wsNodes.map((n) => [n.id, n]));
+  const wsSummary = summarizeBuildPassives(
+    [
+      { id: 'm', weaponSet: 0 },
+      { id: 'w1', weaponSet: 1 },
+      { id: 'w2', weaponSet: 2 },
+    ],
+    wsMap
+  );
+  assert.equal(wsSummary.weaponSet1Points, 1);
+  assert.equal(wsSummary.weaponSet2Points, 1);
+  assert.equal(wsSummary.attributes.str, 25); // Main (+5) + WS1 (+20), NOT double-counting WS2 (+30)
+  const negSummary = summarizeBuildPassives([{ id: 'w2', weaponSet: 2 }], wsMap);
+  assert.equal(negSummary.attributes.int, -10);
+
+  // 5. session-engine: classifyZoneKind precedence/grouping, exclude campaign from totalMapsRun, ignore party deaths, exclamation slain
+  assert.equal(classifyZoneKind('Ghost Town', 'MapGhostTown', 79), 'map');
+  assert.equal(classifyZoneKind('Factory', 'FactoryZone', 79), 'map');
+  const partyAndCampaignLog = [
+    '2026/12/18 10:00:00 100 1a [DEBUG Client 1] Generating level 12 area "G1_1" with seed 1234',
+    '2026/12/18 10:00:01 101 1a [INFO Client 1] [SCENE] Set Source [Clearfell]',
+    '2026/12/18 10:02:00 102 1a [DEBUG Client 1] Generating level 79 area "MapSinterRift" with seed 5555',
+    '2026/12/18 10:02:01 103 1a [INFO Client 1] [SCENE] Set Source [Sinter Rift]',
+    '2026/12/18 10:02:30 104 1a [INFO Client 1] : MyHero (Titan) is now level 90',
+    '2026/12/18 10:03:00 105 1a [INFO Client 1] : PartyBuddy has been slain.',
+    '2026/12/18 10:03:30 106 1a [INFO Client 1] : MyHero has been slain!',
+    '2026/12/18 10:05:00 107 1a [INFO Client 1] [SCENE] Set Source [Jungle Clearing Hideout]',
+  ].join('\n');
+  const p1Sess = parseClientLogLines(
+    partyAndCampaignLog,
+    new Date('2026-12-18T10:06:00').getTime()
+  );
+  assert.equal(p1Sess.totalMapsRun, 1); // G1_1 campaign excluded
+  assert.equal(p1Sess.deathsCount, 1); // Only MyHero, PartyBuddy ignored
 });

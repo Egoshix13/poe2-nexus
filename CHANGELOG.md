@@ -2,6 +2,34 @@
 
 All notable changes to **PoE2 Nexus** are documented in this file.
 
+## [Unreleased]
+
+### Security (P0)
+- Hardened `.github/workflows/release.yml` against PowerShell expression injection on `tag`, fixed dead Azure Trusted Signing condition, narrowed workflow permissions (`contents: read` default), and verified tag/version parity across manifests.
+- Hardened Rust auto-updater (`updater.rs` / `commands.rs`) with semver downgrade guard, server-side release asset re-resolution, CSPRNG temp directory + `create_new`, single-flight lock, error cleanup, absolute PowerShell path, and pre-launch SHA-256 re-verification.
+- Enforced per-window IPC scoping across Tauri commands, narrowed `toast.json` event capabilities to read-only listen/unlisten, hardened `poe2_fs.rs` (`Client.txt` exact filename + symlink-safe temp files), hardened `ggg.rs` SSRF/redirect bounds and bounded `SHA256SUMS.txt` reads.
+- Hardened Cloudflare Worker edge cache key generation (per-route query param allowlist), stripped Discord markdown link characters `[ ] ( ) \`, and regenerated clean `package-lock.json` without legacy `@tauri-apps/plugin-shell`.
+
+### Performance (P2)
+- Decoupled static War Map terrain and half-resolution warped territory wash (zero `fbm2D` calls during Timelapse), indexed decor on castle geometry, paused idle `rAF` loop, and updated Atlas cursor coordinates via DOM ref.
+- Virtualized Alva Market table (`40px` fixed rows), memoized catalog lookups and `AlvaHistoryChart`, added pagination to Spreads/Arbitrage, and deferred large `.filter` parsing.
+- Added pre-normalized passive tree search index, O(1) spatial hit-test grid, and DPI resize handling in `PassiveTreeCanvas`, stabilized `BuildPlannerView` callbacks.
+- Eliminated both Vite chunk warnings (`ToolsRegexView`, `WelcomeGuideModal`), trimmed fonts to `latin`/`latin-ext` `.woff2` only (`99 → 41` dist files, `2.35 MB → 1.51 MB`), switched blood pulse to GPU-composited opacity, and added `prefers-reduced-motion`.
+
+### Fixed (P1)
+- Loot filters: `# BEGIN`/`# END` Alva override markers with legacy v1.2.1 replacement, `Ritual`/`SoulCores` + PoE2 category matching, `Class && BaseType` AND logic, `AreaLevel == <65`, `Rarity`, catch-all rules, and newline sanitization.
+- Price Check: fixed `\benem\b` → `\benem(?:y|ies)\b` pseudo-res exclusion, normalized FR curly apostrophes, guarded `ITEM_CLASS_TO_TRADE2_CATEGORY` with `hasOwnProperty`, skipped Q20 projection for Mirrored items, fixed negative roll perfection, and prevented empty-string Alva matches.
+- Waystone Regex: exact decimal generator for any integer ≥ 1, clamped integer `minTier`, excluded `Note:`/flavor lines from hazard radar.
+- Build Planner: dropped rejected `link` URLs, blocked Windows reserved filenames, preserved duplicate passive metadata, prevented WS1+WS2 double counting, supported negative flat stats & `to all Attributes`, and keyed `supportDrafts` by stable row IDs flushed on Save.
+- Session Engine: fixed `classifyZoneKind` precedence/grouping, excluded campaign zones from map metrics, ignored party deaths when player name is known, and guarded `areaSeed !== '0'` / `sessionIdx`.
+- Desktop shell & backends: preserved cross-league War Map jumps, added per-view inline `ErrorBoundary` + separate modal `<Suspense>`, switched bootstrap to `Promise.allSettled`, fixed `PriceCheckPopup` cold-start settings race, fixed `trade2.rs` chunk error handling + stale fallback, fixed Worker `queryCastlesHistory` bucketing (including live D1 integer-division fix), and added `topPairs` (`0002_alva_top_pairs.sql`).
+
+## [1.2.1] — 2026-12-18 — Smart Weapon Auto-Check & 60fps Fluidity Pass
+
+### Added & Improved
+- Added archetype-aware weapon auto-check scoring, Q20 DPS split handling, ranked mod selection, fractured priority, and French weapon auto-check parity.
+- Improved UI responsiveness and rendering fluidity across desktop views.
+
 ## [1.2.0] — 2026-12-18 — Flat 2D War Map, Live Session Tracker & Mini-HUD Chrono, Meta Builds 1.0, PoE2 News & SHA-256 Auto-Updater
 
 ### Added

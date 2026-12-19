@@ -86,14 +86,14 @@
       rmTitle: 'Built with the community — 24/7 Guild Bot & Cloud Alerts incoming',
       rmSub:
         'The desktop overlay stays 100% free, GPLv3 open-source, and ad-free forever. Here is what we are shipping next.',
-      rm1Badge: 'LIVE · v1.1.0',
+      rm1Badge: 'LIVE · v1.2.1',
       rmFreeTag: '100% FREE',
       rm1Title: 'Core Command Center & Overlay',
       rm1Li1: 'Ctrl+E sub-stat Price Check (Dual EN+FR, Min/Max, Roll %)',
       rm1Li2: '<1ms Waystone Hazard Radar & synced 250-char Regex Builder',
       rm1Li3: 'Conquerors War Map + Timelapse & Alva Spreads / Arbitrage',
       rm1Li4: 'Native .build Planner, .filter Advisor & in-app update checker',
-      rm2Badge: 'NEXT · v1.2.0',
+      rm2Badge: 'NEXT · FREE',
       rmFreeTag2: '100% FREE',
       rm2Title: 'Global Expansion & 1-Click OAuth',
       rm2Li1: 'Official GGG OAuth 2.1 1-click sign-in (registration submitted)',
@@ -218,14 +218,14 @@
       rmTitle: 'Construit avec la commu — Bot Guilde & Alertes Discord 24/7 en approche',
       rmSub:
         'L’overlay desktop reste 100 % gratuit, open-source GPLv3 et sans pub pour toujours. Voici ce qui arrive ensuite.',
-      rm1Badge: 'DISPO · v1.1.0',
+      rm1Badge: 'DISPO · v1.2.1',
       rmFreeTag: '100 % GRATUIT',
       rm1Title: 'Command Center & Overlay Natif',
       rm1Li1: 'Price Check Ctrl+E sous-stats (Double EN+FR, Min/Max, Roll %)',
       rm1Li2: 'Radar Waystone <1ms & Générateur Regex 250 car. synchronisé',
       rm1Li3: 'War Map Conquerors + Timelapse & Spreads / Arbitrage Alva',
       rm1Li4: 'Build Planner .build, Conseiller .filter & vérif MÀJ auto',
-      rm2Badge: 'BIENTÔT · v1.2.0',
+      rm2Badge: 'BIENTÔT · GRATUIT',
       rmFreeTag2: '100 % GRATUIT',
       rm2Title: 'OAuth 1-clic & Multi-langues',
       rm2Li1: 'Connexion officielle GGG OAuth 2.1 en 1 clic (demande envoyée)',
@@ -595,7 +595,7 @@
       }
       const label =
         sev === 'critical'
-          ? lang === 'fr' ? 'BRICK' : 'BRICK'
+          ? 'BRICK'
           : sev === 'warn'
             ? lang === 'fr' ? 'RISQUE' : 'WARN'
             : 'OK';

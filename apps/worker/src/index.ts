@@ -106,10 +106,20 @@ function getEdgeCache(): Cache | null {
   }
 }
 
-function buildCanonicalCacheKey(requestUrl: string): Request {
+export function buildCanonicalCacheKey(
+  requestUrl: string,
+  allowedParams: readonly string[]
+): Request {
   const parsed = new URL(requestUrl);
+  const filtered = new URLSearchParams();
+  for (const key of allowedParams) {
+    const val = parsed.searchParams.get(key);
+    if (val !== null && val !== '') {
+      filtered.set(key, val);
+    }
+  }
   const sorted = new URLSearchParams(
-    [...parsed.searchParams.entries()].sort(([a], [b]) => a.localeCompare(b))
+    [...filtered.entries()].sort(([a], [b]) => a.localeCompare(b))
   );
   parsed.search = sorted.toString();
   parsed.hash = '';
@@ -119,13 +129,14 @@ function buildCanonicalCacheKey(requestUrl: string): Request {
 async function withEdgeCache(
   request: Request,
   ctx: ExecutionContext,
+  allowedParams: readonly string[],
   producer: () => Promise<Response>
 ): Promise<Response> {
   const cache = getEdgeCache();
   if (!cache || request.method !== 'GET') {
     return producer();
   }
-  const cacheKey = buildCanonicalCacheKey(request.url);
+  const cacheKey = buildCanonicalCacheKey(request.url, allowedParams);
   const hit = await cache.match(cacheKey);
   if (hit) {
     const res = new Response(hit.body, hit);
@@ -156,7 +167,7 @@ export default {
     try {
       if (path === '/' || path === '/api/health') {
         if (request.method !== 'GET') return methodNotAllowed(env, 'GET, OPTIONS');
-        return withEdgeCache(request, ctx, async () => {
+        return withEdgeCache(request, ctx, [], async () => {
           const states = await env.DB.prepare(`SELECT key, value, updated_at FROM sync_state`).all<{
             key: string;
             value: string;
@@ -180,7 +191,7 @@ export default {
 
       if (path === '/api/leagues') {
         if (request.method !== 'GET') return methodNotAllowed(env, 'GET, OPTIONS');
-        return withEdgeCache(request, ctx, async () => {
+        return withEdgeCache(request, ctx, [], async () => {
           const fallbackPayload = {
             leagues: ALVA_LEAGUES.map((id) => ({ id, realm: 'poe2', text: id })),
             fallback: true,
@@ -214,7 +225,7 @@ export default {
         if (!isCoWLeague(leagueParam)) {
           return jsonResponse({ error: 'Unsupported Conquerors league' }, env, 400);
         }
-        return withEdgeCache(request, ctx, async () => {
+        return withEdgeCache(request, ctx, ['league'], async () => {
           const snap = await queryLatestCastles(env.DB, leagueParam);
           return jsonResponse(snap, env, 200, 30);
         });
@@ -230,7 +241,7 @@ export default {
         if (hours === null) {
           return jsonResponse({ error: 'Invalid hours parameter (integer 1..720)' }, env, 400);
         }
-        return withEdgeCache(request, ctx, async () => {
+        return withEdgeCache(request, ctx, ['league', 'hours'], async () => {
           const history = await queryCastlesHistory(env.DB, leagueParam, hours);
           return jsonResponse(history, env, 200, 60);
         });
@@ -246,7 +257,7 @@ export default {
         if (hours === null) {
           return jsonResponse({ error: 'Invalid hours parameter (integer 1..168)' }, env, 400);
         }
-        return withEdgeCache(request, ctx, async () => {
+        return withEdgeCache(request, ctx, ['league', 'hours'], async () => {
           const overview = await queryAlvaOverview(env.DB, leagueParam, hours);
           return jsonResponse(overview, env, 200, 120);
         });
@@ -266,7 +277,7 @@ export default {
         if (hours === null) {
           return jsonResponse({ error: 'Invalid hours parameter (integer 1..720)' }, env, 400);
         }
-        return withEdgeCache(request, ctx, async () => {
+        return withEdgeCache(request, ctx, ['league', 'itemId', 'hours'], async () => {
           const history = await queryAlvaItemHistory(env.DB, leagueParam, itemId, hours);
           return jsonResponse(history, env, 200, 180);
         });

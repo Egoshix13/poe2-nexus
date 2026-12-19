@@ -22,8 +22,9 @@ import {
   type WatchedCastle,
 } from '@poe2-nexus/shared';
 import { Flame } from 'lucide-react';
+import { ErrorBoundary } from './components/chrome/ErrorBoundary';
 import { TopBar, type PrimaryTab } from './components/chrome/TopBar';
-import { ONBOARDING_STORAGE_KEY } from './components/chrome/WelcomeGuideModal';
+import { ONBOARDING_STORAGE_KEY } from './lib/constants';
 import { WarMapView } from './components/war/WarMapView';
 import {
   checkLatestRelease,
@@ -222,26 +223,49 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
     let active = true;
     void (async () => {
       try {
-        const [s, w, pa, feed, oa] = await Promise.all([
+        const [sRes, wRes, paRes, feedRes, oaRes] = await Promise.allSettled([
           loadSettings(),
           listWatchedCastles(),
           listPriceAlerts(),
           listAlertFeed(),
-          getOAuthStatus().catch(() => ({
+          getOAuthStatus(),
+        ]);
+        if (!active) return;
+        if (sRes.status === 'fulfilled') {
+          const s = sRes.value;
+          setSettings(s);
+          setWarLeague(s.defaultWarLeague);
+          setAlvaLeague(s.defaultAlvaLeague);
+          setRefCurrency(s.defaultCurrencyRef);
+        } else {
+          console.warn('[PoE2 Nexus] loadSettings failed during bootstrap:', sRes.reason);
+        }
+        if (wRes.status === 'fulfilled') {
+          setWatches(wRes.value);
+        } else {
+          console.warn('[PoE2 Nexus] listWatchedCastles failed during bootstrap:', wRes.reason);
+        }
+        if (paRes.status === 'fulfilled') {
+          setPriceAlerts(paRes.value);
+        } else {
+          console.warn('[PoE2 Nexus] listPriceAlerts failed during bootstrap:', paRes.reason);
+        }
+        if (feedRes.status === 'fulfilled') {
+          setAlertFeed(feedRes.value);
+        } else {
+          console.warn('[PoE2 Nexus] listAlertFeed failed during bootstrap:', feedRes.reason);
+        }
+        if (oaRes.status === 'fulfilled') {
+          setOAuthStatus(oaRes.value);
+        } else {
+          setOAuthStatus({
             connected: false,
             scopes: [],
             encryptedStorage: 'Windows DPAPI',
-          })),
-        ]);
-        if (!active) return;
-        setSettings(s);
-        setWarLeague(s.defaultWarLeague);
-        setAlvaLeague(s.defaultAlvaLeague);
-        setRefCurrency(s.defaultCurrencyRef);
-        setWatches(w);
-        setPriceAlerts(pa);
-        setAlertFeed(feed);
-        setOAuthStatus(oa);
+          });
+        }
+      } catch (err) {
+        console.warn('[PoE2 Nexus] Unexpected bootstrap error:', err);
       } finally {
         if (active) setBootstrapped(true);
       }
@@ -250,6 +274,10 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = settings.locale;
+  }, [settings.locale]);
 
   const loadPoe2News = useCallback(async (force = false) => {
     setNewsLoading(true);
@@ -795,7 +823,8 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
       />
 
       <main className="relative min-h-0 flex-1 overflow-hidden">
-        <Suspense fallback={<ViewFallback />}>
+        <ErrorBoundary key={activeTab} inline>
+          <Suspense fallback={<ViewFallback />}>
         {activeTab === 'war-map' && (
           <WarMapView
             league={warLeague}
@@ -998,7 +1027,10 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
             onOpenUpdateModal={() => setUpdateModalOpen(true)}
           />
         )}
+          </Suspense>
+        </ErrorBoundary>
 
+        <Suspense fallback={null}>
         {updateModalOpen && (
           <UpdateModal
             open={updateModalOpen}
@@ -1009,7 +1041,11 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
         )}
 
         {browserToast && (
-          <div className="fixed right-4 bottom-12 z-50 w-80 border border-white/15 border-l-2 border-l-[#d94848] bg-[#09090b]/96 px-3.5 py-2.5 text-xs shadow-2xl">
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed right-4 bottom-12 z-50 w-80 border border-white/15 border-l-2 border-l-[#d94848] bg-[#09090b]/96 px-3.5 py-2.5 text-xs shadow-2xl"
+          >
             <div className="flex items-center gap-2 font-display text-[11px] font-bold tracking-wider text-[#e4c580] uppercase">
               <Flame className="h-3.5 w-3.5 text-[#d94848]" />
               {browserToast.title}

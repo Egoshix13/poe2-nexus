@@ -466,9 +466,11 @@ function stripAndMeasureRollRanges(rawLine: string): {
   const cleanText = rawLine.replace(
     /([+-]?\d+(?:\.\d+)?)\((-?\d+(?:\.\d+)?)\s*(?:-|–)\s*(-?\d+(?:\.\d+)?)\)/g,
     (_full, valStr: string, minStr: string, maxStr: string) => {
-      const value = Math.abs(Number(valStr));
-      const a = Math.abs(Number(minStr));
-      const b = Math.abs(Number(maxStr));
+      const rawValue = Number(valStr);
+      const a = Number(minStr);
+      const b = Number(maxStr);
+      // Handle rare lines formatted with a leading minus outside a positive range, e.g. `-12(10-15)%`
+      const value = rawValue < 0 && a >= 0 && b >= 0 ? Math.abs(rawValue) : rawValue;
       const min = Math.min(a, b);
       const max = Math.max(a, b);
       const pct = max > min ? Math.max(0, Math.min(100, Math.round(((value - min) / (max - min)) * 100))) : 100;
@@ -499,11 +501,12 @@ function stripAndMeasureRollRanges(rawLine: string): {
  * weapon DPS, Q20 projections, defenses, stack size, and categorized modifiers.
  */
 export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | null {
-  // Normalize BOM, CRLF and French non-breaking spaces (\u00A0 / \u202F) used by the official PoE2 FR client
+  // Normalize BOM, CRLF, French non-breaking spaces (\u00A0 / \u202F) and curly apostrophes (\u2018 / \u2019)
   const normalized = rawText
     .replace(/^\uFEFF/, '')
     .replace(/\r\n/g, '\n')
     .replace(/[\u00A0\u202F]/g, ' ')
+    .replace(/[\u2018\u2019]/g, "'")
     .trim();
   const hasHeader =
     /^(?:Item Class|Rarity|Classe d['’]objet|Rareté)\s*:/im.test(normalized);
@@ -834,20 +837,25 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
       };
 
       // Always capture Grants Skill lines even when preceded by Spirit/Damage metadata in the same section!
-      if (/^(?:Grants Skill|Conf[èe]re l'aptitude)\s*:/i.test(line)) {
+      if (/^(?:Grants Skill|Conf[èe]re l['’]aptitude)\s*:/i.test(line)) {
         pushModLine(line.replace(/\s*\((?:implicit|implicite)\)$/i, '').trim(), 'explicit', true);
         continue;
       }
 
       if (/\((?:implicit|implicite)\)$/i.test(line)) {
+        if (pendingAdv?.kindOverride && pendingAdv.kindOverride !== 'implicit') pendingAdv = null;
         pushModLine(line.replace(/\s*\((?:implicit|implicite)\)$/i, '').trim(), 'implicit', true);
       } else if (/\((?:enchant|enchantement)\)$/i.test(line)) {
+        if (pendingAdv?.kindOverride && pendingAdv.kindOverride !== 'enchant') pendingAdv = null;
         pushModLine(line.replace(/\s*\((?:enchant|enchantement)\)$/i, '').trim(), 'enchant', true);
       } else if (/\((?:rune|augment|augmentée?)\)$/i.test(line)) {
+        if (pendingAdv?.kindOverride && pendingAdv.kindOverride !== 'rune') pendingAdv = null;
         pushModLine(line.replace(/\s*\((?:rune|augment|augmentée?)\)$/i, '').trim(), 'rune', true);
       } else if (/\((?:desecrated|profanée?)\)$/i.test(line)) {
+        if (pendingAdv?.kindOverride && pendingAdv.kindOverride !== 'desecrated') pendingAdv = null;
         pushModLine(line.replace(/\s*\((?:desecrated|profanée?)\)$/i, '').trim(), 'desecrated', true);
       } else if (/\((?:fractured|fracturée?)\)$/i.test(line)) {
+        if (pendingAdv?.kindOverride && pendingAdv.kindOverride !== 'fractured') pendingAdv = null;
         pushModLine(line.replace(/\s*\((?:fractured|fracturée?)\)$/i, '').trim(), 'fractured', true);
       } else if (!consumedAsMeta && !joined.startsWith('Note:')) {
         const isFlavorOrReminder =
@@ -876,25 +884,26 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
   }
 
   const q = quality ?? 0;
+  const canProjectQ20 = !corrupted && !mirrored && q < 20;
   if (offense.attacksPerSecond && (physAvg > 0 || elemAvg > 0 || chaosAvg > 0)) {
     const aps = offense.attacksPerSecond;
     if (physAvg > 0) {
       offense.physicalDps = Number((physAvg * aps).toFixed(1));
-      if (!corrupted && q < 20) {
-        offense.q20PhysicalDps = projectToQ20(offense.physicalDps, q, corrupted);
+      if (canProjectQ20) {
+        offense.q20PhysicalDps = projectToQ20(offense.physicalDps, q, false);
       }
     }
     if (elemAvg > 0) {
       offense.elementalDps = Number((elemAvg * aps).toFixed(1));
     }
     offense.totalDps = Number(((physAvg + elemAvg + chaosAvg) * aps).toFixed(1));
-    if (!corrupted && q < 20 && offense.q20PhysicalDps) {
+    if (canProjectQ20 && offense.q20PhysicalDps) {
       const nonPhysDps = (elemAvg + chaosAvg) * aps;
       offense.q20TotalDps = Number((offense.q20PhysicalDps + nonPhysDps).toFixed(1));
     }
   }
 
-  if (!corrupted && q < 20) {
+  if (canProjectQ20) {
     if (defenses.armour) defenses.q20Armour = Math.round(projectToQ20(defenses.armour, q, false));
     if (defenses.evasion) defenses.q20Evasion = Math.round(projectToQ20(defenses.evasion, q, false));
     if (defenses.energyShield) {
@@ -904,7 +913,13 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
 
   if (!name) return null;
 
-  const tradeCategory = ITEM_CLASS_TO_TRADE2_CATEGORY[itemClass.toLowerCase()];
+  const itemClassKey = itemClass.toLowerCase();
+  const tradeCategory = Object.prototype.hasOwnProperty.call(
+    ITEM_CLASS_TO_TRADE2_CATEGORY,
+    itemClassKey
+  )
+    ? ITEM_CLASS_TO_TRADE2_CATEGORY[itemClassKey]
+    : undefined;
 
   // Summarize Prefix / Suffix slots & Tier distribution from Ctrl+Alt+C advanced mod lines
   let affixSummary: ItemAffixSummary | undefined;
@@ -1418,6 +1433,17 @@ function isJunkOrDefensiveTrapMod(low: string): boolean {
   );
 }
 
+function isNonPlayerTargetText(low: string): boolean {
+  return (
+    /\b(?:minion|minions|monster|monsters|enemy|enemies|allies|ally|totem|totems|companion|companions)\b/.test(
+      low
+    ) ||
+    /(?:^|[^a-zà-ÿ])(?:sbire|sbires|monstre|monstres|ennemi|ennemis|alli[ée]s?|totem|totems|compagnon|compagnons)(?=$|[^a-zà-ÿ])/.test(
+      low
+    )
+  );
+}
+
 /**
  * Score a resolved item modifier for automatic Trade2 price-check selection by combining:
  * - Weapon archetype awareness (`caster` / `sceptre` / `attack` / non-weapon)
@@ -1447,13 +1473,7 @@ export function scoreModForAutoSelect(
   const archetype = getWeaponArchetype(parsed.tradeCategory);
   const isSceptre = parsed.tradeCategory === 'weapon.sceptre';
   const isCrossbow = parsed.tradeCategory === 'weapon.crossbow';
-  const isNonPlayerTarget =
-    /\b(?:minion|minions|monster|monsters|enem|allies|ally|totem|totems|companion|companions)\b/.test(
-      low
-    ) ||
-    /(?:^|[^a-zà-ÿ])(?:sbire|sbires|monstre|monstres|ennemi|ennemis|alli[ée]s?|totem|totems|compagnon|compagnons)(?=$|[^a-zà-ÿ])/.test(
-      low
-    );
+  const isNonPlayerTarget = isNonPlayerTargetText(low);
 
   // Granted Skill lines on Sceptres/Staves/Wands (EE2 checks >= 19)
   if (/^(?:grants skill|conf[èe]re l'aptitude)\s*:/i.test(mod.text)) {
@@ -1758,7 +1778,7 @@ function resolveStatEntryForText(
 ): { matched: Trade2StatEntry | null; negated: boolean; tmpl: string } {
   const tmpl = normalizeStatTemplate(text);
   const preferLocal = shouldPreferLocalForStat(tradeCategory, tmpl);
-  const isSkillLine = /^(?:grants skill|conf[èe]re l'aptitude)\s*:/i.test(text);
+  const isSkillLine = /^(?:grants skill|conf[èe]re l['’]aptitude)\s*:/i.test(text);
   const preferredGroup = isSkillLine
     ? 'skill'
     : tradeCategory === 'sanctum.relic' && modKind === 'explicit'
@@ -1875,13 +1895,7 @@ export function matchItemModsToTrade2Stats(
 
     // Track elemental resistance for Pseudo Total Ele Res synthesis (EN + FR, excluding minion/monster/ally lines!)
     const low = effectiveText.toLowerCase();
-    const isNonPlayerResTarget =
-      /\b(?:minion|minions|monster|monsters|enem|allies|ally|totem|totems|companion|companions)\b/.test(
-        low
-      ) ||
-      /(?:^|[^a-zà-ÿ])(?:sbire|sbires|monstre|monstres|ennemi|ennemis|alli[ée]s?|totem|totems|compagnon|compagnons)(?=$|[^a-zà-ÿ])/.test(
-        low
-      );
+    const isNonPlayerResTarget = isNonPlayerTargetText(low);
     if (!isNonPlayerResTarget && rollValue && rollValue > 0) {
       if (
         low.includes('to all elemental resistances') ||
@@ -2024,7 +2038,7 @@ export function matchAlvaPriceCheck(
     const meta = resolveCatalogItem(item.itemId);
     const en = (item.name || meta.name).toLowerCase();
     const fr = (item.nameFr || meta.nameFr || '').toLowerCase();
-    if (targetLower.includes(en)) return buildResult(item, 'exact_en');
+    if (en && targetLower.includes(en)) return buildResult(item, 'exact_en');
     if (fr && targetLower.includes(fr)) return buildResult(item, 'exact_fr');
   }
 
@@ -2032,7 +2046,10 @@ export function matchAlvaPriceCheck(
     const meta = resolveCatalogItem(item.itemId);
     const enNorm = normalizeLookupName(item.name || meta.name);
     const frNorm = normalizeLookupName(item.nameFr || meta.nameFr || '');
-    if (targetNorm.includes(enNorm) || (frNorm && targetNorm.includes(frNorm))) {
+    if (
+      (enNorm && targetNorm.includes(enNorm)) ||
+      (frNorm && targetNorm.includes(frNorm))
+    ) {
       return buildResult(item, 'normalized');
     }
   }

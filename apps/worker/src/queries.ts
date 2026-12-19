@@ -53,17 +53,25 @@ export async function queryCastlesHistory(
 ): Promise<WorkerCastlesHistoryResponse> {
   const clampedHours = Math.max(1, Math.min(720, hours));
   const sinceIso = new Date(Date.now() - clampedHours * 3600 * 1000).toISOString();
+  // Bucket snapshots across the entire requested window so 7d/30d queries don't truncate to ~24h (LIMIT 288)
+  const bucketSeconds = Math.max(300, Math.ceil((clampedHours * 3600) / 95));
 
   const [snapsRes, eventsRes] = await Promise.all([
     db
       .prepare(
-        `SELECT captured_at, ezomyte_count, maraketh_count, karui_count, total_commanders, castles_json
-         FROM castle_snapshots
-         WHERE league = ? AND captured_at >= ?
-         ORDER BY captured_at DESC
-         LIMIT 288`
+        `SELECT c.captured_at, c.ezomyte_count, c.maraketh_count, c.karui_count, c.total_commanders, c.castles_json
+         FROM castle_snapshots c
+         INNER JOIN (
+           SELECT MAX(captured_at) AS max_ts
+           FROM castle_snapshots
+           WHERE league = ? AND captured_at >= ?
+           GROUP BY CAST(CAST(strftime('%s', captured_at) AS INTEGER) / ? AS INTEGER)
+         ) b ON c.captured_at = b.max_ts
+         WHERE c.league = ?
+         ORDER BY c.captured_at ASC
+         LIMIT 97`
       )
-      .bind(league, sinceIso)
+      .bind(league, sinceIso, bucketSeconds, league)
       .all<{
         captured_at: string;
         ezomyte_count: number;
@@ -94,9 +102,10 @@ export async function queryCastlesHistory(
       }>(),
   ]);
 
-  const rows = [...(snapsRes.results || [])].reverse();
-  // Downsample frames to at most 96 evenly-spaced timelapse frames for fast desktop payload
-  const step = Math.max(1, Math.ceil(rows.length / 96));
+  const rawRows = snapsRes.results || [];
+  // Keep up to 96 evenly-spaced timelapse frames without halving 97 rows down to 49
+  const rows = rawRows.length > 96 ? rawRows.slice(rawRows.length - 96) : rawRows;
+  const step = 1;
   const frames: CastleHistoryFrame[] = [];
   const factionTimeline: FactionCountPoint[] = [];
 
@@ -159,35 +168,58 @@ export async function queryAlvaOverview(
     // Cold-start fallback: fetch latest completed hour directly from GGG CDN
     const hourTs = getLatestCompletedHourTs();
     const raw = await fetchAlvaHourFromGGG(hourTs);
-    return buildAlvaOverview(league, [{ hourTs, markets: raw.markets }], 'worker');
+    return buildAlvaOverview(league, [{ hourTs, markets: raw.markets }], 'direct');
   }
 
   const latestHourTs = latestDigest.hour_ts;
   const clampedHours = Math.max(1, Math.min(168, hours));
   const sinceHourTs = latestHourTs - clampedHours * 3600;
   const since7dTs = latestHourTs - 7 * 24 * 3600;
+  const max7dBaselineTs = latestHourTs - 48 * 3600;
+
+  type AlvaItemHourlyRow = {
+    hour_ts: number;
+    item_id: string;
+    price_divine: number;
+    price_exalted: number;
+    price_chaos: number;
+    volume_divine: number;
+    volume_units: number;
+    stock_high: number;
+    stock_low: number;
+    pair_count: number;
+    top_pairs_json?: string | null;
+  };
+
+  const loadWindowRows = async (): Promise<{ results?: AlvaItemHourlyRow[] }> => {
+    try {
+      return await db
+        .prepare(
+          `SELECT hour_ts, item_id, price_divine, price_exalted, price_chaos, volume_divine, volume_units, stock_high, stock_low, pair_count, top_pairs_json
+           FROM alva_item_hourly
+           WHERE league = ? AND hour_ts >= ?
+           ORDER BY hour_ts ASC`
+        )
+        .bind(league, sinceHourTs)
+        .all<AlvaItemHourlyRow>();
+    } catch (err) {
+      // Zero-downtime fallback if migration 0002_alva_top_pairs.sql has not been applied yet
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/top_pairs_json|no such column/i.test(msg)) throw err;
+      return await db
+        .prepare(
+          `SELECT hour_ts, item_id, price_divine, price_exalted, price_chaos, volume_divine, volume_units, stock_high, stock_low, pair_count
+           FROM alva_item_hourly
+           WHERE league = ? AND hour_ts >= ?
+           ORDER BY hour_ts ASC`
+        )
+        .bind(league, sinceHourTs)
+        .all<AlvaItemHourlyRow>();
+    }
+  };
 
   const [windowRows, weekStartRows] = await Promise.all([
-    db
-      .prepare(
-        `SELECT hour_ts, item_id, price_divine, price_exalted, price_chaos, volume_divine, volume_units, stock_high, stock_low, pair_count
-         FROM alva_item_hourly
-         WHERE league = ? AND hour_ts >= ?
-         ORDER BY hour_ts ASC`
-      )
-      .bind(league, sinceHourTs)
-      .all<{
-        hour_ts: number;
-        item_id: string;
-        price_divine: number;
-        price_exalted: number;
-        price_chaos: number;
-        volume_divine: number;
-        volume_units: number;
-        stock_high: number;
-        stock_low: number;
-        pair_count: number;
-      }>(),
+    loadWindowRows(),
     db
       .prepare(
         `SELECT a.item_id, a.price_divine
@@ -200,7 +232,7 @@ export async function queryAlvaOverview(
          ) m ON a.item_id = m.item_id AND a.hour_ts = m.min_ts
          WHERE a.league = ?`
       )
-      .bind(league, since7dTs, since7dTs + 6 * 3600, league)
+      .bind(league, since7dTs, max7dBaselineTs, league)
       .all<{ item_id: string; price_divine: number }>(),
   ]);
 
@@ -212,7 +244,7 @@ export async function queryAlvaOverview(
   const byItem = new Map<
     string,
     {
-      rows: typeof windowRows.results;
+      rows: AlvaItemHourlyRow[];
       hoursSeen: Set<number>;
     }
   >();
@@ -250,6 +282,18 @@ export async function queryAlvaOverview(
         ? ((latest.price_divine - weekStart) / weekStart) * 100
         : null;
 
+    let topPairs: AlvaItemPrice['topPairs'];
+    if (latest.top_pairs_json) {
+      try {
+        const parsedPairs = JSON.parse(latest.top_pairs_json) as AlvaItemPrice['topPairs'];
+        if (Array.isArray(parsedPairs) && parsedPairs.length > 0) {
+          topPairs = parsedPairs;
+        }
+      } catch {
+        topPairs = undefined;
+      }
+    }
+
     items.push({
       itemId,
       name: meta.name,
@@ -267,7 +311,8 @@ export async function queryAlvaOverview(
       change24hPct,
       change7dPct,
       pairCount: latest.pair_count,
-      sparkline: (last24hRows.length > 0 ? last24hRows : bucket.rows).map((r) => r.price_divine),
+      sparkline: last24hRows.map((r) => r.price_divine),
+      ...(topPairs ? { topPairs } : {}),
     });
   }
 

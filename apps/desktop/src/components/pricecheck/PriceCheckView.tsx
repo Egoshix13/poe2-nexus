@@ -47,7 +47,7 @@ import {
   triggerQuickPriceCheck,
 } from '../../lib/bridge';
 import { SessionTrackerView } from '../session/SessionTrackerView';
-import { loadWaystoneProfile } from '../tools/ToolsRegexView';
+import { loadWaystoneProfile } from '../../lib/waystoneProfile';
 import { formatNumber, formatPrice, formatRelativeTime } from '../../lib/format';
 
 interface PriceCheckViewProps {
@@ -1292,9 +1292,22 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
 
               {!parsedItem && !tradeResult && !tradeError && (
                 <div className="flex flex-1 items-center justify-center text-center text-stone-500">
-                  Hover any item in PoE2 and press{' '}
-                  <b className="mx-1 text-[#e4c580]">Ctrl+E</b> for the compact floating cursor
-                  popup (instant Alva + 9,447-stat Trade2 valuation).
+                  {locale === 'fr' ? (
+                    <>
+                      Survole un objet dans PoE2 et appuie sur{' '}
+                      <b className="mx-1 text-[#e4c580]">Ctrl+E</b> pour ouvrir le popup au curseur
+                      (estimation Alva + Trade2{' '}
+                      {statsCount ? `${statsCount.toLocaleString('fr-FR')} stats` : 'EN+FR'}).
+                    </>
+                  ) : (
+                    <>
+                      Hover any item in PoE2 and press{' '}
+                      <b className="mx-1 text-[#e4c580]">Ctrl+E</b> for the compact floating cursor
+                      popup (instant Alva +{' '}
+                      {statsCount ? `${statsCount.toLocaleString('en-US')}-stat ` : ''}Trade2
+                      valuation).
+                    </>
+                  )}
                 </div>
               )}
             </div>

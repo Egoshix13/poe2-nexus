@@ -80,6 +80,11 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
   const [sortBy, setSortBy] = useState<MarketSortKey>('volume24h');
   const [sortDesc, setSortDesc] = useState(true);
   const [showAllRows, setShowAllRows] = useState(false);
+  const marketScrollRef = useRef<HTMLDivElement | null>(null);
+  const [marketScrollTop, setMarketScrollTop] = useState(0);
+  const [marketViewportH, setMarketViewportH] = useState(640);
+  const [spreadLimit, setSpreadLimit] = useState(60);
+  const [arbLimit, setArbLimit] = useState(40);
 
   // Spread scanner controls
   const [minSpreadVol, setMinSpreadVol] = useState(10);
@@ -231,6 +236,48 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
 
   const visibleItems = showAllRows ? filteredItems : filteredItems.slice(0, 200);
 
+  // Measure market scroll container height for lightweight fixed-row virtualization
+  useEffect(() => {
+    const el = marketScrollRef.current;
+    if (!el || subTab !== 'market') return;
+    setMarketViewportH(el.clientHeight || 640);
+    const ro = new ResizeObserver((entries) => {
+      const h = entries[0]?.contentRect.height;
+      if (h && h > 0) setMarketViewportH(h);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [subTab, loading, overview]);
+
+  // Reset market scroll position when filter/sort changes so virtual window stays on visible rows
+  useEffect(() => {
+    setMarketScrollTop(0);
+    if (marketScrollRef.current) marketScrollRef.current.scrollTop = 0;
+  }, [search, category, sortBy, sortDesc, showAllRows]);
+
+  const MARKET_ROW_H = 40;
+  const MARKET_OVERSCAN = 10;
+  const vStart = Math.max(0, Math.floor(marketScrollTop / MARKET_ROW_H) - MARKET_OVERSCAN);
+  const vEnd = Math.min(
+    visibleItems.length,
+    Math.ceil((marketScrollTop + marketViewportH) / MARKET_ROW_H) + MARKET_OVERSCAN
+  );
+  const windowItems = visibleItems.slice(vStart, vEnd);
+  const padTopPx = vStart * MARKET_ROW_H;
+  const padBottomPx = Math.max(0, (visibleItems.length - vEnd) * MARKET_ROW_H);
+
+  const catalogCache = useMemo(() => {
+    const cache = new Map<string, ReturnType<typeof resolveCatalogItem>>();
+    return (id: string) => {
+      let hit = cache.get(id);
+      if (!hit) {
+        hit = resolveCatalogItem(id);
+        cache.set(id, hit);
+      }
+      return hit;
+    };
+  }, [overview]);
+
   const filteredSpreads = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = (overview?.spreads || []).filter((s) => {
@@ -295,7 +342,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
     active ? <span className="ml-1 text-[#e4c580]">{desc ? '▼' : '▲'}</span> : null;
 
   const renderItemInline = (metadataId: string) => {
-    const info = resolveCatalogItem(metadataId);
+    const info = catalogCache(metadataId);
     const label = getLocalizedItemName(info, locale);
     return (
       <span className="inline-flex items-center gap-1.5">
@@ -600,10 +647,14 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
           </div>
         ) : subTab === 'market' ? (
           <div className="flex h-full w-full gap-3.5 overflow-hidden">
-            {/* Floating Rounded Market Card */}
-            <div className="min-w-0 flex-1 overflow-y-auto rounded-2xl border border-white/[0.06] bg-[#11131a]">
+            {/* Floating Rounded Market Card (virtualized fixed-height rows!) */}
+            <div
+              ref={marketScrollRef}
+              onScroll={(e) => setMarketScrollTop(e.currentTarget.scrollTop)}
+              className="min-w-0 flex-1 overflow-y-auto rounded-2xl border border-white/[0.06] bg-[#11131a]"
+            >
               <table className="w-full border-collapse text-left text-[11.5px]">
-                <thead className="sticky top-0 z-10 border-b border-white/[0.06] bg-[#141720]/95 font-mono-num text-[10px] tracking-wider text-stone-400 uppercase backdrop-blur-sm">
+                <thead className="sticky top-0 z-10 border-b border-white/[0.06] bg-[#141720] font-mono-num text-[10px] tracking-wider text-stone-400 uppercase">
                   <tr>
                     <th className="px-4 py-2.5 font-medium">{t.alva.item}</th>
                     <th
@@ -638,7 +689,12 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.035]">
-                  {visibleItems.map((item) => {
+                  {padTopPx > 0 && (
+                    <tr aria-hidden="true" style={{ height: padTopPx }}>
+                      <td colSpan={6} className="p-0" />
+                    </tr>
+                  )}
+                  {windowItems.map((item) => {
                     const price = getPriceInRef(item);
                     const isSel = selectedItem?.itemId === item.itemId;
                     const pos = item.change24hPct === null ? null : item.change24hPct >= 0;
@@ -705,6 +761,11 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                       </tr>
                     );
                   })}
+                  {padBottomPx > 0 && (
+                    <tr aria-hidden="true" style={{ height: padBottomPx }}>
+                      <td colSpan={6} className="p-0" />
+                    </tr>
+                  )}
                 </tbody>
               </table>
 
@@ -1030,6 +1091,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                 {t.alva.noSpreads}
               </div>
             ) : (
+              <>
               <table className="w-full border-collapse text-left text-[11px]">
                 <thead className="sticky top-0 z-10 border-b border-white/[0.1] bg-[#0a0a0c] font-mono-num text-[10px] tracking-wider text-stone-500 uppercase">
                   <tr>
@@ -1060,7 +1122,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.045]">
-                  {filteredSpreads.map((s) => (
+                  {filteredSpreads.slice(0, spreadLimit).map((s) => (
                     <tr key={s.marketId} className="h-[34px] hover:bg-white/[0.03]">
                       <td className="px-3 py-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -1093,6 +1155,21 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                   ))}
                 </tbody>
               </table>
+              {filteredSpreads.length > spreadLimit && (
+                <div className="flex items-center justify-between border-t border-white/[0.06] bg-[#141720] px-4 py-2.5 font-mono-num text-[10.5px] text-stone-400">
+                  <span>
+                    {t.alva.showingOf} {spreadLimit} {t.alva.of} {filteredSpreads.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSpreadLimit((n) => n + 60)}
+                    className="nx-btn-gold px-3 py-1 text-[10px] uppercase"
+                  >
+                    +60
+                  </button>
+                </div>
+              )}
+              </>
             )}
           </div>
         ) : (
@@ -1108,7 +1185,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 divide-y divide-white/[0.06] lg:grid-cols-2 lg:divide-y-0">
-                  {filteredTriangular.map((arb) => {
+                  {filteredTriangular.slice(0, arbLimit).map((arb) => {
                     const startAmt = getLoopStartAmount(arb.path[0]);
                     const leg1Out = startAmt * arb.stepRates[0];
                     const leg2Out = leg1Out * arb.stepRates[1];
@@ -1158,6 +1235,20 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                       </div>
                     );
                   })}
+                </div>
+              )}
+              {filteredTriangular.length > arbLimit && (
+                <div className="flex items-center justify-between border-t border-white/[0.06] bg-[#141720] px-4 py-2.5 font-mono-num text-[10.5px] text-stone-400">
+                  <span>
+                    {t.alva.showingOf} {arbLimit} {t.alva.of} {filteredTriangular.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setArbLimit((n) => n + 40)}
+                    className="nx-btn-gold px-3 py-1 text-[10px] uppercase"
+                  >
+                    +40
+                  </button>
                 </div>
               )}
             </div>

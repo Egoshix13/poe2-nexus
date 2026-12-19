@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildWarEventsDiscordPayload, isValidDiscordWebhookUrl } from './discord.js';
-import worker from './index.js';
+import worker, { buildCanonicalCacheKey } from './index.js';
 
 function createMockDb() {
   const prepared = {
@@ -271,7 +271,7 @@ describe('poe2-nexus worker routes & security hardening', () => {
         eventType: 'captured',
         oldFaction: 'Karui',
         newFaction: 'Ezomyte',
-        newAccount: '@everyone <@12345> Exile',
+        newAccount: '@everyone <@12345> [evil](https://evil.example) \\ Exile',
         timestamp: '2026-12-17T16:00:00Z',
       },
       {
@@ -288,6 +288,9 @@ describe('poe2-nexus worker routes & security hardening', () => {
     expect(payload.allowed_mentions).toEqual({ parse: [] });
     expect(payload.embeds[0].color).toBe(0xd94848);
     expect(payload.embeds[0].description).not.toContain('@everyone');
+    expect(payload.embeds[0].description).not.toContain('[evil]');
+    expect(payload.embeds[0].description).not.toContain('(https://evil.example)');
+    expect(payload.embeds[0].description).not.toContain('\\');
     expect(payload.embeds[0].description).toContain('Blood Moon');
   });
 
@@ -382,5 +385,172 @@ describe('poe2-nexus worker routes & security hardening', () => {
     expect(body.items[0].volume24hDivine).toBe(300);
     expect(body.items[0].change24hPct).toBeCloseTo(50, 4);
     expect(body.items[0].sparkline).toEqual([2, 3]);
+  });
+
+  it('buckets castle history across full 7d/30d windows instead of truncating at LIMIT 288', async () => {
+    const queries: Array<{ sql: string; binds: unknown[] }> = [];
+    const db = {
+      prepare: (sql: string) => {
+        let binds: unknown[] = [];
+        const stmt = {
+          bind: (...args: unknown[]) => {
+            binds = args;
+            return stmt;
+          },
+          first: async () => null,
+          all: async () => {
+            queries.push({ sql, binds });
+            return { results: [] };
+          },
+          run: async () => ({ success: true }),
+        };
+        return stmt;
+      },
+      batch: async () => [],
+    } as unknown as D1Database;
+
+    const res = await worker.fetch(
+      new Request('https://worker.test/api/castles/history?league=Conquerors%20of%20Wraeclast&hours=720'),
+      { DB: db, ALLOWED_ORIGIN: '*' },
+      createMockCtx()
+    );
+    expect(res.status).toBe(200);
+    const snapQuery = queries.find((q) => q.sql.includes('castle_snapshots'));
+    expect(snapQuery).toBeDefined();
+    expect(snapQuery!.sql).toContain("CAST(CAST(strftime('%s', captured_at) AS INTEGER) / ? AS INTEGER)");
+    expect(snapQuery!.sql).not.toContain('LIMIT 288');
+    // 720h = 2,592,000s / 95 buckets = 27285s bucket width
+    expect(snapQuery!.binds[2]).toBe(Math.ceil((720 * 3600) / 95));
+  });
+
+  it('returns topPairs when present and gracefully falls back if migration 0002 is not applied', async () => {
+    const latestTs = 1766000000;
+    const makeDb = (missingColumn: boolean) =>
+      ({
+        prepare: (sql: string) => ({
+          bind: () => ({
+            first: async () =>
+              sql.includes('alva_hourly_digests')
+                ? {
+                    hour_ts: latestTs,
+                    exalted_per_divine: 200,
+                    chaos_per_divine: 25,
+                    exalted_per_chaos: 8,
+                    spreads_json: '[]',
+                    triangular_json: '[]',
+                  }
+                : null,
+            all: async () => {
+              if (sql.includes('top_pairs_json') && missingColumn) {
+                throw new Error('no such column: top_pairs_json');
+              }
+              if (sql.includes('MIN(hour_ts)')) {
+                return {
+                  results: [
+                    {
+                      item_id: 'Metadata/Items/Currency/CurrencyAddModToRare',
+                      price_divine: 2,
+                    },
+                  ],
+                };
+              }
+              if (sql.includes('alva_item_hourly')) {
+                return {
+                  results: [
+                    {
+                      hour_ts: latestTs - 48 * 3600,
+                      item_id: 'Metadata/Items/Currency/CurrencyAddModToRare',
+                      price_divine: 4,
+                      price_exalted: 800,
+                      price_chaos: 100,
+                      volume_divine: 50,
+                      volume_units: 50,
+                      stock_high: 10,
+                      stock_low: 2,
+                      pair_count: 3,
+                      ...(missingColumn
+                        ? {}
+                        : {
+                            top_pairs_json: JSON.stringify([
+                              {
+                                counterItemId: 'Metadata/Items/Currency/CurrencyRerollRare',
+                                vwapCounterPerItem: 25,
+                                volume1hDivine: 50,
+                                stockItem: 10,
+                                stockCounter: 200,
+                              },
+                            ]),
+                          }),
+                    },
+                  ],
+                };
+              }
+              return { results: [] };
+            },
+            run: async () => ({ success: true }),
+          }),
+        }),
+        batch: async () => [],
+      }) as unknown as D1Database;
+
+    // 1) With top_pairs_json column migrated: returns topPairs, wide 7d delta (+100%), and empty 24h sparkline
+    const res1 = await worker.fetch(
+      new Request('https://worker.test/api/alva/overview?league=Conquerors%20of%20Wraeclast&hours=72'),
+      { DB: makeDb(false), ALLOWED_ORIGIN: '*' },
+      createMockCtx()
+    );
+    expect(res1.status).toBe(200);
+    const body1 = (await res1.json()) as {
+      items: Array<{
+        topPairs?: Array<{ counterItemId: string }>;
+        change7dPct: number | null;
+        sparkline: number[];
+      }>;
+    };
+    expect(body1.items[0].topPairs?.[0]?.counterItemId).toBe(
+      'Metadata/Items/Currency/CurrencyRerollRare'
+    );
+    expect(body1.items[0].change7dPct).toBeCloseTo(100, 4);
+    expect(body1.items[0].sparkline).toEqual([]);
+
+    // 2) Without migration applied: gracefully falls back with 200 and no crash
+    const res2 = await worker.fetch(
+      new Request('https://worker.test/api/alva/overview?league=Conquerors%20of%20Wraeclast&hours=72'),
+      { DB: makeDb(true), ALLOWED_ORIGIN: '*' },
+      createMockCtx()
+    );
+    expect(res2.status).toBe(200);
+    const body2 = (await res2.json()) as {
+      items: Array<{ topPairs?: unknown }>;
+    };
+    expect(body2.items[0].topPairs).toBeUndefined();
+  });
+
+  it('canonicalizes edge cache keys using strict per-route query allowlists', () => {
+    const k1 = buildCanonicalCacheKey(
+      'https://worker.test/api/castles/history?hours=720&league=Conquerors%20of%20Wraeclast&_=111&utm_source=x',
+      ['league', 'hours']
+    );
+    const k2 = buildCanonicalCacheKey(
+      'https://worker.test/api/castles/history?league=Conquerors%20of%20Wraeclast&hours=720&rand=222#frag',
+      ['league', 'hours']
+    );
+    expect(k1.url).toBe(k2.url);
+    expect(k1.url).toBe(
+      'https://worker.test/api/castles/history?hours=720&league=Conquerors+of+Wraeclast'
+    );
+
+    const kHealth = buildCanonicalCacheKey(
+      'https://worker.test/api/health?cb=987654&foo=bar',
+      []
+    );
+    expect(kHealth.url).toBe('https://worker.test/api/health');
+
+    const kAlva = buildCanonicalCacheKey(
+      'https://worker.test/api/alva/history?hours=168&itemId=Metadata%2FItems%2FCurrency%2FCurrencyModValues&league=Conquerors%20of%20Wraeclast&bust=1',
+      ['league', 'itemId', 'hours']
+    );
+    expect(kAlva.url).not.toContain('bust=');
+    expect(kAlva.url).toContain('itemId=');
   });
 });

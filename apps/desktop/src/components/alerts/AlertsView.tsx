@@ -191,6 +191,7 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
+                        aria-pressed={a.enabled}
                         onClick={() => onTogglePriceAlert(a)}
                         className={`flex items-center gap-1 border px-2 py-0.5 font-mono-num text-[9px] font-semibold uppercase ${
                           a.enabled
@@ -207,6 +208,8 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
                       </button>
                       <button
                         type="button"
+                        aria-label={locale === 'fr' ? 'Supprimer l’alerte de prix' : 'Delete price alert'}
+                        title={locale === 'fr' ? 'Supprimer' : 'Delete'}
                         onClick={() => onRemovePriceAlert(a.id)}
                         className="p-1 text-stone-500 hover:text-[#d94848]"
                       >

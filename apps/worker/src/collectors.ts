@@ -217,8 +217,8 @@ export async function syncAlvaHour(db: D1Database, hourTs: number): Promise<{
         db
           .prepare(
             `INSERT OR REPLACE INTO alva_item_hourly
-              (hour_ts, league, item_id, price_divine, price_exalted, price_chaos, volume_divine, volume_units, stock_high, stock_low, pair_count)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              (hour_ts, league, item_id, price_divine, price_exalted, price_chaos, volume_divine, volume_units, stock_high, stock_low, pair_count, top_pairs_json)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .bind(
             hourTs,
@@ -231,7 +231,8 @@ export async function syncAlvaHour(db: D1Database, hourTs: number): Promise<{
             item.volumeUnits24h,
             item.stockHigh,
             item.stockLow,
-            item.pairCount
+            item.pairCount,
+            item.topPairs && item.topPairs.length > 0 ? JSON.stringify(item.topPairs) : null
           )
       );
       await db.batch(stmts);

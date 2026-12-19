@@ -1,9 +1,20 @@
 use reqwest::{redirect::Policy, Client, Url};
 use sha2::{Digest, Sha256};
-use std::fs::{self, File};
+use std::fs::{self, OpenOptions};
 use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
+
+static UPDATE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+
+struct UpdateFlightGuard;
+
+impl Drop for UpdateFlightGuard {
+    fn drop(&mut self) {
+        UPDATE_IN_FLIGHT.store(false, Ordering::SeqCst);
+    }
+}
 
 const ALLOWED_DOWNLOAD_PREFIX: &str = "https://github.com/Egoshix13/poe2-nexus/releases/download/";
 const MAX_INSTALLER_BYTES: u64 = 45 * 1024 * 1024; // 45 MB safety cap (real NSIS installer is ~5.3 MB)
@@ -79,7 +90,7 @@ fn build_github_download_client() -> Result<Client, String> {
     });
 
     Client::builder()
-        .user_agent("poe2-nexus-updater/1.0")
+        .user_agent(concat!("poe2-nexus-updater/", env!("CARGO_PKG_VERSION")))
         .redirect(redirect_policy)
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(120))
@@ -110,6 +121,18 @@ pub async fn download_verify_and_launch_update(
     expected_sha256: &str,
     version: &str,
 ) -> Result<(), String> {
+    if UPDATE_IN_FLIGHT
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err("An update installation is already in progress".to_string());
+    }
+    let _flight = UpdateFlightGuard;
+
+    if !crate::ggg::is_newer_semver(env!("CARGO_PKG_VERSION"), version) {
+        return Err("Refusing to install an older or equal version".to_string());
+    }
+
     let safe_url = validate_installer_download_url(download_url)?;
     let expected = expected_sha256.trim().to_ascii_lowercase();
     if !is_valid_sha256_hex(&expected) {
@@ -134,18 +157,30 @@ pub async fn download_verify_and_launch_update(
         return Err("Installer exceeds 45 MB safety limit".to_string());
     }
 
-    let update_dir = std::env::temp_dir().join("poe2-nexus-update");
+    let mut nonce = [0u8; 12];
+    getrandom::getrandom(&mut nonce).map_err(|e| format!("CSPRNG error: {e}"))?;
+    let nonce_hex: String = nonce.iter().map(|b| format!("{b:02x}")).collect();
+    let update_dir = std::env::temp_dir()
+        .join("poe2-nexus-update")
+        .join(&nonce_hex);
     fs::create_dir_all(&update_dir)
         .map_err(|e| format!("Unable to create temp update dir: {e}"))?;
     let installer_path = update_dir.join(format!("PoE2-Nexus-{safe_ver}-setup.exe"));
 
-    let mut file = File::create(&installer_path)
-        .map_err(|e| format!("Unable to create temp installer file: {e}"))?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&installer_path)
+        .map_err(|e| {
+            let _ = fs::remove_dir_all(&update_dir);
+            format!("Unable to create temp installer file: {e}")
+        })?;
     let mut hasher = Sha256::new();
     let mut downloaded: u64 = 0;
     let mut last_pct: u32 = 0;
 
-    let _ = app.emit(
+    let _ = app.emit_to(
+        "main",
         "nexus://update-progress",
         serde_json::json!({
             "stage": "downloading",
@@ -155,26 +190,35 @@ pub async fn download_verify_and_launch_update(
         }),
     );
 
-    while let Some(chunk) = resp
-        .chunk()
-        .await
-        .map_err(|e| format!("Update stream error: {e}"))?
-    {
+    loop {
+        let chunk = match resp.chunk().await {
+            Ok(Some(c)) => c,
+            Ok(None) => break,
+            Err(e) => {
+                drop(file);
+                let _ = fs::remove_dir_all(&update_dir);
+                return Err(format!("Update stream error: {e}"));
+            }
+        };
         downloaded = downloaded.saturating_add(chunk.len() as u64);
         if downloaded > MAX_INSTALLER_BYTES {
             drop(file);
-            let _ = fs::remove_file(&installer_path);
+            let _ = fs::remove_dir_all(&update_dir);
             return Err("Installer download exceeded 45 MB safety limit".to_string());
         }
         hasher.update(&chunk);
-        file.write_all(&chunk)
-            .map_err(|e| format!("Failed writing installer chunk: {e}"))?;
+        if let Err(e) = file.write_all(&chunk) {
+            drop(file);
+            let _ = fs::remove_dir_all(&update_dir);
+            return Err(format!("Failed writing installer chunk: {e}"));
+        }
 
         if total_bytes > 0 {
             let pct = ((downloaded as f64 / total_bytes as f64) * 100.0).round() as u32;
             if pct >= last_pct + 2 || pct == 100 {
                 last_pct = pct;
-                let _ = app.emit(
+                let _ = app.emit_to(
+                    "main",
                     "nexus://update-progress",
                     serde_json::json!({
                         "stage": "downloading",
@@ -187,10 +231,15 @@ pub async fn download_verify_and_launch_update(
         }
     }
 
-    file.flush().map_err(|e| format!("Flush error: {e}"))?;
+    if let Err(e) = file.flush() {
+        drop(file);
+        let _ = fs::remove_dir_all(&update_dir);
+        return Err(format!("Flush error: {e}"));
+    }
     drop(file);
 
-    let _ = app.emit(
+    let _ = app.emit_to(
+        "main",
         "nexus://update-progress",
         serde_json::json!({
             "stage": "verifying",
@@ -202,7 +251,7 @@ pub async fn download_verify_and_launch_update(
 
     let actual_hex = format!("{:x}", hasher.finalize());
     if actual_hex != expected {
-        let _ = fs::remove_file(&installer_path);
+        let _ = fs::remove_dir_all(&update_dir);
         return Err(
             "SHA-256 verification failed — downloaded installer was deleted for your security"
                 .to_string(),
@@ -212,24 +261,41 @@ pub async fn download_verify_and_launch_update(
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
+        use std::path::PathBuf;
         use std::process::Command;
 
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let current_exe = std::env::current_exe()
-            .map_err(|e| format!("Unable to locate current executable: {e}"))?;
+        let current_exe = std::env::current_exe().map_err(|e| {
+            let _ = fs::remove_dir_all(&update_dir);
+            format!("Unable to locate current executable: {e}")
+        })?;
         let pid = std::process::id();
 
-        // Pure env-var handoff (zero untrusted shell interpolation!): waits for this process to exit,
-        // runs the SHA-256-verified NSIS installer silently, cleans up temp installer, and relaunches.
+        let sys_root = std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let ps_exe = sys_root
+            .join("System32")
+            .join("WindowsPowerShell")
+            .join("v1.0")
+            .join("powershell.exe");
+
+        // Pure env-var handoff + TOCTOU-closing SHA-256 re-verification right before execution.
         let script = format!(
             "Wait-Process -Id {pid} -Timeout 25 -ErrorAction SilentlyContinue; \
              Start-Sleep -Milliseconds 350; \
-             Start-Process -FilePath $env:NX_UPDATER_EXE -ArgumentList '/S' -Wait; \
-             Remove-Item -LiteralPath $env:NX_UPDATER_EXE -Force -ErrorAction SilentlyContinue; \
+             if (Test-Path -LiteralPath $env:NX_UPDATER_EXE) {{ \
+               $h = (Get-FileHash -LiteralPath $env:NX_UPDATER_EXE -Algorithm SHA256).Hash.ToLowerInvariant(); \
+               if ($h -eq $env:NX_EXPECTED_SHA256) {{ \
+                 Start-Process -FilePath $env:NX_UPDATER_EXE -ArgumentList '/S' -Wait; \
+               }} \
+             }} \
+             Remove-Item -LiteralPath $env:NX_UPDATER_DIR -Recurse -Force -ErrorAction SilentlyContinue; \
              if (Test-Path -LiteralPath $env:NX_RELAUNCH_EXE) {{ Start-Process -FilePath $env:NX_RELAUNCH_EXE }}"
         );
 
-        let _ = app.emit(
+        let _ = app.emit_to(
+            "main",
             "nexus://update-progress",
             serde_json::json!({
                 "stage": "launching",
@@ -239,13 +305,18 @@ pub async fn download_verify_and_launch_update(
             }),
         );
 
-        Command::new("powershell.exe")
+        if let Err(e) = Command::new(&ps_exe)
             .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
             .env("NX_UPDATER_EXE", &installer_path)
+            .env("NX_UPDATER_DIR", &update_dir)
+            .env("NX_EXPECTED_SHA256", &expected)
             .env("NX_RELAUNCH_EXE", &current_exe)
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
-            .map_err(|e| format!("Failed launching silent updater: {e}"))?;
+        {
+            let _ = fs::remove_dir_all(&update_dir);
+            return Err(format!("Failed launching silent updater: {e}"));
+        }
 
         let exit_handle = app.clone();
         tauri::async_runtime::spawn(async move {
@@ -257,7 +328,7 @@ pub async fn download_verify_and_launch_update(
 
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = installer_path;
+        let _ = fs::remove_dir_all(&update_dir);
         Err("Silent NSIS self-update is supported on Windows builds".to_string())
     }
 }

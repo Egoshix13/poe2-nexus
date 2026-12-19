@@ -60,7 +60,11 @@ export const ToastWindow: React.FC = () => {
   }, []);
 
   return (
-    <div className="flex h-full w-full flex-col justify-end gap-2 p-2.5 select-none">
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex h-full w-full flex-col justify-end gap-2 p-2.5 select-none"
+    >
       {toasts.map((n) => (
         <div
           key={n.id}

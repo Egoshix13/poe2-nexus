@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   POE2_DEFAULT_CLASSES,
   POE2_INVENTORY_SLOTS,
@@ -119,6 +119,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
   // Accept character tree export from AccountView
   useEffect(() => {
     if (!externalBuildToImport) return;
+    resetSkillsDraftState(externalBuildToImport.skills?.length ?? 0);
     setBuild(externalBuildToImport);
     setActiveFileName(null);
     setSubTab('tree');
@@ -149,9 +150,37 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
     }
   }, [tree, build.passives]);
 
-  const [supportDrafts, setSupportDrafts] = useState<Record<number, string>>({});
+  const skillRowSeqRef = useRef(0);
+  const makeSkillRowKey = () => `sk-${++skillRowSeqRef.current}`;
+  const [skillRowKeys, setSkillRowKeys] = useState<string[]>([]);
+  const [supportDrafts, setSupportDrafts] = useState<Record<string, string>>({});
 
-  const classes = tree?.classes?.length ? tree.classes : [...POE2_DEFAULT_CLASSES];
+  const resetSkillsDraftState = (count: number) => {
+    setSkillRowKeys(Array.from({ length: count }, () => makeSkillRowKey()));
+    setSupportDrafts({});
+  };
+
+  // Ensure skillRowKeys stays aligned if skills length changes from any path
+  const getSkillRowKey = (idx: number) => skillRowKeys[idx] ?? `idx-${idx}`;
+
+  const parseSupportsForSkill = (sk: BuildSkillObject, draft: string) => {
+    const existingById = new Map(
+      (sk.support_skills || []).map((sup) => [
+        typeof sup === 'string' ? sup : sup.id,
+        sup,
+      ])
+    );
+    return draft
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean)
+      .map((id) => existingById.get(id) ?? id);
+  };
+
+  const classes = useMemo(
+    () => (tree?.classes?.length ? tree.classes : [...POE2_DEFAULT_CLASSES]),
+    [tree?.classes]
+  );
 
   const { selectedClass, selectedAscendancy } = useMemo(() => {
     const ascName = (build.ascendancy || '').toLowerCase();
@@ -194,6 +223,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       const raw = await readLocalBuild(poe2DocsPath, fileName);
       const { build: parsed, errors } = parseBuildFileJson(raw);
       if (parsed) {
+        resetSkillsDraftState(parsed.skills?.length ?? 0);
         setBuild(parsed);
         setActiveFileName(fileName);
         setStatusBanner(errors.length ? `Loaded with warnings: ${errors.join('; ')}` : null);
@@ -207,8 +237,22 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
 
   const handleSaveBuild = async () => {
     try {
-      const fileName = activeFileName || sanitizeBuildFilename(build.name);
-      const savedPath = await saveLocalBuild(poe2DocsPath, fileName, serializedJson);
+      let buildToSave = build;
+      let jsonToSave = serializedJson;
+      if (Object.keys(supportDrafts).length > 0) {
+        const committedSkills = normalizedSkills.map((sk, idx) => {
+          const rowKey = getSkillRowKey(idx);
+          const draft = supportDrafts[rowKey];
+          if (draft === undefined) return sk;
+          return { ...sk, support_skills: parseSupportsForSkill(sk, draft) };
+        });
+        buildToSave = { ...build, skills: committedSkills };
+        jsonToSave = serializeBuildFile(buildToSave);
+        setBuild(buildToSave);
+        setSupportDrafts({});
+      }
+      const fileName = activeFileName || sanitizeBuildFilename(buildToSave.name);
+      const savedPath = await saveLocalBuild(poe2DocsPath, fileName, jsonToSave);
       setActiveFileName(fileName);
       setStatusBanner(`${t.builds.savedSuccess} (${savedPath})`);
       await refreshBuilds();
@@ -222,6 +266,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       await deleteLocalBuild(poe2DocsPath, fileName);
       if (activeFileName === fileName) {
         setActiveFileName(null);
+        resetSkillsDraftState(0);
         setBuild(createBlankBuild());
       }
       await refreshBuilds();
@@ -230,57 +275,60 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
     }
   };
 
-  const handleClickTreeNode = (node: CompactTreeNode) => {
-    const existing = allocatedMap.get(node.id);
-    const nextMap = new Map(allocatedMap);
+  const handleClickTreeNode = useCallback(
+    (node: CompactTreeNode) => {
+      const existing = allocatedMap.get(node.id);
+      const nextMap = new Map(allocatedMap);
 
-    if (existing) {
-      // If clicking an already allocated node with the same brush, deallocate it; else switch weapon set
-      if (existing.weaponSet === weaponSetBrush) {
-        nextMap.delete(node.id);
-      } else {
-        nextMap.set(node.id, { ...existing, weaponSet: weaponSetBrush });
-      }
-    } else if (autoPathMode && tree) {
-      // Shortest BFS path from allocated skills (or class start) to clicked target
-      const sourceSkills = new Set<string>();
-      for (const p of normalizedPassives) {
-        const n = nodeById.get(p.id);
-        if (n) sourceSkills.add(n.skill);
-      }
-      if (sourceSkills.size === 0 && selectedClass) {
-        const classStart = tree.nodes.find((n) =>
-          n.classStartIndices?.includes(selectedClass.index)
-        );
-        if (classStart) sourceSkills.add(classStart.skill);
-      }
-      const path =
-        sourceSkills.size > 0
-          ? findShortestTreePath(tree.nodes, sourceSkills, node.skill)
-          : [node.skill];
-      const skillsToAdd = path.length > 0 ? path : [node.skill];
-      for (const sk of skillsToAdd) {
-        const pn = nodeBySkill.get(sk);
-        if (pn && pn.kind !== 'classStart' && !nextMap.has(pn.id)) {
-          nextMap.set(pn.id, { id: pn.id, weaponSet: weaponSetBrush });
+      if (existing) {
+        // If clicking an already allocated node with the same brush, deallocate it; else switch weapon set
+        if (existing.weaponSet === weaponSetBrush) {
+          nextMap.delete(node.id);
+        } else {
+          nextMap.set(node.id, { ...existing, weaponSet: weaponSetBrush });
         }
-      }
-    } else {
-      nextMap.set(node.id, { id: node.id, weaponSet: weaponSetBrush });
-    }
-
-    const nextPassives: (string | BuildPassiveObject)[] = Array.from(nextMap.values()).map((p) =>
-      p.weaponSet === 0 && !p.additionalText && !p.levelInterval
-        ? p.id
-        : {
-            id: p.id,
-            ...(p.weaponSet ? { weapon_set: p.weaponSet } : {}),
-            ...(p.levelInterval !== undefined ? { level_interval: p.levelInterval } : {}),
-            ...(p.additionalText ? { additional_text: p.additionalText } : {}),
+      } else if (autoPathMode && tree) {
+        // Shortest BFS path from allocated skills (or class start) to clicked target
+        const sourceSkills = new Set<string>();
+        for (const p of normalizedPassives) {
+          const n = nodeById.get(p.id);
+          if (n) sourceSkills.add(n.skill);
+        }
+        if (sourceSkills.size === 0 && selectedClass) {
+          const classStart = tree.nodes.find((n) =>
+            n.classStartIndices?.includes(selectedClass.index)
+          );
+          if (classStart) sourceSkills.add(classStart.skill);
+        }
+        const path =
+          sourceSkills.size > 0
+            ? findShortestTreePath(tree.nodes, sourceSkills, node.skill)
+            : [node.skill];
+        const skillsToAdd = path.length > 0 ? path : [node.skill];
+        for (const sk of skillsToAdd) {
+          const pn = nodeBySkill.get(sk);
+          if (pn && pn.kind !== 'classStart' && !nextMap.has(pn.id)) {
+            nextMap.set(pn.id, { id: pn.id, weaponSet: weaponSetBrush });
           }
-    );
-    setBuild((prev) => ({ ...prev, passives: nextPassives }));
-  };
+        }
+      } else {
+        nextMap.set(node.id, { id: node.id, weaponSet: weaponSetBrush });
+      }
+
+      const nextPassives: (string | BuildPassiveObject)[] = Array.from(nextMap.values()).map((p) =>
+        p.weaponSet === 0 && !p.additionalText && !p.levelInterval
+          ? p.id
+          : {
+              id: p.id,
+              ...(p.weaponSet ? { weapon_set: p.weaponSet } : {}),
+              ...(p.levelInterval !== undefined ? { level_interval: p.levelInterval } : {}),
+              ...(p.additionalText ? { additional_text: p.additionalText } : {}),
+            }
+      );
+      setBuild((prev) => ({ ...prev, passives: nextPassives }));
+    },
+    [allocatedMap, weaponSetBrush, autoPathMode, tree, normalizedPassives, nodeById, nodeBySkill, selectedClass]
+  );
 
   const handleImportSubmit = () => {
     const { build: parsed, errors } = parseBuildFileJson(importRaw);
@@ -288,6 +336,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       setImportError(errors.join('; '));
       return;
     }
+    resetSkillsDraftState(parsed.skills?.length ?? 0);
     setBuild(parsed);
     setActiveFileName(null);
     setImportOpen(false);
@@ -730,12 +779,19 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                 </h2>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    setSkillRowKeys((prev) => {
+                      const aligned =
+                        prev.length === normalizedSkills.length
+                          ? prev
+                          : normalizedSkills.map((_, i) => prev[i] ?? makeSkillRowKey());
+                      return [...aligned, makeSkillRowKey()];
+                    });
                     updateSkills([
                       ...normalizedSkills,
                       { id: '', additional_text: '', support_skills: [] },
-                    ])
-                  }
+                    ]);
+                  }}
                   className="nx-btn-gold flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -750,9 +806,11 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  {normalizedSkills.map((sk, idx) => (
+                  {normalizedSkills.map((sk, idx) => {
+                    const rowKey = getSkillRowKey(idx);
+                    return (
                     <div
-                      key={idx}
+                      key={rowKey}
                       className="rounded-xl border border-white/[0.06] bg-[#0c0e14] p-3.5"
                     >
                       <div className="grid grid-cols-12 gap-2">
@@ -780,7 +838,16 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                         />
                         <button
                           type="button"
-                          onClick={() => updateSkills(normalizedSkills.filter((_, i) => i !== idx))}
+                          onClick={() => {
+                            setSkillRowKeys((prev) => prev.filter((_, i) => i !== idx));
+                            setSupportDrafts((prev) => {
+                              if (!(rowKey in prev)) return prev;
+                              const next = { ...prev };
+                              delete next[rowKey];
+                              return next;
+                            });
+                            updateSkills(normalizedSkills.filter((_, i) => i !== idx));
+                          }}
                           className="col-span-1 flex items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.03] text-stone-400 transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-400"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -790,7 +857,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                         <input
                           type="text"
                           value={
-                            supportDrafts[idx] ??
+                            supportDrafts[rowKey] ??
                             (sk.support_skills || [])
                               .map((sup) => (typeof sup === 'string' ? sup : sup.id))
                               .join(', ')
@@ -801,26 +868,16 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                               : 'Linked Supports (comma separated: Concentrated Effect, Martial Tempo...)'
                           }
                           onChange={(e) => {
-                            setSupportDrafts((prev) => ({ ...prev, [idx]: e.target.value }));
+                            setSupportDrafts((prev) => ({ ...prev, [rowKey]: e.target.value }));
                           }}
                           onBlur={(e) => {
-                            const existingById = new Map(
-                              (sk.support_skills || []).map((sup) => [
-                                typeof sup === 'string' ? sup : sup.id,
-                                sup,
-                              ])
-                            );
-                            const supports = e.target.value
-                              .split(',')
-                              .map((x) => x.trim())
-                              .filter(Boolean)
-                              .map((id) => existingById.get(id) ?? id);
+                            const supports = parseSupportsForSkill(sk, e.target.value);
                             const copy = [...normalizedSkills];
                             copy[idx] = { ...sk, support_skills: supports };
                             updateSkills(copy);
                             setSupportDrafts((prev) => {
                               const next = { ...prev };
-                              delete next[idx];
+                              delete next[rowKey];
                               return next;
                             });
                           }}
@@ -828,7 +885,8 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                         />
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

@@ -333,7 +333,9 @@ export function evaluateWaystoneItem(
   }
 
   const fatalSet = new Set(customFatalIds ?? getDefaultFatalIdsForArchetype(archetype));
-  const rawLines = parsed.raw.split('\n').map((l) => l.trim());
+  const rawLines = parsed.raw
+    .split('\n')
+    .map((l) => l.replace(/[\u2018\u2019]/g, "'").trim());
 
   const juice: WaystoneJuiceStats = {
     tier: parsed.waystoneTier,
@@ -369,17 +371,28 @@ export function evaluateWaystoneItem(
   const safeNotes: WaystoneHazardHit[] = [];
   const matchedIds = new Set<string>();
 
-  // Skip the item header section (class/rarity/name/baseType) so rare Waystone titles never false-trigger hazards!
+  // Skip item header & Note/meta sections so titles or player notes never false-trigger hazards!
   const sections = parsed.raw.split(/\n-{5,}\n/);
   const bodyLines = sections
     .slice(1)
-    .flatMap((s) => s.split('\n').map((l) => l.trim()).filter(Boolean));
-  const candidateLines = [...parsed.mods.map((m) => m.text), ...bodyLines];
+    .flatMap((s) => {
+      const secLines = s
+        .split('\n')
+        .map((l) => l.replace(/[\u2018\u2019]/g, "'").trim())
+        .filter(Boolean);
+      if (secLines.length === 0) return [];
+      if (/^Note\s*:/i.test(secLines[0])) return [];
+      return secLines;
+    });
+  const candidateLines = [...parsed.mods.map((m) => m.text.replace(/[\u2018\u2019]/g, "'")), ...bodyLines];
   for (const line of candidateLines) {
     if (
       !line ||
       line.startsWith('{') ||
-      /^(?:Item Class|Rarity|Classe d'objet|Rareté)\s*:/i.test(line)
+      line.startsWith('"') ||
+      line.startsWith('«') ||
+      (line.startsWith('(') && line.endsWith(')')) ||
+      /^(?:Item Class|Rarity|Classe d'objet|Rareté|Note)\s*:/i.test(line)
     ) {
       continue;
     }
@@ -453,61 +466,43 @@ export interface GeneratedRegexResult {
   parts: string[];
 }
 
+function digitsWildcard(count: number): string {
+  if (count <= 0) return '';
+  return count === 1 ? '\\d' : `\\d{${count}}`;
+}
+
+function digitRangeFrom(d: number): string {
+  return d >= 9 ? '9' : `[${d}-9]`;
+}
+
 function buildNumberGtePattern(minVal: number): string {
   const n = Math.max(1, Math.floor(minVal));
-  if (n >= 1000) {
-    const thousands = Math.floor(n / 1000);
-    const hundreds = Math.floor((n % 1000) / 100);
-    const chunks: string[] = [];
-    if (hundreds === 0) {
-      chunks.push(`${thousands}\\d{3}`);
-    } else {
-      chunks.push(`${thousands}[${hundreds}-9]\\d\\d`);
-    }
-    if (thousands < 9) {
-      chunks.push(`[${thousands + 1}-9]\\d{3}`);
-    }
-    chunks.push('\\d{5}');
-    return `(${chunks.join('|')})`;
+  if (!Number.isFinite(n)) return '\\d+';
+  if (n < 10) {
+    return `(${digitRangeFrom(n)}|\\d{2,})`;
   }
-  if (n >= 100) {
-    const hundreds = Math.floor(n / 100);
-    const tens = Math.floor((n % 100) / 10);
-    const ones = n % 10;
-    const chunks: string[] = [];
-    if (tens === 0 && ones === 0) {
-      chunks.push(hundreds === 9 ? '9\\d\\d' : `[${hundreds}-9]\\d\\d`);
-    } else {
-      if (ones === 0) {
-        chunks.push(tens === 9 ? `${hundreds}9\\d` : `${hundreds}[${tens}-9]\\d`);
-      } else {
-        chunks.push(ones === 9 ? `${hundreds}${tens}9` : `${hundreds}${tens}[${ones}-9]`);
-        if (tens < 9) {
-          chunks.push(tens + 1 === 9 ? `${hundreds}9\\d` : `${hundreds}[${tens + 1}-9]\\d`);
-        }
-      }
-      if (hundreds < 9) {
-        chunks.push(hundreds + 1 === 9 ? '9\\d\\d' : `[${hundreds + 1}-9]\\d\\d`);
-      }
-    }
-    chunks.push('\\d{4}');
-    return `(${chunks.join('|')})`;
+  const s = String(n);
+  const len = s.length;
+  let lastNonZero = len - 1;
+  while (lastNonZero > 0 && s[lastNonZero] === '0') {
+    lastNonZero -= 1;
   }
-  if (n >= 10) {
-    const tens = Math.floor(n / 10);
-    const ones = n % 10;
-    const nextTen = tens + 1;
-    const chunks: string[] = [];
-    if (ones === 0) {
-      chunks.push(tens === 9 ? '9\\d' : `[${tens}-9]\\d`);
-    } else {
-      chunks.push(`${tens}[${ones}-9]`);
-      if (nextTen <= 9) chunks.push(nextTen === 9 ? '9\\d' : `[${nextTen}-9]\\d`);
+
+  const chunks: string[] = [];
+  // Exact boundary + trailing zeros (e.g. 150 -> 1[5-9]\d, 200 -> [2-9]\d{2}, 1299 -> 1299)
+  const boundaryDigit = Number(s[lastNonZero]);
+  chunks.push(
+    `${s.slice(0, lastNonZero)}${digitRangeFrom(boundaryDigit)}${digitsWildcard(len - 1 - lastNonZero)}`
+  );
+  // Strictly higher prefixes for each digit position before lastNonZero
+  for (let i = lastNonZero - 1; i >= 0; i -= 1) {
+    const d = Number(s[i]);
+    if (d < 9) {
+      chunks.push(`${s.slice(0, i)}${digitRangeFrom(d + 1)}${digitsWildcard(len - 1 - i)}`);
     }
-    chunks.push('\\d{3}');
-    return `(${chunks.join('|')})`;
   }
-  return `([${n}-9]|\\d{2,3})`;
+  chunks.push(`\\d{${len + 1},}`);
+  return `(${chunks.join('|')})`;
 }
 
 export function buildWaystoneRegex(opts: WaystoneRegexOptions): GeneratedRegexResult {
@@ -522,16 +517,20 @@ export function buildWaystoneRegex(opts: WaystoneRegexOptions): GeneratedRegexRe
     }
   }
 
-  if (opts.minTier && opts.minTier >= 2) {
-    if (opts.minTier >= 16) {
+  const minTier =
+    opts.minTier !== undefined && Number.isFinite(opts.minTier)
+      ? Math.max(1, Math.min(16, Math.floor(opts.minTier)))
+      : undefined;
+  if (minTier && minTier >= 2) {
+    if (minTier >= 16) {
       parts.push(`"tier: 16"`);
-    } else if (opts.minTier === 15) {
+    } else if (minTier === 15) {
       parts.push(`"tier: (1[5-6])"`);
-    } else if (opts.minTier >= 10) {
-      const ones = opts.minTier - 10;
+    } else if (minTier >= 10) {
+      const ones = minTier - 10;
       parts.push(`"tier: (1[${ones}-6])"`);
     } else {
-      parts.push(`"tier: ([${opts.minTier}-9]|1[0-6])"`);
+      parts.push(`"tier: ([${minTier}-9]|1[0-6])"`);
     }
   }
 

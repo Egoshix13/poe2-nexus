@@ -25,13 +25,15 @@ import {
 } from 'lucide-react';
 import { copyClipboardText } from '../../lib/bridge';
 
-const LS_WAYSTONE_PROFILE = 'poe2nexus:waystone_profile_v1';
+import {
+  loadWaystoneProfile,
+  saveWaystoneProfile,
+  type SavedWaystoneProfile,
+} from '../../lib/waystoneProfile';
+
 const LS_REGEX_PRESETS = 'poe2nexus:regex_presets_v1';
 
-export interface SavedWaystoneProfile {
-  archetype: BuildArchetypeId;
-  fatalModIds: string[];
-}
+export { loadWaystoneProfile, saveWaystoneProfile, type SavedWaystoneProfile };
 
 export interface SavedRegexPreset {
   id: string;
@@ -39,36 +41,6 @@ export interface SavedRegexPreset {
   kind: 'waystone' | 'vendor';
   regex: string;
   createdAt: string;
-}
-
-export function loadWaystoneProfile(): SavedWaystoneProfile {
-  try {
-    const raw = localStorage.getItem(LS_WAYSTONE_PROFILE);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<SavedWaystoneProfile>;
-      if (parsed.archetype && Array.isArray(parsed.fatalModIds)) {
-        return {
-          archetype: parsed.archetype,
-          fatalModIds: parsed.fatalModIds.filter((x): x is string => typeof x === 'string'),
-        };
-      }
-    }
-  } catch {
-    // fallback default
-  }
-  return {
-    archetype: 'balanced',
-    fatalModIds: getDefaultFatalIdsForArchetype('balanced'),
-  };
-}
-
-export function saveWaystoneProfile(profile: SavedWaystoneProfile): void {
-  try {
-    localStorage.setItem(LS_WAYSTONE_PROFILE, JSON.stringify(profile));
-    window.dispatchEvent(new Event('nexus:waystone-profile-changed'));
-  } catch {
-    // ignore
-  }
 }
 
 function loadRegexPresets(): SavedRegexPreset[] {

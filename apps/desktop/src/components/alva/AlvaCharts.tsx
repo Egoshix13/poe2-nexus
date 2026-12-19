@@ -43,12 +43,61 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
   locale,
 }) => {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const gradId = React.useId();
 
   React.useEffect(() => {
     setHoverIdx(null);
   }, [points]);
 
-  if (points.length === 0) {
+  const chart = React.useMemo(() => {
+    if (points.length === 0) return null;
+    const getPrice = (p: AlvaItemHistoryPoint) =>
+      refCurrency === 'divine'
+        ? p.priceInDivine ?? 0
+        : refCurrency === 'exalted'
+          ? p.priceInExalted ?? 0
+          : p.priceInChaos ?? 0;
+
+    let minP = Infinity;
+    let maxP = -Infinity;
+    let maxV = 1;
+    const prices = new Array<number>(points.length);
+    for (let i = 0; i < points.length; i++) {
+      const pr = getPrice(points[i]);
+      prices[i] = pr;
+      if (pr < minP) minP = pr;
+      if (pr > maxP) maxP = pr;
+      if (points[i].volumeDivine > maxV) maxV = points[i].volumeDivine;
+    }
+    const spanP = maxP - minP || Math.max(minP * 0.1, 0.0001);
+
+    const w = 340;
+    const h = 145;
+    const padL = 4;
+    const padR = 4;
+    const padT = 10;
+    const padB = 12;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+
+    const coords = points.map((p, i) => {
+      const x =
+        points.length === 1 ? padL + plotW / 2 : padL + (i / (points.length - 1)) * plotW;
+      const price = prices[i];
+      const y = padT + plotH - ((price - minP) / spanP) * plotH;
+      const volH = (p.volumeDivine / maxV) * (plotH * 0.34);
+      return { x, y, volH, price, point: p };
+    });
+
+    const linePath = coords
+      .map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x.toFixed(1)},${c.y.toFixed(1)}`)
+      .join(' ');
+    const areaPath = `${linePath} L${coords[coords.length - 1].x.toFixed(1)},${padT + plotH} L${coords[0].x.toFixed(1)},${padT + plotH} Z`;
+    const barW = Math.max(2, Math.min(10, plotW / Math.max(1, points.length) - 2));
+    return { w, h, padL, padR, padT, padB, plotW, plotH, coords, linePath, areaPath, barW };
+  }, [points, refCurrency]);
+
+  if (!chart) {
     return (
       <div className="flex h-36 items-center justify-center rounded-xl border border-white/[0.06] bg-[#0b0d13] font-mono-num text-[11px] text-stone-500">
         {locale === 'fr' ? 'AUCUNE DONNÉE HORAIRE' : 'NO HOURLY DATA'}
@@ -56,48 +105,11 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
     );
   }
 
-  const getPrice = (p: AlvaItemHistoryPoint) =>
-    refCurrency === 'divine'
-      ? p.priceInDivine ?? 0
-      : refCurrency === 'exalted'
-        ? p.priceInExalted ?? 0
-        : p.priceInChaos ?? 0;
-
-  const prices = points.map(getPrice);
-  const vols = points.map((p) => p.volumeDivine);
-  const minP = Math.min(...prices);
-  const maxP = Math.max(...prices);
-  const spanP = maxP - minP || Math.max(minP * 0.1, 0.0001);
-  const maxV = Math.max(1, ...vols);
-
-  const w = 340;
-  const h = 145;
-  const padL = 4;
-  const padR = 4;
-  const padT = 10;
-  const padB = 12;
-  const plotW = w - padL - padR;
-  const plotH = h - padT - padB;
-
-  const coords = points.map((p, i) => {
-    const x =
-      points.length === 1 ? padL + plotW / 2 : padL + (i / (points.length - 1)) * plotW;
-    const price = getPrice(p);
-    const y = padT + plotH - ((price - minP) / spanP) * plotH;
-    const volH = (p.volumeDivine / maxV) * (plotH * 0.34);
-    return { x, y, volH, price, point: p };
-  });
-
-  const linePath = coords
-    .map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x.toFixed(1)},${c.y.toFixed(1)}`)
-    .join(' ');
-  const areaPath = `${linePath} L${coords[coords.length - 1].x.toFixed(1)},${padT + plotH} L${coords[0].x.toFixed(1)},${padT + plotH} Z`;
-
+  const { w, h, padL, padR, padT, plotW, plotH, coords, linePath, areaPath, barW } = chart;
   const active =
     hoverIdx !== null && hoverIdx >= 0 && hoverIdx < coords.length
       ? coords[hoverIdx]
       : coords[coords.length - 1];
-  const barW = Math.max(2, Math.min(10, plotW / Math.max(1, points.length) - 2));
 
   return (
     <div className="space-y-1.5">
@@ -122,7 +134,7 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
           onMouseLeave={() => setHoverIdx(null)}
         >
           <defs>
-            <linearGradient id="nxAlvaArea" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#c8a258" stopOpacity="0.22" />
               <stop offset="100%" stopColor="#c8a258" stopOpacity="0" />
             </linearGradient>
@@ -155,7 +167,7 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
 
           {coords.length >= 2 && (
             <>
-              <path d={areaPath} fill="url(#nxAlvaArea)" />
+              <path d={areaPath} fill={`url(#${gradId})`} />
               <path d={linePath} fill="none" stroke="#c8a258" strokeWidth={1.6} />
             </>
           )}

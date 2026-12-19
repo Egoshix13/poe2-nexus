@@ -87,7 +87,17 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
   const [resetSignal, setResetSignal] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [rightTab, setRightTab] = useState<'leaderboard' | 'events' | 'factions'>('leaderboard');
-  const [cursorCoords, setCursorCoords] = useState<{ x: number; y: number } | null>(null);
+  const coordsWrapRef = React.useRef<HTMLSpanElement | null>(null);
+  const coordsValueRef = React.useRef<HTMLElement | null>(null);
+  const handleCursorCoordsChange = React.useCallback((coords: { x: number; y: number } | null) => {
+    if (!coordsWrapRef.current || !coordsValueRef.current) return;
+    if (!coords) {
+      coordsWrapRef.current.style.display = 'none';
+      return;
+    }
+    coordsWrapRef.current.style.display = '';
+    coordsValueRef.current.textContent = `[${coords.x}, ${coords.y}]`;
+  }, []);
 
   const [frameCursor, setFrameCursor] = useState<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -101,23 +111,25 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
 
   const prevLeagueRef = React.useRef<CoWLeague>(league);
 
+  // Reset selection/view on ACTUAL league switches (skip wiping selection when jumping cross-league from AlertsView)
+  useEffect(() => {
+    if (prevLeagueRef.current === league) return;
+    prevLeagueRef.current = league;
+    setFrameCursor(null);
+    setIsPlaying(false);
+    if (!externalFocusCastleIndex) {
+      setSelectedCastleIndex(null);
+      setFocusRequest(null);
+      setResetSignal((s) => s + 1);
+    }
+  }, [league, externalFocusCastleIndex]);
+
   // External focus jump (e.g., clicked "Inspect on Map" in Watchlist & Alerts)
   useEffect(() => {
     if (!externalFocusCastleIndex) return;
     focusCastle(externalFocusCastleIndex.index);
     onConsumedExternalFocus?.();
   }, [externalFocusCastleIndex]);
-
-  // Only reset selection/view on ACTUAL league switches (not on initial mount, which broke AlertsView jumps!)
-  useEffect(() => {
-    if (prevLeagueRef.current === league) return;
-    prevLeagueRef.current = league;
-    setSelectedCastleIndex(null);
-    setFocusRequest(null);
-    setFrameCursor(null);
-    setIsPlaying(false);
-    setResetSignal((s) => s + 1);
-  }, [league]);
 
   // Keyboard shortcuts when not focused in text inputs
   useEffect(() => {
@@ -242,7 +254,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
           zoomSignal={zoomSignal}
           focusRequest={focusRequest}
           drawerOpen={drawerOpen}
-          onCursorCoordsChange={setCursorCoords}
+          onCursorCoordsChange={handleCursorCoordsChange}
         />
 
         {/* Floating Top-Left Clean Control Pill */}
@@ -872,11 +884,9 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-4 font-mono-num text-[10px] text-stone-400">
-          {cursorCoords && (
-            <span>
-              ATLAS <strong className="text-stone-200">[{cursorCoords.x}, {cursorCoords.y}]</strong>
-            </span>
-          )}
+          <span ref={coordsWrapRef} style={{ display: 'none' }}>
+            ATLAS <strong ref={coordsValueRef} className="text-stone-200" />
+          </span>
           {activeTimestamp && (
             <span>
               {t.war.sync.toUpperCase()}{' '}

@@ -42,8 +42,8 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(({
   const bgGradRef = useRef<{ w: number; h: number; grad: CanvasGradient } | null>(null);
   const drawRafRef = useRef<number | null>(null);
 
-  // Index nodes by skill for O(1) edge lookup
-  const { nodeBySkill, visibleNodes, edges, searchMatches } = useMemo(() => {
+  // Index nodes by skill, pre-normalize search text, and build O(1) spatial grid ONLY when tree/ascendancy changes
+  const { nodeBySkill, visibleNodes, edges, searchIndex, spatialGrid } = useMemo(() => {
     const bySkill = new Map<string, CompactTreeNode>();
     const visible: CompactTreeNode[] = [];
     for (const n of tree.nodes) {
@@ -56,7 +56,26 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(({
     const visSet = new Set(visible.map((n) => n.skill));
     const edgeList: Array<[CompactTreeNode, CompactTreeNode]> = [];
     const seenEdge = new Set<string>();
+    const GRID_CELL = 240;
+    const grid = new Map<string, CompactTreeNode[]>();
+    const sIdx: Array<{ skill: string; haystack: string }> = [];
+
     for (const a of visible) {
+      const gx = Math.floor(a.x / GRID_CELL);
+      const gy = Math.floor(a.y / GRID_CELL);
+      const cellKey = `${gx},${gy}`;
+      let bucket = grid.get(cellKey);
+      if (!bucket) {
+        bucket = [];
+        grid.set(cellKey, bucket);
+      }
+      bucket.push(a);
+
+      sIdx.push({
+        skill: a.skill,
+        haystack: `${a.name}\n${a.id}\n${a.stats.map(cleanPassiveStatText).join('\n')}`.toLowerCase(),
+      });
+
       for (const toSkill of a.out) {
         if (!visSet.has(toSkill)) continue;
         const b = bySkill.get(toSkill);
@@ -73,22 +92,28 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(({
       }
     }
 
-    const q = searchQuery.trim().toLowerCase();
+    return {
+      nodeBySkill: bySkill,
+      visibleNodes: visible,
+      edges: edgeList,
+      searchIndex: sIdx,
+      spatialGrid: grid,
+    };
+  }, [tree, selectedAscendancyId]);
+
+  const deferredSearchQuery = React.useDeferredValue(searchQuery);
+  const searchMatches = useMemo(() => {
+    const q = deferredSearchQuery.trim().toLowerCase();
     const matches = new Set<string>();
     if (q.length >= 2) {
-      for (const n of visible) {
-        if (
-          n.name.toLowerCase().includes(q) ||
-          n.id.toLowerCase().includes(q) ||
-          n.stats.some((s) => cleanPassiveStatText(s).toLowerCase().includes(q))
-        ) {
-          matches.add(n.skill);
+      for (let i = 0; i < searchIndex.length; i++) {
+        if (searchIndex[i].haystack.includes(q)) {
+          matches.add(searchIndex[i].skill);
         }
       }
     }
-
-    return { nodeBySkill: bySkill, visibleNodes: visible, edges: edgeList, searchMatches: matches };
-  }, [tree, selectedAscendancyId, searchQuery]);
+    return matches;
+  }, [searchIndex, deferredSearchQuery]);
 
   // Keep container dimensions synced
   useEffect(() => {
@@ -127,6 +152,13 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(({
     const { visibleNodes: nodes, edges: edgeList, allocatedMap: allocMap, searchMatches: matches, size: s } =
       drawStateRef.current;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const targetW = Math.floor(s.width * dpr);
+    const targetH = Math.floor(s.height * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+      bgGradRef.current = null;
+    }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     // Cached obsidian radial backdrop
@@ -347,15 +379,28 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(({
     const { wx, wy } = screenToWorld(sx, sy);
     const hitWorldRadius = 18 / camRef.current.zoom;
     const hitSq = hitWorldRadius * hitWorldRadius;
+    const GRID_CELL = 240;
+    const gx0 = Math.floor((wx - hitWorldRadius) / GRID_CELL);
+    const gx1 = Math.floor((wx + hitWorldRadius) / GRID_CELL);
+    const gy0 = Math.floor((wy - hitWorldRadius) / GRID_CELL);
+    const gy1 = Math.floor((wy + hitWorldRadius) / GRID_CELL);
+
     let best: CompactTreeNode | null = null;
     let bestDist = hitSq;
-    for (const n of visibleNodes) {
-      const dx = n.x - wx;
-      const dy = n.y - wy;
-      const d2 = dx * dx + dy * dy;
-      if (d2 < bestDist) {
-        bestDist = d2;
-        best = n;
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gy = gy0; gy <= gy1; gy++) {
+        const bucket = spatialGrid.get(`${gx},${gy}`);
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const n = bucket[i];
+          const dx = n.x - wx;
+          const dy = n.y - wy;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < bestDist) {
+            bestDist = d2;
+            best = n;
+          }
+        }
       }
     }
     return best;

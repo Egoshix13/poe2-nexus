@@ -26,7 +26,7 @@ export function isValidDiscordWebhookUrl(raw: string | undefined): raw is string
 export function sanitizeDiscordText(raw: string, maxLen = 96): string {
   return raw
     .replace(/[\r\n\t]+/g, ' ')
-    .replace(/[@`*_~|<>]/g, '')
+    .replace(/[@`*_~|<>\[\]()\\]/g, '')
     .trim()
     .slice(0, maxLen);
 }

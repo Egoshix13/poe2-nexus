@@ -9,8 +9,11 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 const GITHUB_RELEASES_LATEST_URL: &str =
     "https://api.github.com/repos/Egoshix13/poe2-nexus/releases/latest";
 const GITHUB_RELEASES_PREFIX: &str = "https://github.com/Egoshix13/poe2-nexus/releases/";
-const USER_AGENT: &str =
-    "poe2-nexus/1.2.0 (contact: egoshix30@gmail.com; https://github.com/Egoshix13/poe2-nexus)";
+const USER_AGENT: &str = concat!(
+    "poe2-nexus/",
+    env!("CARGO_PKG_VERSION"),
+    " (contact: egoshix30@gmail.com; https://github.com/Egoshix13/poe2-nexus)"
+);
 const CASTLES_BASE: &str = "https://web.poecdn.com/api/endgame-castles";
 const ALVA_BASE: &str = "https://web.poecdn.com/api/currency-exchange/poe2";
 
@@ -99,6 +102,9 @@ pub fn validate_worker_url(raw: &str) -> Result<Option<String>, String> {
     if parsed.query().is_some() || parsed.fragment().is_some() {
         return Err("Worker URL must be a base origin without query or fragment".to_string());
     }
+    if parsed.path() != "" && parsed.path() != "/" {
+        return Err("Worker URL must be a base origin without a path".to_string());
+    }
 
     let host = parsed
         .host_str()
@@ -118,21 +124,39 @@ pub fn validate_worker_url(raw: &str) -> Result<Option<String>, String> {
         }
     }
 
-    // Block cloud metadata, link-local, and unspecified IP targets
+    // Block cloud metadata, link-local, loopback spoofs, CGNAT, special-use, and private IP targets
     let bare_host = host_lower.trim_start_matches('[').trim_end_matches(']');
     if let Ok(ip) = bare_host.parse::<IpAddr>() {
         match ip {
             IpAddr::V4(v4) => {
-                if v4.is_link_local() || v4.is_unspecified() || v4.is_multicast() || v4.is_broadcast() {
+                let o = v4.octets();
+                let is_cgnat = o[0] == 100 && (o[1] & 0xc0) == 64; // 100.64.0.0/10
+                let is_bench = o[0] == 198 && (o[1] == 18 || o[1] == 19); // 198.18.0.0/15
+                let is_testnet = (o[0] == 192 && o[1] == 0 && o[2] == 2)
+                    || (o[0] == 198 && o[1] == 51 && o[2] == 100)
+                    || (o[0] == 203 && o[1] == 0 && o[2] == 113);
+                let is_reserved = o[0] >= 240;
+                if v4.is_link_local()
+                    || v4.is_unspecified()
+                    || v4.is_multicast()
+                    || v4.is_broadcast()
+                    || is_cgnat
+                    || is_bench
+                    || is_testnet
+                    || is_reserved
+                {
                     return Err("Worker URL target IP is not allowed".to_string());
                 }
-                if !is_loopback && v4.is_private() {
-                    return Err("Private LAN IPs are not allowed for Worker URL".to_string());
+                if !is_loopback && (v4.is_private() || v4.is_loopback()) {
+                    return Err("Private or loopback IPs are not allowed for Worker URL".to_string());
                 }
             }
             IpAddr::V6(v6) => {
                 if v6.is_unspecified() || v6.is_multicast() {
                     return Err("Worker URL target IPv6 is not allowed".to_string());
+                }
+                if !is_loopback && v6.is_loopback() {
+                    return Err("Loopback IPv6 is not allowed for Worker URL".to_string());
                 }
                 if let Some(v4) = v6.to_ipv4_mapped() {
                     if v4.is_loopback()
@@ -148,16 +172,25 @@ pub fn validate_worker_url(raw: &str) -> Result<Option<String>, String> {
                         );
                     }
                 }
-                let seg0 = v6.segments()[0];
-                // Block fe80::/10 link-local and fc00::/7 ULA
-                if (seg0 & 0xffc0) == 0xfe80 || (seg0 & 0xfe00) == 0xfc00 {
-                    return Err("Link-local or private IPv6 is not allowed for Worker URL".to_string());
+                let segs = v6.segments();
+                let seg0 = segs[0];
+                // Block fe80::/10 link-local, fc00::/7 ULA, 64:ff9b::/96 NAT64, 2002::/16 6to4, 2001:0::/32 Teredo
+                let is_nat64 = segs[0] == 0x0064 && segs[1] == 0xff9b;
+                let is_6to4 = seg0 == 0x2002;
+                let is_teredo = seg0 == 0x2001 && segs[1] == 0x0000;
+                if (seg0 & 0xffc0) == 0xfe80
+                    || (seg0 & 0xfe00) == 0xfc00
+                    || is_nat64
+                    || is_6to4
+                    || is_teredo
+                {
+                    return Err("Link-local, transition, or private IPv6 is not allowed for Worker URL".to_string());
                 }
             }
         }
     }
 
-    Ok(Some(trimmed.to_string()))
+    Ok(Some(parsed.as_str().trim_end_matches('/').to_string()))
 }
 
 async fn read_bounded_bytes(mut resp: reqwest::Response, max_bytes: usize) -> Result<Vec<u8>, String> {
@@ -601,9 +634,11 @@ pub async fn check_latest_release(client: &Client) -> Result<Value, String> {
             if let Ok(dc) = dl_client {
                 if let Ok(r) = dc.get(sums_href).send().await {
                     if r.status().is_success() {
-                        if let Ok(text) = r.text().await {
-                            selected_sha256 =
-                                crate::updater::parse_sha256sums_for_asset(&text, target_name);
+                        if let Ok(bytes) = read_bounded_bytes(r, 64 * 1024).await {
+                            if let Ok(text) = String::from_utf8(bytes) {
+                                selected_sha256 =
+                                    crate::updater::parse_sha256sums_for_asset(&text, target_name);
+                            }
                         }
                     }
                 }
@@ -672,6 +707,11 @@ mod tests {
             "https://[::ffff:169.254.169.254]",
             "https://[::ffff:127.0.0.1]",
             "https://[::ffff:10.0.0.1]",
+            "https://127.0.0.2",
+            "https://100.64.0.1",
+            "https://198.18.0.1",
+            "https://[64:ff9b::169.254.169.254]",
+            "https://example.com/subpath",
             "https://example.com?foo=bar",
             "https://example.com#frag",
             "file:///C:/Windows/System32",

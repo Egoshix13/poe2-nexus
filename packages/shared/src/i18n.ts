@@ -575,7 +575,7 @@ export const DICTIONARIES = {
       openCommand: 'Ouvrir',
       inMap: 'MAP',
       inBoss: 'BOSS',
-      inHideout: 'HIDEOUT',
+      inHideout: 'REPAIRE',
       inTown: 'VILLE',
       inCampaign: 'ACTE',
       afk: 'AFK',

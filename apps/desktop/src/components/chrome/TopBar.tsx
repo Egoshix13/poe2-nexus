@@ -164,6 +164,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
             <button
               key={tab.id}
               type="button"
+              aria-current={tab.active ? 'page' : undefined}
               onClick={() => onSelectTab(tab.id)}
               title={tab.hotkey ? `${tab.label} (${tab.hotkey})` : tab.label}
               className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11.5px] font-medium whitespace-nowrap transition-[background-color,color,box-shadow] duration-150 ${
@@ -239,6 +240,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
         <div className="flex items-center gap-0.5 rounded-xl border border-white/[0.06] bg-[#141720] p-1">
           <button
             type="button"
+            aria-label={locale === 'fr' ? 'Patch Notes & Annonces PoE2' : 'PoE2 Patch Notes & News'}
             onClick={() => onSelectTab('news')}
             title={locale === 'fr' ? 'Patch Notes & Annonces PoE2' : 'PoE2 Patch Notes & News'}
             className={`relative flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
@@ -255,6 +257,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
 
           <button
             type="button"
+            aria-label={t.nav.alerts}
             onClick={() => onSelectTab('alerts')}
             title={t.nav.alerts}
             className={`relative flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
@@ -266,7 +269,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
             <Bell className="h-3.5 w-3.5" />
             {alertCount > 0 && (
               <span className="absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[#c8a258] px-1 font-mono-num text-[8.5px] font-bold text-[#0b0c10]">
-                {alertCount}
+                {alertCount > 99 ? '99+' : alertCount}
               </span>
             )}
           </button>
@@ -285,6 +288,8 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
 
               <button
                 type="button"
+                aria-label={`${t.app.hudToggle} (${settings.hotkeys.toggleHud})`}
+                aria-pressed={settings.hud.enabled}
                 onClick={onToggleHud}
                 title={`${t.app.hudToggle} (${settings.hotkeys.toggleHud})`}
                 className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
@@ -300,6 +305,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
 
           <button
             type="button"
+            aria-label={t.nav.account}
             onClick={() => onSelectTab('oauth-profile')}
             title={t.nav.account}
             className={`relative flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
@@ -317,6 +323,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
           {onOpenGuide && (
             <button
               type="button"
+              aria-label={locale === 'fr' ? 'Guide rapide & Raccourcis' : 'Quick-Start Guide & Hotkeys'}
               onClick={onOpenGuide}
               title={locale === 'fr' ? 'Guide rapide & Raccourcis' : 'Quick-Start Guide & Hotkeys'}
               className="flex h-7 w-7 items-center justify-center rounded-lg text-stone-400 transition-colors hover:bg-white/[0.06] hover:text-[#e4c580]"
@@ -327,6 +334,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
 
           <button
             type="button"
+            aria-label={t.nav.settings}
             onClick={() => onSelectTab('settings')}
             title={t.nav.settings}
             className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
@@ -340,6 +348,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
 
           <button
             type="button"
+            aria-label={locale === 'fr' ? 'Switch to English' : 'Passer en Français'}
             onClick={onToggleLocale}
             title={locale === 'fr' ? 'Switch to English' : 'Passer en Français'}
             className="flex h-7 items-center rounded-lg px-2 font-mono-num text-[10px] font-semibold text-[#c8a258] transition-colors hover:bg-white/[0.06] hover:text-[#f2dfb3]"

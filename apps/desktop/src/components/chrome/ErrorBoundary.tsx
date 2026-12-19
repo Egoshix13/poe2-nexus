@@ -8,7 +8,12 @@ interface State {
   copied: boolean;
 }
 
-export class ErrorBoundary extends React.Component<{ children: React.ReactNode }, State> {
+interface Props {
+  children: React.ReactNode;
+  inline?: boolean;
+}
+
+export class ErrorBoundary extends React.Component<Props, State> {
   state: State = { error: null, copied: false };
 
   static getDerivedStateFromError(error: Error): State {
@@ -25,8 +30,11 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
     }
 
     const msg = `${this.state.error.name}: ${this.state.error.message}`;
+    const containerClass = this.props.inline
+      ? 'flex h-full w-full items-center justify-center bg-[#0b0c10] p-6 text-xs text-stone-200'
+      : 'flex h-screen w-screen items-center justify-center bg-[#060608] p-6 text-xs text-stone-200';
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-[#060608] p-6 text-xs text-stone-200">
+      <div className={containerClass}>
         <div className="w-full max-w-lg border border-rose-500/40 bg-[#0b0a0c] p-6 shadow-2xl">
           <div className="flex items-center gap-2 font-display text-sm font-bold tracking-wider text-[#e4c580] uppercase">
             <AlertTriangle className="h-4 w-4 text-rose-400" />
@@ -42,11 +50,13 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={() =>
+                this.props.inline ? this.setState({ error: null, copied: false }) : window.location.reload()
+              }
               className="nx-btn-gold flex h-8 items-center gap-1.5 px-3.5 font-mono-num text-[10.5px] font-semibold uppercase"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              Reload App
+              {this.props.inline ? 'Retry View' : 'Reload App'}
             </button>
             <button
               type="button"

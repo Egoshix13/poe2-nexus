@@ -1,10 +1,19 @@
 use crate::{db, ggg, oauth, overlay, poe2_fs, skilltree, trade2, AppState};
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 const MAX_SETTINGS_BYTES: usize = 16 * 1024;
 const MAX_RECORD_BYTES: usize = 8 * 1024;
 const MAX_ID_LEN: usize = 160;
+
+fn require_window(window: &WebviewWindow, allowed: &[&str]) -> Result<(), String> {
+    let label = window.label();
+    if allowed.contains(&label) {
+        Ok(())
+    } else {
+        Err(format!("Window '{label}' is not permitted to invoke this command"))
+    }
+}
 
 fn validate_record_id(id: &str) -> Result<(), String> {
     if id.is_empty() || id.len() > MAX_ID_LEN {
@@ -18,11 +27,13 @@ fn validate_record_id(id: &str) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn get_castles_latest(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     app: AppHandle,
     league: String,
     worker_url: String,
 ) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay", "hud"])?;
     let (snapshot, new_events) =
         ggg::fetch_castles_latest(&state.http, &state.db, &league, &worker_url).await?;
 
@@ -35,50 +46,66 @@ pub async fn get_castles_latest(
 
 #[tauri::command]
 pub async fn get_castles_history(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     league: String,
     hours: i64,
     worker_url: String,
 ) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay"])?;
     ggg::fetch_castles_history(&state.http, &state.db, &league, hours, &worker_url).await
 }
 
 #[tauri::command]
 pub async fn get_alva_data(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     league: String,
     hours: i64,
     worker_url: String,
 ) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay", "pricecheck"])?;
     ggg::fetch_alva_data(&state.http, &state.db, &league, hours, &worker_url).await
 }
 
 #[tauri::command]
 pub async fn get_alva_worker_history(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     league: String,
     item_id: String,
     hours: i64,
     worker_url: String,
 ) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay"])?;
     ggg::fetch_alva_item_history(&state.http, &state.db, &league, &item_id, hours, &worker_url).await
 }
 
 #[tauri::command]
 pub async fn test_worker_connection(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     worker_url: String,
 ) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay"])?;
     ggg::test_worker_health(&state.http, &worker_url).await
 }
 
 #[tauri::command]
-pub async fn check_latest_release(state: State<'_, AppState>) -> Result<Value, String> {
+pub async fn check_latest_release(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay"])?;
     ggg::check_latest_release(&state.http).await
 }
 
 #[tauri::command]
-pub fn load_settings(state: State<'_, AppState>) -> Result<Option<Value>, String> {
+pub fn load_settings(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<Option<Value>, String> {
+    require_window(&window, &["main", "overlay", "hud", "toast", "pricecheck"])?;
     let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
     match db::get_kv(&conn, "app_settings")? {
         Some(raw) => serde_json::from_str(&raw).map(Some).map_err(|e| e.to_string()),
@@ -88,10 +115,12 @@ pub fn load_settings(state: State<'_, AppState>) -> Result<Option<Value>, String
 
 #[tauri::command]
 pub fn save_settings(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     app: AppHandle,
     settings: Value,
 ) -> Result<Vec<String>, String> {
+    require_window(&window, &["main", "overlay"])?;
     if !settings.is_object() {
         return Err("Settings payload must be a JSON object".to_string());
     }
@@ -129,17 +158,23 @@ pub fn save_settings(
 }
 
 #[tauri::command]
-pub fn list_watched_castles(state: State<'_, AppState>) -> Result<Vec<Value>, String> {
+pub fn list_watched_castles(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<Vec<Value>, String> {
+    require_window(&window, &["main", "overlay", "hud"])?;
     let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
     db::list_json_table(&conn, "watched_castles")
 }
 
 #[tauri::command]
 pub fn save_watched_castle(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     app: AppHandle,
     watch: Value,
 ) -> Result<(), String> {
+    require_window(&window, &["main", "overlay"])?;
     let id = watch
         .get("id")
         .and_then(|v| v.as_str())
@@ -163,10 +198,12 @@ pub fn save_watched_castle(
 
 #[tauri::command]
 pub fn remove_watched_castle(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     app: AppHandle,
     id: String,
 ) -> Result<(), String> {
+    require_window(&window, &["main", "overlay"])?;
     validate_record_id(&id)?;
     {
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
@@ -177,17 +214,23 @@ pub fn remove_watched_castle(
 }
 
 #[tauri::command]
-pub fn list_price_alerts(state: State<'_, AppState>) -> Result<Vec<Value>, String> {
+pub fn list_price_alerts(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<Vec<Value>, String> {
+    require_window(&window, &["main", "overlay"])?;
     let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
     db::list_json_table(&conn, "price_alerts")
 }
 
 #[tauri::command]
 pub fn save_price_alert(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     app: AppHandle,
     alert: Value,
 ) -> Result<(), String> {
+    require_window(&window, &["main", "overlay"])?;
     let id = alert
         .get("id")
         .and_then(|v| v.as_str())
@@ -216,10 +259,12 @@ pub fn save_price_alert(
 
 #[tauri::command]
 pub fn remove_price_alert(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     app: AppHandle,
     id: String,
 ) -> Result<(), String> {
+    require_window(&window, &["main", "overlay"])?;
     validate_record_id(&id)?;
     {
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
@@ -230,18 +275,24 @@ pub fn remove_price_alert(
 }
 
 #[tauri::command]
-pub fn list_alert_feed(state: State<'_, AppState>) -> Result<Vec<Value>, String> {
+pub fn list_alert_feed(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<Vec<Value>, String> {
+    require_window(&window, &["main", "overlay"])?;
     let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
     db::list_json_table(&conn, "alert_feed")
 }
 
 #[tauri::command]
 pub fn push_alert_notification(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     app: AppHandle,
     notification: Value,
     show_toast: bool,
 ) -> Result<(), String> {
+    require_window(&window, &["main", "overlay"])?;
     let id = notification
         .get("id")
         .and_then(|v| v.as_str())
@@ -267,7 +318,12 @@ pub fn push_alert_notification(
 }
 
 #[tauri::command]
-pub fn clear_alerts(state: State<'_, AppState>, app: AppHandle) -> Result<(), String> {
+pub fn clear_alerts(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<(), String> {
+    require_window(&window, &["main", "overlay"])?;
     {
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
         db::clear_alert_feed(&conn)?;
@@ -277,32 +333,51 @@ pub fn clear_alerts(state: State<'_, AppState>, app: AppHandle) -> Result<(), St
 }
 
 #[tauri::command]
-pub fn show_overlay(app: AppHandle, tab: Option<String>) {
+pub fn show_overlay(
+    window: WebviewWindow,
+    app: AppHandle,
+    tab: Option<String>,
+) -> Result<(), String> {
+    require_window(&window, &["main", "overlay"])?;
     overlay::show_overlay_with_tab(&app, tab.as_deref());
+    Ok(())
 }
 
 #[tauri::command]
-pub fn hide_overlay(app: AppHandle) {
+pub fn hide_overlay(window: WebviewWindow, app: AppHandle) -> Result<(), String> {
+    require_window(&window, &["main", "overlay"])?;
     overlay::hide_overlay_window(&app);
+    Ok(())
 }
 
 #[tauri::command]
-pub fn toggle_overlay(app: AppHandle) {
+pub fn toggle_overlay(window: WebviewWindow, app: AppHandle) -> Result<(), String> {
+    require_window(&window, &["main", "overlay"])?;
     overlay::toggle_overlay_window(&app);
+    Ok(())
 }
 
 #[tauri::command]
-pub fn set_hud_visible(app: AppHandle, visible: bool, locked: bool) {
+pub fn set_hud_visible(
+    window: WebviewWindow,
+    app: AppHandle,
+    visible: bool,
+    locked: bool,
+) -> Result<(), String> {
+    require_window(&window, &["main", "overlay"])?;
     overlay::set_hud_state(&app, visible, locked, None, None);
+    Ok(())
 }
 
 #[tauri::command]
 pub fn save_hud_position(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     app: AppHandle,
     x: i32,
     y: i32,
 ) -> Result<(), String> {
+    require_window(&window, &["main", "overlay", "hud"])?;
     let safe_x = x.clamp(-3840, 7680);
     let safe_y = y.clamp(-2160, 4320);
 
@@ -328,14 +403,21 @@ pub fn save_hud_position(
 }
 
 #[tauri::command]
-pub fn hide_toast_window(app: AppHandle) {
+pub fn hide_toast_window(window: WebviewWindow, app: AppHandle) -> Result<(), String> {
+    require_window(&window, &["toast"])?;
     if let Some(win) = app.get_webview_window("toast") {
         let _ = win.hide();
     }
+    Ok(())
 }
 
 #[tauri::command]
-pub fn focus_main_window(app: AppHandle, tab: Option<String>) {
+pub fn focus_main_window(
+    window: WebviewWindow,
+    app: AppHandle,
+    tab: Option<String>,
+) -> Result<(), String> {
+    require_window(&window, &["main", "overlay", "hud"])?;
     if let Some(win) = app.get_webview_window("main") {
         if let Some(ref t) = tab {
             if matches!(
@@ -359,6 +441,7 @@ pub fn focus_main_window(app: AppHandle, tab: Option<String>) {
         let _ = win.unminimize();
         let _ = win.set_focus();
     }
+    Ok(())
 }
 
 // ============================================================
@@ -367,81 +450,120 @@ pub fn focus_main_window(app: AppHandle, tab: Option<String>) {
 
 #[tauri::command]
 pub fn detect_poe2_paths(
+    window: WebviewWindow,
     docs_override: String,
     log_override: String,
 ) -> Result<poe2_fs::DetectedPoe2Paths, String> {
+    require_window(&window, &["main", "overlay"])?;
     poe2_fs::detect_poe2_paths(&docs_override, &log_override)
 }
 
 #[tauri::command]
-pub fn list_local_builds(docs_override: String) -> Result<Vec<poe2_fs::LocalBuildSummary>, String> {
+pub fn list_local_builds(
+    window: WebviewWindow,
+    docs_override: String,
+) -> Result<Vec<poe2_fs::LocalBuildSummary>, String> {
+    require_window(&window, &["main", "overlay"])?;
     poe2_fs::list_local_builds(&docs_override)
 }
 
 #[tauri::command]
-pub fn read_local_build(docs_override: String, file_name: String) -> Result<String, String> {
+pub fn read_local_build(
+    window: WebviewWindow,
+    docs_override: String,
+    file_name: String,
+) -> Result<String, String> {
+    require_window(&window, &["main", "overlay"])?;
     poe2_fs::read_local_build(&docs_override, &file_name)
 }
 
 #[tauri::command]
 pub fn save_local_build(
+    window: WebviewWindow,
     docs_override: String,
     file_name: String,
     json_content: String,
 ) -> Result<String, String> {
+    require_window(&window, &["main", "overlay"])?;
     poe2_fs::save_local_build(&docs_override, &file_name, &json_content)
 }
 
 #[tauri::command]
-pub fn delete_local_build(docs_override: String, file_name: String) -> Result<(), String> {
+pub fn delete_local_build(
+    window: WebviewWindow,
+    docs_override: String,
+    file_name: String,
+) -> Result<(), String> {
+    require_window(&window, &["main", "overlay"])?;
     poe2_fs::delete_local_build(&docs_override, &file_name)
 }
 
 #[tauri::command]
 pub async fn get_poe2_skilltree(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     force_refresh: bool,
 ) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay"])?;
     skilltree::load_or_fetch_skilltree(&state.http, &state.db, force_refresh).await
 }
 
 #[tauri::command]
 pub fn list_local_filters(
+    window: WebviewWindow,
     docs_override: String,
 ) -> Result<Vec<poe2_fs::LocalFilterSummary>, String> {
+    require_window(&window, &["main", "overlay"])?;
     poe2_fs::list_local_filters(&docs_override)
 }
 
 #[tauri::command]
-pub fn list_local_filter_sounds(docs_override: String) -> Result<Vec<String>, String> {
+pub fn list_local_filter_sounds(
+    window: WebviewWindow,
+    docs_override: String,
+) -> Result<Vec<String>, String> {
+    require_window(&window, &["main", "overlay"])?;
     poe2_fs::list_local_filter_sounds(&docs_override)
 }
 
 #[tauri::command]
-pub fn read_local_filter(docs_override: String, file_name: String) -> Result<String, String> {
+pub fn read_local_filter(
+    window: WebviewWindow,
+    docs_override: String,
+    file_name: String,
+) -> Result<String, String> {
+    require_window(&window, &["main", "overlay"])?;
     poe2_fs::read_local_filter(&docs_override, &file_name)
 }
 
 #[tauri::command]
 pub fn save_local_filter(
+    window: WebviewWindow,
     docs_override: String,
     file_name: String,
     content: String,
 ) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay"])?;
     poe2_fs::save_local_filter(&docs_override, &file_name, &content)
 }
 
 #[tauri::command]
-pub fn read_client_log_tail(log_override: String) -> Result<poe2_fs::ClientLogTailPayload, String> {
+pub fn read_client_log_tail(
+    window: WebviewWindow,
+    log_override: String,
+) -> Result<poe2_fs::ClientLogTailPayload, String> {
+    require_window(&window, &["main", "overlay"])?;
     poe2_fs::read_client_log_tail(&log_override)
 }
 
 #[tauri::command]
 pub fn read_client_log_tail_if_changed(
+    window: WebviewWindow,
     log_override: String,
     known_size: Option<u64>,
     known_modified_at: Option<String>,
 ) -> Result<poe2_fs::ClientLogTailPayload, String> {
+    require_window(&window, &["main", "overlay", "hud"])?;
     poe2_fs::read_client_log_tail_if_changed(
         &log_override,
         known_size,
@@ -450,7 +572,11 @@ pub fn read_client_log_tail_if_changed(
 }
 
 #[tauri::command]
-pub fn get_session_state(state: State<'_, AppState>) -> Result<Value, String> {
+pub fn get_session_state(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay", "hud"])?;
     let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
     let raw = db::get_kv(&conn, "session_tracker_state")?;
     match raw {
@@ -462,10 +588,12 @@ pub fn get_session_state(state: State<'_, AppState>) -> Result<Value, String> {
 
 #[tauri::command]
 pub fn save_session_state(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     app: AppHandle,
     session_state: Value,
 ) -> Result<(), String> {
+    require_window(&window, &["main", "overlay", "hud"])?;
     let serialized = serde_json::to_string(&session_state).map_err(|e| e.to_string())?;
     if serialized.len() > 4096 {
         return Err("Session state payload too large".to_string());
@@ -479,12 +607,14 @@ pub fn save_session_state(
 }
 
 #[tauri::command]
-pub fn read_clipboard_text() -> Result<String, String> {
+pub fn read_clipboard_text(window: WebviewWindow) -> Result<String, String> {
+    require_window(&window, &["main", "overlay"])?;
     trade2::read_clipboard_text()
 }
 
 #[tauri::command]
-pub fn copy_clipboard_text(text: String) -> Result<(), String> {
+pub fn copy_clipboard_text(window: WebviewWindow, text: String) -> Result<(), String> {
+    require_window(&window, &["main", "overlay", "pricecheck"])?;
     if text.len() > 4096 {
         return Err("Clipboard text exceeds 4 KB limit".to_string());
     }
@@ -493,20 +623,24 @@ pub fn copy_clipboard_text(text: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn open_poe_url(url: String) -> Result<(), String> {
+pub fn open_poe_url(window: WebviewWindow, url: String) -> Result<(), String> {
+    require_window(&window, &["main", "overlay", "pricecheck"])?;
     trade2::open_poe_url(&url)
 }
 
 #[tauri::command]
 pub async fn fetch_trade2_leagues(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     worker_url: String,
 ) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay"])?;
     trade2::fetch_trade2_leagues(&state.http, &worker_url).await
 }
 
 #[tauri::command]
 pub async fn query_trade2_price_check(
+    window: WebviewWindow,
     app: AppHandle,
     state: State<'_, AppState>,
     league: String,
@@ -515,6 +649,7 @@ pub async fn query_trade2_price_check(
     force_refresh: Option<bool>,
     search_locale: Option<String>,
 ) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay", "pricecheck"])?;
     trade2::query_trade2_price_check(
         &app,
         &state.http,
@@ -531,92 +666,148 @@ pub async fn query_trade2_price_check(
 
 #[tauri::command]
 pub async fn get_trade2_stats(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     locale: String,
     force_refresh: bool,
 ) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay", "pricecheck"])?;
     trade2::load_or_fetch_trade2_stats(&state.http, &state.db, &locale, force_refresh).await
 }
 
 #[tauri::command]
-pub fn hide_pricecheck_window(app: AppHandle) {
+pub fn hide_pricecheck_window(window: WebviewWindow, app: AppHandle) -> Result<(), String> {
+    require_window(&window, &["pricecheck"])?;
     overlay::hide_pricecheck_window(&app);
+    Ok(())
 }
 
 #[tauri::command]
-pub fn trigger_quick_pricecheck(app: AppHandle, item_text: String) {
+pub fn trigger_quick_pricecheck(
+    window: WebviewWindow,
+    app: AppHandle,
+    item_text: String,
+) -> Result<(), String> {
+    require_window(&window, &["main", "overlay"])?;
     let cursor = trade2::get_cursor_screen_pos();
     overlay::show_pricecheck_popup_at(&app, cursor, item_text);
+    Ok(())
 }
 
 #[tauri::command]
-pub fn get_oauth_status(state: State<'_, AppState>) -> Result<oauth::OAuthStatusPayload, String> {
+pub fn get_oauth_status(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<oauth::OAuthStatusPayload, String> {
+    require_window(&window, &["main", "overlay"])?;
     oauth::get_oauth_status(&state.db)
 }
 
 #[tauri::command]
 pub async fn start_oauth_login(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     client_id: String,
     redirect_port: u16,
 ) -> Result<oauth::OAuthStatusPayload, String> {
+    require_window(&window, &["main", "overlay"])?;
     oauth::start_oauth_login(&state.http, &state.db, &client_id, redirect_port).await
 }
 
 #[tauri::command]
-pub fn disconnect_oauth(state: State<'_, AppState>) -> Result<(), String> {
+pub fn disconnect_oauth(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    require_window(&window, &["main", "overlay"])?;
     oauth::disconnect_oauth(&state.db)
 }
 
 #[tauri::command]
-pub async fn fetch_poe_characters(state: State<'_, AppState>) -> Result<Value, String> {
+pub async fn fetch_poe_characters(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay"])?;
     oauth::fetch_poe_characters(&state.http, &state.db).await
 }
 
 #[tauri::command]
 pub async fn fetch_poe_character_detail(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     character_name: String,
 ) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay"])?;
     oauth::fetch_poe_character_detail(&state.http, &state.db, &character_name).await
 }
 
 #[tauri::command]
-pub async fn fetch_poe_cloud_filters(state: State<'_, AppState>) -> Result<Value, String> {
+pub async fn fetch_poe_cloud_filters(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay"])?;
     oauth::fetch_poe_cloud_filters(&state.http, &state.db).await
 }
 
 #[tauri::command]
 pub async fn get_poe2_news(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     force_refresh: bool,
 ) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay"])?;
     crate::news::load_or_fetch_poe2_news(&state.http, &state.db, force_refresh).await
 }
 
 #[tauri::command]
 pub async fn install_latest_update(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
     app: AppHandle,
     download_url: String,
     expected_sha256: String,
     version: String,
 ) -> Result<(), String> {
-    crate::updater::download_verify_and_launch_update(
-        &app,
-        &download_url,
-        &expected_sha256,
-        &version,
-    )
-    .await
+    require_window(&window, &["main"])?;
+    // Re-resolve the authoritative latest release server-side so caller IPC args cannot downgrade or spoof an asset
+    let latest = ggg::check_latest_release(&state.http).await?;
+    let has_update = latest
+        .get("hasUpdate")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let auth_version = latest
+        .get("latestVersion")
+        .and_then(|v| v.as_str())
+        .ok_or("Latest release metadata missing version")?;
+    let auth_url = latest
+        .get("downloadUrl")
+        .and_then(|v| v.as_str())
+        .ok_or("Latest release metadata missing downloadUrl")?;
+    let auth_sha = latest
+        .get("expectedSha256")
+        .and_then(|v| v.as_str())
+        .ok_or("Latest release metadata missing verified SHA-256 digest")?;
+    if !has_update
+        || !auth_version.eq_ignore_ascii_case(version.trim().trim_start_matches(['v', 'V']))
+        || auth_url != download_url.trim()
+        || !auth_sha.eq_ignore_ascii_case(expected_sha256.trim())
+    {
+        return Err("Update parameters do not match the latest verified GitHub Release".to_string());
+    }
+    crate::updater::download_verify_and_launch_update(&app, auth_url, auth_sha, auth_version).await
 }
 
 #[tauri::command]
 pub async fn push_poe_cloud_filter(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     filter_name: String,
     description: String,
     filter_text: String,
 ) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay"])?;
     oauth::push_poe_cloud_filter(&state.http, &state.db, &filter_name, &description, &filter_text)
         .await
 }

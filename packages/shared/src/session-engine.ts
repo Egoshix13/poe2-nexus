@@ -144,7 +144,7 @@ const GEN_AREA_RE = /^Generating level (\d+) area "([^"]+)" with seed (\d+)/i;
 const SCENE_SOURCE_RE = /^\[SCENE\]\s+Set Source \[([^\]]+)\]/i;
 const LOAD_SCREEN_RE = /^\[LOADING SCREEN\]\s+\(([^)]+)\)\s+Duration\s*=\s*([0-9.]+)\s+seconds/i;
 const WHISPER_RE = /^@(From|To|De|À)\s+(?:<[^>]+>\s+)?([^:]+):\s*(.*)$/;
-const SLAIN_RE = /^:\s+(.+?)\s+(?:has been slain|a été tuée?|est morte?|a péri)\.$/i;
+const SLAIN_RE = /^:\s+(.+?)\s+(?:has been slain|a été tuée?|est morte?|a péri)[.!]?$/i;
 const LEVEL_UP_RE = /^:\s+(.+?)\s+\(([^)]+)\)\s+(?:is now level|a atteint le niveau)\s+(\d+)/i;
 const AFK_ON_RE = /^:\s+(?:AFK mode is now ON|Le mode AFK est maintenant ACTIV)/i;
 const AFK_OFF_RE = /^:\s+(?:AFK mode is now OFF|Le mode AFK est maintenant D[ÉE]SACTIV)/i;
@@ -209,22 +209,6 @@ export function classifyZoneKind(zoneName: string, areaId?: string, areaLevel?: 
   }
 
   if (
-    a.includes('town') ||
-    a.includes('endgamehub') ||
-    (!a.startsWith('map') &&
-      (z.includes('encampment') ||
-        z.includes('campement') ||
-        z.includes('refuge') ||
-        z.includes('caravan') ||
-        z.includes('caravane') ||
-        z.includes('ziggurat') ||
-        z.includes('ziggourat') ||
-        z.includes('last bastion')))
-  ) {
-    return 'town';
-  }
-
-  if (
     /uberboss|pinnacle|arbiter|citadel|trialmaster|kinginthemists|xesht|olroth|kosis|bloodlord|boss_/i.test(
       a
     ) ||
@@ -236,9 +220,24 @@ export function classifyZoneKind(zoneName: string, areaId?: string, areaLevel?: 
   if (
     a.startsWith('map') ||
     /sanctum|trial|ultimatum|sekhema|expedition|breach|delirium|ritual|endgame/i.test(a) ||
-    (areaLevel !== undefined && areaLevel >= 65 && !/^(?:c_)?g\d|act/i.test(a))
+    (areaLevel !== undefined && areaLevel >= 65 && !/^(?:(?:c_)?g\d|act)/i.test(a))
   ) {
     return 'map';
+  }
+
+  if (
+    a.includes('town') ||
+    a.includes('endgamehub') ||
+    z.includes('encampment') ||
+    z.includes('campement') ||
+    z.includes('refuge') ||
+    z.includes('caravan') ||
+    z.includes('caravane') ||
+    z.includes('ziggurat') ||
+    z.includes('ziggourat') ||
+    z.includes('last bastion')
+  ) {
+    return 'town';
   }
 
   return 'campaign';
@@ -531,21 +530,25 @@ export function parseClientLogLines(
     const slain = SLAIN_RE.exec(body);
     if (slain) {
       const charName = slain[1].trim();
+      const isPlayerDeath =
+        !characterName || charName.toLowerCase() === characterName.toLowerCase();
       if (!characterName) characterName = charName;
       const curZone = allZones[allZones.length - 1];
-      if (curZone && !curZone.leftAt && curZone.sessionIdx === currentSessionIdx) {
+      if (isPlayerDeath && curZone && !curZone.leftAt && curZone.sessionIdx === currentSessionIdx) {
         curZone.deaths += 1;
       }
-      allMilestones.push({
-        id: `death:${i}:${tsMs}`,
-        kind: 'death',
-        character: charName,
-        detail: curZone ? `Slain in ${curZone.zoneName}` : 'Slain',
-        zoneName: curZone?.zoneName,
-        timestamp: isoTs,
-        tsMs,
-        sessionIdx: currentSessionIdx,
-      });
+      if (isPlayerDeath) {
+        allMilestones.push({
+          id: `death:${i}:${tsMs}`,
+          kind: 'death',
+          character: charName,
+          detail: curZone ? `Slain in ${curZone.zoneName}` : 'Slain',
+          zoneName: curZone?.zoneName,
+          timestamp: isoTs,
+          tsMs,
+          sessionIdx: currentSessionIdx,
+        });
+      }
       continue;
     }
 
@@ -615,6 +618,7 @@ export function parseClientLogLines(
   // Group combat zones into MapRuns deduplicated by (sessionIdx, areaId, areaSeed) when seed is non-trivial!
   const mapRunsOrdered: ClientMapRun[] = [];
   const runByInstanceKey = new Map<string, ClientMapRun>();
+  const runSessionIdx = new Map<ClientMapRun, number>();
   const activeZone = zones[zones.length - 1] ?? null;
 
   for (const z of zones) {
@@ -663,6 +667,7 @@ export function parseClientLogLines(
         status: z.leftAt ? 'completed' : 'active',
       };
       mapRunsOrdered.push(run);
+      runSessionIdx.set(run, z.sessionIdx);
       if (instanceKey) {
         runByInstanceKey.set(instanceKey, run);
       }
@@ -671,7 +676,12 @@ export function parseClientLogLines(
 
   // Only the active zone's run can remain 'active'
   const activeRunKey =
-    activeZone && !activeZone.isHideoutOrTown && activeZone.areaId && activeZone.areaSeed && activeZone.areaSeed !== '1'
+    activeZone &&
+    !activeZone.isHideoutOrTown &&
+    activeZone.areaId &&
+    activeZone.areaSeed &&
+    activeZone.areaSeed !== '1' &&
+    activeZone.areaSeed !== '0'
       ? `${activeZone.sessionIdx}:${activeZone.areaId}:${activeZone.areaSeed}`
       : null;
 
@@ -683,6 +693,7 @@ export function parseClientLogLines(
       !activeZone.leftAt &&
       (run.id === activeZone.id ||
         (activeRunKey !== null &&
+          runSessionIdx.get(run) === activeZone.sessionIdx &&
           run.areaId === activeZone.areaId &&
           run.areaSeed === activeZone.areaSeed));
     if (isCurrentActive) {
@@ -693,9 +704,10 @@ export function parseClientLogLines(
     }
   }
 
-  // Realistic completed maps (>= 10s, <= 2h active time)
+  // Realistic completed endgame maps/bosses (>= 10s, <= 2h active time, excluding campaign zones)
   const completedMaps = mapRunsOrdered.filter(
     (r) =>
+      r.kind !== 'campaign' &&
       r.status === 'completed' &&
       r.activeDurationSec >= 10 &&
       r.activeDurationSec <= 7200

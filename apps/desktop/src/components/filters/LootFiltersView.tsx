@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   BRAND,
   analyzeFilterAgainstAlva,
   generateAlvaOverrideSnippet,
   getDictionary,
   parseLootFilter,
+  replaceAlvaOverrideBlock,
   rgbaToCss,
   type AlvaOverviewPayload,
   type LocalFilterSummary,
@@ -143,9 +144,11 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
     }
   };
 
+  const deferredRawText = useDeferredValue(rawText);
+
   const parsed = useMemo(
-    () => parseLootFilter(rawText, isTauriRuntime() ? sounds : undefined),
-    [rawText, sounds]
+    () => parseLootFilter(deferredRawText, isTauriRuntime() ? sounds : undefined),
+    [deferredRawText, sounds]
   );
 
   const filteredBlocks = useMemo(() => {
@@ -198,13 +201,8 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
   };
 
   const handleInjectAlvaOverride = async () => {
-    if (!alvaOverview || alvaAudit.length === 0) return;
-    // Replace any previously injected PoE2 Nexus Alva Override block instead of stacking duplicates
-    const cleaned = rawText.replace(
-      /^# === PoE2 Nexus — Live Alva Economy Override[\s\S]*?(?=\n(?:Show|Hide|Minimal|# VERSION:|# TYPE:|# ---)|$)\n*/m,
-      ''
-    );
-    const updated = `${overrideSnippet}\n${cleaned.trimStart()}`;
+    if (!alvaOverview || alvaAudit.length === 0 || !overrideSnippet.trim()) return;
+    const updated = replaceAlvaOverrideBlock(rawText, overrideSnippet);
     setRawText(updated);
     await handleSave(updated);
   };

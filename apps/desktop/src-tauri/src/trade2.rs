@@ -762,17 +762,29 @@ pub async fn load_or_fetch_trade2_stats(
                 if resp.status().is_success() {
                     let mut buf = Vec::new();
                     let mut read_ok = true;
-                    while let Ok(Some(chunk)) = resp.chunk().await {
-                        if buf.len().saturating_add(chunk.len()) > MAX_STATS_BYTES {
-                            last_err = "Trade2 stats exceeded 6 MB limit".to_string();
-                            read_ok = false;
-                            break;
+                    loop {
+                        match resp.chunk().await {
+                            Ok(Some(chunk)) => {
+                                if buf.len().saturating_add(chunk.len()) > MAX_STATS_BYTES {
+                                    last_err = "Trade2 stats exceeded 6 MB limit".to_string();
+                                    read_ok = false;
+                                    break;
+                                }
+                                buf.extend_from_slice(&chunk);
+                            }
+                            Ok(None) => break,
+                            Err(e) => {
+                                last_err = format!("Failed reading Trade2 stats chunk ({lang}): {e}");
+                                read_ok = false;
+                                break;
+                            }
                         }
-                        buf.extend_from_slice(&chunk);
                     }
                     if read_ok && !buf.is_empty() {
                         bytes_opt = Some(buf);
                         break;
+                    } else if read_ok && buf.is_empty() {
+                        last_err = format!("Trade2 stats ({lang}) returned empty body");
                     }
                 } else {
                     last_err = format!("Trade2 stats HTTP {code}");
@@ -797,11 +809,26 @@ pub async fn load_or_fetch_trade2_stats(
         }
     };
 
-    let compacted = tokio::task::spawn_blocking(move || compact_trade2_stats(&bytes))
-        .await
-        .map_err(|e| format!("Stats parse task error: {e}"))??;
+    let compacted = match tokio::task::spawn_blocking(move || compact_trade2_stats(&bytes)).await {
+        Ok(Ok(entries)) => entries,
+        Ok(Err(e)) => {
+            if let Some(stale) = stale_cached_val {
+                return Ok(stale);
+            }
+            return Err(e);
+        }
+        Err(e) => {
+            if let Some(stale) = stale_cached_val {
+                return Ok(stale);
+            }
+            return Err(format!("Stats parse task error: {e}"));
+        }
+    };
 
     if compacted.is_empty() {
+        if let Some(stale) = stale_cached_val {
+            return Ok(stale);
+        }
         return Err(format!(
             "Trade2 stats ({lang}) returned 0 entries — refusing to cache empty dictionary"
         ));

@@ -1,10 +1,11 @@
 import type { CurrencyRef, Locale } from '@poe2-nexus/shared';
 
-export function formatNumber(val: number, decimals = 0): string {
+export function formatNumber(val: number, decimals = 0, locale?: Locale): string {
   if (!Number.isFinite(val)) return '—';
   if (Math.abs(val) >= 1_000_000) return `${(val / 1_000_000).toFixed(2)}M`;
   if (Math.abs(val) >= 10_000) return `${(val / 1_000).toFixed(1)}k`;
-  return val.toLocaleString(undefined, {
+  const tag = locale === 'fr' ? 'fr-FR' : locale === 'en' ? 'en-US' : undefined;
+  return val.toLocaleString(tag, {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });

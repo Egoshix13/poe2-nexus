@@ -437,9 +437,9 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
     [bounds, baseUnitPx, size.width, size.height]
   );
 
-  // World-space Flat 2D Cartographic Base: clean flat topographic contour lines + matte faction territory washes
-  // (100% flat top-down Viking war-table aesthetic — zero 3D heightmap shading, zero sky, zero globe!)
-  const flatMapCanvas = useMemo(() => {
+  // 1) World-space Static Flat 2D Topographic Contour Base + precomputed domain-warp lookup (depends ONLY on bounds!)
+  // Recomputed 0 times during timelapse playback, territory toggles, or faction updates.
+  const terrainBase = useMemo(() => {
     if (typeof document === 'undefined') return null;
     const pad = 26;
     const minX = bounds.minX - pad;
@@ -459,17 +459,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
 
     const img = octx.createImageData(vw, vh);
     const topoField = new Float32Array(vw * vh);
-    const factionCode: Record<FactionName, number> = { Ezomyte: 1, Maraketh: 2, Karui: 3 };
-    const codeToRgb: Record<number, [number, number, number]> = {
-      1: FACTION_RGB.Ezomyte,
-      2: FACTION_RGB.Maraketh,
-      3: FACTION_RGB.Karui,
-    };
-    const showFacWash = showTerritories && !frontlinesOnly && castles.length > 0;
-    const maxR = 4.9;
-    const maxRSq = maxR * maxR;
 
-    // Pass 1: Smooth flat topographic elevation field for crisp 2D map contour lines
     for (let py = 0; py < vh; py++) {
       const wy = maxY - (py / (vh - 1)) * spanY;
       for (let px = 0; px < vw; px++) {
@@ -478,14 +468,10 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
       }
     }
 
-    // Pass 2: Render crisp flat hairline contour lines + flat matte faction territories & contested ink borders
     for (let py = 0; py < vh; py++) {
-      const wy = maxY - (py / (vh - 1)) * spanY;
       for (let px = 0; px < vw; px++) {
-        const wx = minX + (px / (vw - 1)) * spanX;
         const idx = py * vw + px;
         const h = topoField[idx];
-
         const dhx =
           (topoField[py * vw + Math.min(vw - 1, px + 1)] -
             topoField[py * vw + Math.max(0, px - 1)]) *
@@ -496,13 +482,11 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
           0.5;
         const grad = Math.max(0.0022, Math.hypot(dhx, dhy));
 
-        // Flat matte parchment-slate base (subtle grain only, zero 3D lighting!)
         const grain = (hash2i(px * 3 + 5, py * 3 + 11) - 0.5) * 3.0;
         let r = 14 + grain;
         let g = 16 + grain;
         let b = 22 + grain;
 
-        // Subtle flat elevation step tint (very subtle 2D atlas zones)
         if (h > 0.62) {
           r += 4;
           g += 4.5;
@@ -513,7 +497,6 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
           b -= 2.5;
         }
 
-        // Crisp flat 2D cartographic contour lines (Nordic stone-parchment ink)
         for (const lvl of [0.34, 0.46, 0.58, 0.70]) {
           const pxDist = Math.abs(h - lvl) / grad;
           if (pxDist < 0.85) {
@@ -524,58 +507,6 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
           }
         }
 
-        // Flat matte faction territory watercolor wash & clean contested border ink
-        if (showFacWash) {
-          const warpX = (fbm2D(wx * 0.14 + 3.1, wy * 0.14 - 2.4) - 0.5) * 1.15;
-          const warpY = (fbm2D(wx * 0.14 - 2.9, wy * 0.14 + 4.7) - 0.5) * 1.15;
-          const vwx = wx + warpX;
-          const vwy = wy + warpY;
-
-          let best1Sq = maxRSq;
-          let best2Sq = maxRSq;
-          let f1 = 0;
-          let f2 = 0;
-          for (let i = 0; i < castles.length; i++) {
-            const c = castles[i];
-            const dxv = vwx - c.block_x;
-            const dyv = vwy - c.block_y;
-            const d2v = dxv * dxv + dyv * dyv;
-            if (d2v < best1Sq) {
-              best2Sq = best1Sq;
-              f2 = f1;
-              best1Sq = d2v;
-              f1 = factionCode[c.faction];
-            } else if (d2v < best2Sq) {
-              best2Sq = d2v;
-              f2 = factionCode[c.faction];
-            }
-          }
-
-          if (f1 > 0) {
-            const d1 = Math.sqrt(best1Sq);
-            const fade = Math.max(0, 1 - d1 / maxR);
-            const [fr, fg, fb] = codeToRgb[f1];
-            // Soft flat territorial ink wash
-            const wash = Math.min(0.18, 0.025 + fade * fade * 0.145);
-            r = r * (1 - wash) + fr * wash;
-            g = g * (1 - wash) + fg * wash;
-            b = b * (1 - wash) + fb * wash;
-
-            // Crisp flat inked border line between rival factions
-            if (f2 && f2 !== f1 && d1 < 3.6) {
-              const margin = Math.sqrt(best2Sq) - d1;
-              if (margin < 0.22) {
-                const near = Math.max(0, 1 - d1 / 3.6);
-                const border = (1 - margin / 0.22) * near * 0.42;
-                r = r * (1 - border) + 216 * border;
-                g = g * (1 - border) + 178 * border;
-                b = b * (1 - border) + 112 * border;
-              }
-            }
-          }
-        }
-
-        // Seamless edge feathering so the flat topographic map melts invisibly into #0e1016 at any zoom level
         const edgeX = Math.min(px, vw - 1 - px) / (vw * 0.14);
         const edgeY = Math.min(py, vh - 1 - py) / (vh * 0.14);
         const edgeAlpha = Math.max(0, Math.min(1, Math.min(edgeX, edgeY)));
@@ -586,10 +517,133 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
         img.data[pIdx + 3] = Math.round(edgeAlpha * 255);
       }
     }
+    octx.putImageData(img, 0, 0);
+
+    // Precompute half-resolution warped coordinates for ultra-fast territory tinting during timelapse playback
+    const tw = Math.round(vw / 2);
+    const th = Math.round(vh / 2);
+    const warpX = new Float32Array(tw * th);
+    const warpY = new Float32Array(tw * th);
+    const edgeMask = new Float32Array(tw * th);
+    for (let py = 0; py < th; py++) {
+      const wy = maxY - (py / (th - 1)) * spanY;
+      const edgeY = Math.min(py, th - 1 - py) / (th * 0.14);
+      for (let px = 0; px < tw; px++) {
+        const wx = minX + (px / (tw - 1)) * spanX;
+        const idx = py * tw + px;
+        warpX[idx] = wx + (fbm2D(wx * 0.14 + 3.1, wy * 0.14 - 2.4) - 0.5) * 1.15;
+        warpY[idx] = wy + (fbm2D(wx * 0.14 - 2.9, wy * 0.14 + 4.7) - 0.5) * 1.15;
+        const edgeX = Math.min(px, tw - 1 - px) / (tw * 0.14);
+        edgeMask[idx] = Math.max(0, Math.min(1, Math.min(edgeX, edgeY)));
+      }
+    }
+
+    return { canvas: off, minX, maxX, minY, maxY, tw, th, warpX, warpY, edgeMask };
+  }, [bounds]);
+
+  // 2) Lightweight Dynamic Territory Wash Layer (half-res + zero fbm2D calls on timelapse frames!)
+  const territoryCanvas = useMemo(() => {
+    if (
+      typeof document === 'undefined' ||
+      !terrainBase ||
+      !showTerritories ||
+      frontlinesOnly ||
+      castles.length === 0
+    ) {
+      return null;
+    }
+    const { tw, th, warpX, warpY, edgeMask, minX, maxX, minY, maxY } = terrainBase;
+    const off = document.createElement('canvas');
+    off.width = tw;
+    off.height = th;
+    const octx = off.getContext('2d');
+    if (!octx) return null;
+
+    const img = octx.createImageData(tw, th);
+    const factionCode: Record<FactionName, number> = { Ezomyte: 1, Maraketh: 2, Karui: 3 };
+    const codeToRgb: Record<number, [number, number, number]> = {
+      1: FACTION_RGB.Ezomyte,
+      2: FACTION_RGB.Maraketh,
+      3: FACTION_RGB.Karui,
+    };
+    const castleX = new Float32Array(castles.length);
+    const castleY = new Float32Array(castles.length);
+    const castleF = new Uint8Array(castles.length);
+    for (let i = 0; i < castles.length; i++) {
+      castleX[i] = castles[i].block_x;
+      castleY[i] = castles[i].block_y;
+      castleF[i] = factionCode[castles[i].faction];
+    }
+
+    const maxR = 4.9;
+    const maxRSq = maxR * maxR;
+    const total = tw * th;
+    for (let idx = 0; idx < total; idx++) {
+      const vwx = warpX[idx];
+      const vwy = warpY[idx];
+      let best1Sq = maxRSq;
+      let best2Sq = maxRSq;
+      let f1 = 0;
+      let f2 = 0;
+      for (let i = 0; i < castleX.length; i++) {
+        const dxv = vwx - castleX[i];
+        const dyv = vwy - castleY[i];
+        const d2v = dxv * dxv + dyv * dyv;
+        if (d2v < best1Sq) {
+          best2Sq = best1Sq;
+          f2 = f1;
+          best1Sq = d2v;
+          f1 = castleF[i];
+        } else if (d2v < best2Sq) {
+          best2Sq = d2v;
+          f2 = castleF[i];
+        }
+      }
+      if (!f1) continue;
+      const d1 = Math.sqrt(best1Sq);
+      const fade = Math.max(0, 1 - d1 / maxR);
+      const [fr, fg, fb] = codeToRgb[f1];
+      let r = fr;
+      let g = fg;
+      let b = fb;
+      let alpha = Math.min(0.18, 0.025 + fade * fade * 0.145);
+
+      if (f2 && f2 !== f1 && d1 < 3.6) {
+        const margin = Math.sqrt(best2Sq) - d1;
+        if (margin < 0.22) {
+          const near = Math.max(0, 1 - d1 / 3.6);
+          const border = (1 - margin / 0.22) * near * 0.42;
+          const outA = alpha + border * (1 - alpha);
+          if (outA > 0) {
+            r = (r * alpha * (1 - border) + 216 * border) / outA;
+            g = (g * alpha * (1 - border) + 178 * border) / outA;
+            b = (b * alpha * (1 - border) + 112 * border) / outA;
+            alpha = outA;
+          }
+        }
+      }
+
+      const pIdx = idx * 4;
+      img.data[pIdx] = Math.max(0, Math.min(255, Math.round(r)));
+      img.data[pIdx + 1] = Math.max(0, Math.min(255, Math.round(g)));
+      img.data[pIdx + 2] = Math.max(0, Math.min(255, Math.round(b)));
+      img.data[pIdx + 3] = Math.round(alpha * edgeMask[idx] * 255);
+    }
 
     octx.putImageData(img, 0, 0);
     return { canvas: off, minX, maxX, minY, maxY };
-  }, [castles, bounds, showTerritories, frontlinesOnly]);
+  }, [castles, terrainBase, showTerritories, frontlinesOnly]);
+
+  // Key castle geometry only so flatMapDecor never recomputes on faction/commander timelapse updates
+  const castleCoordsKey = useMemo(
+    () => castles.map((c) => `${c.index}:${c.block_x},${c.block_y}`).join('|'),
+    [castles]
+  );
+  const castleCoords = useMemo(
+    () => castles.map((c) => ({ x: c.block_x, y: c.block_y })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [castleCoordsKey]
+  );
 
   // Deterministic Flat 2D Illustrated Viking Mountains & Valley Pine Clusters in world space
   // (moves 1:1 with pan/zoom and stays strictly clear of castle icons for clean tactical readability!)
@@ -604,9 +658,9 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
 
     const minDistToCastle = (wx: number, wy: number) => {
       let bestSq = Infinity;
-      for (let i = 0; i < castles.length; i++) {
-        const dx = wx - castles[i].block_x;
-        const dy = wy - castles[i].block_y;
+      for (let i = 0; i < castleCoords.length; i++) {
+        const dx = wx - castleCoords[i].x;
+        const dy = wy - castleCoords[i].y;
         const d2 = dx * dx + dy * dy;
         if (d2 < bestSq) bestSq = d2;
       }
@@ -701,7 +755,12 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
     pines.sort((a, b) => b.wy - a.wy);
 
     return { mountains, pines };
-  }, [castles, bounds, cxWorld, cyWorld]);
+  }, [castleCoords, bounds, cxWorld, cyWorld]);
+
+  const hasAnimatedCastle = useMemo(
+    () => castles.some((c) => isBloodMoonActive(c) || isUnderAttack(c)),
+    [castles]
+  );
 
   const watchedSets = useMemo(() => {
     const ids = new Set<number>();
@@ -825,9 +884,11 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
     matchingSet,
     watchedSets,
     maxCommanders,
-    flatMapCanvas,
+    terrainBase,
+    territoryCanvas,
     flatMapDecor,
     glowSprites,
+    hasAnimatedCastle,
   });
   drawStateRef.current = {
     castles,
@@ -846,15 +907,17 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
     matchingSet,
     watchedSets,
     maxCommanders,
-    flatMapCanvas,
+    terrainBase,
+    territoryCanvas,
     flatMapDecor,
     glowSprites,
+    hasAnimatedCastle,
   };
 
   // Single unified ref-driven rAF renderer:
   // - 60fps silky pan/zoom/camera glide
-  // - ~30fps calm ambient pulse when idle
-  // - 0fps (paused) when window is hidden/minimized!
+  // - ~15fps calm ambient pulse ONLY when a stronghold is pulsing (Blood Moon / Under Attack)
+  // - 0fps (idle skip) when completely stationary or hidden!
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -866,6 +929,9 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
     let lastDpr = 0;
     let lastW = 0;
     let lastH = 0;
+    let lastState: typeof drawStateRef.current | null = null;
+    let lastVp: typeof viewportRef.current | null = null;
+    let lastHovered: number | null = null;
 
     const draw = (timeMs: number) => {
       rafId = requestAnimationFrame(draw);
@@ -893,12 +959,24 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
         }
       }
 
-      // 60fps while dragging/animating, ~30fps calm ambient refresh when stationary
-      if (!isMoving && timeMs - lastRender < 32) return;
-      lastRender = timeMs;
-
-      const vp = viewportRef.current;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const vpNow = viewportRef.current;
+      const hovNow = hoveredCastleRef.current;
+      const stateDirty =
+        s !== lastState ||
+        vpNow !== lastVp ||
+        hovNow !== lastHovered ||
+        dpr !== lastDpr;
+
+      if (!isMoving && !stateDirty) {
+        if (!s.hasAnimatedCastle || timeMs - lastRender < 66) return;
+      }
+      lastRender = timeMs;
+      lastState = s;
+      lastVp = vpNow;
+      lastHovered = hovNow;
+
+      const vp = vpNow;
       const targetW = Math.floor(s.size.width * dpr);
       const targetH = Math.floor(s.size.height * dpr);
       if (targetW !== lastW || targetH !== lastH || dpr !== lastDpr) {
@@ -922,15 +1000,18 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
       ctx.fillStyle = '#0e1016';
       ctx.fillRect(0, 0, s.size.width, s.size.height);
 
-      // 2) World-Space Flat 2D Topographic Contour Ink + Matte Faction Territory Wash
-      if (s.flatMapCanvas) {
-        const x1 = projX(s.flatMapCanvas.minX);
-        const y1 = projY(s.flatMapCanvas.maxY);
-        const x2 = projX(s.flatMapCanvas.maxX);
-        const y2 = projY(s.flatMapCanvas.minY);
+      // 2) World-Space Static Flat 2D Topographic Contour Ink + Dynamic Matte Faction Territory Wash
+      if (s.terrainBase) {
+        const x1 = projX(s.terrainBase.minX);
+        const y1 = projY(s.terrainBase.maxY);
+        const x2 = projX(s.terrainBase.maxX);
+        const y2 = projY(s.terrainBase.minY);
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = isMoving ? 'low' : 'high';
-        ctx.drawImage(s.flatMapCanvas.canvas, x1, y1, x2 - x1, y2 - y1);
+        ctx.drawImage(s.terrainBase.canvas, x1, y1, x2 - x1, y2 - y1);
+        if (s.territoryCanvas) {
+          ctx.drawImage(s.territoryCanvas.canvas, x1, y1, x2 - x1, y2 - y1);
+        }
       }
 
       // 3) World-Space Flat 2D Illustrated Viking Cartography (Pine Tufts & Flat Inked Mountain Ranges)

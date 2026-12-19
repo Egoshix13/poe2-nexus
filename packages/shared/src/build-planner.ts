@@ -277,12 +277,16 @@ export function normalizeBuildPassives(passives?: BuildPassiveEntry[]): Normaliz
     } else if (entry && typeof entry === 'object' && typeof entry.id === 'string') {
       const id = entry.id.trim();
       if (!id) continue;
-      const ws = entry.weapon_set === 1 || entry.weapon_set === 2 ? entry.weapon_set : 0;
+      const prev = seen.get(id);
+      const ws =
+        entry.weapon_set === 1 || entry.weapon_set === 2
+          ? entry.weapon_set
+          : (prev?.weaponSet ?? 0);
       seen.set(id, {
         id,
         weaponSet: ws,
-        levelInterval: entry.level_interval,
-        additionalText: entry.additional_text,
+        levelInterval: entry.level_interval ?? prev?.levelInterval,
+        additionalText: entry.additional_text ?? prev?.additionalText,
       });
     }
   }
@@ -299,7 +303,10 @@ export function sanitizeBuildFilename(name: string): string {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 72);
-  const safe = base || 'poe2_nexus_build';
+  const rawSafe = base || 'poe2_nexus_build';
+  const safe = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i.test(rawSafe)
+    ? `${rawSafe}_build`
+    : rawSafe;
   return `${safe}.build`;
 }
 
@@ -330,11 +337,24 @@ export function parseBuildFileJson(raw: string): {
     errors.push('Missing required "name" string field.');
   }
 
+  const isValidLevelInterval = (val: unknown): val is [number, number] | number =>
+    (typeof val === 'number' && Number.isFinite(val)) ||
+    (Array.isArray(val) &&
+      val.length === 2 &&
+      typeof val[0] === 'number' &&
+      Number.isFinite(val[0]) &&
+      typeof val[1] === 'number' &&
+      Number.isFinite(val[1]));
+
+  let safeLink: string | undefined;
   if (obj.link !== undefined && typeof obj.link === 'string' && obj.link.trim()) {
+    const candidate = obj.link.trim();
     try {
-      const u = new URL(obj.link.trim());
+      const u = new URL(candidate);
       if (u.protocol !== 'https:' && u.protocol !== 'http:') {
         errors.push('Build "link" must use http:// or https://.');
+      } else {
+        safeLink = candidate;
       }
     } catch {
       errors.push('Build "link" is not a valid URL.');
@@ -359,11 +379,8 @@ export function parseBuildFileJson(raw: string): {
           if (po.weapon_set === 0 || po.weapon_set === 1 || po.weapon_set === 2) {
             item.weapon_set = po.weapon_set;
           }
-          if (
-            typeof po.level_interval === 'number' ||
-            (Array.isArray(po.level_interval) && po.level_interval.length === 2)
-          ) {
-            item.level_interval = po.level_interval as [number, number] | number;
+          if (isValidLevelInterval(po.level_interval)) {
+            item.level_interval = po.level_interval;
           }
           if (typeof po.additional_text === 'string' && po.additional_text.trim()) {
             item.additional_text = po.additional_text.trim();
@@ -394,11 +411,8 @@ export function parseBuildFileJson(raw: string): {
         if (typeof so.additional_text === 'string' && so.additional_text.trim()) {
           skillObj.additional_text = so.additional_text.trim();
         }
-        if (
-          typeof so.level_interval === 'number' ||
-          (Array.isArray(so.level_interval) && so.level_interval.length === 2)
-        ) {
-          skillObj.level_interval = so.level_interval as [number, number] | number;
+        if (isValidLevelInterval(so.level_interval)) {
+          skillObj.level_interval = so.level_interval;
         }
         if (Array.isArray(so.support_skills)) {
           skillObj.support_skills = so.support_skills
@@ -414,11 +428,8 @@ export function parseBuildFileJson(raw: string): {
                       : '';
                 if (!subId) return null;
                 const supObj: BuildSupportObject = { id: subId };
-                if (
-                  typeof sub.level_interval === 'number' ||
-                  (Array.isArray(sub.level_interval) && sub.level_interval.length === 2)
-                ) {
-                  supObj.level_interval = sub.level_interval as [number, number] | number;
+                if (isValidLevelInterval(sub.level_interval)) {
+                  supObj.level_interval = sub.level_interval;
                 }
                 if (typeof sub.additional_text === 'string' && sub.additional_text.trim()) {
                   supObj.additional_text = sub.additional_text.trim();
@@ -460,7 +471,7 @@ export function parseBuildFileJson(raw: string): {
   const build: Poe2BuildFile = {
     name: name || 'Untitled PoE2 Build',
     ...(typeof obj.author === 'string' && obj.author.trim() ? { author: obj.author.trim() } : {}),
-    ...(typeof obj.link === 'string' && obj.link.trim() ? { link: obj.link.trim() } : {}),
+    ...(safeLink ? { link: safeLink } : {}),
     ...(typeof obj.description === 'string' && obj.description.trim()
       ? { description: obj.description.trim() }
       : {}),
@@ -589,6 +600,16 @@ export function summarizeBuildPassives(
   let mainSetPoints = 0;
   let weaponSet1Points = 0;
   let weaponSet2Points = 0;
+  for (const p of passives) {
+    if (p.weaponSet === 1) weaponSet1Points++;
+    else if (p.weaponSet === 2) weaponSet2Points++;
+    else mainSetPoints++;
+  }
+
+  // Weapon Set 1 and Weapon Set 2 are mutually exclusive in PoE2: when both are allocated,
+  // summarize Main + Weapon Set 1 rather than double-counting both weapon sets together.
+  const excludeWeaponSet2 = weaponSet1Points > 0 && weaponSet2Points > 0;
+
   let jewelSockets = 0;
   const keystones: string[] = [];
   const notables: string[] = [];
@@ -596,9 +617,7 @@ export function summarizeBuildPassives(
   const statTotals = new Map<string, { label: string; value: number; isPercent: boolean }>();
 
   for (const p of passives) {
-    if (p.weaponSet === 1) weaponSet1Points++;
-    else if (p.weaponSet === 2) weaponSet2Points++;
-    else mainSetPoints++;
+    if (excludeWeaponSet2 && p.weaponSet === 2) continue;
 
     const node = nodeById.get(p.id);
     if (!node) continue;
@@ -623,14 +642,21 @@ export function summarizeBuildPassives(
         else statTotals.set(key, { label, value: Number(val.toFixed(2)), isPercent: true });
         continue;
       }
-      const flatMatch = /^\+(\d+(?:\.\d+)?)\s+to\s+(.+)$/i.exec(cleaned);
+      const flatMatch = /^([+-]\d+(?:\.\d+)?)\s+to\s+(.+)$/i.exec(cleaned);
       if (flatMatch) {
         const val = Number(flatMatch[1]);
         const label = flatMatch[2].trim();
-        if (label.toLowerCase() === 'strength' && !node.str) attributes.str += val;
-        if (label.toLowerCase() === 'dexterity' && !node.dex) attributes.dex += val;
-        if (label.toLowerCase() === 'intelligence' && !node.int) attributes.int += val;
-        const key = `+:${label.toLowerCase()}`;
+        const labelLow = label.toLowerCase();
+        if (labelLow === 'all attributes') {
+          if (!node.str) attributes.str += val;
+          if (!node.dex) attributes.dex += val;
+          if (!node.int) attributes.int += val;
+        } else {
+          if (labelLow === 'strength' && !node.str) attributes.str += val;
+          if (labelLow === 'dexterity' && !node.dex) attributes.dex += val;
+          if (labelLow === 'intelligence' && !node.int) attributes.int += val;
+        }
+        const key = `+:${labelLow}`;
         const cur = statTotals.get(key);
         if (cur) cur.value = Number((cur.value + val).toFixed(2));
         else statTotals.set(key, { label, value: Number(val.toFixed(2)), isPercent: false });

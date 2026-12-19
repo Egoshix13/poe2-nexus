@@ -26,10 +26,9 @@ import {
   loadWaystoneProfile,
   saveWaystoneProfile,
   type SavedWaystoneProfile,
-} from '../tools/ToolsRegexView';
+} from '../../lib/waystoneProfile';
+import { ONBOARDING_STORAGE_KEY } from '../../lib/constants';
 import { NexusCrest } from './Sigils';
-
-export const ONBOARDING_STORAGE_KEY = 'poe2nexus:onboarded_v1';
 
 interface WelcomeGuideModalProps {
   open: boolean;
@@ -121,7 +120,12 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
         if (e.target === e.currentTarget) handleDismiss();
       }}
     >
-      <div className="nx-card relative flex max-h-[90vh] w-full max-w-[780px] flex-col overflow-hidden rounded-2xl border border-[#c8a258]/35 bg-[#0e1017] shadow-[0_24px_80px_rgba(0,0,0,0.85)]">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={isFr ? 'Bienvenue sur PoE2 Nexus' : 'Welcome to PoE2 Nexus'}
+        className="nx-card relative flex max-h-[90vh] w-full max-w-[780px] flex-col overflow-hidden rounded-2xl border border-[#c8a258]/35 bg-[#0e1017] shadow-[0_24px_80px_rgba(0,0,0,0.85)]"
+      >
         {/* Top Gilded Accent Hairline */}
         <div className="h-[2px] w-full bg-gradient-to-r from-transparent via-[#e4c580] to-transparent" />
 

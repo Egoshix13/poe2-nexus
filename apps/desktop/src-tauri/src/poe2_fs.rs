@@ -54,11 +54,43 @@ pub struct DetectedPoe2Paths {
     pub client_log_path: Option<String>,
 }
 
+fn is_disallowed_override_dir(path: &str) -> bool {
+    let norm = path.replace('/', "\\").to_ascii_lowercase();
+    norm.starts_with("c:\\windows")
+        || norm.starts_with("c:\\program files")
+        || norm.contains("\\appdata\\roaming\\dev.poe2nexus.app")
+}
+
+fn write_atomic_new_file(target: &Path, dir: &Path, safe_name: &str, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let mut nonce = [0u8; 8];
+    getrandom::getrandom(&mut nonce).map_err(|e| format!("CSPRNG error: {e}"))?;
+    let hex: String = nonce.iter().map(|b| format!("{b:02x}")).collect();
+    let tmp = dir.join(format!(".{safe_name}.{hex}.tmp"));
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .map_err(|e| format!("Failed creating temp file: {e}"))?;
+    if let Err(e) = f.write_all(bytes).and_then(|_| f.flush()) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("Failed writing temp file: {e}"));
+    }
+    drop(f);
+    fs::rename(&tmp, target).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("Failed committing file: {e}")
+    })
+}
+
 /// Resolve `%USERPROFILE%\Documents\My Games\Path of Exile 2` (or user override)
 pub fn resolve_poe2_docs_dir(override_dir: &str) -> Result<PathBuf, String> {
     let trimmed = override_dir.trim();
     if !trimmed.is_empty() {
-        if trimmed.contains("..") || trimmed.chars().any(|c| c.is_control()) {
+        if trimmed.contains("..")
+            || trimmed.chars().any(|c| c.is_control())
+            || is_disallowed_override_dir(trimmed)
+        {
             return Err("Invalid PoE2 Documents path".to_string());
         }
         return Ok(PathBuf::from(trimmed));
@@ -204,9 +236,14 @@ pub fn parse_steam_library_paths(vdf_text: &str) -> Vec<PathBuf> {
 pub fn auto_detect_client_log(override_path: &str) -> Option<PathBuf> {
     let trimmed = override_path.trim();
     if !trimmed.is_empty() {
-        if !trimmed.contains("..") && trimmed.to_ascii_lowercase().ends_with("client.txt") {
+        if !trimmed.contains("..") && !trimmed.chars().any(|c| c.is_control()) {
             let p = PathBuf::from(trimmed);
-            if p.is_file() {
+            let exact_name = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| n.eq_ignore_ascii_case("client.txt"))
+                .unwrap_or(false);
+            if exact_name && p.is_file() {
                 return Some(p);
             }
         }
@@ -347,13 +384,8 @@ pub fn save_local_build(docs_override: &str, file_name: &str, json_content: &str
     fs::create_dir_all(&bp_dir).map_err(|e| format!("Unable to create BuildPlanner dir: {e}"))?;
     let target = ensure_confined_child(&bp_dir, &safe)?;
 
-    // Atomic write without UTF-8 BOM
-    let tmp = bp_dir.join(format!(".{safe}.tmp"));
-    fs::write(&tmp, json_content.as_bytes()).map_err(|e| format!("Failed writing temp build: {e}"))?;
-    fs::rename(&tmp, &target).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("Failed committing .build file: {e}")
-    })?;
+    // Atomic write without UTF-8 BOM (CSPRNG temp filename + create_new prevents symlink attacks)
+    write_atomic_new_file(&target, &bp_dir, &safe, json_content.as_bytes())?;
     Ok(target.to_string_lossy().to_string())
 }
 
@@ -528,12 +560,7 @@ pub fn save_local_filter(
         }
     }
 
-    let tmp = docs_dir.join(format!(".{safe}.tmp"));
-    fs::write(&tmp, content.as_bytes()).map_err(|e| format!("Failed writing temp filter: {e}"))?;
-    fs::rename(&tmp, &target).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("Failed saving .filter file: {e}")
-    })?;
+    write_atomic_new_file(&target, &docs_dir, &safe, content.as_bytes())?;
 
     Ok(serde_json::json!({
         "savedPath": target.to_string_lossy().to_string(),

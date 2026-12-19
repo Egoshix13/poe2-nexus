@@ -114,6 +114,26 @@ function extractQuotedTokens(rest: string): { exact: boolean; tokens: string[] }
   return { exact, tokens };
 }
 
+function stripFilterComment(rawLine: string): {
+  code: string;
+  comment: string;
+  unclosedQuote: boolean;
+} {
+  let inQuotes = false;
+  for (let c = 0; c < rawLine.length; c++) {
+    const ch = rawLine[c];
+    if (ch === '"') inQuotes = !inQuotes;
+    if (ch === '#' && !inQuotes) {
+      return {
+        code: rawLine.slice(0, c),
+        comment: rawLine.slice(c + 1).trim(),
+        unclosedQuote: false,
+      };
+    }
+  }
+  return { code: rawLine, comment: '', unclosedQuote: inQuotes };
+}
+
 function parseRgba(rest: string, line: number, diagnostics: FilterLintDiagnostic[]): RgbaColor | undefined {
   const nums = rest
     .trim()
@@ -201,19 +221,12 @@ export function parseLootFilter(
     }
 
     // Strip inline comments outside quotes
-    let codePart = '';
-    let inlineComment = '';
-    let inQuotes = false;
-    for (let c = 0; c < rawLine.length; c++) {
-      const ch = rawLine[c];
-      if (ch === '"') inQuotes = !inQuotes;
-      if (ch === '#' && !inQuotes) {
-        inlineComment = rawLine.slice(c + 1).trim();
-        break;
-      }
-      codePart += ch;
-    }
-    if (inQuotes) {
+    const {
+      code: codePart,
+      comment: inlineComment,
+      unclosedQuote,
+    } = stripFilterComment(rawLine);
+    if (unclosedQuote) {
       diagnostics.push({
         line: lineNum,
         severity: 'error',
@@ -383,6 +396,29 @@ function isActiveFilterEffect(val: string | undefined, kind: 'sound' | 'beam' | 
   return true;
 }
 
+export const ALVA_OVERRIDE_BEGIN_MARKER = '# BEGIN PoE2 Nexus — Live Alva Economy Override';
+export const ALVA_OVERRIDE_END_MARKER = '# END PoE2 Nexus — Live Alva Economy Override';
+
+const STYLE_AND_CONTROL_KEYWORDS = new Set([
+  'Show',
+  'Hide',
+  'Minimal',
+  'SetFontSize',
+  'SetTextColor',
+  'SetBorderColor',
+  'SetBackgroundColor',
+  'PlayAlertSound',
+  'PlayAlertSoundPositional',
+  'CustomAlertSound',
+  'CustomAlertSoundOptional',
+  'PlayEffect',
+  'MinimapIcon',
+  'DisableDropSound',
+  'EnableDropSound',
+  'DisableDropSoundIfAlertSound',
+  'Continue',
+]);
+
 function blockAllowsSingleEndgameDrop(b: FilterRuleBlock): boolean {
   // Skip rules restricted to large stacks (e.g. StackSize >= 10) or low campaign zones (AreaLevel < 65)
   if (b.stackSize) {
@@ -396,10 +432,81 @@ function blockAllowsSingleEndgameDrop(b: FilterRuleBlock): boolean {
     }
   }
   if (b.areaLevel) {
-    const al = /^(<=|<)\s*(\d+)/.exec(b.areaLevel.trim());
+    const al = /^(<=|<|==|=)\s*(\d+)/.exec(b.areaLevel.trim());
     if (al) {
+      const op = al[1];
       const n = Number(al[2]);
-      if (n < 65) return false;
+      if ((op === '<' && n <= 65) || ((op === '<=' || op === '=' || op === '==') && n < 65)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function blockAllowsAlvaRarity(rarity?: string): boolean {
+  if (!rarity) return true;
+  const m = /^(==|=|>=|<=|>|<)?\s*(normal|magic|rare|unique)\b/i.exec(rarity.trim());
+  if (!m) return true;
+  const op = m[1] || '==';
+  const r = m[2].toLowerCase();
+  // Currency Exchange items drop as Normal/Currency rarity (never Magic/Rare/Unique)
+  if (op === '==' || op === '=' || op === '>=') return r === 'normal';
+  if (op === '>') return false;
+  if (op === '<') return r !== 'normal';
+  if (op === '<=') return true;
+  return true;
+}
+
+function classMatchesAlvaCategory(clLow: string, catLow: string): boolean {
+  if (clLow.includes('currency') && catLow === 'currency') return true;
+  if (clLow.includes('omen') && (catLow === 'ritual' || catLow === 'omens')) return true;
+  if (clLow.includes('rune') && catLow === 'runes') return true;
+  if (clLow.includes('soul core') && (catLow === 'soulcores' || catLow === 'soul cores')) {
+    return true;
+  }
+  if (clLow.includes('essence') && catLow === 'essences') return true;
+  if (clLow.includes('delirium') || clLow.includes('emotion') || clLow.includes('distilled')) {
+    if (catLow === 'delirium') return true;
+  }
+  if (clLow.includes('breach') || clLow.includes('catalyst')) {
+    if (catLow === 'breach') return true;
+  }
+  if (clLow.includes('expedition') || clLow.includes('artifact')) {
+    if (catLow === 'expedition') return true;
+  }
+  if (clLow.includes('ultimatum') || clLow.includes('inscribed')) {
+    if (catLow === 'ultimatum') return true;
+  }
+  if (clLow.includes('fragment') || clLow.includes('splinter') || clLow.includes('tablet')) {
+    if (catLow === 'fragments') return true;
+  }
+  if (clLow.includes('gem') && catLow === 'uncutgems') return true;
+  if (clLow.includes('abyss') && catLow === 'abyss') return true;
+  if (clLow.includes('forgemark') && catLow === 'forgemarks') return true;
+  if (clLow.includes('vaal') && catLow === 'vaal') return true;
+  if (clLow.includes('verisium') && catLow === 'verisium') return true;
+  return false;
+}
+
+function isCatchAllBlock(b: FilterRuleBlock): boolean {
+  if (
+    b.baseTypes.length > 0 ||
+    b.classes.length > 0 ||
+    b.rarity ||
+    b.itemLevel ||
+    b.areaLevel ||
+    b.stackSize
+  ) {
+    return false;
+  }
+  for (const raw of b.rawLines) {
+    const clean = stripFilterComment(raw).code.trim();
+    if (!clean) continue;
+    const firstSpace = clean.search(/\s/);
+    const keyword = firstSpace === -1 ? clean : clean.slice(0, firstSpace);
+    if (!STYLE_AND_CONTROL_KEYWORDS.has(keyword)) {
+      return false;
     }
   }
   return true;
@@ -429,25 +536,22 @@ export function analyzeFilterAgainstAlva(
     let effectiveIcon = false;
 
     for (const b of parsed.blocks) {
-      if (!blockAllowsSingleEndgameDrop(b)) continue;
+      if (!blockAllowsSingleEndgameDrop(b) || !blockAllowsAlvaRarity(b.rarity)) continue;
       let hit = false;
-      if (b.baseTypes.length > 0) {
-        hit = b.baseTypes.some((bt) => {
-          const btLower = bt.toLowerCase();
-          return b.exactBaseType ? btLower === nameLower : nameLower.includes(btLower);
-        });
-      } else if (b.classes.length > 0) {
-        // Fallback match for broad Class-only currency/rune/omen rules
+      if (b.baseTypes.length === 0 && b.classes.length === 0) {
+        hit = isCatchAllBlock(b);
+      } else {
+        const baseTypeOk =
+          b.baseTypes.length === 0 ||
+          b.baseTypes.some((bt) => {
+            const btLower = bt.toLowerCase();
+            return b.exactBaseType ? btLower === nameLower : nameLower.includes(btLower);
+          });
         const catLow = item.category.toLowerCase();
-        hit = b.classes.some((cl) => {
-          const clLow = cl.toLowerCase();
-          return (
-            (clLow.includes('currency') && catLow === 'currency') ||
-            (clLow.includes('omen') && catLow === 'omens') ||
-            (clLow.includes('rune') && catLow === 'runes') ||
-            (clLow.includes('soul core') && catLow === 'soul cores')
-          );
-        });
+        const classOk =
+          b.classes.length === 0 ||
+          b.classes.some((cl) => classMatchesAlvaCategory(cl.toLowerCase(), catLow));
+        hit = baseTypeOk && classOk;
       }
       if (hit) {
         matched = b;
@@ -499,22 +603,47 @@ export function generateAlvaOverrideSnippet(
   items: readonly AlvaFilterAuditRow[],
   league: string
 ): string {
-  const tierS = items.filter((i) => i.priceInDivine >= 1);
-  const tierA = items.filter((i) => i.priceInDivine >= 0.1 && i.priceInDivine < 1);
+  const safeLeague =
+    league.replace(/[\r\n\u0000-\u001f\u007f]+/g, ' ').trim() || 'Standard';
+
+  const sanitizeName = (name: string): string =>
+    name.replace(/["\r\n\u0000-\u001f\u007f]+/g, '').trim();
+
+  const dedupeQuoted = (rows: readonly AlvaFilterAuditRow[]): string[] => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const row of rows) {
+      const clean = sanitizeName(row.name);
+      const key = clean.toLowerCase();
+      if (!clean || seen.has(key)) continue;
+      seen.add(key);
+      out.push(`"${clean}"`);
+    }
+    return out;
+  };
+
+  const tierSQuoted = dedupeQuoted(items.filter((i) => i.priceInDivine >= 1));
+  const tierAQuoted = dedupeQuoted(
+    items.filter((i) => i.priceInDivine >= 0.1 && i.priceInDivine < 1)
+  );
+
+  if (tierSQuoted.length === 0 && tierAQuoted.length === 0) {
+    return '';
+  }
 
   const lines: string[] = [
+    ALVA_OVERRIDE_BEGIN_MARKER,
     `# =====================================================================`,
-    `# PoE2 Nexus — Live Alva Economy Override (${league})`,
+    `# PoE2 Nexus — Live Alva Economy Override (${safeLeague})`,
     `# Generated: ${new Date().toISOString()}`,
     `# =====================================================================`,
     ``,
   ];
 
-  if (tierS.length > 0) {
-    const quoted = tierS.map((i) => `"${i.name.replace(/"/g, '')}"`).join(' ');
+  if (tierSQuoted.length > 0) {
     lines.push(
       `Show # PoE2 Nexus Tier S (>= 1 Div)`,
-      `\tBaseType == ${quoted}`,
+      `\tBaseType == ${tierSQuoted.join(' ')}`,
       `\tSetFontSize 45`,
       `\tSetTextColor 255 0 0 255`,
       `\tSetBorderColor 255 0 0 255`,
@@ -526,11 +655,10 @@ export function generateAlvaOverrideSnippet(
     );
   }
 
-  if (tierA.length > 0) {
-    const quoted = tierA.map((i) => `"${i.name.replace(/"/g, '')}"`).join(' ');
+  if (tierAQuoted.length > 0) {
     lines.push(
       `Show # PoE2 Nexus Tier A (0.1 - 1 Div)`,
-      `\tBaseType == ${quoted}`,
+      `\tBaseType == ${tierAQuoted.join(' ')}`,
       `\tSetFontSize 42`,
       `\tSetTextColor 240 200 100 255`,
       `\tSetBorderColor 240 200 100 255`,
@@ -542,5 +670,27 @@ export function generateAlvaOverrideSnippet(
     );
   }
 
+  lines.push(ALVA_OVERRIDE_END_MARKER);
+
   return lines.join('\n');
+}
+
+/**
+ * Replace any previously injected PoE2 Nexus Alva Economy Override block (marked or legacy v1.2.1)
+ * instead of stacking duplicate override blocks on repeated clicks.
+ */
+export function replaceAlvaOverrideBlock(rawText: string, overrideSnippet: string): string {
+  const cleaned = rawText
+    .replace(
+      /^# BEGIN PoE2 Nexus — Live Alva Economy Override[\s\S]*?^# END PoE2 Nexus — Live Alva Economy Override[ \t]*\r?\n*/gm,
+      ''
+    )
+    .replace(
+      /^# =+\r?\n# PoE2 Nexus — Live Alva Economy Override[\s\S]*?(?=\r?\n(?:Show|Hide|Minimal)(?![ \t]+#[ \t]*PoE2 Nexus Tier\b)|\r?\n# (?:VERSION|TYPE|---|\[\[)|(?![\s\S]))\r?\n*/gm,
+      ''
+    );
+  const snippet = overrideSnippet.trim();
+  const rest = cleaned.trimStart();
+  if (!snippet) return rest;
+  return rest ? `${snippet}\n\n${rest}` : snippet;
 }

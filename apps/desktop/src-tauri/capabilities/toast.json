@@ -4,7 +4,7 @@
   "description": "Read-only event listener capability for passive click-through toast notifications",
   "windows": ["toast"],
   "permissions": [
-    "core:default",
-    "core:event:default"
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
   ]
 }
