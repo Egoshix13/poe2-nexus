@@ -2,7 +2,7 @@
 # Submit via PR to https://github.com/microsoft/winget-pkgs after your first GitHub Release is published.
 # Replace REPLACE_WITH_GITHUB_RELEASE_SHA256 with the exact SHA-256 from SHA256SUMS.txt on GitHub Releases!
 PackageIdentifier: Egoshix13.PoE2Nexus
-PackageVersion: 1.2.1
+PackageVersion: 1.2.2
 PackageLocale: en-US
 Publisher: Egoshix13
 PublisherUrl: https://github.com/Egoshix13/poe2-nexus
@@ -31,7 +31,7 @@ Installers:
   - Architecture: x64
     InstallerType: nullsoft
     Scope: user
-    InstallerUrl: https://github.com/Egoshix13/poe2-nexus/releases/download/v1.2.1/PoE2.Nexus_1.2.1_x64-setup.exe
+    InstallerUrl: https://github.com/Egoshix13/poe2-nexus/releases/download/v1.2.2/PoE2.Nexus_1.2.2_x64-setup.exe
     InstallerSha256: REPLACE_WITH_GITHUB_RELEASE_SHA256
 ManifestType: singleton
 ManifestVersion: 1.6.0

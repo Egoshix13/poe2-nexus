@@ -2,10 +2,11 @@
 
 All notable changes to **PoE2 Nexus** are documented in this file.
 
-## [Unreleased]
+## [1.2.2] — 2026-12-19 — Security Hardening, Audit Fixes & Performance Pass
 
 ### Security (P0)
-- Hardened `.github/workflows/release.yml` against PowerShell expression injection on `tag`, fixed dead Azure Trusted Signing condition, narrowed workflow permissions (`contents: read` default), and verified tag/version parity across manifests.
+- Hardened `.github/workflows/ci.yml` and `.github/workflows/release.yml`: pinned all GitHub Actions to verified full commit SHAs, guarded PowerShell expression injection on `tag`, fixed dead Azure Trusted Signing condition, narrowed workflow permissions (`contents: read` default), and verified tag/version parity across manifests.
+- Upgraded `vitest` to `^5.1.2` in `@poe2-nexus/worker` to resolve `@vitest/mocker` and `tinypool` audit advisories.
 - Hardened Rust auto-updater (`updater.rs` / `commands.rs`) with semver downgrade guard, server-side release asset re-resolution, CSPRNG temp directory + `create_new`, single-flight lock, error cleanup, absolute PowerShell path, and pre-launch SHA-256 re-verification.
 - Enforced per-window IPC scoping across Tauri commands, narrowed `toast.json` event capabilities to read-only listen/unlisten, hardened `poe2_fs.rs` (`Client.txt` exact filename + symlink-safe temp files), hardened `ggg.rs` SSRF/redirect bounds and bounded `SHA256SUMS.txt` reads.
 - Hardened Cloudflare Worker edge cache key generation (per-route query param allowlist), stripped Discord markdown link characters `[ ] ( ) \`, and regenerated clean `package-lock.json` without legacy `@tauri-apps/plugin-shell`.
