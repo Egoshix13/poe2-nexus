@@ -98,6 +98,7 @@ Most ARPG overlays ship a 120 MB Electron browser or require Overwolf + ads just
 New independent open-source executables that do not yet carry an EV code-signing certificate trigger a generic Microsoft Defender SmartScreen warning until enough users install them or signing is attached.
 - Every official release installer is **built publicly by GitHub Actions** directly from this repository's source code (inspect the build logs in the **Actions** tab).
 - Every release ships with **`SHA256SUMS.txt`** so you can verify your download independently, or build from source in 2 minutes below.
+- **VirusTotal (`v1.2.2` NSIS `.exe`):** [View full report](https://www.virustotal.com/gui/file/b84710930ffcd5247549d3f2d4bebdf4f22897e257ce78798249d22e0a2de756) — `0` detections across Microsoft Defender, Kaspersky, BitDefender, CrowdStrike, SentinelOne, ESET, Malwarebytes, Avast, AVG & TrendMicro; `0` sandbox/network detections (`3/67` generic ML heuristics on unsigned NSIS overlay: SecureAge, Sophos PUA, Trapmine).
 - Read the full security architecture in [**`SECURITY.md`**](SECURITY.md).
 
 ---

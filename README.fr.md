@@ -59,6 +59,7 @@
 - Uniquement les **APIs publiques officielles GGG en lecture seule**.
 - **Zéro lecture mémoire**, **zéro modification des fichiers du jeu**, **zéro macro de gameplay**.
 - Tous les installateurs officiels sont **compilés publiquement par GitHub Actions** avec empreintes **SHA-256** vérifiables.
+- **VirusTotal (`v1.2.2` `.exe`) :** [Voir le rapport complet](https://www.virustotal.com/gui/file/b84710930ffcd5247549d3f2d4bebdf4f22897e257ce78798249d22e0a2de756) — **0 détection** sur Microsoft Defender, Kaspersky, BitDefender, CrowdStrike, SentinelOne, ESET, Malwarebytes, Avast, AVG & TrendMicro ; **0 alerte sandbox/réseau** (`3/67` heuristiques ML génériques sur installateur NSIS non signé : SecureAge, Sophos PUA, Trapmine).
 - Détails complets dans [`SECURITY.md`](SECURITY.md).
 
 ## Roadmap Publique & Bot Discord à venir
