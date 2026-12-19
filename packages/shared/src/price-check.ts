@@ -1,4 +1,5 @@
 import { resolveCatalogItem } from './catalog.js';
+import type { Trade2Locale } from './build-audit.js';
 import type { AlvaItemPrice, AlvaOverviewPayload } from './types.js';
 
 export type ItemRarity = 'Normal' | 'Magic' | 'Rare' | 'Unique' | 'Currency' | 'Gem' | 'Unknown';
@@ -35,8 +36,8 @@ export interface ItemAffixSummary {
 
 export interface ParsedClipboardItem {
   raw: string;
-  /** Language of the PoE2 game client that produced this clipboard snippet (drives www vs fr Trade2 routing). */
-  clientLocale: 'en' | 'fr';
+  /** Language of the PoE2 game client that produced this clipboard snippet (drives regional Trade2 host routing). */
+  clientLocale: Trade2Locale;
   itemClass: string;
   tradeCategory?: string;
   rarity: ItemRarity;
@@ -344,16 +345,44 @@ const ITEM_CLASS_TO_TRADE2_CATEGORY: Record<string, string> = {
 const RARITY_MAP: Record<string, ItemRarity> = {
   normal: 'Normal',
   normale: 'Normal',
+  gewöhnlich: 'Normal',
+  обычный: 'Normal',
+  обычная: 'Normal',
+  일반: 'Normal',
   magic: 'Magic',
   magique: 'Magic',
+  magisch: 'Magic',
+  mágico: 'Magic',
+  mágica: 'Magic',
+  волшебный: 'Magic',
+  마법: 'Magic',
   rare: 'Rare',
+  selten: 'Rare',
+  raro: 'Rare',
+  rara: 'Rare',
+  редкий: 'Rare',
+  희귀: 'Rare',
   unique: 'Unique',
+  einzigartig: 'Unique',
+  único: 'Unique',
+  única: 'Unique',
+  уникальный: 'Unique',
+  고유: 'Unique',
   currency: 'Currency',
   objet_monetaire: 'Currency',
   'objet monétaire': 'Currency',
   devise: 'Currency',
+  währung: 'Currency',
+  moneda: 'Currency',
+  валюта: 'Currency',
+  moeda: 'Currency',
+  화폐: 'Currency',
   gem: 'Gem',
   gemme: 'Gem',
+  gemstone: 'Gem',
+  gema: 'Gem',
+  камень: 'Gem',
+  젬: 'Gem',
 };
 
 function parseDamageAvg(raw: string): number {
@@ -509,14 +538,26 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
     .replace(/[\u2018\u2019]/g, "'")
     .trim();
   const hasHeader =
-    /^(?:Item Class|Rarity|Classe d['’]objet|Rareté)\s*:/im.test(normalized);
+    /^(?:Item Class|Rarity|Classe d['’]objet|Rareté|Gegenstandsklasse|Seltenheit|Clase de objeto|Rareza|Класс предмета|Редкость|Classe do Item|Raridade|아이템 종류|아이템 희귀도)\s*:/im.test(
+      normalized
+    );
   if (!hasHeader) {
     return null;
   }
 
-  const clientLocale: 'en' | 'fr' = /^(?:Classe d['’]objet|Rareté)\s*:/im.test(normalized)
+  const clientLocale: Trade2Locale = /^(?:Classe d['’]objet|Rareté)\s*:/im.test(normalized)
     ? 'fr'
-    : 'en';
+    : /^(?:Gegenstandsklasse|Seltenheit)\s*:/im.test(normalized)
+      ? 'de'
+      : /^(?:Clase de objeto|Rareza)\s*:/im.test(normalized)
+        ? 'es'
+        : /^(?:Класс предмета|Редкость)\s*:/im.test(normalized)
+          ? 'ru'
+          : /^(?:Classe do Item|Raridade)\s*:/im.test(normalized)
+            ? 'pt'
+            : /^(?:아이템 종류|아이템 희귀도)\s*:/im.test(normalized)
+              ? 'ko'
+              : 'en';
 
   const sections = normalized
     .split(/\n-{5,}\n/)
@@ -533,14 +574,33 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
   const header = sections[0];
   const titleLines: string[] = [];
   for (const line of header) {
-    const cls = stripLeadingPrefix(line, ['Item Class:', "Classe d'objet:"]);
+    const cls = stripLeadingPrefix(line, [
+      'Item Class:',
+      "Classe d'objet:",
+      'Gegenstandsklasse:',
+      'Clase de objeto:',
+      'Класс предмета:',
+      'Classe do Item:',
+      '아이템 종류:',
+    ]);
     if (cls !== null) {
       itemClass = cls;
       continue;
     }
-    const rar = stripLeadingPrefix(line, ['Rarity:', 'Rareté:']);
+    const rar = stripLeadingPrefix(line, [
+      'Rarity:',
+      'Rareté:',
+      'Seltenheit:',
+      'Rareza:',
+      'Редкость:',
+      'Raridade:',
+      '아이템 희귀도:',
+    ]);
     if (rar !== null) {
-      rarity = RARITY_MAP[rar.toLowerCase()] ?? 'Unknown';
+      const rarKey = rar.toLowerCase();
+      rarity = Object.prototype.hasOwnProperty.call(RARITY_MAP, rarKey)
+        ? RARITY_MAP[rarKey]
+        : 'Unknown';
       continue;
     }
     if (!line.startsWith('<<')) {

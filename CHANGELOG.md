@@ -2,6 +2,33 @@
 
 All notable changes to **PoE2 Nexus** are documented in this file.
 
+## [1.3.0] — 2026-12-19 — Native PoB2 Headless Engine, Level-Aware Gear Audit, Buy-Now vs Wait Advisor, 7-Locale Trade2 & TypeScript MCP Server
+
+### Added
+- **Read-Only Native PoB2 Headless Engine (`pob2.rs` + `lua/pob2_headless.lua`):**
+  - Launches an isolated `poe2-nexus.exe --pob2-headless` child process loading the user's installed x64 Path of Building 2 `lua51.dll` directly in pure Rust (zero Python, zero extra binary, zero writes to real PoB2 files).
+  - Supports `inspect`, `compare` (Weapon Sets I/II/III), and `audit` (per-slot removal impact), with `GetUserPath()` sandboxed to a throwaway temp dir, `lcurl`/process/updater blocked, 2 MB XML cap, and `<!DOCTYPE`/`<!ENTITY` rejection.
+  - Integrated live PoB2 delta strip (`DPS % · EHP · Life/ES · Fire/Cold/Light/Chaos Res · WS I/II/III`) directly inside the `Ctrl+E` `PriceCheckPopup`, running in parallel with Trade2 price checks (with stale-request race guard and deterministic fallback when PoB2 isn't active).
+- **Level-Aware Gear Ratings & "Buy Now vs Wait" Advisor (`build-audit.ts` + `Pob2AuditPanel.tsx`):**
+  - New **Build Planner → PoB2 Audit** sub-tab auto-detects PoB2 installs and `Builds/*.xml`, scores every slot progressively (`4` good mods ≤ Lv40 → `6` at Lv80+, flagging unmeasured mods at `0.25`), displays live remove-slot EHP/Life impacts, and provides 1-click pre-filled **Find Upgrade on Trade2** queries.
+  - Crosses +5-level mod-tier breakpoints and uncapped resistances against the player's editable **Alva budget** (`Div` + live `Ex`/`Chaos` equivalents) to recommend **Buy Now** vs **Wait N levels**.
+- **Local `"Equipped"` State Tracker:**
+  - Persists temporary gear swaps in SQLite (`kv_store` `pob2_local_changes_v1`) without ever mutating the user's PoB2 XML.
+  - Includes inline multi-slot disambiguation (`Ring 1/2/3`, etc.) in `PriceCheckPopup`, `Local changes (N)` badge with `Undo all` and per-slot rollback in `Pob2AuditPanel`, and live cross-window sync via `nexus://pob2-build-updated`.
+- **Verified Multi-Locale Trade2 (`EN / FR / DE / ES / RU / PT / KO`) & Strict Translation Verifier:**
+  - Extended clipboard header/rarity parsing and verified regional Trade2 hosts (`www`/`fr`/`de`/`es`/`ru`/`br`, with `ko` safely routed to `www` because `ko.pathofexile.com` does not resolve on global DNS).
+  - Enforces strict 1:1 multiset numeric equality (`verifyTranslatedItemNumbers` / `verify_translated_numbers`) before feeding any translated item text into PoB2.
+- **Trade2 50% Soft Rate-Limit Budget:**
+  - Added `Trade2RateBudget` (`respectHalfRateLimit`, enabled by default) to leave ≥50% of GGG rate-limit headroom free for the player's browser.
+- **Zero-Dependency TypeScript MCP Server (`@poe2-nexus/mcp`):**
+  - New `packages/mcp` workspace exposing 11 deterministic PoE2 Nexus & read-only Worker tools over `stdio` JSON-RPC 2.0 (wired into CI, release checks, and `typecheck`).
+
+### Fixed
+- Fixed PoB2 2026 `new("Item"):Item(cleaned)` construction API (guarding against `Modules/Common.lua:194` extra-arg errors, with fallback for older PoB2 builds).
+- Fixed `pob2.rs` `parse_item_raw_block` to parse both PoB2 XML item blocks and `Ctrl+C` clipboard overrides (preserving `rarity`, `implicits`, and `mods`), and added a 32 KB limit on `translated_text` in `compare_item_with_pob2`.
+- Fixed `compareClipboardItemDeterministic` to compare raw item stats rather than mixing Q20-projected values against raw XML stats.
+- Reloads Trade2 stats dynamically when `tradeStatsLocales` changes, re-detects PoB2 immediately after saving custom paths in `SettingsView`, and aligned `@poe2-nexus/mcp` tool schemas with `@poe2-nexus/shared` types.
+
 ## [1.2.2] — 2026-12-19 — Security Hardening, Audit Fixes & Performance Pass
 
 ### Security (P0)

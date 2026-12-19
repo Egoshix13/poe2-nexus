@@ -324,6 +324,11 @@ export interface AppSettings {
   autoCheckUpdates?: boolean;
   poe2DocsPath: string;
   clientLogPath: string;
+  pob2InstallDir?: string;
+  pob2BuildsPath?: string;
+  respectHalfRateLimit?: boolean;
+  tradeStatsLocales?: ('en' | 'fr' | 'de' | 'es' | 'ru' | 'pt' | 'ko')[];
+  upgradeBudgetDivine?: number;
   oauthClientId: string;
   oauthRedirectPort: number;
   hotkeys: {
@@ -347,6 +352,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoCheckUpdates: true,
   poe2DocsPath: '',
   clientLogPath: '',
+  pob2InstallDir: '',
+  pob2BuildsPath: '',
+  respectHalfRateLimit: true,
+  tradeStatsLocales: ['en', 'fr'],
+  upgradeBudgetDivine: 2,
   oauthClientId: '',
   oauthRedirectPort: 48291,
   hotkeys: {

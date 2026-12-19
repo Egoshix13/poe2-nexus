@@ -1,11 +1,12 @@
 {
   "name": "poe2-nexus-monorepo",
-  "version": "1.2.2",
+  "version": "1.3.0",
   "license": "GPL-3.0-or-later",
   "private": true,
   "description": "Path of Exile 2 (1.0) Modular Command Center — Conquerors War Map, Alva Currency Exchange & In-Game Overlay",
   "workspaces": [
     "packages/shared",
+    "packages/mcp",
     "apps/worker",
     "apps/desktop"
   ],
@@ -13,13 +14,15 @@
     "sync:catalog": "node scripts/sync-item-catalog.mjs",
     "build:shared": "npm --workspace=@poe2-nexus/shared run build",
     "test:shared": "npm --workspace=@poe2-nexus/shared run test",
+    "build:mcp": "npm --workspace=@poe2-nexus/mcp run build",
+    "test:mcp": "npm --workspace=@poe2-nexus/mcp run test",
     "dev:worker": "npm --workspace=@poe2-nexus/worker run dev",
     "test:worker": "npm --workspace=@poe2-nexus/worker run test",
     "typecheck:worker": "npm --workspace=@poe2-nexus/worker run typecheck",
     "dev:desktop": "npm --workspace=@poe2-nexus/desktop run dev",
     "tauri:dev": "npm --workspace=@poe2-nexus/desktop run tauri:dev",
     "build:desktop": "npm --workspace=@poe2-nexus/desktop run build",
-    "typecheck": "npm --workspace=@poe2-nexus/shared run typecheck && npm --workspace=@poe2-nexus/worker run typecheck && npm --workspace=@poe2-nexus/desktop run typecheck"
+    "typecheck": "npm --workspace=@poe2-nexus/shared run typecheck && npm --workspace=@poe2-nexus/mcp run typecheck && npm --workspace=@poe2-nexus/worker run typecheck && npm --workspace=@poe2-nexus/desktop run typecheck"
   },
   "engines": {
     "node": ">=20.0.0"

@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildUpgradeAdvice,
+  compareClipboardItemDeterministic,
+  enrichPob2Comparison,
+  rateBuildGear,
+  targetGoodModsForLevel,
+  verifyTranslatedItemNumbers,
+} from '../build-audit.js';
+import {
   cleanPassiveStatText,
   findShortestTreePath,
   parseBuildFileJson,
@@ -1907,4 +1915,161 @@ test('P1 regression sweep: filter-engine, price-check, waystone-regex, build-pla
   );
   assert.equal(p1Sess.totalMapsRun, 1); // G1_1 campaign excluded
   assert.equal(p1Sess.deathsCount, 1); // Only MyHero, PartyBuddy ignored
+});
+
+test('build-audit: level-aware ratings, buy-now vs wait, translation number verifier, and multilocale parsing', () => {
+  // 1. Progressive mod target
+  assert.equal(targetGoodModsForLevel(25), 4);
+  assert.equal(targetGoodModsForLevel(60), 5);
+  assert.equal(targetGoodModsForLevel(85), 6);
+  assert.equal(targetGoodModsForLevel(85, true), 2);
+
+  // 2. Gear ratings flag unmeasurable mods at 0.25 & sort weakest first
+  const ratings = rateBuildGear(
+    [
+      {
+        slot: 'Helmet',
+        id: '1',
+        rarity: 'Rare',
+        name: 'Iron Cap',
+        baseType: 'Iron Helmet',
+        rawText: '',
+        implicits: [],
+        mods: ['+12% increased Light Radius'],
+      },
+      {
+        slot: 'Boots',
+        id: '2',
+        rarity: 'Rare',
+        name: 'Fast Greaves',
+        baseType: 'Reefsteel Greaves',
+        rawText: '',
+        implicits: [],
+        mods: [
+          '+85 to maximum Life',
+          '30% increased Movement Speed',
+          '+38% to Fire Resistance',
+          '+35% to Cold Resistance',
+        ],
+      },
+      {
+        slot: 'Flask 1',
+        id: '3',
+        rarity: 'Magic',
+        name: 'Life Flask',
+        baseType: 'Life Flask',
+        rawText: '',
+        implicits: [],
+        mods: ['Instant Recovery'],
+      },
+    ],
+    76
+  );
+  assert.equal(ratings[0].slot, 'Helmet');
+  assert.equal(ratings[0].unmeasuredCount, 1);
+  assert.equal(ratings[2].slot, 'Flask 1');
+  assert.ok(ratings[2].skipReason);
+
+  // 3. Buy now vs wait (+5 level breakpoint at 78 when capped)
+  const adviceWait = buildUpgradeAdvice(
+    [ratings[1]],
+    { FireResist: 75, ColdResist: 75, LightningResist: 75 },
+    76,
+    'Conquerors of Wraeclast',
+    3,
+    { exaltedPerDivine: 250, chaosPerDivine: 25, exaltedPerChaos: 10 },
+    'de'
+  );
+  assert.equal(adviceWait[0].verdict, 'wait');
+  assert.equal(adviceWait[0].waitLevels, 2);
+  assert.equal(adviceWait[0].budgetExalted, 750);
+  assert.ok(adviceWait[0].tradeSearchUrl.startsWith('https://de.pathofexile.com/trade2/search/'));
+
+  // 4. Priority buy_now when uncapped resist or critically weak (<40%)
+  const adviceBuy = buildUpgradeAdvice(
+    [ratings[0]],
+    { FireResist: 30, ColdResist: 75, LightningResist: 75 },
+    76,
+    'Conquerors of Wraeclast',
+    2
+  );
+  assert.equal(adviceBuy[0].verdict, 'buy_now');
+
+  // 5. Strict translation number verifier
+  assert.equal(
+    verifyTranslatedItemNumbers('+1,234 Rüstung\n+42% Feuer', '+1234 Armour\n+42% Fire').ok,
+    true
+  );
+  assert.equal(
+    verifyTranslatedItemNumbers('+106 Leben\n+42% Feuer', '+108 Leben\n+42% Feuer').ok,
+    false
+  );
+
+  // 6. Multi-locale clipboard parsing (DE / ES / RU / PT / KO)
+  assert.equal(
+    parsePoe2ClipboardItem('Gegenstandsklasse: Stiefel\nSeltenheit: Selten\nSturm\nStiefel')?.clientLocale,
+    'de'
+  );
+  assert.equal(
+    parsePoe2ClipboardItem('Clase de objeto: Botas\nRareza: Raro\nTormenta\nBotas')?.clientLocale,
+    'es'
+  );
+  assert.equal(
+    parsePoe2ClipboardItem('Класс предмета: Сапоги\nРедкость: Редкий\nШторм\nСапоги')?.clientLocale,
+    'ru'
+  );
+  assert.equal(
+    parsePoe2ClipboardItem('Classe do Item: Botas\nRaridade: Raro\nTempestade\nBotas')?.clientLocale,
+    'pt'
+  );
+  assert.equal(
+    parsePoe2ClipboardItem('아이템 종류: 장화\n아이템 희귀도: 희귀\n폭풍\n장화')?.clientLocale,
+    'ko'
+  );
+
+  // 7. Deterministic fallback comparison
+  const item = parsePoe2ClipboardItem(
+    'Item Class: Helmets\nRarity: Rare\nCrown\nGreathelm\n--------\nEnergy Shield: 240\n--------\n+100 to maximum Life'
+  );
+  assert.ok(item);
+  const cmp = compareClipboardItemDeterministic(item, [
+    {
+      slot: 'Helmet',
+      id: 'h1',
+      rarity: 'Rare',
+      name: 'Old Helm',
+      baseType: 'Iron Helmet',
+      rawText: 'Energy Shield: 100',
+      implicits: [],
+      mods: ['+40 to maximum Life'],
+    },
+  ]);
+  assert.equal(cmp.source, 'fallback_deterministic');
+  assert.equal(cmp.slots[0].lifeDelta, 60);
+  assert.equal(cmp.slots[0].esDelta, 140);
+  assert.equal(cmp.slots[0].verdict, 'upgrade');
+
+  // 8. Enrich raw PoB2 headless JSON payload
+  const enriched = enrichPob2Comparison({
+    ok: true,
+    source: 'pob2_headless',
+    weaponSet: 1,
+    dpsStat: 'CombinedDPS',
+    itemName: 'Test Crown, Guardian Greathelm',
+    base: { TotalEHP: 3652.6, Life: 1773, FireResist: 31, ColdResist: 68, LightningResist: 50, CombinedDPS: 1000 },
+    slots: [
+      {
+        slot: 'Helmet',
+        equipped: 'Honour Guardian, Guardian Greathelm',
+        stats: { TotalEHP: 4642.8, Life: 1799, FireResist: 73, ColdResist: 75, LightningResist: 70, CombinedDPS: 1120 },
+      },
+    ],
+    unsupportedMods: [],
+  });
+  assert.equal(enriched.ok, true);
+  assert.equal(enriched.slots[0].ehpDelta, 990);
+  assert.equal(enriched.slots[0].ehpDeltaPct, 27.1);
+  assert.equal(enriched.slots[0].dpsDeltaPct, 12);
+  assert.equal(enriched.slots[0].fireResDelta, 42);
+  assert.equal(enriched.slots[0].verdict, 'upgrade');
 });

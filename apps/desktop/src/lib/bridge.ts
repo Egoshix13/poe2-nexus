@@ -932,7 +932,11 @@ export async function fetchTrade2Leagues(workerUrl: string): Promise<PoeTradeLea
 export async function queryTrade2PriceCheck(
   league: string,
   queryPayload: Record<string, unknown>,
-  options?: { reqId?: string; forceRefresh?: boolean; searchLocale?: 'en' | 'fr' }
+  options?: {
+    reqId?: string;
+    forceRefresh?: boolean;
+    searchLocale?: 'en' | 'fr' | 'de' | 'es' | 'ru' | 'pt' | 'ko';
+  }
 ): Promise<Trade2PriceCheckResult> {
   if (isTauriRuntime()) {
     return await invoke<Trade2PriceCheckResult>('query_trade2_price_check', {
@@ -947,7 +951,7 @@ export async function queryTrade2PriceCheck(
 }
 
 export async function fetchTrade2Stats(
-  locale: 'en' | 'fr',
+  locale: 'en' | 'fr' | 'de' | 'es' | 'ru' | 'pt' | 'ko',
   forceRefresh = false
 ): Promise<Trade2StatEntry[]> {
   if (isTauriRuntime()) {
@@ -961,15 +965,20 @@ export async function fetchTrade2Stats(
 }
 
 /**
- * Loads BOTH English and French GGG Trade2 stat dictionaries simultaneously so
- * sub-stat checkboxes work 100% even when PoE2 Nexus is in French and PoE2 is in English (or vice versa!).
+ * Loads English + French (plus any user-selected extra regional PoE2 game locales:
+ * DE / ES / RU / PT / KO) simultaneously for seamless cross-language sub-stat matching.
  */
-export async function fetchDualTrade2Stats(forceRefresh = false): Promise<Trade2StatEntry[]> {
-  const [en, fr] = await Promise.all([
-    fetchTrade2Stats('en', forceRefresh).catch(() => []),
-    fetchTrade2Stats('fr', forceRefresh).catch(() => []),
-  ]);
-  return [...en, ...fr];
+export async function fetchDualTrade2Stats(
+  forceRefresh = false,
+  extraLocales: Array<'en' | 'fr' | 'de' | 'es' | 'ru' | 'pt' | 'ko'> = []
+): Promise<Trade2StatEntry[]> {
+  const unique = Array.from(new Set(['en', 'fr', ...extraLocales])) as Array<
+    'en' | 'fr' | 'de' | 'es' | 'ru' | 'pt' | 'ko'
+  >;
+  const batches = await Promise.all(
+    unique.map((loc) => fetchTrade2Stats(loc, forceRefresh).catch(() => []))
+  );
+  return batches.flat();
 }
 
 export async function hidePriceCheckWindow(): Promise<void> {
@@ -1144,4 +1153,101 @@ export async function fetchPoe2News(forceRefresh = false): Promise<Poe2NewsPaylo
     return await invoke<Poe2NewsPayload>('get_poe2_news', { forceRefresh });
   }
   return buildBrowserPreviewNews();
+}
+
+// ============================================================
+// PoB2 Headless Bridge & Local Equip Diff Wrappers
+// ============================================================
+
+export interface Pob2InstallInfoPayload {
+  installed: boolean;
+  installDir?: string | null;
+  hasLua51: boolean;
+  buildsDir?: string | null;
+  activeBuildPath?: string | null;
+  localChangesCount: number;
+}
+
+export async function detectPob2Info(): Promise<Pob2InstallInfoPayload> {
+  if (isTauriRuntime()) {
+    return await invoke<Pob2InstallInfoPayload>('detect_pob2_info');
+  }
+  return {
+    installed: false,
+    installDir: null,
+    hasLua51: false,
+    buildsDir: null,
+    activeBuildPath: null,
+    localChangesCount: 0,
+  };
+}
+
+export async function listPob2Builds(): Promise<
+  import('@poe2-nexus/shared').Pob2BuildSummary[]
+> {
+  if (isTauriRuntime()) {
+    return await invoke<import('@poe2-nexus/shared').Pob2BuildSummary[]>('list_pob2_builds');
+  }
+  return [];
+}
+
+export async function setActivePob2Build(buildPath: string): Promise<{
+  build: import('@poe2-nexus/shared').Pob2BuildDetail;
+  localChanges: import('@poe2-nexus/shared').LocalEquipChange[];
+}> {
+  return await invoke('set_active_pob2_build', { buildPath });
+}
+
+export async function getActivePob2Build(): Promise<{
+  build: import('@poe2-nexus/shared').Pob2BuildDetail;
+  localChanges: import('@poe2-nexus/shared').LocalEquipChange[];
+} | null> {
+  if (isTauriRuntime()) {
+    return await invoke('get_active_pob2_build');
+  }
+  return null;
+}
+
+export async function compareItemWithPob2(
+  itemText: string,
+  translatedText?: string
+): Promise<Record<string, unknown>> {
+  if (isTauriRuntime()) {
+    return await invoke('compare_item_with_pob2', {
+      itemText,
+      translatedText: translatedText || null,
+    });
+  }
+  return {
+    ok: false,
+    source: 'fallback_deterministic',
+    reason: 'PoB2 headless bridge runs in the native Windows desktop app.',
+  };
+}
+
+export async function auditPob2BuildItems(): Promise<Record<string, unknown>> {
+  if (isTauriRuntime()) {
+    return await invoke('audit_pob2_build_items');
+  }
+  return { ok: false, reason: 'PoB2 headless bridge runs in the native Windows desktop app.' };
+}
+
+export async function equipLocalPob2Item(args: {
+  slot: string;
+  itemName: string;
+  rawItemText: string;
+  weaponSet?: number | null;
+}): Promise<import('@poe2-nexus/shared').LocalEquipChange[]> {
+  return await invoke('equip_local_pob2_item', {
+    slot: args.slot,
+    itemName: args.itemName,
+    rawItemText: args.rawItemText,
+    weaponSet: args.weaponSet ?? null,
+  });
+}
+
+export async function undoLocalPob2Changes(
+  slot?: string
+): Promise<import('@poe2-nexus/shared').LocalEquipChange[]> {
+  return await invoke('undo_local_pob2_changes', { slot: slot ?? null });
 }

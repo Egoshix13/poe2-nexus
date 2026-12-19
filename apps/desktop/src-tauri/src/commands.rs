@@ -1,4 +1,4 @@
-use crate::{db, ggg, oauth, overlay, poe2_fs, skilltree, trade2, AppState};
+use crate::{db, ggg, oauth, overlay, pob2, poe2_fs, skilltree, trade2, AppState};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
@@ -650,16 +650,26 @@ pub async fn query_trade2_price_check(
     search_locale: Option<String>,
 ) -> Result<Value, String> {
     require_window(&window, &["main", "overlay", "pricecheck"])?;
+    let respect_half = state
+        .db
+        .lock()
+        .ok()
+        .and_then(|conn| db::get_kv(&conn, "app_settings").ok().flatten())
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| v.get("respectHalfRateLimit").and_then(|b| b.as_bool()))
+        .unwrap_or(true);
     trade2::query_trade2_price_check(
         &app,
         &state.http,
         &state.trade2_cache,
+        &state.trade2_budget,
         &state.trade2_req_seq,
         &league,
         query_payload,
         req_id.as_deref(),
         force_refresh.unwrap_or(false),
         search_locale.as_deref(),
+        respect_half,
     )
     .await
 }
@@ -810,4 +820,226 @@ pub async fn push_poe_cloud_filter(
     require_window(&window, &["main", "overlay"])?;
     oauth::push_poe_cloud_filter(&state.http, &state.db, &filter_name, &description, &filter_text)
         .await
+}
+
+// ============================================================
+// PoB2 Headless Bridge & Local Equip Diff Commands
+// ============================================================
+
+fn load_pob2_overrides(state: &State<'_, AppState>) -> (String, String) {
+    let conn = match state.db.lock() {
+        Ok(c) => c,
+        Err(_) => return (String::new(), String::new()),
+    };
+    let settings = db::get_kv(&conn, "app_settings")
+        .ok()
+        .flatten()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok());
+    let install_dir = settings
+        .as_ref()
+        .and_then(|s| s.get("pob2InstallDir"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let builds_dir = settings
+        .as_ref()
+        .and_then(|s| s.get("pob2BuildsPath"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    (install_dir, builds_dir)
+}
+
+#[tauri::command]
+pub fn detect_pob2_info(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<pob2::Pob2InstallInfo, String> {
+    require_window(&window, &["main", "overlay", "pricecheck"])?;
+    let (install_ov, builds_ov) = load_pob2_overrides(&state);
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    Ok(pob2::detect_pob2_info(&conn, &install_ov, &builds_ov))
+}
+
+#[tauri::command]
+pub fn list_pob2_builds(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<Vec<pob2::Pob2BuildSummary>, String> {
+    require_window(&window, &["main", "overlay"])?;
+    let (_install_ov, builds_ov) = load_pob2_overrides(&state);
+    pob2::list_pob2_builds(&builds_ov)
+}
+
+#[tauri::command]
+pub fn set_active_pob2_build(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    app: AppHandle,
+    build_path: String,
+) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay"])?;
+    let (_install_ov, builds_ov) = load_pob2_overrides(&state);
+    let parsed = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        pob2::set_active_pob2_build(&conn, &build_path, &builds_ov)?
+    };
+    let _ = app.emit("nexus://pob2-build-updated", &parsed.path);
+    Ok(serde_json::json!({
+        "build": parsed,
+        "localChanges": []
+    }))
+}
+
+#[tauri::command]
+pub fn get_active_pob2_build(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay", "pricecheck"])?;
+    let (_install_ov, builds_ov) = load_pob2_overrides(&state);
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    match pob2::get_active_pob2_build(&conn, &builds_ov)? {
+        Some((build, changes)) => Ok(serde_json::json!({
+            "build": build,
+            "localChanges": changes
+        })),
+        None => Ok(Value::Null),
+    }
+}
+
+#[tauri::command]
+pub async fn compare_item_with_pob2(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    item_text: String,
+    translated_text: Option<String>,
+) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay", "pricecheck"])?;
+    if item_text.len() > 32 * 1024 {
+        return Err("Item text exceeds 32 KB limit".to_string());
+    }
+    if translated_text.as_deref().map(|s| s.len() > 32 * 1024).unwrap_or(false) {
+        return Err("Translated item text exceeds 32 KB limit".to_string());
+    }
+    let (install_ov, builds_ov) = load_pob2_overrides(&state);
+    let (xml_and_changes, reason_err): (Option<(std::path::PathBuf, String, String, i64, Vec<pob2::Pob2LocalEquipChange>)>, Option<String>) = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        if let Some(ref tr) = translated_text {
+            if !tr.trim().is_empty() {
+                pob2::verify_translated_numbers(&item_text, tr)?;
+            }
+        }
+        match pob2::auto_detect_pob2_install(&install_ov) {
+            None => (None, Some("Path of Building 2 installation not detected.".to_string())),
+            Some(install_dir) => match pob2::get_active_pob2_build(&conn, &builds_ov)? {
+                None => (None, Some("No active PoB2 build selected (Build Planner → PoB2 Audit).".to_string())),
+                Some((build, changes)) => {
+                    let xml = pob2::read_safe_pob2_xml(std::path::Path::new(&build.path))?;
+                    (Some((install_dir, xml, build.name, build.level, changes)), None)
+                }
+            }
+        }
+    };
+    let Some((install_dir, xml, build_name, build_level, changes)) = xml_and_changes else {
+        return Ok(serde_json::json!({
+            "ok": false,
+            "source": "fallback_deterministic",
+            "reason": reason_err.unwrap_or_else(|| "PoB2 unavailable".to_string())
+        }));
+    };
+    let effective = translated_text
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(item_text);
+    tokio::task::spawn_blocking(move || {
+        let req = serde_json::json!({
+            "action": "compare",
+            "xml": xml,
+            "itemText": effective,
+            "localChanges": changes,
+        });
+        let mut resp = pob2::execute_pob2_headless(&install_dir, &req)?;
+        if resp.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+            if let Some(obj) = resp.as_object_mut() {
+                obj.insert("source".to_string(), Value::String("pob2_headless".to_string()));
+                obj.insert("buildName".to_string(), Value::String(build_name));
+                obj.insert("buildLevel".to_string(), Value::from(build_level));
+            }
+        }
+        Ok(resp)
+    })
+    .await
+    .map_err(|e| format!("PoB2 task error: {e}"))?
+}
+
+#[tauri::command]
+pub async fn audit_pob2_build_items(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay"])?;
+    let (install_ov, builds_ov) = load_pob2_overrides(&state);
+    let data = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let Some(install_dir) = pob2::auto_detect_pob2_install(&install_ov) else {
+            return Ok(serde_json::json!({
+                "ok": false,
+                "reason": "PoB2 installation not detected — showing XML-based ratings."
+            }));
+        };
+        let Some((build, changes)) = pob2::get_active_pob2_build(&conn, &builds_ov)? else {
+            return Ok(serde_json::json!({
+                "ok": false,
+                "reason": "No active PoB2 build selected."
+            }));
+        };
+        let xml = pob2::read_safe_pob2_xml(std::path::Path::new(&build.path))?;
+        (install_dir, xml, changes)
+    };
+    tokio::task::spawn_blocking(move || {
+        let req = serde_json::json!({
+            "action": "audit",
+            "xml": data.1,
+            "localChanges": data.2,
+        });
+        pob2::execute_pob2_headless(&data.0, &req)
+    })
+    .await
+    .map_err(|e| format!("PoB2 audit task error: {e}"))?
+}
+
+#[tauri::command]
+pub fn equip_local_pob2_item(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    app: AppHandle,
+    slot: String,
+    item_name: String,
+    raw_item_text: String,
+    weapon_set: Option<i64>,
+) -> Result<Vec<pob2::Pob2LocalEquipChange>, String> {
+    require_window(&window, &["main", "overlay", "pricecheck"])?;
+    let (_install_ov, builds_ov) = load_pob2_overrides(&state);
+    let changes = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        pob2::equip_local_item(&conn, &builds_ov, &slot, &item_name, &raw_item_text, weapon_set)?
+    };
+    let _ = app.emit("nexus://pob2-build-updated", &changes.len());
+    Ok(changes)
+}
+
+#[tauri::command]
+pub fn undo_local_pob2_changes(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    app: AppHandle,
+    slot: Option<String>,
+) -> Result<Vec<pob2::Pob2LocalEquipChange>, String> {
+    require_window(&window, &["main", "overlay"])?;
+    let changes = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        pob2::undo_local_changes(&conn, slot.as_deref())?
+    };
+    let _ = app.emit("nexus://pob2-build-updated", &changes.len());
+    Ok(changes)
 }

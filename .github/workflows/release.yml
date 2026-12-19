@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish (e.g. v1.2.2)'
+        description: 'Release tag to publish (e.g. v1.3.0)'
         required: true
         type: string
 
@@ -26,6 +26,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:shared
+      - run: npm run test:mcp
       - run: npm run test:worker
       - run: npm run typecheck
       - run: npm audit --omit=dev

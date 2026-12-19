@@ -41,6 +41,7 @@ import {
 } from '../../lib/bridge';
 import { MetaBuildsPanel } from './MetaBuildsPanel';
 import { PassiveTreeCanvas } from './PassiveTreeCanvas';
+import { Pob2AuditPanel } from './Pob2AuditPanel';
 
 interface BuildPlannerViewProps {
   poe2DocsPath: string;
@@ -49,7 +50,7 @@ interface BuildPlannerViewProps {
   onConsumedExternalBuild?: () => void;
 }
 
-type BuildSubTab = 'meta' | 'tree' | 'skills' | 'gear' | 'summary';
+type BuildSubTab = 'meta' | 'pob2' | 'tree' | 'skills' | 'gear' | 'summary';
 
 function createBlankBuild(): Poe2BuildFile {
   return {
@@ -367,7 +368,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
             {t.builds.title}
           </h1>
           <div className="flex items-center gap-0.5 rounded-xl border border-white/[0.06] bg-[#0b0d13] p-0.5">
-            {(['meta', 'tree', 'skills', 'gear', 'summary'] as BuildSubTab[]).map((tab) => (
+            {(['meta', 'pob2', 'tree', 'skills', 'gear', 'summary'] as BuildSubTab[]).map((tab) => (
               <button
                 key={tab}
                 type="button"
@@ -382,13 +383,17 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                   ? locale === 'fr'
                     ? 'Méta 1.0 Vérifiés'
                     : 'Verified Meta 1.0'
-                  : tab === 'tree'
-                    ? t.builds.tabTree
-                    : tab === 'skills'
-                      ? t.builds.tabSkills
-                      : tab === 'gear'
-                        ? t.builds.tabGear
-                        : t.builds.tabSummary}
+                  : tab === 'pob2'
+                    ? locale === 'fr'
+                      ? 'PoB2 Audit'
+                      : 'PoB2 Audit'
+                    : tab === 'tree'
+                      ? t.builds.tabTree
+                      : tab === 'skills'
+                        ? t.builds.tabSkills
+                        : tab === 'gear'
+                          ? t.builds.tabGear
+                          : t.builds.tabSummary}
               </button>
             ))}
           </div>
@@ -486,6 +491,9 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       )}
 
       {/* Main Split: Floating Left Sidebar | Floating Right Workspace */}
+      {subTab === 'pob2' ? (
+        <Pob2AuditPanel locale={locale} />
+      ) : (
       <div className="flex min-h-0 flex-1 gap-3 overflow-hidden">
         {/* Left Sidebar (276px): Metadata Card + Installed .build Library Card */}
         <aside className="flex w-[276px] shrink-0 flex-col gap-3 overflow-hidden">
@@ -1054,6 +1062,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
           )}
         </section>
       </div>
+      )}
     </div>
   );
 };

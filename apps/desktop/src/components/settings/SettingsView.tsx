@@ -3,12 +3,14 @@ import {
   ALVA_LEAGUES,
   BRAND,
   COW_LEAGUES,
+  SUPPORTED_TRADE2_LOCALES,
   getDictionary,
   type AlvaLeague,
   type AppSettings,
   type CoWLeague,
   type CurrencyRef,
   type Locale,
+  type Trade2Locale,
 } from '@poe2-nexus/shared';
 import {
   AlertTriangle,
@@ -26,10 +28,12 @@ import {
 import {
   checkLatestRelease,
   copyClipboardText,
+  detectPob2Info,
   detectPoe2Paths,
   openPoeUrl,
   testWorkerConnection,
   type DetectedPoe2Paths,
+  type Pob2InstallInfoPayload,
   type ReleaseCheckResult,
 } from '../../lib/bridge';
 
@@ -87,6 +91,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     detail?: string;
   }>({ status: 'idle' });
   const [detectedPaths, setDetectedPaths] = useState<DetectedPoe2Paths | null>(null);
+  const [detectedPob2, setDetectedPob2] = useState<Pob2InstallInfoPayload | null>(null);
   const [updateCheckState, setUpdateCheckState] = useState<{
     status: 'idle' | 'checking' | 'ok' | 'err';
     info?: ReleaseCheckResult;
@@ -156,6 +161,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         .catch(() => {
           if (active) setDetectedPaths(null);
         });
+      void detectPob2Info()
+        .then((res) => {
+          if (active) setDetectedPob2(res);
+        })
+        .catch(() => {
+          if (active) setDetectedPob2(null);
+        });
     }, 250);
     return () => {
       active = false;
@@ -187,6 +199,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setSaveWarnings(backendWarnings);
       setSavedFlash(true);
       setTimeout(() => setSavedFlash(false), 1800);
+      void detectPob2Info()
+        .then((res) => setDetectedPob2(res))
+        .catch(() => {});
     } catch (err) {
       setSaveWarnings([String(err)]);
     }
@@ -371,6 +386,97 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {t.settings.tosTitle}
               </div>
               <p className="mt-1 text-[11px] leading-relaxed text-stone-300">{t.settings.tosBody}</p>
+            </div>
+
+            {/* Trade2 50% Soft Rate-Limit Budget, Extra Locales & Upgrade Budget */}
+            <div className="space-y-3 rounded-xl border border-white/[0.06] bg-[#0b0d13] p-3.5">
+              <label className="flex cursor-pointer items-center justify-between gap-2">
+                <span className="text-[11px] text-stone-200">
+                  {draft.locale === 'fr'
+                    ? 'Plafond Trade2 à 50 % (garde 50 % libre pour le navigateur)'
+                    : 'Soft-cap Trade2 at 50% rate limit (keeps browser snappy)'}
+                </span>
+                <input
+                  type="checkbox"
+                  checked={draft.respectHalfRateLimit ?? true}
+                  onChange={(e) =>
+                    setDraft({ ...draft, respectHalfRateLimit: e.target.checked })
+                  }
+                  className="h-3.5 w-3.5 accent-[#c8a258]"
+                />
+              </label>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-stone-300">
+                  {draft.locale === 'fr'
+                    ? 'Budget upgrade par défaut (Build Planner / Alva)'
+                    : 'Default upgrade budget (Build Planner / Alva)'}
+                </span>
+                <label className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#11131a] px-2 py-1 font-mono-num text-[11px]">
+                  <input
+                    type="number"
+                    min={0.1}
+                    max={1000}
+                    step={0.5}
+                    value={draft.upgradeBudgetDivine ?? 2}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setDraft({
+                        ...draft,
+                        upgradeBudgetDivine: Number.isFinite(v) && v > 0 ? v : 2,
+                      });
+                    }}
+                    className="w-14 bg-transparent text-right font-semibold text-[#f6e6be] outline-none"
+                  />
+                  <span className="text-[#c8a258]">Div</span>
+                </label>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block text-[10.5px] text-stone-400">
+                  {draft.locale === 'fr'
+                    ? 'Langues client Trade2 supplémentaires (EN + FR toujours actifs)'
+                    : 'Extra Trade2 client stat languages (EN + FR always active)'}
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {(['de', 'es', 'ru', 'pt', 'ko'] as Trade2Locale[]).map((loc) => {
+                    const current = draft.tradeStatsLocales ?? ['en', 'fr'];
+                    const checked = current.includes(loc);
+                    const cfg = SUPPORTED_TRADE2_LOCALES[loc];
+                    return (
+                      <label
+                        key={loc}
+                        title={
+                          cfg.regionalHostVerified
+                            ? cfg.statsUrl
+                            : 'Routes to EN host (ko regional host unreachable on global DNS)'
+                        }
+                        className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 font-mono-num text-[10px] ${
+                          checked
+                            ? 'border-[#c8a258]/50 bg-[#c8a258]/15 text-[#f6e6be]'
+                            : 'border-white/[0.08] text-stone-400 hover:text-stone-200'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const next = new Set<Trade2Locale>(['en', 'fr', ...current]);
+                            if (e.target.checked) next.add(loc);
+                            else next.delete(loc);
+                            setDraft({ ...draft, tradeStatsLocales: Array.from(next) });
+                          }}
+                          className="h-3 w-3 accent-[#c8a258]"
+                        />
+                        <span className="uppercase">{loc}</span>
+                        {!cfg.regionalHostVerified && (
+                          <span className="text-[8.5px] text-amber-300/80">(EN)</span>
+                        )}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </section>
 
@@ -565,6 +671,49 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {detectedPaths && (
                   <div className="font-mono-num text-[10px] text-stone-500">
                     Detected: {detectedPaths.clientLogPath || 'Not detected'}
+                  </div>
+                )}
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-[11px] text-stone-400">
+                  {draft.locale === 'fr'
+                    ? 'Dossier Path of Building 2 (optionnel, auto-détecté)'
+                    : 'Path of Building 2 install folder (optional, auto-detected)'}
+                </span>
+                <input
+                  type="text"
+                  value={draft.pob2InstallDir ?? ''}
+                  onChange={(e) => setDraft({ ...draft, pob2InstallDir: e.target.value })}
+                  placeholder={detectedPob2?.installDir || '%APPDATA%\\Path of Building Community (PoE2)'}
+                  className="nx-input h-8 w-full px-2.5 font-mono-num text-[11px]"
+                />
+                {detectedPob2 && (
+                  <div className="font-mono-num text-[10px] text-stone-500">
+                    {detectedPob2.installed && detectedPob2.hasLua51
+                      ? `✓ Ready (${detectedPob2.installDir})`
+                      : 'Not detected (install PoB2 for headless DPS/EHP deltas)'}
+                  </div>
+                )}
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-[11px] text-stone-400">
+                  {draft.locale === 'fr'
+                    ? 'Dossier Builds XML PoB2 (optionnel, auto-détecté)'
+                    : 'PoB2 Builds XML folder (optional, auto-detected)'}
+                </span>
+                <input
+                  type="text"
+                  value={draft.pob2BuildsPath ?? ''}
+                  onChange={(e) => setDraft({ ...draft, pob2BuildsPath: e.target.value })}
+                  placeholder={detectedPob2?.buildsDir || 'Documents\\Path of Building (PoE2)\\Builds'}
+                  className="nx-input h-8 w-full px-2.5 font-mono-num text-[11px]"
+                />
+                {detectedPob2 && (
+                  <div className="font-mono-num text-[10px] text-stone-500">
+                    Detected: {detectedPob2.buildsDir || 'Not detected'} (
+                    {detectedPob2.localChangesCount} local diff(s))
                   </div>
                 )}
               </label>

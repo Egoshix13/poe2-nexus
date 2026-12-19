@@ -40,6 +40,7 @@ import {
 import {
   copyClipboardText,
   fetchDualTrade2Stats,
+  loadSettings,
   openPoeUrl,
   queryTrade2PriceCheck,
   readClipboardText,
@@ -189,14 +190,18 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
   }, []);
 
   useEffect(() => {
-    void fetchDualTrade2Stats(false)
-      .then((entries) => {
-        if (entries.length > 0) {
-          setStatsCount(entries.length);
-          setStatIndex(buildTrade2StatIndex(entries));
-        }
-      })
-      .catch(() => {});
+    let active = true;
+    void (async () => {
+      const s = await loadSettings().catch(() => null);
+      const entries = await fetchDualTrade2Stats(false, s?.tradeStatsLocales ?? []).catch(() => []);
+      if (active && entries.length > 0) {
+        setStatsCount(entries.length);
+        setStatIndex(buildTrade2StatIndex(entries));
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const [copiedPlayer, setCopiedPlayer] = useState<string | null>(null);

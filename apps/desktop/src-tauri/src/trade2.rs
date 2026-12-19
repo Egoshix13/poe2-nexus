@@ -17,8 +17,17 @@ static CAPTURE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 const TRADE2_LEAGUES_URL: &str = "https://www.pathofexile.com/api/trade2/data/leagues";
 const TRADE2_STATS_EN_URL: &str = "https://www.pathofexile.com/api/trade2/data/stats";
 const TRADE2_STATS_FR_URL: &str = "https://fr.pathofexile.com/api/trade2/data/stats";
+const TRADE2_STATS_DE_URL: &str = "https://de.pathofexile.com/api/trade2/data/stats";
+const TRADE2_STATS_ES_URL: &str = "https://es.pathofexile.com/api/trade2/data/stats";
+const TRADE2_STATS_RU_URL: &str = "https://ru.pathofexile.com/api/trade2/data/stats";
+const TRADE2_STATS_PT_URL: &str = "https://br.pathofexile.com/api/trade2/data/stats";
 const TRADE2_HOST_EN: &str = "https://www.pathofexile.com";
 const TRADE2_HOST_FR: &str = "https://fr.pathofexile.com";
+const TRADE2_HOST_DE: &str = "https://de.pathofexile.com";
+const TRADE2_HOST_ES: &str = "https://es.pathofexile.com";
+const TRADE2_HOST_RU: &str = "https://ru.pathofexile.com";
+const TRADE2_HOST_PT: &str = "https://br.pathofexile.com";
+const TRADE2_MAX_NEW_SEARCHES_PER_MIN_HALF: usize = 4;
 const MAX_TRADE2_BYTES: usize = 2 * 1024 * 1024;
 const MAX_STATS_BYTES: usize = 6 * 1024 * 1024;
 const MAX_CLIPBOARD_BYTES: usize = 64 * 1024;
@@ -148,17 +157,114 @@ pub fn extract_ggg_error(bytes: &[u8]) -> Option<(i64, String)> {
     }
 }
 
+/// Tracks GGG Trade2 IP rate-limit windows and reserves ≥ 50% of every limit
+/// (plus a soft 4 new searches/min ceiling) so the player's own browser searches stay smooth.
+pub struct Trade2RateBudget {
+    recent_searches: VecDeque<Instant>,
+    last_rules: Vec<(i64, i64, i64, Instant)>, // (max, window_sec, used_hits, observed_at)
+}
+
+impl Trade2RateBudget {
+    pub fn new() -> Self {
+        Self {
+            recent_searches: VecDeque::new(),
+            last_rules: Vec::new(),
+        }
+    }
+
+    pub fn prune(&mut self) {
+        let now = Instant::now();
+        while let Some(front) = self.recent_searches.front() {
+            if now.duration_since(*front) >= Duration::from_secs(60) {
+                self.recent_searches.pop_front();
+            } else {
+                break;
+            }
+        }
+        self.last_rules
+            .retain(|(_, win, _, ts)| now.duration_since(*ts) < Duration::from_secs((*win).max(1) as u64));
+    }
+
+    /// Returns `Err(cooldown_secs)` if sending another `/search` would exceed the 50% soft reserve.
+    pub fn check_budget(&mut self, respect_half: bool) -> Result<(), u64> {
+        self.prune();
+        if !respect_half {
+            return Ok(());
+        }
+        let now = Instant::now();
+        if self.recent_searches.len() >= TRADE2_MAX_NEW_SEARCHES_PER_MIN_HALF {
+            if let Some(oldest) = self.recent_searches.front() {
+                let wait = Duration::from_secs(60)
+                    .saturating_sub(now.duration_since(*oldest))
+                    .as_secs()
+                    .max(1);
+                return Err(wait);
+            }
+        }
+        for (max_hits, win_sec, used_hits, ts) in &self.last_rules {
+            let half_cap = ((*max_hits) / 2).max(1);
+            if *used_hits >= half_cap {
+                let wait = Duration::from_secs((*win_sec).max(1) as u64)
+                    .saturating_sub(now.duration_since(*ts))
+                    .as_secs()
+                    .max(1);
+                return Err(wait);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn record_search_sent(&mut self) {
+        self.prune();
+        self.recent_searches.push_back(Instant::now());
+    }
+
+    pub fn update_from_snapshot(&mut self, snap: &RateLimitSnapshot) {
+        let now = Instant::now();
+        let mut parsed = Vec::new();
+        for (r_part, s_part) in snap.rule.split(',').zip(snap.state.split(',')) {
+            let r_nums: Vec<i64> = r_part.split(':').filter_map(|x| x.trim().parse().ok()).collect();
+            let s_nums: Vec<i64> = s_part.split(':').filter_map(|x| x.trim().parse().ok()).collect();
+            if r_nums.len() >= 2 && !s_nums.is_empty() {
+                parsed.push((r_nums[0], r_nums[1], s_nums[0], now));
+            }
+        }
+        if !parsed.is_empty() {
+            self.last_rules = parsed;
+        }
+    }
+}
+
 /// Pick the matching GGG Trade2 host based on the PoE2 game client language of the copied item.
-/// French client base types / Unique names are rejected by www.pathofexile.com (HTTP 400)
-/// but natively indexed by fr.pathofexile.com!
+/// Regional base types / Unique names are natively indexed on GGG's matching locale host!
 pub fn trade2_host_for_locale(search_locale: Option<&str>) -> (&'static str, &'static str) {
-    if search_locale
-        .map(|s| s.eq_ignore_ascii_case("fr"))
-        .unwrap_or(false)
-    {
+    let lower = search_locale.unwrap_or("").trim().to_ascii_lowercase();
+    if lower.starts_with("fr") {
         ("fr", TRADE2_HOST_FR)
+    } else if lower.starts_with("de") {
+        ("de", TRADE2_HOST_DE)
+    } else if lower.starts_with("es") {
+        ("es", TRADE2_HOST_ES)
+    } else if lower.starts_with("ru") {
+        ("ru", TRADE2_HOST_RU)
+    } else if lower.starts_with("pt") || lower.starts_with("br") {
+        ("pt", TRADE2_HOST_PT)
+    } else if lower.starts_with("ko") || lower.starts_with("kr") {
+        // ko.pathofexile.com and poe.game.daum.net do not resolve globally
+        ("ko", TRADE2_HOST_EN)
     } else {
         ("en", TRADE2_HOST_EN)
+    }
+}
+
+fn trade2_stats_url_for_locale(lang: &str) -> &'static str {
+    match lang {
+        "fr" => TRADE2_STATS_FR_URL,
+        "de" => TRADE2_STATS_DE_URL,
+        "es" => TRADE2_STATS_ES_URL,
+        "ru" => TRADE2_STATS_RU_URL,
+        "pt" => TRADE2_STATS_PT_URL,
+        _ => TRADE2_STATS_EN_URL,
     }
 }
 
@@ -196,6 +302,10 @@ pub fn strip_unknown_base_type(payload: &Value) -> Option<Value> {
 const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "www.pathofexile.com",
     "fr.pathofexile.com",
+    "de.pathofexile.com",
+    "es.pathofexile.com",
+    "ru.pathofexile.com",
+    "br.pathofexile.com",
     "pathofexile2.com",
     "www.pathofexile2.com",
     "store.steampowered.com",
@@ -326,7 +436,18 @@ pub fn is_poe2_item_text(text: &str) -> bool {
     check_prefix("Item Class")
         || check_prefix("Rarity")
         || check_prefix("Classe d'objet")
+        || check_prefix("Classe d’objet")
         || check_prefix("Rareté")
+        || check_prefix("Gegenstandsklasse")
+        || check_prefix("Seltenheit")
+        || check_prefix("Clase de objeto")
+        || check_prefix("Rareza")
+        || check_prefix("Класс предмета")
+        || check_prefix("Редкость")
+        || check_prefix("Classe do Item")
+        || check_prefix("Raridade")
+        || check_prefix("아이템 종류")
+        || check_prefix("아이템 희귀도")
 }
 
 pub fn matches_poe_window_title_or_class(title: &str, class_name: &str) -> bool {
@@ -707,11 +828,7 @@ pub async fn load_or_fetch_trade2_stats(
     locale: &str,
     force_refresh: bool,
 ) -> Result<Value, String> {
-    let lang = if locale.eq_ignore_ascii_case("fr") {
-        "fr"
-    } else {
-        "en"
-    };
+    let (lang, _) = trade2_host_for_locale(Some(locale));
     let cache_key = format!("trade2_stats_{lang}_v1");
 
     let mut stale_cached_val: Option<Value> = None;
@@ -738,11 +855,7 @@ pub async fn load_or_fetch_trade2_stats(
         }
     }
 
-    let url = if lang == "fr" {
-        TRADE2_STATS_FR_URL
-    } else {
-        TRADE2_STATS_EN_URL
-    };
+    let url = trade2_stats_url_for_locale(lang);
 
     let mut last_err = String::new();
     let mut bytes_opt: Option<Vec<u8>> = None;
@@ -1093,12 +1206,14 @@ pub async fn query_trade2_price_check(
     app: &AppHandle,
     client: &Client,
     cache: &Mutex<Trade2QueryCache>,
+    rate_budget: &Mutex<Trade2RateBudget>,
     req_seq: &AtomicU64,
     league: &str,
     query_payload: Value,
     req_id: Option<&str>,
     force_refresh: bool,
     search_locale: Option<&str>,
+    respect_half_rate_limit: bool,
 ) -> Result<Value, String> {
     let valid_league = ggg::validate_alva_league(league)?;
     if !query_payload.is_object() {
@@ -1124,6 +1239,31 @@ pub async fn query_trade2_price_check(
                 return Ok(hit);
             }
         }
+    }
+
+    // 1b) Enforce 50% soft GGG rate-limit reserve (leaves >= 50% free for the user's browser!)
+    if let Ok(mut budget) = rate_budget.lock() {
+        if let Err(wait_secs) = budget.check_budget(respect_half_rate_limit) {
+            if let Ok(mut guard) = cache.lock() {
+                if let Some(mut stale) = guard.get_stale(&cache_key) {
+                    if let Some(obj) = stale.as_object_mut() {
+                        obj.insert("cached".to_string(), Value::Bool(true));
+                        obj.insert("staleFallback".to_string(), Value::Bool(true));
+                        obj.insert(
+                            "fallbackNote".to_string(),
+                            Value::String(format!(
+                                "50% browser rate budget reached — showing recent cached prices (retry in {wait_secs}s)"
+                            )),
+                        );
+                    }
+                    return Ok(stale);
+                }
+            }
+            return Err(format!(
+                "Trade2 50% browser rate budget reserved — try again in {wait_secs}s"
+            ));
+        }
+        budget.record_search_sent();
     }
 
     let my_seq = req_seq.fetch_add(1, Ordering::SeqCst) + 1;
@@ -1187,6 +1327,12 @@ pub async fn query_trade2_price_check(
     let mut active_host = outcome.active_host;
     let mut total_retries = outcome.retries_used;
     let mut fallback_note: Option<String> = None;
+
+    if let Some(ref rl) = rate_limit {
+        if let Ok(mut budget) = rate_budget.lock() {
+            budget.update_from_snapshot(rl);
+        }
+    }
 
     // Auto-fallback when GGG returns code 2 ("Unknown item base type") and item class category is present
     if status == 400 {
@@ -1740,5 +1886,34 @@ mod tests {
         // No category -> refuses to create unbounded wildcard query
         let without_cat = serde_json::json!({ "query": { "type": "Broad Greatsword" } });
         assert!(strip_unknown_base_type(&without_cat).is_none());
+    }
+
+    #[test]
+    fn enforces_half_rate_limit_budget_and_multilocale_hosts() {
+        let mut budget = Trade2RateBudget::new();
+        assert!(budget.check_budget(true).is_ok());
+        for _ in 0..4 {
+            budget.record_search_sent();
+        }
+        // 5th search within 60s must be blocked when respect_half=true, allowed when false
+        assert!(budget.check_budget(true).is_err());
+        assert!(budget.check_budget(false).is_ok());
+
+        let mut b2 = Trade2RateBudget::new();
+        b2.update_from_snapshot(&RateLimitSnapshot {
+            rule: "10:10:60,20:60:300".to_string(),
+            state: "5:10:0,2:60:0".to_string(),
+            remaining: 5,
+            max: 10,
+            window_sec: 10,
+        });
+        assert!(b2.check_budget(true).is_err());
+
+        assert_eq!(trade2_host_for_locale(Some("de")), ("de", "https://de.pathofexile.com"));
+        assert_eq!(trade2_host_for_locale(Some("es")), ("es", "https://es.pathofexile.com"));
+        assert_eq!(trade2_host_for_locale(Some("ru")), ("ru", "https://ru.pathofexile.com"));
+        assert_eq!(trade2_host_for_locale(Some("pt")), ("pt", "https://br.pathofexile.com"));
+        assert!(is_poe2_item_text("Gegenstandsklasse: Brustpanzer\nSeltenheit: Selten"));
+        assert!(is_poe2_item_text("Класс предмета: Нательные доспехи\nРедкость: Редкий"));
     }
 }

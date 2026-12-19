@@ -6,8 +6,10 @@ import {
   buildAdvancedTrade2Payload,
   buildItemResearchLinks,
   buildTrade2StatIndex,
+  compareClipboardItemDeterministic,
   computeSmartMinRoll,
   computeWeaponDpsFilterPlan,
+  enrichPob2Comparison,
   evaluateWaystoneItem,
   getDefaultFatalIdsForArchetype,
   getLocalizedItemName,
@@ -20,6 +22,8 @@ import {
   type AppSettings,
   type BuildArchetypeId,
   type MatchedModFilter,
+  type Pob2BuildDetail,
+  type Pob2ComparisonResult,
   type Trade2ListingMode,
   type Trade2PriceCheckResult,
   type Trade2SearchProgressEvent,
@@ -42,9 +46,12 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  compareItemWithPob2,
   copyClipboardText,
+  equipLocalPob2Item,
   fetchAlvaOverview,
   fetchDualTrade2Stats,
+  getActivePob2Build,
   hidePriceCheckWindow,
   loadSettings,
   openPoeUrl,
@@ -170,6 +177,17 @@ export const PriceCheckPopup: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // PoB2 Headless Build Delta & Local "Equipped" tracker
+  const [pob2ActiveBuild, setPob2ActiveBuild] = useState<Pob2BuildDetail | null>(null);
+  const [pob2Result, setPob2Result] = useState<Pob2ComparisonResult | null>(null);
+  const [pob2Loading, setPob2Loading] = useState(false);
+  const [pob2SelectedSlot, setPob2SelectedSlot] = useState<string | null>(null);
+  const [pob2EquippedFlash, setPob2EquippedFlash] = useState<string | null>(null);
+  const [pob2EquipError, setPob2EquipError] = useState<string | null>(null);
+  const pob2ReqRef = useRef(0);
+  const pob2BuildRef = useRef<Pob2BuildDetail | null>(null);
+  pob2BuildRef.current = pob2ActiveBuild;
+
   const reqIdRef = useRef(0);
   const activeReqTokenRef = useRef('');
   const debounceRef = useRef<number | null>(null);
@@ -224,12 +242,14 @@ export const PriceCheckPopup: React.FC = () => {
         setSettings(s);
       }
       const effectiveSettings = settingsRef.current;
-      const [overview, stats] = await Promise.all([
+      const [overview, stats, activePob2] = await Promise.all([
         fetchAlvaOverview(effectiveSettings.defaultAlvaLeague, 12, effectiveSettings.workerUrl).catch(() => null),
-        fetchDualTrade2Stats(false).catch(() => []),
+        fetchDualTrade2Stats(false, effectiveSettings.tradeStatsLocales ?? []).catch(() => []),
+        getActivePob2Build().catch(() => null),
       ]);
       if (!active) return;
       if (overview) setAlvaOverview(overview);
+      if (activePob2?.build) setPob2ActiveBuild(activePob2.build);
       if (stats.length > 0) {
         setStatsCount(stats.length);
         setStatIndex(buildTrade2StatIndex(stats));
@@ -457,12 +477,64 @@ export const PriceCheckPopup: React.FC = () => {
       setIncludeSpirit(nextSpirit);
       setCorruptedFilter(nextCorr);
 
-      // Instant Alva Match OR Waystone Hazard Radar? Skip automatic Trade2 hit (0ms!) — user can click Search anytime
+      // Cancel any in-flight PoB2 compare from previous item
+      const pob2Seq = ++pob2ReqRef.current;
+      setPob2Result(null);
+      setPob2SelectedSlot(null);
+      setPob2EquippedFlash(null);
+      setPob2EquipError(null);
+
+      // Instant Alva Match OR Waystone Hazard Radar? Skip automatic Trade2 & PoB2 hits (0ms!)
       const instantAlva = matchAlvaPriceCheck(nextParsed, alvaRef.current);
       const prof = loadWaystoneProfile();
       const wsCheck = evaluateWaystoneItem(nextParsed, prof.archetype, prof.fatalModIds);
       if (instantAlva || (wsCheck.isWaystone && nextParsed.rarity !== 'Unique')) {
+        setPob2Loading(false);
         return;
+      }
+
+      // Run PoB2 headless delta comparison in parallel (never blocks Trade2!)
+      const isEquippable =
+        nextParsed.rarity !== 'Currency' &&
+        nextParsed.rarity !== 'Gem' &&
+        !wsCheck.isWaystone;
+      if (isEquippable) {
+        setPob2Loading(true);
+        void compareItemWithPob2(itemText)
+          .then((raw) => {
+            if (pob2Seq !== pob2ReqRef.current) return;
+            const enriched = enrichPob2Comparison(raw);
+            if (enriched.ok && enriched.slots.length > 0) {
+              setPob2Result(enriched);
+              setPob2SelectedSlot(enriched.slots[0]?.slot ?? null);
+            } else if (pob2BuildRef.current?.items?.length) {
+              const fb = compareClipboardItemDeterministic(nextParsed, pob2BuildRef.current.items);
+              setPob2Result({
+                ...fb,
+                reason: enriched.reason || fb.reason,
+              });
+              setPob2SelectedSlot(fb.slots[0]?.slot ?? null);
+            } else {
+              setPob2Result(enriched);
+            }
+          })
+          .catch((err) => {
+            if (pob2Seq !== pob2ReqRef.current) return;
+            setPob2Result({
+              ok: false,
+              source: 'fallback_deterministic',
+              reason: String(err),
+              dpsStat: 'CombinedDPS',
+              itemName: nextParsed.name,
+              unsupportedMods: [],
+              slots: [],
+            });
+          })
+          .finally(() => {
+            if (pob2Seq === pob2ReqRef.current) setPob2Loading(false);
+          });
+      } else {
+        setPob2Loading(false);
       }
 
       // Otherwise auto-run live Trade2 search immediately using the user's selected listing mode!
@@ -525,8 +597,10 @@ export const PriceCheckPopup: React.FC = () => {
           })
           .catch(() => {});
       }
-      if (!statIndexRef.current) {
-        void fetchDualTrade2Stats(false)
+      const prevLocalesKey = (prev.tradeStatsLocales ?? []).slice().sort().join(',');
+      const nextLocalesKey = (s.tradeStatsLocales ?? []).slice().sort().join(',');
+      if (!statIndexRef.current || prevLocalesKey !== nextLocalesKey) {
+        void fetchDualTrade2Stats(false, s.tradeStatsLocales ?? [])
           .then((stats) => {
             if (!disposed && stats.length > 0) {
               setStatsCount(stats.length);
@@ -535,6 +609,14 @@ export const PriceCheckPopup: React.FC = () => {
           })
           .catch(() => {});
       }
+    });
+
+    register<unknown>('nexus://pob2-build-updated', () => {
+      void getActivePob2Build()
+        .then((res) => {
+          if (!disposed) setPob2ActiveBuild(res?.build ?? null);
+        })
+        .catch(() => {});
     });
 
     const onStorage = () => setWaystoneProfile(loadWaystoneProfile());
@@ -830,6 +912,199 @@ export const PriceCheckPopup: React.FC = () => {
                 )}
               </div>
             )}
+
+            {/* PoB2 Headless Build Delta + Price Check Synergy Strip */}
+            {(pob2Loading || pob2Result) &&
+              parsed.rarity !== 'Currency' &&
+              parsed.rarity !== 'Gem' &&
+              !waystoneEval?.isWaystone && (
+                <div className="mt-1.5 rounded-lg border border-white/10 bg-black/45 px-2 py-1.5 font-mono-num text-[9.5px]">
+                  {pob2Loading ? (
+                    <div className="flex items-center gap-1.5 text-stone-400">
+                      <RefreshCw className="h-2.5 w-2.5 animate-spin text-[#c8a258]" />
+                      <span>
+                        {isFr ? 'Calcul PoB2 headless…' : 'Calculating PoB2 delta…'}
+                      </span>
+                    </div>
+                  ) : pob2Result && pob2Result.ok && pob2Result.slots.length > 0 ? (
+                    (() => {
+                      const activeSlot =
+                        pob2Result.slots.find((s) => s.slot === pob2SelectedSlot) ??
+                        pob2Result.slots[0]!;
+                      const deltaParts: Array<{ label: string; val: number; fmt: string }> = [];
+                      if (Math.abs(activeSlot.dpsDeltaPct) >= 0.1) {
+                        deltaParts.push({
+                          label: 'DPS',
+                          val: activeSlot.dpsDeltaPct,
+                          fmt: `${activeSlot.dpsDeltaPct > 0 ? '+' : ''}${activeSlot.dpsDeltaPct}%`,
+                        });
+                      }
+                      if (Math.abs(activeSlot.ehpDelta) >= 1) {
+                        deltaParts.push({
+                          label: 'EHP',
+                          val: activeSlot.ehpDelta,
+                          fmt: `${activeSlot.ehpDelta > 0 ? '+' : ''}${Math.round(activeSlot.ehpDelta)}${
+                            activeSlot.ehpDeltaPct !== 0
+                              ? ` (${activeSlot.ehpDeltaPct > 0 ? '+' : ''}${activeSlot.ehpDeltaPct}%)`
+                              : ''
+                          }`,
+                        });
+                      }
+                      if (activeSlot.lifeDelta !== 0) {
+                        deltaParts.push({
+                          label: 'HP',
+                          val: activeSlot.lifeDelta,
+                          fmt: `${activeSlot.lifeDelta > 0 ? '+' : ''}${activeSlot.lifeDelta}`,
+                        });
+                      }
+                      if (activeSlot.esDelta !== 0) {
+                        deltaParts.push({
+                          label: 'ES',
+                          val: activeSlot.esDelta,
+                          fmt: `${activeSlot.esDelta > 0 ? '+' : ''}${activeSlot.esDelta}`,
+                        });
+                      }
+                      if (activeSlot.fireResDelta !== 0) {
+                        deltaParts.push({
+                          label: 'F',
+                          val: activeSlot.fireResDelta,
+                          fmt: `${activeSlot.fireResDelta > 0 ? '+' : ''}${activeSlot.fireResDelta}%`,
+                        });
+                      }
+                      if (activeSlot.coldResDelta !== 0) {
+                        deltaParts.push({
+                          label: 'C',
+                          val: activeSlot.coldResDelta,
+                          fmt: `${activeSlot.coldResDelta > 0 ? '+' : ''}${activeSlot.coldResDelta}%`,
+                        });
+                      }
+                      if (activeSlot.lightningResDelta !== 0) {
+                        deltaParts.push({
+                          label: 'L',
+                          val: activeSlot.lightningResDelta,
+                          fmt: `${activeSlot.lightningResDelta > 0 ? '+' : ''}${activeSlot.lightningResDelta}%`,
+                        });
+                      }
+                      if (activeSlot.chaosResDelta !== 0) {
+                        deltaParts.push({
+                          label: 'Ch',
+                          val: activeSlot.chaosResDelta,
+                          fmt: `${activeSlot.chaosResDelta > 0 ? '+' : ''}${activeSlot.chaosResDelta}%`,
+                        });
+                      }
+                      const wsTag =
+                        pob2Result.weaponSet === 3
+                          ? 'WS III'
+                          : pob2Result.weaponSet === 2
+                            ? 'WS II'
+                            : 'WS I';
+                      return (
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span
+                                className={`rounded border px-1 py-0.5 text-[8.5px] font-bold uppercase ${
+                                  activeSlot.verdict === 'upgrade'
+                                    ? 'border-emerald-500/50 bg-emerald-950/70 text-emerald-300'
+                                    : activeSlot.verdict === 'downgrade'
+                                      ? 'border-rose-500/50 bg-rose-950/70 text-rose-300'
+                                      : 'border-white/15 bg-white/[0.05] text-stone-300'
+                                }`}
+                              >
+                                {pob2Result.source === 'pob2_headless' ? 'PoB2' : 'Est.'} · {wsTag}
+                              </span>
+                              {pob2Result.slots.length > 1 ? (
+                                pob2Result.slots.map((sl) => (
+                                  <button
+                                    key={sl.slot}
+                                    type="button"
+                                    onClick={() => setPob2SelectedSlot(sl.slot)}
+                                    className={`rounded border px-1 py-0.5 text-[8.5px] ${
+                                      sl.slot === activeSlot.slot
+                                        ? 'border-[#c8a258]/70 bg-[#c8a258]/20 text-[#f6e6be]'
+                                        : 'border-white/10 text-stone-400 hover:text-stone-200'
+                                    }`}
+                                  >
+                                    {sl.slot}
+                                  </button>
+                                ))
+                              ) : (
+                                <span className="text-stone-300">{activeSlot.slot}</span>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPob2EquipError(null);
+                                void equipLocalPob2Item({
+                                  slot: activeSlot.slot,
+                                  itemName: parsed.name,
+                                  rawItemText: rawText,
+                                  weaponSet: pob2Result.weaponSet ?? null,
+                                })
+                                  .then(() => {
+                                    setPob2EquippedFlash(activeSlot.slot);
+                                    window.setTimeout(() => setPob2EquippedFlash(null), 1800);
+                                  })
+                                  .catch((err) => setPob2EquipError(String(err)));
+                              }}
+                              className="flex shrink-0 items-center gap-1 rounded border border-[#c8a258]/50 bg-[#c8a258]/15 px-1.5 py-0.5 text-[8.5px] font-semibold text-[#f2dfb3] hover:bg-[#c8a258]/25"
+                            >
+                              {pob2EquippedFlash === activeSlot.slot ? (
+                                <>
+                                  <Check className="h-2.5 w-2.5 text-emerald-300" />
+                                  {isFr ? 'Équipé' : 'Saved'}
+                                </>
+                              ) : isFr ? (
+                                `Équipé (${activeSlot.slot})`
+                              ) : (
+                                `Equipped (${activeSlot.slot})`
+                              )}
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            {deltaParts.length === 0 ? (
+                              <span className="text-stone-400">
+                                {isFr ? 'Équivalent au slot équipé' : 'No delta vs equipped slot'}
+                              </span>
+                            ) : (
+                              deltaParts.map((dp) => (
+                                <span
+                                  key={dp.label}
+                                  className={
+                                    dp.val > 0
+                                      ? 'font-semibold text-emerald-300'
+                                      : 'font-semibold text-rose-300'
+                                  }
+                                >
+                                  {dp.fmt} {dp.label}
+                                </span>
+                              ))
+                            )}
+                            {pob2Result.unsupportedMods.length > 0 && (
+                              <span
+                                title={pob2Result.unsupportedMods.join('\n')}
+                                className="text-amber-300/85"
+                              >
+                                ({pob2Result.unsupportedMods.length} uncalc)
+                              </span>
+                            )}
+                          </div>
+                          {pob2EquipError && (
+                            <div className="text-[8.5px] text-rose-300">{pob2EquipError}</div>
+                          )}
+                        </div>
+                      );
+                    })()
+                  ) : pob2Result?.reason ? (
+                    <div className="truncate text-[9px] text-stone-400" title={pob2Result.reason}>
+                      PoB2: {pob2Result.reason}
+                    </div>
+                  ) : null}
+                </div>
+              )}
 
             {/* Interactive Stat Chips */}
             <div className="mt-1.5 flex flex-wrap gap-1 font-mono-num text-[9.5px]">

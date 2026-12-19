@@ -5,6 +5,7 @@ mod ggg;
 mod news;
 mod oauth;
 mod overlay;
+mod pob2;
 mod poe2_fs;
 mod skilltree;
 mod trade2;
@@ -26,7 +27,12 @@ pub struct AppState {
     pub db: Mutex<Connection>,
     pub http: Client,
     pub trade2_cache: Mutex<trade2::Trade2QueryCache>,
+    pub trade2_budget: Mutex<trade2::Trade2RateBudget>,
     pub trade2_req_seq: AtomicU64,
+}
+
+pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
+    pob2::run_pob2_headless_worker(args)
 }
 
 fn resolve_db_path() -> PathBuf {
@@ -69,6 +75,7 @@ pub fn run() {
         db: Mutex::new(conn),
         http: ggg::build_http_client(),
         trade2_cache: Mutex::new(trade2::Trade2QueryCache::new()),
+        trade2_budget: Mutex::new(trade2::Trade2RateBudget::new()),
         trade2_req_seq: AtomicU64::new(0),
     };
 
@@ -245,6 +252,14 @@ pub fn run() {
             commands::push_poe_cloud_filter,
             commands::get_poe2_news,
             commands::install_latest_update,
+            commands::detect_pob2_info,
+            commands::list_pob2_builds,
+            commands::set_active_pob2_build,
+            commands::get_active_pob2_build,
+            commands::compare_item_with_pob2,
+            commands::audit_pob2_build_items,
+            commands::equip_local_pob2_item,
+            commands::undo_local_pob2_changes,
         ])
         .run(tauri::generate_context!())
         .expect("error while running poe2-nexus");

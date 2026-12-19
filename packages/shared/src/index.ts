@@ -10,4 +10,5 @@ export * from './price-check.js';
 export * from './waystone-regex.js';
 export * from './session-engine.js';
 export * from './news-engine.js';
+export * from './build-audit.js';
 export * from './i18n.js';

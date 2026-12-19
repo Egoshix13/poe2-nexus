@@ -90,7 +90,7 @@
       rmTitle: 'Built with the community — 24/7 Guild Bot & Cloud Alerts incoming',
       rmSub:
         'The desktop overlay stays 100% free, GPLv3 open-source, and ad-free forever. Here is what we are shipping next.',
-      rm1Badge: 'LIVE · v1.2.2',
+      rm1Badge: 'LIVE · v1.3.0',
       rmFreeTag: '100% FREE',
       rm1Title: 'Core Command Center & Overlay',
       rm1Li1: 'Ctrl+E sub-stat Price Check (Dual EN+FR, Min/Max, Roll %)',
@@ -226,7 +226,7 @@
       rmTitle: 'Construit avec la commu — Bot Guilde & Alertes Discord 24/7 en approche',
       rmSub:
         'L’overlay desktop reste 100 % gratuit, open-source GPLv3 et sans pub pour toujours. Voici ce qui arrive ensuite.',
-      rm1Badge: 'DISPO · v1.2.2',
+      rm1Badge: 'DISPO · v1.3.0',
       rmFreeTag: '100 % GRATUIT',
       rm1Title: 'Command Center & Overlay Natif',
       rm1Li1: 'Price Check Ctrl+E sous-stats (Double EN+FR, Min/Max, Roll %)',
