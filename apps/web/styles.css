@@ -1064,6 +1064,52 @@ h2 {
   color: var(--muted);
 }
 
+.demo-reel-section {
+  padding-top: 56px;
+  padding-bottom: 40px;
+}
+
+.demo-reel-frame {
+  max-width: 960px;
+  margin: 0 auto;
+  border: 1px solid var(--border-gold);
+  background: #070708;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+  border-radius: 8px;
+}
+
+.demo-reel-media {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+}
+
+.demo-reel-pills {
+  max-width: 960px;
+  margin: 14px auto 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.demo-reel-pills span {
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  padding: 5px 11px;
+  border-radius: 999px;
+}
+
+.demo-reel-pills strong {
+  color: var(--gold-hi);
+  margin-right: 4px;
+}
+
 /* Roadmap & Transparent Support */
 .roadmap-grid {
   display: grid;

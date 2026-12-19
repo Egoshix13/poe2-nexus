@@ -16,6 +16,12 @@
 
 [**Site Officiel**](https://poe2-nexus.voltautonome.workers.dev) · [**Télécharger l'Installateur Windows (`.exe` / `.msi`)**](https://github.com/Egoshix13/poe2-nexus/releases/latest) · [**Rejoindre le Discord**](https://discord.gg/SF8yBt2559) · [**Soutenir sur Ko-fi**](https://ko-fi.com/egoshix) · [**English Version (`README.md`)**](README.md) · [**Sécurité & ToS GGG**](SECURITY.md)
 
+<br />
+
+<img src="apps/web/demo.gif" width="800" alt="Démo PoE2 Nexus en 10 secondes : Ctrl+E Rare T1, Radar Waystone, War Map Timelapse et Mini-HUD Chrono" />
+
+*Boucle de 10 s : `Ctrl+E` Rare T1 & Affixes libres → Radar Waystone `<1 ms` → War Map Timelapse (96 frames live) → Mini-HUD Chrono*
+
 </div>
 
 ---

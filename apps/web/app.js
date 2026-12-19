@@ -37,6 +37,10 @@
       statAlva: 'Live Alva Markets Tracked',
       statTree: 'Official PoE2 1.0 Tree Nodes',
       statFree: 'Free · GPLv3 Open Source',
+      reelKicker: 'REAL APP · 10-SECOND LOOP',
+      reelTitle: 'See PoE2 Nexus in action before you download',
+      reelSub:
+        'Captured straight from the live desktop UI: Ctrl+E Rare T1 tiers & open affixes, <1ms Waystone Hazard Radar, 96-frame War Map Timelapse, and the ticking Mini-HUD Chrono.',
       featKicker: 'ONE OVERLAY · EVERY ENDGAME WORKFLOW',
       featTitle: 'Built from scratch for Path of Exile 2 (1.0)',
       featSub:
@@ -169,6 +173,10 @@
       statAlva: 'Marchés Alva suivis en direct',
       statTree: 'Nœuds Arbre PoE2 1.0 officiel',
       statFree: 'Gratuit · Licence GPLv3',
+      reelKicker: 'VRAIE APP · BOUCLE DE 10 SECONDES',
+      reelTitle: 'Découvrez PoE2 Nexus en action avant de télécharger',
+      reelSub:
+        'Capturé directement sur l’interface desktop : Ctrl+E Rare T1 & affixes libres, Radar Waystone <1 ms, War Map Timelapse (96 frames live) et Mini-HUD Chrono en direct.',
       featKicker: 'UN SEUL OVERLAY · TOUT VOTRE ENDGAME',
       featTitle: 'Conçu nativement pour Path of Exile 2 (1.0)',
       featSub:
