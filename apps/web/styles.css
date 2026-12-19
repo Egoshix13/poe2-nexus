@@ -1110,6 +1110,20 @@ h2 {
   margin-right: 4px;
 }
 
+.demo-reel-hd {
+  border: 1px solid var(--border-gold);
+  background: rgba(200, 162, 88, 0.1);
+  color: var(--gold-pale);
+  padding: 5px 11px;
+  border-radius: 999px;
+  text-decoration: none;
+  transition: background 140ms ease;
+}
+
+.demo-reel-hd:hover {
+  background: rgba(200, 162, 88, 0.22);
+}
+
 /* Roadmap & Transparent Support */
 .roadmap-grid {
   display: grid;
