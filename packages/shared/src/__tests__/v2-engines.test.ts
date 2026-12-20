@@ -2,11 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildUpgradeAdvice,
+  buildWeightedSlotUpgradeQuery,
   compareClipboardItemDeterministic,
+  computeItemDecisionVerdict,
+  deriveHeuristicBuildWeights,
   enrichPob2Comparison,
+  mapTradeCategoryToSlot,
+  mergeEffectiveBuildWeights,
+  rankBuildStatWeights,
   rateBuildGear,
   targetGoodModsForLevel,
   verifyTranslatedItemNumbers,
+  type Pob2BuildStatWeights,
 } from '../build-audit.js';
 import {
   cleanPassiveStatText,
@@ -21,10 +28,14 @@ import {
 import {
   ALVA_OVERRIDE_BEGIN_MARKER,
   ALVA_OVERRIDE_END_MARKER,
+  POB2_BUILD_OVERRIDE_BEGIN_MARKER,
+  POB2_BUILD_OVERRIDE_END_MARKER,
   analyzeFilterAgainstAlva,
   generateAlvaOverrideSnippet,
+  generateBuildGearFilterSnippet,
   parseLootFilter,
   replaceAlvaOverrideBlock,
+  replaceBuildGearOverrideBlock,
 } from '../filter-engine.js';
 import {
   analyzeTrade2Listings,
@@ -46,7 +57,10 @@ import {
   buildTradeWhisperReplies,
   classifyZoneKind,
   computeLiveZoneElapsedSec,
+  computeSessionProfitSummary,
+  convertPriceToDivine,
   formatClockDuration,
+  normalizeTradeCurrency,
   parseClientLogLines,
 } from '../session-engine.js';
 import {
@@ -2072,4 +2086,381 @@ test('build-audit: level-aware ratings, buy-now vs wait, translation number veri
   assert.equal(enriched.slots[0].dpsDeltaPct, 12);
   assert.equal(enriched.slots[0].fireResDelta, 42);
   assert.equal(enriched.slots[0].verdict, 'upgrade');
+});
+
+test('Phase 1: PoB2 marginal stat weights, Trade2 Weighted Sum queries, and 1-second Ctrl+E Verdict', () => {
+  // 1. Heuristic weights differentiate CI ES Spellcaster vs Life Bow build
+  const ciSpellWeights = deriveHeuristicBuildWeights(
+    { Life: 1, EnergyShield: 6200, Mana: 1800, FireResist: 50, ColdResist: 75, LightningResist: 75, ChaosResist: 100 },
+    [
+      {
+        slot: 'Weapon 1',
+        id: 'w1',
+        rarity: 'Rare',
+        name: 'Spark Wand',
+        baseType: 'Attuned Wand',
+        rawText: '',
+        implicits: [],
+        mods: ['+4 to Level of all Spell Skills', '88% increased Spell Damage', '22% increased Cast Speed'],
+      },
+    ]
+  );
+  assert.equal(ciSpellWeights.source, 'heuristic_fallback');
+  assert.equal(ciSpellWeights.probes.life?.ehpPct, 0); // CI does not value Life
+  assert.ok((ciSpellWeights.probes.energyShield?.ehpPct ?? 0) > 0.05);
+  assert.ok((ciSpellWeights.probes.spellSkills?.dpsPct ?? 0) > 5);
+  assert.equal(ciSpellWeights.probes.attackSpeed?.dpsPct, 0);
+
+  // 2. Live PoB2 stat weights rank correctly by focus and obey per-slot mod eligibility
+  const liveWeights: Pob2BuildStatWeights = {
+    source: 'pob2_headless',
+    dpsStat: 'CombinedDPS',
+    baseDps: 250000,
+    baseEhp: 24000,
+    probeSlot: 'Ring 2',
+    probes: {
+      life: { dpsPct: 0, ehpPct: 0.045, unit: 100 },
+      fireRes: { dpsPct: 0, ehpPct: 0.25, unit: 30 },
+      coldRes: { dpsPct: 0, ehpPct: 0.02, unit: 30 },
+      moveSpeed: { dpsPct: 0, ehpPct: 0.01, unit: 15 },
+      attackSpeed: { dpsPct: 0.55, ehpPct: 0, unit: 15 },
+      physAttack: { dpsPct: 0.22, ehpPct: 0, unit: 20 },
+      projSkills: { dpsPct: 11.2, ehpPct: 0, unit: 1 },
+      spellSkills: { dpsPct: 0, ehpPct: 0, unit: 1 },
+    },
+  };
+
+  // On Boots: moveSpeed is eligible & boosted; projSkills & attackSpeed cannot roll on Boots
+  const bootRanks = rankBuildStatWeights(liveWeights, 'balanced', 'Boots', 'Lizardscale Boots');
+  assert.ok(bootRanks.some((r) => r.key === 'moveSpeed'));
+  assert.equal(bootRanks.some((r) => r.key === 'projSkills'), false);
+  assert.equal(bootRanks.some((r) => r.key === 'attackSpeed'), false);
+
+  // On Gloves: attackSpeed & physAttack are eligible; moveSpeed is NOT
+  const gloveDpsRanks = rankBuildStatWeights(liveWeights, 'dps', 'Gloves', 'Intricate Gloves');
+  assert.equal(gloveDpsRanks[0]?.key, 'attackSpeed');
+  assert.equal(gloveDpsRanks.some((r) => r.key === 'moveSpeed'), false);
+
+  // Tank focus puts Fire Resistance & Life ahead of Attack Speed on Gloves
+  const gloveTankRanks = rankBuildStatWeights(liveWeights, 'ehp', 'Gloves', 'Intricate Gloves');
+  assert.equal(gloveTankRanks[0]?.key, 'fireRes');
+
+  // 2b. Hybrid fallback when PoB2 live audit has real EHP but baseDps === 0 (e.g. aura/banner selected in PoB2)
+  const zeroDpsLive: Pob2BuildStatWeights = {
+    source: 'pob2_headless',
+    dpsStat: 'CombinedDPS',
+    baseDps: 0,
+    baseEhp: 9770,
+    probeSlot: 'Ring 2',
+    probes: {
+      chaosRes: { dpsPct: 0, ehpPct: 0.311, unit: 20 },
+      fireRes: { dpsPct: 0, ehpPct: 0.148, unit: 30 },
+      life: { dpsPct: 0, ehpPct: 0.0345, unit: 100 },
+      attackSpeed: { dpsPct: 0, ehpPct: 0, unit: 15 },
+      meleeSkills: { dpsPct: 0, ehpPct: 0, unit: 1 },
+    },
+  };
+  const mergedZeroDps = mergeEffectiveBuildWeights(
+    zeroDpsLive,
+    { Life: 1900, FireResist: 50, ColdResist: 75, LightningResist: 75 },
+    [
+      {
+        slot: 'Weapon 1',
+        id: 'sw1',
+        rarity: 'Rare',
+        name: 'Doom Blade',
+        baseType: 'Broad Greatsword',
+        rawText: '',
+        implicits: [],
+        mods: ['+4 to Level of all Melee Skills', '180% increased Physical Damage'],
+      },
+    ]
+  );
+  assert.equal(mergedZeroDps.source, 'pob2_headless');
+  assert.equal(mergedZeroDps.probes.chaosRes?.ehpPct, 0.311); // Exact PoB2 EHP kept!
+  assert.ok((mergedZeroDps.probes.meleeSkills?.dpsPct ?? 0) > 5); // Backfilled from Greatsword!
+  assert.ok((mergedZeroDps.probes.attackSpeed?.dpsPct ?? 0) > 0.2);
+
+  // 3. Authentic Trade2 Weighted Sum query (`type: "weight"`, `sort: { "statgroup.0": "desc" }`) + Boots MS floor
+  const bootQuery = buildWeightedSlotUpgradeQuery(
+    { slot: 'Boots', trade2Category: 'armour.boots', baseType: 'Lizardscale Boots' },
+    { FireResist: 40, ColdResist: 75, LightningResist: 75 },
+    88,
+    'Conquerors of Wraeclast',
+    3.5,
+    liveWeights,
+    'balanced',
+    'fr'
+  );
+  assert.equal(bootQuery.usedLiveWeights, true);
+  assert.ok(bootQuery.tradeSearchUrl.startsWith('https://fr.pathofexile.com/trade2/search/poe2/'));
+  const tq = bootQuery.tradeQuery as {
+    query: {
+      filters: { req_filters: { filters: { lvl: { max: number } } }; trade_filters: { filters: { price: { max: number; option: string } } } };
+      stats: Array<{ type: string; value?: { min?: number }; filters: Array<{ id: string; value?: { weight?: number; min?: number } }> }>;
+    };
+    sort: Record<string, string>;
+  };
+  assert.equal(tq.sort['statgroup.0'], 'desc');
+  assert.equal(tq.query.filters.req_filters.filters.lvl.max, 88);
+  assert.equal(tq.query.filters.trade_filters.filters.price.option, 'divine');
+  assert.equal(tq.query.filters.trade_filters.filters.price.max, 3.5);
+  assert.equal(tq.query.stats[0]?.type, 'weight');
+  assert.ok((tq.query.stats[0]?.value?.min ?? 0) >= 1.5);
+  // Boots also enforce minimum MS >= 25% at level 88
+  assert.equal(tq.query.stats[1]?.type, 'and');
+  assert.equal(tq.query.stats[1]?.filters[0]?.id, 'pseudo.pseudo_increased_movement_speed');
+  assert.equal(tq.query.stats[1]?.filters[0]?.value?.min, 25);
+
+  // Category-to-slot helper
+  assert.equal(mapTradeCategoryToSlot('armour.gloves')?.slot, 'Gloves');
+  assert.equal(mapTradeCategoryToSlot('accessory.ring')?.bucket, 'ring');
+  assert.equal(mapTradeCategoryToSlot('weapon.bow')?.slot, 'Weapon 1');
+
+  // 4. Instant 1-Second Ctrl+E Verdict Engine
+  const rareGloves = parsePoe2ClipboardItem(
+    [
+      'Item Class: Gloves',
+      'Rarity: Rare',
+      'Viper Grip',
+      'Intricate Gloves',
+      '--------',
+      'Item Level: 82',
+      '--------',
+      '{ Prefix Modifier "Prime" (Tier: 1) — Life }',
+      '+95(90-99) to maximum Life',
+      '{ Suffix Modifier "of Skill" (Tier: 1) — Attack, Speed }',
+      '16(14-16)% increased Attack Speed',
+      '{ Suffix Modifier "of the Magma" (Tier: 2) — Fire, Resistance }',
+      '+36(36-40)% to Fire Resistance',
+    ].join('\n')
+  );
+  assert.ok(rareGloves);
+
+  // 4a. Major PoB2 upgrade -> EQUIP with build-weighted open-prefix craft hint
+  const equipVerdict = computeItemDecisionVerdict({
+    parsed: rareGloves,
+    pob2Result: { ok: true, source: 'pob2_headless', dpsStat: 'CombinedDPS', itemName: 'Viper Grip', unsupportedMods: [], slots: [] },
+    activeSlot: {
+      slot: 'Gloves',
+      equipped: 'Old Gloves',
+      dpsDelta: 24000,
+      dpsDeltaPct: 9.6,
+      ehpDelta: 1200,
+      ehpDeltaPct: 5.0,
+      lifeDelta: 55,
+      esDelta: 0,
+      fireResDelta: 20,
+      coldResDelta: 0,
+      lightningResDelta: 0,
+      chaosResDelta: 0,
+      spiritDelta: 0,
+      stats: {},
+      score: 12.6,
+      verdict: 'upgrade',
+    },
+    marketMedianDivine: 1.4,
+    marketListingsTotal: 18,
+    statWeights: liveWeights,
+    budgetDivine: 2,
+  });
+  assert.equal(equipVerdict?.action, 'equip');
+  assert.equal(equipVerdict?.badgeFr, 'UPGRADE MAJEUR');
+  assert.ok(equipVerdict?.craftHintEn?.includes('Open Prefix'));
+  assert.ok(equipVerdict?.craftHintEn?.includes('Flat Phys'));
+
+  // 4b. Tiny upgrade (+2.5 pts) worth 8 Div (> 2.5x budget) -> SELL FOR UPGRADES (Jackpot override)
+  const jackpotVerdict = computeItemDecisionVerdict({
+    parsed: rareGloves,
+    pob2Result: { ok: true, source: 'pob2_headless', dpsStat: 'CombinedDPS', itemName: 'Viper Grip', unsupportedMods: [], slots: [] },
+    activeSlot: {
+      slot: 'Gloves',
+      equipped: 'Good Gloves',
+      dpsDelta: 5000,
+      dpsDeltaPct: 2.1,
+      ehpDelta: 200,
+      ehpDeltaPct: 0.8,
+      lifeDelta: 10,
+      esDelta: 0,
+      fireResDelta: 0,
+      coldResDelta: 0,
+      lightningResDelta: 0,
+      chaosResDelta: 0,
+      spiritDelta: 0,
+      stats: {},
+      score: 2.6,
+      verdict: 'upgrade',
+    },
+    marketMedianDivine: 8.0,
+    marketListingsTotal: 9,
+    statWeights: liveWeights,
+    budgetDivine: 2,
+  });
+  assert.equal(jackpotVerdict?.action, 'sell');
+  assert.equal(jackpotVerdict?.badgeEn, 'SELL FOR UPGRADES');
+
+  // 4c. Not valuable yet + open affix + T1 mods + near-upgrade -> CRAFT POTENTIAL
+  const craftVerdict = computeItemDecisionVerdict({
+    parsed: rareGloves,
+    pob2Result: { ok: true, source: 'pob2_headless', dpsStat: 'CombinedDPS', itemName: 'Viper Grip', unsupportedMods: [], slots: [] },
+    activeSlot: {
+      slot: 'Gloves',
+      equipped: 'Current Gloves',
+      dpsDelta: -1000,
+      dpsDeltaPct: -0.4,
+      ehpDelta: 100,
+      ehpDeltaPct: 0.4,
+      lifeDelta: 0,
+      esDelta: 0,
+      fireResDelta: 0,
+      coldResDelta: 0,
+      lightningResDelta: 0,
+      chaosResDelta: 0,
+      spiritDelta: 0,
+      stats: {},
+      score: -0.2,
+      verdict: 'sidegrade',
+    },
+    marketMedianExalted: 10,
+    marketListingsTotal: 12,
+    statWeights: liveWeights,
+    budgetDivine: 2,
+  });
+  assert.equal(craftVerdict?.action, 'craft');
+  assert.equal(craftVerdict?.badgeFr, 'POTENTIEL CRAFT');
+
+  // 4d. Corrupted cheap downgrade -> SKIP / VENDOR
+  const junkItem = parsePoe2ClipboardItem(
+    [
+      'Item Class: Gloves',
+      'Rarity: Rare',
+      'Rusty Grip',
+      'Iron Gloves',
+      '--------',
+      'Item Level: 75',
+      '--------',
+      '+12 to maximum Life',
+      'Corrupted',
+    ].join('\n')
+  );
+  assert.ok(junkItem);
+  const vendorVerdict = computeItemDecisionVerdict({
+    parsed: junkItem,
+    pob2Result: { ok: true, source: 'pob2_headless', dpsStat: 'CombinedDPS', itemName: 'Viper Grip', unsupportedMods: [], slots: [] },
+    activeSlot: {
+      slot: 'Gloves',
+      equipped: 'Good Gloves',
+      dpsDelta: -18000,
+      dpsDeltaPct: -7.2,
+      ehpDelta: -2000,
+      ehpDeltaPct: -8.3,
+      lifeDelta: -80,
+      esDelta: 0,
+      fireResDelta: -30,
+      coldResDelta: 0,
+      lightningResDelta: 0,
+      chaosResDelta: 0,
+      spiritDelta: 0,
+      stats: {},
+      score: -12.2,
+      verdict: 'downgrade',
+    },
+    marketMedianExalted: 3,
+    marketListingsTotal: 25,
+    statWeights: liveWeights,
+  });
+  assert.equal(vendorVerdict?.action, 'vendor');
+  assert.equal(vendorVerdict?.badgeFr, 'JETER / RECYCLER');
+});
+
+test('Phase 2 & 3: Trade Whisper stash locator, Alva Div/h session profit, and PoB2->Filter base loop', () => {
+  // 1. EN + FR Trade Whisper parsing with stash tab & (x, y) coords + normalized currency
+  const log = [
+    '2026/12/20 18:00:00 1000 1a [DEBUG Client 42] Generating level 79 area "MapSinterRift" with seed 9001',
+    '2026/12/20 18:00:01 1001 1a [INFO Client 42] [SCENE] Set Source [Sinter Rift]',
+    '2026/12/20 18:05:00 1300 1a [INFO Client 42] [SCENE] Set Source [Jungle Clearing Hideout]',
+    '2026/12/20 18:05:10 1310 1a [INFO Client 42] @From BuyerEN: Hi, I would like to buy your Gale Shroud Waxed Jacket listed for 2.5 divine in Conquerors of Wraeclast (stash tab "Sell 2D"; position: left 5, top 8)',
+    '2026/12/20 18:06:00 1360 1a [INFO Client 42] @De AcheteurFR: Bonjour, je souhaiterais vous acheter votre Bottes du Vent affiché pour 110 exalted dans Conquerors of Wraeclast (onglet de réserve "Vente" ; position : gauche 11, haut 3)',
+    '2026/12/20 18:10:00 1600 1a [DEBUG Client 42] Generating level 80 area "MapAcademy" with seed 9002',
+    '2026/12/20 18:10:01 1601 1a [INFO Client 42] [SCENE] Set Source [Academy]',
+    '2026/12/20 18:15:00 1900 1a [INFO Client 42] [SCENE] Set Source [Jungle Clearing Hideout]',
+  ].join('\n');
+
+  const summary = parseClientLogLines(log, new Date('2026/12/20 18:16:00').getTime());
+  assert.equal(summary.whispers.length, 2);
+
+  const frWh = summary.whispers[0];
+  assert.equal(frWh.player, 'AcheteurFR');
+  assert.equal(frWh.tradeAmount, 110);
+  assert.equal(frWh.tradeCurrency, 'exalted');
+  assert.equal(frWh.stashTab, 'Vente');
+  assert.equal(frWh.stashX, 11);
+  assert.equal(frWh.stashY, 3);
+
+  const enWh = summary.whispers[1];
+  assert.equal(enWh.player, 'BuyerEN');
+  assert.equal(enWh.tradeItem, 'Gale Shroud Waxed Jacket');
+  assert.equal(enWh.tradeAmount, 2.5);
+  assert.equal(enWh.tradeCurrency, 'divine');
+  assert.equal(enWh.tradeLeague, 'Conquerors of Wraeclast');
+  assert.equal(enWh.stashTab, 'Sell 2D');
+  assert.equal(enWh.stashX, 5);
+  assert.equal(enWh.stashY, 8);
+
+  // Quick replies include ToS-safe /tradewith
+  const replies = buildTradeWhisperReplies('BuyerEN');
+  assert.equal(replies.some((r) => r.command === '/tradewith BuyerEN'), true);
+
+  // Currency normalizer & Alva rate conversion
+  assert.equal(normalizeTradeCurrency('Orbe divin'), 'divine');
+  assert.equal(normalizeTradeCurrency('Exalted Orbs'), 'exalted');
+  assert.equal(
+    convertPriceToDivine(110, 'exalted', { exaltedPerDivine: 220, chaosPerDivine: 22 }).divine,
+    0.5
+  );
+
+  // Session Div/h calculation combining confirmed whisper sales + manual drops
+  const confirmed = new Set([enWh.id, frWh.id]);
+  const profit = computeSessionProfitSummary(
+    summary,
+    confirmed,
+    [
+      {
+        id: 'drop-1',
+        label: 'Divine Orb drop',
+        amount: 1,
+        currency: 'divine',
+        kind: 'drop',
+        timestamp: '2026-12-20T18:12:00.000Z',
+      },
+    ],
+    { exaltedPerDivine: 220, chaosPerDivine: 22 }
+  );
+  assert.equal(profit.confirmedSalesCount, 2);
+  assert.equal(profit.dropsCount, 1);
+  assert.equal(profit.salesDivine, 3); // 2.5 Div + 110/220 Ex
+  assert.equal(profit.dropsDivine, 1);
+  assert.equal(profit.totalDivine, 4);
+  assert.equal(profit.totalExalted, 880);
+  assert.equal(profit.divPerMap, 2); // 4 Div across 2 completed maps
+  assert.ok(profit.divPerHour > 10); // 4 Div in ~15 min active time
+
+  // 2. Phase 3: Active PoB2 Build weak slots -> Loot Filter base highlighter (linear & idempotent)
+  const buildFilter = generateBuildGearFilterSnippet('Master at Arms Cyclone', 86, [
+    { slot: 'Helmet', baseType: 'Guardian Greathelm', scorePct: 45, rarity: 'Rare' },
+    { slot: 'Boots', baseType: 'Reefsteel Greaves', scorePct: 62, rarity: 'Rare' },
+    { slot: 'Body Armour', baseType: 'Kaom Heart', scorePct: 30, rarity: 'Unique' }, // Unique skipped!
+    { slot: 'Gloves', baseType: 'Intricate Gloves', scorePct: 92, rarity: 'Rare' }, // Already >=80% skipped!
+  ]);
+  assert.equal(buildFilter.recommendations.length, 2);
+  assert.ok(buildFilter.snippet.startsWith(POB2_BUILD_OVERRIDE_BEGIN_MARKER));
+  assert.ok(buildFilter.snippet.endsWith(POB2_BUILD_OVERRIDE_END_MARKER));
+  assert.ok(buildFilter.snippet.includes('"Guardian Greathelm" "Reefsteel Greaves"'));
+  assert.equal(buildFilter.snippet.includes('Kaom Heart'), false);
+  assert.equal(buildFilter.snippet.includes('Intricate Gloves'), false);
+
+  const injectedOnce = replaceBuildGearOverrideBlock('Show # Base\n\tClass "Currency"', buildFilter.snippet);
+  const injectedTwice = replaceBuildGearOverrideBlock(injectedOnce, buildFilter.snippet);
+  assert.equal(injectedTwice.split(POB2_BUILD_OVERRIDE_BEGIN_MARKER).length - 1, 1);
+  assert.equal(injectedTwice.includes('Show # Base'), true);
 });

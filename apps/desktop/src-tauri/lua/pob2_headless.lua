@@ -481,12 +481,125 @@ local ok_boot, boot_err = pcall(function()
 				end
 			end
 		end
+
+		-- Probe real marginal DPS % and EHP % per stat unit on a neutral ring/belt slot
+		-- (avoids Amulet / Quiver bonus-effect multipliers distorting stat weights)
+		local STAT_PROBES = {
+			{ key = "life",            unit = 100, line = "+100 to maximum Life" },
+			{ key = "energyShield",    unit = 100, line = "+100 to maximum Energy Shield" },
+			{ key = "mana",            unit = 100, line = "+100 to maximum Mana" },
+			{ key = "spirit",          unit = 30,  line = "+30 to Spirit" },
+			{ key = "fireRes",         unit = 30,  line = "+30% to Fire Resistance" },
+			{ key = "coldRes",         unit = 30,  line = "+30% to Cold Resistance" },
+			{ key = "lightningRes",    unit = 30,  line = "+30% to Lightning Resistance" },
+			{ key = "chaosRes",        unit = 20,  line = "+20% to Chaos Resistance" },
+			{ key = "str",             unit = 30,  line = "+30 to Strength" },
+			{ key = "dex",             unit = 30,  line = "+30 to Dexterity" },
+			{ key = "int",             unit = 30,  line = "+30 to Intelligence" },
+			{ key = "moveSpeed",       unit = 15,  line = "15% increased Movement Speed" },
+			{ key = "attackSpeed",     unit = 15,  line = "15% increased Attack Speed" },
+			{ key = "castSpeed",       unit = 15,  line = "15% increased Cast Speed" },
+			{ key = "critChance",      unit = 30,  line = "30% increased Critical Hit Chance" },
+			{ key = "critDamage",      unit = 30,  line = "30% increased Critical Damage Bonus" },
+			{ key = "spellDamage",     unit = 50,  line = "50% increased Spell Damage" },
+			{ key = "physAttack",      unit = 20,  line = "Adds 15 to 25 Physical Damage to Attacks" },
+			{ key = "fireAttack",      unit = 20,  line = "Adds 15 to 25 Fire Damage to Attacks" },
+			{ key = "coldAttack",      unit = 20,  line = "Adds 15 to 25 Cold Damage to Attacks" },
+			{ key = "lightningAttack", unit = 20,  line = "Adds 15 to 25 Lightning Damage to Attacks" },
+			{ key = "spellSkills",     unit = 1,   line = "+1 to Level of all Spell Skills" },
+			{ key = "projSkills",      unit = 1,   line = "+1 to Level of all Projectile Skills" },
+			{ key = "meleeSkills",     unit = 1,   line = "+1 to Level of all Melee Skills" },
+			{ key = "minionSkills",    unit = 1,   line = "+1 to Level of all Minion Skills" },
+		}
+
+		local function appendModToRaw(rawText, modLine)
+			local cleaned = (rawText:gsub("\r\n", "\n"))
+			local lines = { }
+			local inserted = false
+			for line in (cleaned .. "\n"):gmatch("(.-)\n") do
+				if not inserted and line:match("^%s*Corrupted%s*$") then
+					lines[#lines + 1] = modLine
+					inserted = true
+				end
+				lines[#lines + 1] = line
+			end
+			if not inserted then
+				lines[#lines + 1] = modLine
+			end
+			return table.concat(lines, "\n")
+		end
+
+		local probeSlot = nil
+		local baseRaw = nil
+		for _, cand in ipairs({ "Ring 2", "Belt", "Ring 1" }) do
+			local sl = build.itemsTab.slots[cand]
+			if sl and not sl.nodeId and not sl.inactive then
+				probeSlot = cand
+				local eq = sl.selItemId and build.itemsTab.items[sl.selItemId]
+				if eq and type(eq.raw) == "string" and eq.raw ~= "" then
+					baseRaw = eq.raw
+				else
+					baseRaw = cand == "Belt"
+						and "Rarity: NORMAL\nRawhide Belt\nImplicits: 0\n"
+						or "Rarity: NORMAL\nIron Ring\nImplicits: 0\n"
+				end
+				break
+			end
+		end
+
+		local statWeights = nil
+		if probeSlot and baseRaw then
+			local baseItem = buildItemObject(baseRaw)
+			local probeBaseOut = baseOutput
+			if baseItem then
+				local okB, outB = pcall(function()
+					return calcFunc({ repSlotName = probeSlot, repItem = baseItem }, useFullDPS)
+				end)
+				if okB and outB then probeBaseOut = outB end
+			end
+			local pBaseStats = pickStats(probeBaseOut)
+			local baseDps = pBaseStats[dpsStat] or 0
+			local baseEhp = pBaseStats.TotalEHP or 0
+			local probes = { }
+
+			for _, pr in ipairs(STAT_PROBES) do
+				local modItem = buildItemObject(appendModToRaw(baseRaw, pr.line))
+				if modItem then
+					local okP, outP = pcall(function()
+						return calcFunc({ repSlotName = probeSlot, repItem = modItem }, useFullDPS)
+					end)
+					if okP and outP then
+						local ps = pickStats(outP)
+						local dDps = (baseDps > 0 and ps[dpsStat]) and (((ps[dpsStat] - baseDps) / baseDps) * 100 / pr.unit) or 0
+						local dEhp = (baseEhp > 0 and ps.TotalEHP) and (((ps.TotalEHP - baseEhp) / baseEhp) * 100 / pr.unit) or 0
+						if dDps < 0.0001 and dDps > -0.0001 then dDps = 0 end
+						if dEhp < 0.0001 and dEhp > -0.0001 then dEhp = 0 end
+						probes[pr.key] = {
+							dpsPct = math.floor(dDps * 100000 + 0.5) / 100000,
+							ehpPct = math.floor(dEhp * 100000 + 0.5) / 100000,
+							unit = pr.unit,
+						}
+					end
+				end
+			end
+
+			statWeights = {
+				source = "pob2_headless",
+				dpsStat = dpsStat,
+				baseDps = baseDps,
+				baseEhp = baseEhp,
+				probeSlot = probeSlot,
+				probes = probes,
+			}
+		end
+
 		finish({
 			ok = true,
 			weaponSet = ws,
 			dpsStat = dpsStat,
 			stats = baseStats,
 			withoutSlot = impacts,
+			statWeights = statWeights,
 			localChangeWarnings = localChangeWarnings,
 		})
 		return

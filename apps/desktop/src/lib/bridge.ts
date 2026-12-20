@@ -583,7 +583,7 @@ function buildBrowserPreviewClientLog(): string {
     `${fmt(-779)} 101041 775ae813 [INFO Client 23512] [SCENE] Set Source [Jungle Clearing Hideout]`,
     `${fmt(-710)} 101110 2caa05ff [DEBUG Client 23512] Generating level 79 area "MapPort" with seed 4005247536`,
     `${fmt(-709)} 101111 775ae813 [INFO Client 23512] [SCENE] Set Source [Port]`,
-    `${fmt(-520)} 101300 3ef23181 [INFO Client 23512] @From ExileBuyer: Hi, I would like to buy your Waxed Jacket listed for 4 divine in Conquerors of Wraeclast`,
+    `${fmt(-95)} 101300 3ef23181 [INFO Client 23512] @From ExileBuyer: Hi, I would like to buy your Waxed Jacket listed for 4 divine in Conquerors of Wraeclast (stash tab "Sell 4D"; position: left 5, top 8)`,
     `${fmt(-460)} 101360 2caa05ff [DEBUG Client 23512] Generating level 65 area "HideoutBlankJungle" with seed 1`,
     `${fmt(-459)} 101361 775ae813 [INFO Client 23512] [SCENE] Set Source [Jungle Clearing Hideout]`,
     `${fmt(-165)} 101655 2caa05ff [DEBUG Client 23512] Generating level 79 area "MapFrozenFalls" with seed 2795429318`,
@@ -1207,6 +1207,7 @@ export async function setActivePob2Build(buildPath: string): Promise<{
 export async function getActivePob2Build(): Promise<{
   build: import('@poe2-nexus/shared').Pob2BuildDetail;
   localChanges: import('@poe2-nexus/shared').LocalEquipChange[];
+  statWeights?: import('@poe2-nexus/shared').Pob2BuildStatWeights | null;
 } | null> {
   if (isTauriRuntime()) {
     return await invoke('get_active_pob2_build');

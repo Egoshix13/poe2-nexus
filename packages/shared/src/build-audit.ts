@@ -494,6 +494,908 @@ export interface UpgradeAdvice {
   reasonFr: string;
   tradeQuery: Record<string, unknown>;
   tradeSearchUrl: string;
+  usedWeightedSum?: boolean;
+  usedLiveWeights?: boolean;
+  weightedStats?: RankedBuildStatWeight[];
+}
+
+// ============================================================
+// PoB2 Marginal Stat Weights -> GGG Trade2 Weighted Sum Engine
+// ============================================================
+
+export type Pob2WeightFocus = 'balanced' | 'dps' | 'ehp';
+
+export interface Pob2StatProbeDelta {
+  /** % DPS change per 1 unit of this stat (e.g. +0.04% per +1 Life) */
+  dpsPct: number;
+  /** % EHP change per 1 unit of this stat */
+  ehpPct: number;
+  /** Sample probe amount used by LuaJIT (e.g. 100 for Life, 1 for +Skills) */
+  unit: number;
+}
+
+export interface Pob2BuildStatWeights {
+  source: 'pob2_headless' | 'heuristic_fallback';
+  dpsStat?: 'FullDPS' | 'CombinedDPS';
+  baseDps?: number;
+  baseEhp?: number;
+  probeSlot?: string;
+  probes: Record<string, Pob2StatProbeDelta>;
+}
+
+export interface RankedBuildStatWeight {
+  key: string;
+  tradeStatId: string;
+  labelEn: string;
+  labelFr: string;
+  unit: number;
+  dpsPctPerUnit: number;
+  ehpPctPerUnit: number;
+  dpsPctPerSample: number;
+  ehpPctPerSample: number;
+  weightPerUnit: number;
+  impactScore: number;
+}
+
+export interface WeightedSlotUpgradeQueryResult {
+  slot: string;
+  focus: Pob2WeightFocus;
+  usedLiveWeights: boolean;
+  minScore: number;
+  budgetDivine: number;
+  topWeights: RankedBuildStatWeight[];
+  tradeQuery: Record<string, unknown>;
+  tradeSearchUrl: string;
+}
+
+type SlotBucket =
+  | 'helmet'
+  | 'body'
+  | 'gloves'
+  | 'boots'
+  | 'belt'
+  | 'amulet'
+  | 'ring'
+  | 'quiver'
+  | 'focus'
+  | 'shield'
+  | 'weapon';
+
+interface WeightedStatDef {
+  key: string;
+  /** Live-verified GGG PoE2 Trade2 stat ID (`/api/trade2/data/stats`) */
+  tradeStatId: string;
+  labelEn: string;
+  labelFr: string;
+  unit: number;
+  affixKind: 'prefix' | 'suffix' | 'either';
+  slots: readonly SlotBucket[];
+}
+
+const ALL_ARMOUR_JEWELRY: readonly SlotBucket[] = [
+  'helmet',
+  'body',
+  'gloves',
+  'boots',
+  'belt',
+  'amulet',
+  'ring',
+  'shield',
+  'focus',
+];
+
+const ALL_GEAR: readonly SlotBucket[] = [
+  'helmet',
+  'body',
+  'gloves',
+  'boots',
+  'belt',
+  'amulet',
+  'ring',
+  'quiver',
+  'focus',
+  'shield',
+  'weapon',
+];
+
+export const POE2_WEIGHTED_STAT_DEFS: readonly WeightedStatDef[] = [
+  {
+    key: 'life',
+    tradeStatId: 'pseudo.pseudo_total_life',
+    labelEn: 'Max Life',
+    labelFr: 'Vie max',
+    unit: 100,
+    affixKind: 'prefix',
+    slots: [...ALL_ARMOUR_JEWELRY, 'quiver'],
+  },
+  {
+    key: 'energyShield',
+    tradeStatId: 'pseudo.pseudo_total_energy_shield',
+    labelEn: 'Energy Shield',
+    labelFr: 'Bouclier d’énergie',
+    unit: 100,
+    affixKind: 'prefix',
+    slots: ['helmet', 'body', 'gloves', 'boots', 'amulet', 'focus', 'shield'],
+  },
+  {
+    key: 'mana',
+    tradeStatId: 'pseudo.pseudo_total_mana',
+    labelEn: 'Max Mana',
+    labelFr: 'Mana max',
+    unit: 100,
+    affixKind: 'prefix',
+    slots: ['helmet', 'gloves', 'boots', 'belt', 'amulet', 'ring', 'focus', 'weapon'],
+  },
+  {
+    key: 'spirit',
+    tradeStatId: 'explicit.stat_3981240776',
+    labelEn: 'Spirit',
+    labelFr: 'Esprit',
+    unit: 30,
+    affixKind: 'prefix',
+    slots: ['body', 'amulet', 'weapon'],
+  },
+  {
+    key: 'fireRes',
+    tradeStatId: 'pseudo.pseudo_total_fire_resistance',
+    labelEn: 'Fire Res',
+    labelFr: 'Rés. Feu',
+    unit: 30,
+    affixKind: 'suffix',
+    slots: ALL_ARMOUR_JEWELRY,
+  },
+  {
+    key: 'coldRes',
+    tradeStatId: 'pseudo.pseudo_total_cold_resistance',
+    labelEn: 'Cold Res',
+    labelFr: 'Rés. Froid',
+    unit: 30,
+    affixKind: 'suffix',
+    slots: ALL_ARMOUR_JEWELRY,
+  },
+  {
+    key: 'lightningRes',
+    tradeStatId: 'pseudo.pseudo_total_lightning_resistance',
+    labelEn: 'Lightning Res',
+    labelFr: 'Rés. Foudre',
+    unit: 30,
+    affixKind: 'suffix',
+    slots: ALL_ARMOUR_JEWELRY,
+  },
+  {
+    key: 'chaosRes',
+    tradeStatId: 'pseudo.pseudo_total_chaos_resistance',
+    labelEn: 'Chaos Res',
+    labelFr: 'Rés. Chaos',
+    unit: 20,
+    affixKind: 'suffix',
+    slots: ALL_ARMOUR_JEWELRY,
+  },
+  {
+    key: 'str',
+    tradeStatId: 'pseudo.pseudo_total_strength',
+    labelEn: 'Strength',
+    labelFr: 'Force',
+    unit: 30,
+    affixKind: 'suffix',
+    slots: ALL_GEAR,
+  },
+  {
+    key: 'dex',
+    tradeStatId: 'pseudo.pseudo_total_dexterity',
+    labelEn: 'Dexterity',
+    labelFr: 'Dextérité',
+    unit: 30,
+    affixKind: 'suffix',
+    slots: ALL_GEAR,
+  },
+  {
+    key: 'int',
+    tradeStatId: 'pseudo.pseudo_total_intelligence',
+    labelEn: 'Intelligence',
+    labelFr: 'Intelligence',
+    unit: 30,
+    affixKind: 'suffix',
+    slots: ALL_GEAR,
+  },
+  {
+    key: 'moveSpeed',
+    tradeStatId: 'pseudo.pseudo_increased_movement_speed',
+    labelEn: 'Movement Speed',
+    labelFr: 'Vitesse de déplacement',
+    unit: 15,
+    affixKind: 'prefix',
+    slots: ['boots'],
+  },
+  {
+    key: 'attackSpeed',
+    tradeStatId: 'explicit.stat_681332047',
+    labelEn: 'Attack Speed',
+    labelFr: 'Vitesse d’attaque',
+    unit: 15,
+    affixKind: 'suffix',
+    slots: ['gloves', 'quiver', 'weapon'],
+  },
+  {
+    key: 'castSpeed',
+    tradeStatId: 'explicit.stat_2891184298',
+    labelEn: 'Cast Speed',
+    labelFr: 'Vitesse d’incantation',
+    unit: 15,
+    affixKind: 'suffix',
+    slots: ['ring', 'amulet', 'focus', 'weapon'],
+  },
+  {
+    key: 'critChance',
+    tradeStatId: 'explicit.stat_587431675',
+    labelEn: 'Crit Chance',
+    labelFr: 'Chances de crit.',
+    unit: 30,
+    affixKind: 'suffix',
+    slots: ['helmet', 'amulet', 'focus', 'quiver', 'weapon'],
+  },
+  {
+    key: 'critDamage',
+    tradeStatId: 'explicit.stat_3556824919',
+    labelEn: 'Crit Damage',
+    labelFr: 'Dégâts crit.',
+    unit: 30,
+    affixKind: 'suffix',
+    slots: ['gloves', 'amulet', 'focus', 'quiver', 'weapon'],
+  },
+  {
+    key: 'spellDamage',
+    tradeStatId: 'explicit.stat_2974417149',
+    labelEn: 'Spell Damage',
+    labelFr: 'Dégâts des sorts',
+    unit: 50,
+    affixKind: 'prefix',
+    slots: ['amulet', 'focus', 'weapon'],
+  },
+  {
+    key: 'physAttack',
+    tradeStatId: 'explicit.stat_3032590688',
+    labelEn: 'Flat Phys (Attacks)',
+    labelFr: 'Dégâts phys. (Attaques)',
+    unit: 20,
+    affixKind: 'prefix',
+    slots: ['ring', 'gloves', 'quiver'],
+  },
+  {
+    key: 'fireAttack',
+    tradeStatId: 'explicit.stat_1573130764',
+    labelEn: 'Flat Fire (Attacks)',
+    labelFr: 'Dégâts Feu (Attaques)',
+    unit: 20,
+    affixKind: 'prefix',
+    slots: ['ring', 'gloves', 'quiver'],
+  },
+  {
+    key: 'coldAttack',
+    tradeStatId: 'explicit.stat_4067062424',
+    labelEn: 'Flat Cold (Attacks)',
+    labelFr: 'Dégâts Froid (Attaques)',
+    unit: 20,
+    affixKind: 'prefix',
+    slots: ['ring', 'gloves', 'quiver'],
+  },
+  {
+    key: 'lightningAttack',
+    tradeStatId: 'explicit.stat_1754445556',
+    labelEn: 'Flat Lightning (Attacks)',
+    labelFr: 'Dégâts Foudre (Attaques)',
+    unit: 20,
+    affixKind: 'prefix',
+    slots: ['ring', 'gloves', 'quiver'],
+  },
+  {
+    key: 'spellSkills',
+    tradeStatId: 'explicit.stat_124131830',
+    labelEn: '+Spell Skills',
+    labelFr: '+Niv. Sorts',
+    unit: 1,
+    affixKind: 'prefix',
+    slots: ['amulet', 'focus', 'weapon'],
+  },
+  {
+    key: 'projSkills',
+    tradeStatId: 'explicit.stat_1202301673',
+    labelEn: '+Projectile Skills',
+    labelFr: '+Niv. Projectiles',
+    unit: 1,
+    affixKind: 'prefix',
+    slots: ['amulet', 'quiver', 'weapon'],
+  },
+  {
+    key: 'meleeSkills',
+    tradeStatId: 'explicit.stat_9187492',
+    labelEn: '+Melee Skills',
+    labelFr: '+Niv. Mêlée',
+    unit: 1,
+    affixKind: 'prefix',
+    slots: ['gloves', 'amulet', 'weapon'],
+  },
+  {
+    key: 'minionSkills',
+    tradeStatId: 'explicit.stat_2162097452',
+    labelEn: '+Minion Skills',
+    labelFr: '+Niv. Créatures',
+    unit: 1,
+    affixKind: 'prefix',
+    slots: ['helmet', 'amulet', 'weapon'],
+  },
+];
+
+function classifySlotBucket(slotName: string, baseType = ''): SlotBucket | null {
+  const s = `${slotName} ${baseType}`.toLowerCase();
+  if (s.includes('helmet') || s.includes('helm') || s.includes('circlet') || s.includes('hood') || s.includes('crown')) {
+    return 'helmet';
+  }
+  if (s.includes('body') || s.includes('chest')) return 'body';
+  if (s.includes('glove')) return 'gloves';
+  if (s.includes('boot')) return 'boots';
+  if (s.includes('belt')) return 'belt';
+  if (s.includes('amulet')) return 'amulet';
+  if (s.includes('ring')) return 'ring';
+  if (s.includes('quiver')) return 'quiver';
+  if (s.includes('focus')) return 'focus';
+  if (s.includes('shield') || s.includes('targe') || s.includes('buckler')) return 'shield';
+  if (s.includes('weapon') || s.includes('bow') || s.includes('wand') || s.includes('staff') || s.includes('sceptre') || s.includes('crossbow') || s.includes('mace') || s.includes('spear') || s.includes('quarterstaff')) {
+    return 'weapon';
+  }
+  return null;
+}
+
+export function mapTradeCategoryToSlot(tradeCategory?: string): { slot: string; bucket: SlotBucket } | null {
+  const c = (tradeCategory || '').toLowerCase();
+  if (!c) return null;
+  if (c.includes('helmet')) return { slot: 'Helmet', bucket: 'helmet' };
+  if (c.includes('chest')) return { slot: 'Body Armour', bucket: 'body' };
+  if (c.includes('gloves')) return { slot: 'Gloves', bucket: 'gloves' };
+  if (c.includes('boots')) return { slot: 'Boots', bucket: 'boots' };
+  if (c.includes('belt')) return { slot: 'Belt', bucket: 'belt' };
+  if (c.includes('amulet')) return { slot: 'Amulet', bucket: 'amulet' };
+  if (c.includes('ring')) return { slot: 'Ring 1', bucket: 'ring' };
+  if (c.includes('quiver')) return { slot: 'Weapon 2', bucket: 'quiver' };
+  if (c.includes('focus')) return { slot: 'Weapon 2', bucket: 'focus' };
+  if (c.includes('shield') || c.includes('buckler') || c.includes('targe')) {
+    return { slot: 'Weapon 2', bucket: 'shield' };
+  }
+  if (c.startsWith('weapon')) return { slot: 'Weapon 1', bucket: 'weapon' };
+  return null;
+}
+
+/**
+ * Derives realistic fallback build weights from PoB2 XML stats and equipped items
+ * when a live headless PoB2 audit hasn't been executed yet.
+ */
+export function deriveHeuristicBuildWeights(
+  stats: Pob2StatSnapshot,
+  equippedItems?: readonly Pob2EquippedItem[]
+): Pob2BuildStatWeights {
+  const num = (k: string, fb = 0) => {
+    const v = stats[k];
+    return typeof v === 'number' && Number.isFinite(v) ? v : fb;
+  };
+  const life = num('Life', 1800);
+  const es = num('EnergyShield', 0);
+  const mana = num('Mana', 400);
+  const isCi = life <= 10 && es > 100;
+  const isEsHeavy = isCi || es > life * 0.7;
+
+  const fireGap = Math.max(0, RESIST_CAP - num('FireResist', 75));
+  const coldGap = Math.max(0, RESIST_CAP - num('ColdResist', 75));
+  const lightGap = Math.max(0, RESIST_CAP - num('LightningResist', 75));
+  const chaosGap = Math.max(0, 50 - num('ChaosResist', 0));
+
+  const weaponText = (equippedItems || [])
+    .filter((i) => i.slot.toLowerCase().includes('weapon') || i.slot.toLowerCase().includes('amulet'))
+    .map((i) => `${i.baseType} ${i.mods.join(' ')}`)
+    .join(' ')
+    .toLowerCase();
+  const looksSpell = /\b(wand|staff|focus|spell damage|cast speed|all spell skills)\b/.test(weaponText);
+  const looksMinion = /\b(sceptre|minion|rattling)\b/.test(weaponText);
+  const looksProj = /\b(bow|crossbow|quiver|projectile)\b/.test(weaponText);
+  const looksMelee =
+    !looksSpell &&
+    !looksProj &&
+    /\b(mace|quarterstaff|axe|sword|greatsword|claymore|flamberge|blade|rapier|spear|flail|claw|dagger|melee)\b/.test(
+      weaponText
+    );
+
+  const probes: Record<string, Pob2StatProbeDelta> = {
+    life: { dpsPct: 0, ehpPct: isCi ? 0 : Number((4.5 / Math.max(1000, life) * 100).toFixed(4)), unit: 100 },
+    energyShield: {
+      dpsPct: 0,
+      ehpPct: isEsHeavy ? Number((5.2 / Math.max(800, es) * 100).toFixed(4)) : 0.012,
+      unit: 100,
+    },
+    mana: { dpsPct: mana > 1500 ? 0.015 : 0, ehpPct: mana > 1500 ? 0.015 : 0.004, unit: 100 },
+    spirit: { dpsPct: looksMinion ? 0.14 : 0.05, ehpPct: 0.02, unit: 30 },
+    fireRes: { dpsPct: 0, ehpPct: fireGap > 0 ? 0.28 : 0.025, unit: 30 },
+    coldRes: { dpsPct: 0, ehpPct: coldGap > 0 ? 0.28 : 0.025, unit: 30 },
+    lightningRes: { dpsPct: 0, ehpPct: lightGap > 0 ? 0.28 : 0.025, unit: 30 },
+    chaosRes: { dpsPct: 0, ehpPct: chaosGap > 0 ? 0.16 : 0.02, unit: 20 },
+    moveSpeed: { dpsPct: 0.12, ehpPct: 0.18, unit: 15 },
+    str: { dpsPct: 0, ehpPct: isCi ? 0 : 0.015, unit: 30 },
+    dex: { dpsPct: looksProj ? 0.02 : 0, ehpPct: 0.008, unit: 30 },
+    int: { dpsPct: looksSpell ? 0.02 : 0, ehpPct: isEsHeavy ? 0.018 : 0.005, unit: 30 },
+    castSpeed: { dpsPct: looksSpell ? 0.42 : 0, ehpPct: 0, unit: 15 },
+    spellDamage: { dpsPct: looksSpell ? 0.14 : 0, ehpPct: 0, unit: 50 },
+    spellSkills: { dpsPct: looksSpell ? 9.5 : 0, ehpPct: 0, unit: 1 },
+    attackSpeed: { dpsPct: !looksSpell ? 0.45 : 0, ehpPct: 0, unit: 15 },
+    physAttack: { dpsPct: !looksSpell ? 0.16 : 0, ehpPct: 0, unit: 20 },
+    lightningAttack: { dpsPct: looksProj ? 0.14 : !looksSpell ? 0.09 : 0, ehpPct: 0, unit: 20 },
+    coldAttack: { dpsPct: !looksSpell ? 0.09 : 0, ehpPct: 0, unit: 20 },
+    fireAttack: { dpsPct: !looksSpell ? 0.09 : 0, ehpPct: 0, unit: 20 },
+    critChance: { dpsPct: 0.12, ehpPct: 0, unit: 30 },
+    critDamage: { dpsPct: 0.14, ehpPct: 0, unit: 30 },
+    projSkills: { dpsPct: looksProj ? 8.5 : 0, ehpPct: 0, unit: 1 },
+    meleeSkills: { dpsPct: looksMelee ? 8.5 : 0, ehpPct: 0, unit: 1 },
+    minionSkills: { dpsPct: looksMinion ? 11.0 : 0, ehpPct: 0, unit: 1 },
+  };
+
+  return {
+    source: 'heuristic_fallback',
+    dpsStat: num('FullDPS') > 0 ? 'FullDPS' : 'CombinedDPS',
+    baseDps: num('FullDPS') || num('CombinedDPS') || 0,
+    baseEhp: num('TotalEHP') || 0,
+    probes,
+  };
+}
+
+/**
+ * Resolves effective stat weights for a build:
+ * - Uses live PoB2 headless weights when available.
+ * - If PoB2 reported `baseDps === 0` (e.g. an aura/banner socket group was selected or a new 1.0 gem
+ *   isn't calculated by PoB2 yet), preserves 100% of PoB2's exact real EHP weights while backfilling
+ *   offensive `dpsPct` from the equipped weapon/gear archetype so DPS focus & weapon/glove searches stay useful.
+ */
+export function mergeEffectiveBuildWeights(
+  weights: Pob2BuildStatWeights | null | undefined,
+  stats: Pob2StatSnapshot,
+  equippedItems?: readonly Pob2EquippedItem[]
+): Pob2BuildStatWeights {
+  if (!weights || Object.keys(weights.probes || {}).length === 0) {
+    return deriveHeuristicBuildWeights(stats, equippedItems);
+  }
+  if (weights.source === 'pob2_headless' && !((weights.baseDps ?? 0) > 0)) {
+    const fb = deriveHeuristicBuildWeights(stats, equippedItems);
+    const mergedProbes: Record<string, Pob2StatProbeDelta> = {};
+    for (const def of POE2_WEIGHTED_STAT_DEFS) {
+      const live = weights.probes[def.key];
+      const est = fb.probes[def.key];
+      mergedProbes[def.key] = {
+        dpsPct: live && live.dpsPct > 0 ? live.dpsPct : (est?.dpsPct ?? 0),
+        ehpPct: live ? live.ehpPct : (est?.ehpPct ?? 0),
+        unit: live?.unit || est?.unit || def.unit,
+      };
+    }
+    return {
+      ...weights,
+      probes: mergedProbes,
+    };
+  }
+  return weights;
+}
+
+/**
+ * Ranks build stat weights for a given focus (`balanced` | `dps` | `ehp`) and optional equipment slot.
+ */
+export function rankBuildStatWeights(
+  weights: Pob2BuildStatWeights,
+  focus: Pob2WeightFocus = 'balanced',
+  slot?: string,
+  baseType = ''
+): RankedBuildStatWeight[] {
+  const dpsMult = focus === 'dps' ? 1.0 : focus === 'ehp' ? 0.15 : 1.0;
+  const ehpMult = focus === 'ehp' ? 1.0 : focus === 'dps' ? 0.15 : 0.72;
+  const bucket = slot ? classifySlotBucket(slot, baseType) : null;
+
+  const ranked: RankedBuildStatWeight[] = [];
+  for (const def of POE2_WEIGHTED_STAT_DEFS) {
+    if (bucket && !def.slots.includes(bucket)) continue;
+    const probe = weights.probes[def.key];
+    if (!probe) continue;
+    const dpsPerUnit = Number.isFinite(probe.dpsPct) ? Math.max(0, probe.dpsPct) : 0;
+    const ehpPerUnit = Number.isFinite(probe.ehpPct) ? Math.max(0, probe.ehpPct) : 0;
+
+    // Movement speed on boots has huge real gameplay value even if PoB2 EHP doesn't reflect dodging
+    const bootMsBonus =
+      def.key === 'moveSpeed' && bucket === 'boots' ? (focus === 'dps' ? 0.14 : 0.24) : 0;
+
+    const weightPerUnit = dpsPerUnit * dpsMult + ehpPerUnit * ehpMult + bootMsBonus;
+    if (weightPerUnit < 0.004) continue;
+
+    const unit = probe.unit > 0 ? probe.unit : def.unit;
+    const impactScore = weightPerUnit * unit;
+    ranked.push({
+      key: def.key,
+      tradeStatId: def.tradeStatId,
+      labelEn: def.labelEn,
+      labelFr: def.labelFr,
+      unit,
+      dpsPctPerUnit: dpsPerUnit,
+      ehpPctPerUnit: ehpPerUnit,
+      dpsPctPerSample: Number((dpsPerUnit * unit).toFixed(2)),
+      ehpPctPerSample: Number((ehpPerUnit * unit).toFixed(2)),
+      weightPerUnit: Number(weightPerUnit.toFixed(3)),
+      impactScore: Number(impactScore.toFixed(2)),
+    });
+  }
+
+  return ranked.sort((a, b) => b.impactScore - a.impactScore);
+}
+
+/**
+ * Generates an authentic GGG PoE2 Trade2 Weighted Sum query (`type: "weight"`, sorted by `statgroup.0` DESC)
+ * computed from the player's actual PoB2 marginal stat weights and filtered by character level & budget.
+ */
+export function buildWeightedSlotUpgradeQuery(
+  slot: Pick<SlotRating, 'slot' | 'trade2Category' | 'baseType'>,
+  stats: Pob2StatSnapshot,
+  characterLevel: number,
+  league: string,
+  budgetDivine: number,
+  weights?: Pob2BuildStatWeights | null,
+  focus: Pob2WeightFocus = 'balanced',
+  locale: Trade2Locale = 'en',
+  equippedItems?: readonly Pob2EquippedItem[]
+): WeightedSlotUpgradeQueryResult {
+  const safeLv = Number.isFinite(characterLevel)
+    ? Math.max(1, Math.min(100, Math.round(characterLevel)))
+    : 80;
+  const safeBudget = Number.isFinite(budgetDivine) && budgetDivine > 0 ? budgetDivine : 2;
+  const effectiveWeights = mergeEffectiveBuildWeights(weights, stats, equippedItems);
+  const usedLiveWeights = effectiveWeights.source === 'pob2_headless';
+
+  const ranked = rankBuildStatWeights(effectiveWeights, focus, slot.slot, slot.baseType).slice(0, 10);
+  const host = SUPPORTED_TRADE2_LOCALES[locale]?.host ?? 'https://www.pathofexile.com';
+
+  const filters: Record<string, unknown> = {
+    type_filters: {
+      filters: {
+        ...(slot.trade2Category ? { category: { option: slot.trade2Category } } : {}),
+        rarity: { option: 'rare' },
+      },
+    },
+    req_filters: {
+      filters: {
+        lvl: { max: safeLv },
+      },
+    },
+    trade_filters: {
+      filters: {
+        price: {
+          option: 'divine',
+          max: Math.max(0.01, Number(safeBudget.toFixed(2))),
+        },
+      },
+    },
+  };
+
+  const statGroups: Array<Record<string, unknown>> = [];
+  const slotLower = slot.slot.toLowerCase();
+
+  // Compute a realistic minimum weighted score (~85% of top stat's sample impact) so junk 1-mod rares are filtered out
+  const topImpact = ranked[0]?.impactScore ?? 4;
+  const secondImpact = ranked[1]?.impactScore ?? topImpact * 0.6;
+  const minScore = Number(Math.max(1.5, (topImpact + secondImpact) * 0.45).toFixed(1));
+
+  if (ranked.length > 0) {
+    statGroups.push({
+      type: 'weight',
+      value: { min: minScore },
+      filters: ranked.map((w) => ({
+        id: w.tradeStatId,
+        value: { weight: w.weightPerUnit },
+      })),
+    });
+  }
+
+  // On Boots, also enforce minimum movement speed floor so slow boots never top the Weighted Sum
+  if (slotLower.includes('boot')) {
+    statGroups.push({
+      type: 'and',
+      filters: [
+        {
+          id: 'pseudo.pseudo_increased_movement_speed',
+          value: { min: safeLv >= 65 ? 25 : 15 },
+        },
+      ],
+    });
+  }
+
+  const tradeQuery: Record<string, unknown> = {
+    query: {
+      status: { option: 'available' },
+      filters,
+      stats: statGroups,
+    },
+    sort: ranked.length > 0 ? { 'statgroup.0': 'desc' } : { price: 'asc' },
+  };
+
+  const tradeSearchUrl = `${host}/trade2/search/poe2/${encodeURIComponent(league)}?q=${encodeURIComponent(
+    JSON.stringify(tradeQuery)
+  )}`;
+
+  return {
+    slot: slot.slot,
+    focus,
+    usedLiveWeights,
+    minScore,
+    budgetDivine: safeBudget,
+    topWeights: ranked,
+    tradeQuery,
+    tradeSearchUrl,
+  };
+}
+
+// ============================================================
+// Instant 1-Second Ctrl+E Decision Verdict (Equip / Sell / Craft / Keep / Vendor)
+// ============================================================
+
+export type ItemVerdictAction = 'equip' | 'sell' | 'craft' | 'keep' | 'vendor';
+
+export interface ItemDecisionVerdict {
+  action: ItemVerdictAction;
+  badgeEn: string;
+  badgeFr: string;
+  headlineEn: string;
+  headlineFr: string;
+  craftHintEn?: string;
+  craftHintFr?: string;
+  targetSlot?: string;
+  trade2Category?: string;
+}
+
+export interface ItemVerdictInput {
+  parsed: ParsedClipboardItem;
+  pob2Result?: Pob2ComparisonResult | null;
+  activeSlot?: Pob2SlotComparison | null;
+  marketMedianExalted?: number | null;
+  marketMedianDivine?: number | null;
+  marketListingsTotal?: number;
+  alvaValueExalted?: number | null;
+  alvaValueDivine?: number | null;
+  statWeights?: Pob2BuildStatWeights | null;
+  budgetDivine?: number;
+}
+
+export function computeItemDecisionVerdict(input: ItemVerdictInput): ItemDecisionVerdict | null {
+  const { parsed, pob2Result, activeSlot, statWeights } = input;
+  if (!parsed) return null;
+
+  const isEquipment =
+    parsed.rarity !== 'Currency' &&
+    parsed.rarity !== 'Gem' &&
+    parsed.tradeCategory !== 'map.waystone';
+
+  const mapped = mapTradeCategoryToSlot(parsed.tradeCategory);
+  const targetSlot = activeSlot?.slot ?? mapped?.slot;
+  const trade2Category = parsed.tradeCategory;
+
+  const divVal =
+    (typeof input.marketMedianDivine === 'number' && Number.isFinite(input.marketMedianDivine)
+      ? input.marketMedianDivine
+      : null) ??
+    (typeof input.alvaValueDivine === 'number' && Number.isFinite(input.alvaValueDivine)
+      ? input.alvaValueDivine
+      : null);
+  const exVal =
+    (typeof input.marketMedianExalted === 'number' && Number.isFinite(input.marketMedianExalted)
+      ? input.marketMedianExalted
+      : null) ??
+    (typeof input.alvaValueExalted === 'number' && Number.isFinite(input.alvaValueExalted)
+      ? input.alvaValueExalted
+      : null);
+  const totalListings = input.marketListingsTotal ?? 0;
+  const budgetDiv =
+    typeof input.budgetDivine === 'number' && Number.isFinite(input.budgetDivine) && input.budgetDivine > 0
+      ? input.budgetDivine
+      : 2;
+
+  const fmtVal = () => {
+    if (divVal !== null && divVal >= 0.85) return `~${divVal >= 10 ? divVal.toFixed(0) : divVal.toFixed(1)} Div`;
+    if (exVal !== null && exVal >= 1) return `~${Math.round(exVal)} Ex`;
+    return null;
+  };
+  const valTag = fmtVal();
+  const isValuable = (divVal !== null && divVal >= 0.12) || (exVal !== null && exVal >= 18);
+  const isJackpot = divVal !== null && divVal >= Math.max(2, budgetDiv * 2.5);
+  const isCheap =
+    totalListings >= 5 &&
+    (divVal === null || divVal < 0.05) &&
+    (exVal !== null && exVal < 8);
+
+  // Build-weighted craft / open-affix / empty-socket hint
+  let craftHintEn: string | undefined;
+  let craftHintFr: string | undefined;
+  const openP = !parsed.corrupted ? (parsed.affixSummary?.openPrefixes ?? 0) : 0;
+  const openS = !parsed.corrupted ? (parsed.affixSummary?.openSuffixes ?? 0) : 0;
+  const t1Count = parsed.affixSummary?.t1Count ?? 0;
+  const t2Count = parsed.affixSummary?.t2Count ?? 0;
+  const hasCraftOpening = isEquipment && !parsed.corrupted && (openP > 0 || openS > 0);
+
+  if (hasCraftOpening) {
+    const hintsEn: string[] = [];
+    const hintsFr: string[] = [];
+    const rankedSlot =
+      statWeights && targetSlot ? rankBuildStatWeights(statWeights, 'balanced', targetSlot, parsed.baseType) : [];
+
+    if (openP > 0) {
+      const topPrefix = rankedSlot.find((w) => {
+        const def = POE2_WEIGHTED_STAT_DEFS.find((d) => d.key === w.key);
+        return def?.affixKind === 'prefix';
+      });
+      if (topPrefix && topPrefix.impactScore >= 1.5) {
+        const gainStr =
+          topPrefix.dpsPctPerSample >= topPrefix.ehpPctPerSample
+            ? `+${topPrefix.dpsPctPerSample.toFixed(1)}% DPS`
+            : `+${topPrefix.ehpPctPerSample.toFixed(1)}% EHP`;
+        hintsEn.push(`+${openP} Open Prefix (${topPrefix.labelEn} ≈ ${gainStr})`);
+        hintsFr.push(`+${openP} Préfixe libre (${topPrefix.labelFr} ≈ ${gainStr})`);
+      } else {
+        hintsEn.push(`+${openP} Open Prefix`);
+        hintsFr.push(`+${openP} Préfixe libre`);
+      }
+    }
+    if (openS > 0) {
+      const topSuffix = rankedSlot.find((w) => {
+        const def = POE2_WEIGHTED_STAT_DEFS.find((d) => d.key === w.key);
+        return def?.affixKind === 'suffix';
+      });
+      if (topSuffix && topSuffix.impactScore >= 1.5) {
+        const gainStr =
+          topSuffix.dpsPctPerSample >= topSuffix.ehpPctPerSample
+            ? `+${topSuffix.dpsPctPerSample.toFixed(1)}% DPS`
+            : `+${topSuffix.ehpPctPerSample.toFixed(1)}% EHP`;
+        hintsEn.push(`+${openS} Open Suffix (${topSuffix.labelEn} ≈ ${gainStr})`);
+        hintsFr.push(`+${openS} Suffixe libre (${topSuffix.labelFr} ≈ ${gainStr})`);
+      } else {
+        hintsEn.push(`+${openS} Open Suffix`);
+        hintsFr.push(`+${openS} Suffixe libre`);
+      }
+    }
+    if (hintsEn.length > 0) {
+      craftHintEn = hintsEn.join(' · ');
+      craftHintFr = hintsFr.join(' · ');
+    }
+  }
+
+  // Currency / Alva items -> Sell or Keep
+  if (!isEquipment) {
+    if (isValuable && valTag) {
+      return {
+        action: 'sell',
+        badgeEn: 'SELL / LIQUID',
+        badgeFr: 'VENDRE / LIQUIDE',
+        headlineEn: `Liquid value ${valTag} on Alva / Trade2.`,
+        headlineFr: `Valeur liquide ${valTag} sur Alva / Trade2.`,
+      };
+    }
+    return null;
+  }
+
+  const hasPob2 = Boolean(pob2Result?.ok && activeSlot);
+  const pobScore = activeSlot?.score ?? 0;
+  const dpsPct = activeSlot?.dpsDeltaPct ?? 0;
+  const ehpPct = activeSlot?.ehpDeltaPct ?? 0;
+
+  const deltaSummary = (() => {
+    const parts: string[] = [];
+    if (Math.abs(dpsPct) >= 0.2) parts.push(`${dpsPct > 0 ? '+' : ''}${dpsPct}% DPS`);
+    if (Math.abs(ehpPct) >= 0.2) parts.push(`${ehpPct > 0 ? '+' : ''}${ehpPct}% EHP`);
+    return parts.join(' · ');
+  })();
+
+  // 1) Major upgrade OR clear upgrade within budget -> EQUIP
+  if (hasPob2 && activeSlot!.verdict === 'upgrade' && pobScore >= 2.0) {
+    if (isJackpot && pobScore < 5.5 && valTag) {
+      return {
+        action: 'sell',
+        badgeEn: 'SELL FOR UPGRADES',
+        badgeFr: 'VENDRE (JACKPOT)',
+        headlineEn: `Small upgrade (${deltaSummary || `+${pobScore} pts`}), but worth ${valTag} — selling funds bigger gear.`,
+        headlineFr: `Petit upgrade (${deltaSummary || `+${pobScore} pts`}), mais vaut ${valTag} — vends-le pour financer mieux.`,
+        craftHintEn,
+        craftHintFr,
+        targetSlot,
+        trade2Category,
+      };
+    }
+    return {
+      action: 'equip',
+      badgeEn: pobScore >= 6 ? 'MAJOR UPGRADE' : 'EQUIP',
+      badgeFr: pobScore >= 6 ? 'UPGRADE MAJEUR' : 'ÉQUIPER',
+      headlineEn: `${deltaSummary || `PoB2 +${pobScore} pts`} on ${activeSlot!.slot}${valTag ? ` · worth ${valTag}` : ''}.`,
+      headlineFr: `${deltaSummary || `PoB2 +${pobScore} pts`} sur ${activeSlot!.slot}${valTag ? ` · vaut ${valTag}` : ''}.`,
+      craftHintEn,
+      craftHintFr,
+      targetSlot,
+      trade2Category,
+    };
+  }
+
+  // 2) Not an upgrade for your build, but valuable on Trade2 -> SELL
+  if (isValuable && valTag && (!hasPob2 || pobScore < 2.0)) {
+    return {
+      action: 'sell',
+      badgeEn: 'SELL',
+      badgeFr: 'VENDRE',
+      headlineEn: hasPob2
+        ? `${deltaSummary || 'Not an upgrade'} for your build, but worth ${valTag}.`
+        : `Estimated market value ${valTag} (${totalListings} listings).`,
+      headlineFr: hasPob2
+        ? `${deltaSummary || 'Pas un upgrade'} pour ton build, mais vaut ${valTag}.`
+        : `Valeur marché estimée ${valTag} (${totalListings} annonces).`,
+      craftHintEn,
+      craftHintFr,
+      targetSlot,
+      trade2Category,
+    };
+  }
+
+  // 3) High craft potential (open affix + T1/T2 base or near-upgrade) -> CRAFT
+  if (
+    hasCraftOpening &&
+    (t1Count >= 1 || t1Count + t2Count >= 2 || (hasPob2 && pobScore >= -2.5))
+  ) {
+    return {
+      action: 'craft',
+      badgeEn: 'CRAFT POTENTIAL',
+      badgeFr: 'POTENTIEL CRAFT',
+      headlineEn:
+        t1Count > 0
+          ? `${t1Count}× T1 base with open affix — worth an Exalt / Omen slam.`
+          : `Near-upgrade (${deltaSummary || 'close to equipped'}) with open craft space.`,
+      headlineFr:
+        t1Count > 0
+          ? `Base ${t1Count}× T1 avec affixe libre — rentable à Exalt / Omen.`
+          : `Proche de l'équipé (${deltaSummary || 'équivalent'}) avec place pour crafter.`,
+      craftHintEn,
+      craftHintFr,
+      targetSlot,
+      trade2Category,
+    };
+  }
+
+  // 4) Clear downgrade + cheap market value -> VENDOR
+  if (hasPob2 && activeSlot!.verdict === 'downgrade' && pobScore <= -2.0 && (isCheap || (!isValuable && totalListings >= 3))) {
+    return {
+      action: 'vendor',
+      badgeEn: 'SKIP / VENDOR',
+      badgeFr: 'JETER / RECYCLER',
+      headlineEn: `Downgrade (${deltaSummary || `${pobScore} pts`})${valTag ? ` · low value (${valTag})` : ''}.`,
+      headlineFr: `Moins bon (${deltaSummary || `${pobScore} pts`})${valTag ? ` · faible valeur (${valTag})` : ''}.`,
+      craftHintEn,
+      craftHintFr,
+      targetSlot,
+      trade2Category,
+    };
+  }
+
+  // 5) Sidegrade / downgrade awaiting market / uncertain market -> KEEP
+  if (hasPob2 || valTag) {
+    const isDowngradeOnly = hasPob2 && activeSlot!.verdict === 'downgrade';
+    return {
+      action: 'keep',
+      badgeEn: isDowngradeOnly ? 'DOWNGRADE' : hasPob2 ? 'SIDEGRADE' : 'CHECK MODS',
+      badgeFr: isDowngradeOnly ? 'MOINS BON' : hasPob2 ? 'ÉQUIVALENT' : 'VÉRIFIER',
+      headlineEn: hasPob2
+        ? `${deltaSummary || (isDowngradeOnly ? 'Weaker than equipped' : 'Matches equipped slot')}${valTag ? ` · est. ${valTag}` : ''}.`
+        : `Market est. ${valTag} (${totalListings} listings).`,
+      headlineFr: hasPob2
+        ? `${deltaSummary || (isDowngradeOnly ? 'Moins bon que l’équipé' : 'Équivalent à ton slot actuel')}${valTag ? ` · est. ${valTag}` : ''}.`
+        : `Estimation marché ${valTag} (${totalListings} annonces).`,
+      craftHintEn,
+      craftHintFr,
+      targetSlot,
+      trade2Category,
+    };
+  }
+
+  return null;
 }
 
 export function computeUpgradeScore(base: Pob2StatSnapshot, candidate: Pob2StatSnapshot): number {
@@ -607,7 +1509,10 @@ export function buildUpgradeAdvice(
   league: string,
   budgetDivine = 2,
   alvaRates?: AlvaOverviewPayload['coreRates'] | null,
-  locale: Trade2Locale = 'en'
+  locale: Trade2Locale = 'en',
+  statWeights?: Pob2BuildStatWeights | null,
+  focus: Pob2WeightFocus = 'balanced',
+  equippedItems?: readonly Pob2EquippedItem[]
 ): UpgradeAdvice[] {
   const safeBudget = Number.isFinite(budgetDivine) && budgetDivine > 0 ? budgetDivine : 2;
   const lv = Number.isFinite(characterLevel) ? Math.max(1, Math.min(100, Math.round(characterLevel))) : 80;
@@ -625,8 +1530,6 @@ export function buildUpgradeAdvice(
   if ((baseStats.ChaosResist ?? 0) < 35) {
     resDeficits.push(`Chaos ${Math.round(baseStats.ChaosResist ?? 0)}%`);
   }
-
-  const host = SUPPORTED_TRADE2_LOCALES[locale]?.host ?? 'https://www.pathofexile.com';
 
   return ratings
     .filter((r) => !r.skipReason)
@@ -646,19 +1549,41 @@ export function buildUpgradeAdvice(
 
       // Only advise waiting if slot isn't critically weak (< 40%) and a major mod tier breakpoint is ≤ 5 levels away
       const shouldWait = Boolean(nextBp) && slot.scorePct >= 40 && slot.scorePct < 75 && resUrgency === 0;
-      const priorityStats: string[] = [];
-      if (slotLower.includes('weapon')) {
-        priorityStats.push('DPS / +All Skills', 'Attack/Cast Speed', 'Crit');
-      } else {
-        if (slotLower.includes('boot')) priorityStats.push('Movement Speed');
-        priorityStats.push('Life / ES');
-        if (resDeficits.length > 0) priorityStats.push(...resDeficits.slice(0, 2));
+      const weighted = buildWeightedSlotUpgradeQuery(
+        slot,
+        baseStats,
+        lv,
+        league,
+        safeBudget,
+        statWeights,
+        focus,
+        locale,
+        equippedItems
+      );
+      const useWeighted = weighted.topWeights.length >= 2;
+      const priorityStats: string[] = useWeighted
+        ? weighted.topWeights
+            .slice(0, 3)
+            .map((w) => (locale === 'fr' ? w.labelFr : w.labelEn))
+        : [];
+      if (priorityStats.length === 0) {
+        if (slotLower.includes('weapon')) {
+          priorityStats.push('DPS / +All Skills', 'Attack/Cast Speed', 'Crit');
+        } else {
+          if (slotLower.includes('boot')) priorityStats.push('Movement Speed');
+          priorityStats.push('Life / ES');
+          if (resDeficits.length > 0) priorityStats.push(...resDeficits.slice(0, 2));
+        }
       }
 
-      const tradeQuery = buildSlotUpgradeTradeQuery(slot, baseStats, lv, safeBudget);
-      const tradeSearchUrl = `${host}/trade2/search/poe2/${encodeURIComponent(league)}?q=${encodeURIComponent(
-        JSON.stringify(tradeQuery)
-      )}`;
+      const fallbackQuery = buildSlotUpgradeTradeQuery(slot, baseStats, lv, safeBudget);
+      const host = SUPPORTED_TRADE2_LOCALES[locale]?.host ?? 'https://www.pathofexile.com';
+      const tradeQuery = useWeighted ? weighted.tradeQuery : fallbackQuery;
+      const tradeSearchUrl = useWeighted
+        ? weighted.tradeSearchUrl
+        : `${host}/trade2/search/poe2/${encodeURIComponent(league)}?q=${encodeURIComponent(
+            JSON.stringify(fallbackQuery)
+          )}`;
 
       const exRate =
         alvaRates?.exaltedPerDivine && Number.isFinite(alvaRates.exaltedPerDivine) && alvaRates.exaltedPerDivine > 0
@@ -696,6 +1621,9 @@ export function buildUpgradeAdvice(
               : `Aucun palier proche — upgrade rentable sous ${safeBudget} Div.`,
         tradeQuery,
         tradeSearchUrl,
+        usedWeightedSum: useWeighted,
+        usedLiveWeights: weighted.usedLiveWeights,
+        weightedStats: weighted.topWeights.slice(0, 5),
       };
     });
 }

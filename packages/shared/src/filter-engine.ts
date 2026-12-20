@@ -765,3 +765,117 @@ export function replaceAlvaOverrideBlock(rawText: string, overrideSnippet: strin
   if (!snippet) return rest;
   return rest ? `${snippet}\n\n${rest}` : snippet;
 }
+
+// ============================================================
+// Closed Loop: Active PoB2 Build Weak Slots -> Loot Filter Bases
+// ============================================================
+
+export const POB2_BUILD_OVERRIDE_BEGIN_MARKER = '# BEGIN PoE2 Nexus — Active PoB2 Build Bases';
+export const POB2_BUILD_OVERRIDE_END_MARKER = '# END PoE2 Nexus — Active PoB2 Build Bases';
+
+export interface BuildFilterBaseRecommendation {
+  slot: string;
+  baseType: string;
+  currentScorePct: number;
+  minItemLevel: number;
+}
+
+/**
+ * Generates a PoE2 `.filter` highlight block targeting high-iLvl crafting bases
+ * matching the weakest non-unique slots of the player's active PoB2 build.
+ */
+export function generateBuildGearFilterSnippet(
+  buildName: string,
+  characterLevel: number,
+  weakSlots: readonly { slot: string; baseType: string; scorePct: number; rarity?: string; skipReason?: string }[]
+): { snippet: string; recommendations: BuildFilterBaseRecommendation[] } {
+  const safeName =
+    buildName.replace(/[\r\n\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 64) || 'Active PoB2 Build';
+  const safeLvl = Number.isFinite(characterLevel)
+    ? Math.max(1, Math.min(100, Math.round(characterLevel)))
+    : 80;
+  const minIlvl = Math.max(60, Math.min(82, safeLvl - 2));
+
+  const seenBases = new Set<string>();
+  const recommendations: BuildFilterBaseRecommendation[] = [];
+
+  for (const s of weakSlots) {
+    if (s.skipReason) continue;
+    if ((s.rarity || '').toLowerCase() === 'unique') continue;
+    if (s.scorePct >= 80) continue;
+    const cleanBase = s.baseType.replace(/["\r\n\u0000-\u001f\u007f]+/g, '').trim();
+    if (!cleanBase || cleanBase.length < 3) continue;
+    const key = cleanBase.toLowerCase();
+    if (seenBases.has(key)) continue;
+    seenBases.add(key);
+    recommendations.push({
+      slot: s.slot,
+      baseType: cleanBase,
+      currentScorePct: s.scorePct,
+      minItemLevel: minIlvl,
+    });
+    if (recommendations.length >= 8) break;
+  }
+
+  if (recommendations.length === 0) {
+    return { snippet: '', recommendations: [] };
+  }
+
+  const quotedBases = recommendations.map((r) => `"${r.baseType}"`).join(' ');
+  const lines = [
+    POB2_BUILD_OVERRIDE_BEGIN_MARKER,
+    `# =====================================================================`,
+    `# PoE2 Nexus — PoB2 Build Upgrade Bases (${safeName} · Lv ${safeLvl})`,
+    `# Slots: ${recommendations.map((r) => `${r.slot} (${r.currentScorePct}%)`).join(', ')}`,
+    `# Generated: ${new Date().toISOString()}`,
+    `# =====================================================================`,
+    ``,
+    `Show # PoE2 Nexus PoB2 Upgrade Bases (Rare iLvl ${minIlvl}+)`,
+    `\tRarity Rare`,
+    `\tItemLevel >= ${minIlvl}`,
+    `\tBaseType == ${quotedBases}`,
+    `\tSetFontSize 40`,
+    `\tSetTextColor 155 215 245 255`,
+    `\tSetBorderColor 201 156 94 255`,
+    `\tSetBackgroundColor 20 26 32 245`,
+    `\tPlayAlertSound 2 220`,
+    `\tPlayEffect Cyan`,
+    `\tMinimapIcon 1 Cyan Pentagon`,
+    ``,
+    `Show # PoE2 Nexus PoB2 Craft Bases (Normal/Magic iLvl ${Math.min(82, minIlvl + 2)}+)`,
+    `\tRarity <= Magic`,
+    `\tItemLevel >= ${Math.min(82, minIlvl + 2)}`,
+    `\tBaseType == ${quotedBases}`,
+    `\tSetFontSize 36`,
+    `\tSetTextColor 238 212 159 255`,
+    `\tSetBorderColor 107 155 195 235`,
+    `\tSetBackgroundColor 22 22 20 235`,
+    `\tMinimapIcon 2 Cyan Circle`,
+    ``,
+    POB2_BUILD_OVERRIDE_END_MARKER,
+  ];
+
+  return { snippet: lines.join('\n'), recommendations };
+}
+
+/**
+ * Linearly replaces any previously injected PoE2 Nexus PoB2 Build Bases block (O(n), zero catastrophic regex).
+ */
+export function replaceBuildGearOverrideBlock(rawText: string, buildSnippet: string): string {
+  let cleaned = rawText;
+  let safety = 0;
+  while (safety < 16) {
+    safety += 1;
+    const bIdx = cleaned.indexOf(POB2_BUILD_OVERRIDE_BEGIN_MARKER);
+    if (bIdx === -1) break;
+    const eIdx = cleaned.indexOf(POB2_BUILD_OVERRIDE_END_MARKER, bIdx);
+    if (eIdx === -1) break;
+    const lineEnd = cleaned.indexOf('\n', eIdx);
+    const cutEnd = lineEnd === -1 ? cleaned.length : lineEnd + 1;
+    cleaned = cleaned.slice(0, bIdx) + cleaned.slice(cutEnd);
+  }
+  const snippet = buildSnippet.trim();
+  const rest = cleaned.trimStart();
+  if (!snippet) return rest;
+  return rest ? `${snippet}\n\n${rest}` : snippet;
+}

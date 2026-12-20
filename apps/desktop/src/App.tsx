@@ -979,6 +979,8 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
               {activeTab === 'session' && (
                 <SessionTrackerView
                   clientLogPath={settings.clientLogPath}
+                  alvaOverview={alvaOverview}
+                  league={settings.defaultAlvaLeague}
                   locale={settings.locale}
                   hudEnabled={settings.hud.enabled}
                   onToggleHud={() => void handleToggleHudQuick()}

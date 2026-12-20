@@ -3,13 +3,17 @@ import {
   BRAND,
   analyzeFilterAgainstAlva,
   generateAlvaOverrideSnippet,
+  generateBuildGearFilterSnippet,
   getDictionary,
   parseLootFilter,
+  rateBuildGear,
   replaceAlvaOverrideBlock,
+  replaceBuildGearOverrideBlock,
   rgbaToCss,
   type AlvaOverviewPayload,
   type LocalFilterSummary,
   type Locale,
+  type Pob2BuildDetail,
 } from '@poe2-nexus/shared';
 import {
   AlertTriangle,
@@ -23,16 +27,19 @@ import {
   RefreshCw,
   Save,
   Search,
+  Shield,
   Volume2,
 } from 'lucide-react';
 import {
   copyClipboardText,
+  getActivePob2Build,
   isTauriRuntime,
   listLocalFilterSounds,
   listLocalFilters,
   pushPoeCloudFilter,
   readLocalFilter,
   saveLocalFilter,
+  subscribeTauriEvent,
 } from '../../lib/bridge';
 
 interface LootFiltersViewProps {
@@ -93,6 +100,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
   const [visibleLimit, setVisibleLimit] = useState(120);
   const [banner, setBanner] = useState<string | null>(null);
   const [copiedSnippet, setCopiedSnippet] = useState(false);
+  const [activePob2Build, setActivePob2Build] = useState<Pob2BuildDetail | null>(null);
 
   const mountedRef = useRef(true);
   const dirSeqRef = useRef(0);
@@ -105,8 +113,28 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
 
   useEffect(() => {
     mountedRef.current = true;
+    let active = true;
+    const loadBuild = () => {
+      void getActivePob2Build()
+        .then((res) => {
+          if (active) setActivePob2Build(res?.build ?? null);
+        })
+        .catch(() => {});
+    };
+    loadBuild();
+    let unsub: (() => void) | null = null;
+    void subscribeTauriEvent('nexus://pob2-build-updated', () => {
+      if (active) loadBuild();
+    })
+      .then((fn) => {
+        if (!active) fn();
+        else unsub = fn;
+      })
+      .catch(() => {});
     return () => {
+      active = false;
       mountedRef.current = false;
+      if (unsub) unsub();
       if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
     };
   }, []);
@@ -200,6 +228,24 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
     [alvaAudit, alvaOverview]
   );
 
+  const pob2FilterPlan = useMemo(() => {
+    if (!activePob2Build || activePob2Build.items.length === 0) {
+      return { snippet: '', recommendations: [] };
+    }
+    const ratings = rateBuildGear(activePob2Build.items, activePob2Build.level);
+    return generateBuildGearFilterSnippet(
+      activePob2Build.name,
+      activePob2Build.level,
+      ratings.map((r) => ({
+        slot: r.slot,
+        baseType: r.baseType,
+        scorePct: r.scorePct,
+        rarity: r.rarity,
+        skipReason: r.skipReason,
+      }))
+    );
+  }, [activePob2Build]);
+
   const { errorCount, warnCount } = useMemo(() => {
     let errors = 0;
     let warns = 0;
@@ -238,6 +284,15 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
   const handleInjectAlvaOverride = async () => {
     if (!alvaOverview || alvaAudit.length === 0 || !overrideSnippet.trim() || saving) return;
     const updated = replaceAlvaOverrideBlock(rawText, overrideSnippet);
+    const saved = await handleSave(updated);
+    if (saved && mountedRef.current) {
+      setRawText(updated);
+    }
+  };
+
+  const handleInjectPob2Bases = async () => {
+    if (!pob2FilterPlan.snippet.trim() || saving) return;
+    const updated = replaceBuildGearOverrideBlock(rawText, pob2FilterPlan.snippet);
     const saved = await handleSave(updated);
     if (saved && mountedRef.current) {
       setRawText(updated);
@@ -637,7 +692,53 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                 </div>
               </div>
 
-              <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5">
+                {/* Closed Loop: Active PoB2 Build -> Loot Filter BaseType Highlighter */}
+                {activePob2Build && pob2FilterPlan.recommendations.length > 0 && (
+                  <div className="rounded-lg border border-[#6b9bc3]/35 bg-[#15181c] px-4 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Shield className="h-3.5 w-3.5 text-[#9bc4e6]" />
+                        <span className="font-display text-[12px] font-semibold text-[#ece9e2]">
+                          {locale === 'fr'
+                            ? `Boucle PoB2 → Filtre (${activePob2Build.name} · Lv ${activePob2Build.level})`
+                            : `PoB2 → Filter Loop (${activePob2Build.name} · Lv ${activePob2Build.level})`}
+                        </span>
+                        <span className="rounded border border-[#6b9bc3]/35 bg-[#6b9bc3]/14 px-1.5 py-0.5 font-mono-num text-[10px] text-[#9bc4e6]">
+                          iLvl {pob2FilterPlan.recommendations[0]?.minItemLevel}+
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void handleInjectPob2Bases()}
+                        className="flex h-7 items-center gap-1.5 rounded-md border border-[#6b9bc3]/45 bg-[#6b9bc3]/16 px-3 text-[11px] font-medium text-[#b8d8f2] transition-colors hover:bg-[#6b9bc3]/25 disabled:opacity-45"
+                      >
+                        <Shield className="h-3 w-3" />
+                        {locale === 'fr'
+                          ? `Injecter ${pob2FilterPlan.recommendations.length} bases PoB2`
+                          : `Inject ${pob2FilterPlan.recommendations.length} PoB2 bases`}
+                      </button>
+                    </div>
+                    <p className="mt-1 text-[11px] text-[#938e85]">
+                      {locale === 'fr'
+                        ? 'Met en surbrillance Cyan dans ton .filter les bases Rares/Craft correspondant aux slots les plus faibles (< 80 %) de ton build PoB2 actif (avec backup automatique).'
+                        : 'Highlights high-iLvl Rare & crafting bases in Cyan for the weakest non-unique slots (< 80%) of your active PoB2 build (with automatic .bak backup).'}
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-1.5 font-mono-num text-[10.5px]">
+                      {pob2FilterPlan.recommendations.map((rec) => (
+                        <span
+                          key={rec.slot}
+                          className="rounded border border-[rgba(245,240,230,0.1)] bg-[#131311] px-2 py-0.5 text-[#ece9e2]"
+                        >
+                          <span className="text-[#c99c5e]">{rec.slot}:</span> {rec.baseType}{' '}
+                          <span className="text-[#938e85]">({rec.currentScorePct}%)</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="overflow-hidden rounded-lg border border-[rgba(245,240,230,0.08)] bg-[#131311]">
                   <table className="w-full border-collapse text-left">
                     <thead className="sticky top-0 bg-[#1f1f1c] text-[10.5px] text-[#938e85]">

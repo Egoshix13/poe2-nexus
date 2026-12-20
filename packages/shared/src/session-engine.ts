@@ -56,6 +56,17 @@ export interface ClientMapRun {
   status: 'active' | 'completed';
 }
 
+export type TradeCurrencyKind =
+  | 'divine'
+  | 'exalted'
+  | 'chaos'
+  | 'alchemy'
+  | 'regal'
+  | 'vaal'
+  | 'chance'
+  | 'mirror'
+  | 'other';
+
 export interface ClientWhisper {
   id: string;
   direction: 'in' | 'out';
@@ -65,6 +76,12 @@ export interface ClientWhisper {
   isTrade: boolean;
   tradeItem?: string;
   tradePrice?: string;
+  tradeAmount?: number;
+  tradeCurrency?: TradeCurrencyKind;
+  tradeLeague?: string;
+  stashTab?: string;
+  stashX?: number;
+  stashY?: number;
 }
 
 export interface WhisperQuickReply {
@@ -82,10 +99,217 @@ export function buildTradeWhisperReplies(player: string): WhisperQuickReply[] {
   const safePlayer = player.replace(/[\r\n]/g, '').trim();
   return [
     { id: 'invite', labelEn: 'Invite', labelFr: 'Inviter', command: `/invite ${safePlayer}` },
+    { id: 'trade', labelEn: 'Trade', labelFr: 'Échange', command: `/tradewith ${safePlayer}` },
     { id: 'wait', labelEn: '1 min', labelFr: '1 min', command: `@${safePlayer} 1 min, finishing map!` },
     { id: 'sold', labelEn: 'Sold', labelFr: 'Vendu', command: `@${safePlayer} Sorry, already sold!` },
     { id: 'thanks', labelEn: 'TY', labelFr: 'Merci', command: `@${safePlayer} ty gl!` },
   ];
+}
+
+export interface SessionLootEntry {
+  id: string;
+  label: string;
+  amount: number;
+  currency: TradeCurrencyKind;
+  kind: 'sale' | 'drop';
+  sourceWhisperId?: string;
+  timestamp: string;
+}
+
+export interface SessionProfitRates {
+  exaltedPerDivine: number;
+  chaosPerDivine: number;
+  exaltedPerChaos?: number;
+}
+
+export interface SessionProfitSummary {
+  totalDivine: number;
+  totalExalted: number;
+  salesDivine: number;
+  dropsDivine: number;
+  confirmedSalesCount: number;
+  dropsCount: number;
+  divPerHour: number;
+  exaltedPerMap: number;
+  divPerMap: number;
+  activeHours: number;
+  entries: Array<SessionLootEntry & { valueDivine: number; valueExalted: number }>;
+  topEntries: Array<SessionLootEntry & { valueDivine: number; valueExalted: number }>;
+}
+
+/**
+ * Normalizes localized PoE2 currency names (EN / FR / DE / ES / PT / RU) into canonical keys.
+ */
+export function normalizeTradeCurrency(raw: string): TradeCurrencyKind {
+  const s = raw
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+  if (!s) return 'other';
+  if (/\b(divine|divin|div|gottlich|divina|божествен)/.test(s)) return 'divine';
+  if (/\b(exalted|exalte|exalt|ex|erhaben|возвышен)/.test(s)) return 'exalted';
+  if (/\b(chaos|caos|хаос)/.test(s)) return 'chaos';
+  if (/\b(mirror|miroir|spiegel|espejo|зеркал)/.test(s)) return 'mirror';
+  if (/\b(alch|alchemy|alchimie)/.test(s)) return 'alchemy';
+  if (/\b(regal|royal)/.test(s)) return 'regal';
+  if (/\b(vaal)/.test(s)) return 'vaal';
+  if (/\b(chance)/.test(s)) return 'chance';
+  return 'other';
+}
+
+/**
+ * Converts a trade or drop price into Divine & Exalted using live Alva core rates.
+ */
+export function convertPriceToDivine(
+  amount: number,
+  currency: TradeCurrencyKind,
+  rates?: SessionProfitRates | null
+): { divine: number; exalted: number } {
+  if (!Number.isFinite(amount) || amount <= 0) return { divine: 0, exalted: 0 };
+  const exPerDiv =
+    rates && Number.isFinite(rates.exaltedPerDivine) && rates.exaltedPerDivine > 0
+      ? rates.exaltedPerDivine
+      : 220;
+  const chPerDiv =
+    rates && Number.isFinite(rates.chaosPerDivine) && rates.chaosPerDivine > 0
+      ? rates.chaosPerDivine
+      : 24;
+
+  let divine = 0;
+  switch (currency) {
+    case 'divine':
+      divine = amount;
+      break;
+    case 'exalted':
+      divine = amount / exPerDiv;
+      break;
+    case 'chaos':
+      divine = amount / chPerDiv;
+      break;
+    case 'mirror':
+      divine = amount * 600;
+      break;
+    case 'vaal':
+      divine = (amount * 2) / exPerDiv;
+      break;
+    case 'alchemy':
+    case 'regal':
+    case 'chance':
+      divine = (amount * 0.5) / exPerDiv;
+      break;
+    default:
+      divine = 0;
+      break;
+  }
+  return {
+    divine: Number(divine.toFixed(4)),
+    exalted: Number((divine * exPerDiv).toFixed(1)),
+  };
+}
+
+/**
+ * Aggregates confirmed Trade Whisper sales + quick loot drops against live session timing
+ * to produce real-time `Div/h`, `Ex/map`, and top session earners.
+ */
+export function computeSessionProfitSummary(
+  summary: Pick<
+    ClientSessionSummary,
+    'totalMapTimeSec' | 'totalHideoutTimeSec' | 'sessionDurationSec' | 'totalMapsRun' | 'whispers'
+  >,
+  confirmedSaleWhisperIds: ReadonlySet<string>,
+  manualEntries: readonly SessionLootEntry[],
+  rates?: SessionProfitRates | null,
+  liveSessionSec?: number
+): SessionProfitSummary {
+  const exPerDiv =
+    rates && Number.isFinite(rates.exaltedPerDivine) && rates.exaltedPerDivine > 0
+      ? rates.exaltedPerDivine
+      : 220;
+
+  const valued: Array<SessionLootEntry & { valueDivine: number; valueExalted: number }> = [];
+  const seenWhisperIds = new Set<string>();
+
+  for (const w of summary.whispers) {
+    if (w.direction !== 'in' || !w.isTrade || !confirmedSaleWhisperIds.has(w.id)) continue;
+    if (!w.tradeAmount || !w.tradeCurrency) continue;
+    seenWhisperIds.add(w.id);
+    const conv = convertPriceToDivine(w.tradeAmount, w.tradeCurrency, rates);
+    if (conv.divine <= 0) continue;
+    valued.push({
+      id: `sale:${w.id}`,
+      label: w.tradeItem || `${w.player} trade`,
+      amount: w.tradeAmount,
+      currency: w.tradeCurrency,
+      kind: 'sale',
+      sourceWhisperId: w.id,
+      timestamp: w.timestamp,
+      valueDivine: conv.divine,
+      valueExalted: conv.exalted,
+    });
+  }
+
+  for (const entry of manualEntries) {
+    if (entry.sourceWhisperId && seenWhisperIds.has(entry.sourceWhisperId)) continue;
+    const conv = convertPriceToDivine(entry.amount, entry.currency, rates);
+    if (conv.divine <= 0) continue;
+    valued.push({
+      ...entry,
+      valueDivine: conv.divine,
+      valueExalted: conv.exalted,
+    });
+  }
+
+  let salesDivine = 0;
+  let dropsDivine = 0;
+  let confirmedSalesCount = 0;
+  let dropsCount = 0;
+  for (const v of valued) {
+    if (v.kind === 'sale') {
+      salesDivine += v.valueDivine;
+      confirmedSalesCount++;
+    } else {
+      dropsDivine += v.valueDivine;
+      dropsCount++;
+    }
+  }
+
+  const totalDivine = salesDivine + dropsDivine;
+  const totalExalted = totalDivine * exPerDiv;
+
+  // Prefer actual active map+hideout time; fall back to live session elapsed so early sales still yield a realistic rate
+  const trackedActiveSec = summary.totalMapTimeSec + summary.totalHideoutTimeSec;
+  const elapsedFallbackSec = Math.max(0, liveSessionSec ?? summary.sessionDurationSec ?? 0);
+  const effectiveSec = trackedActiveSec >= 60 ? trackedActiveSec : elapsedFallbackSec;
+  const activeHours = effectiveSec > 0 ? effectiveSec / 3600 : 0;
+
+  // Guard against wild 1000 Div/h spikes in the first 3 minutes by flooring denominator to 5 min (300s) when active < 5 min
+  const rateHours = effectiveSec >= 60 ? Math.max(effectiveSec, 300) / 3600 : 0;
+  const divPerHour = rateHours > 0 ? Number((totalDivine / rateHours).toFixed(2)) : 0;
+  const divPerMap =
+    summary.totalMapsRun > 0 ? Number((totalDivine / summary.totalMapsRun).toFixed(3)) : 0;
+  const exaltedPerMap =
+    summary.totalMapsRun > 0 ? Number((totalExalted / summary.totalMapsRun).toFixed(1)) : 0;
+
+  const entries = [...valued].sort(
+    (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)
+  );
+  const topEntries = [...valued].sort((a, b) => b.valueDivine - a.valueDivine).slice(0, 5);
+
+  return {
+    totalDivine: Number(totalDivine.toFixed(2)),
+    totalExalted: Math.round(totalExalted),
+    salesDivine: Number(salesDivine.toFixed(2)),
+    dropsDivine: Number(dropsDivine.toFixed(2)),
+    confirmedSalesCount,
+    dropsCount,
+    divPerHour,
+    exaltedPerMap,
+    divPerMap,
+    activeHours: Number(activeHours.toFixed(2)),
+    entries,
+    topEntries,
+  };
 }
 
 export interface ClientMilestone {
@@ -257,23 +481,108 @@ function computeWaystoneTier(kind: ClientZoneKind, areaLevel?: number): number |
   return undefined;
 }
 
-function parseTradeWhisperMeta(msg: string): { tradeItem?: string; tradePrice?: string } {
+function parseTradePriceParts(rawPrice?: string): {
+  tradeAmount?: number;
+  tradeCurrency?: TradeCurrencyKind;
+} {
+  if (!rawPrice) return {};
+  const pm = /^\s*([0-9]+(?:[.,][0-9]+)?)\s+(.+?)\s*$/.exec(rawPrice);
+  if (!pm) return {};
+  const amount = Number(pm[1].replace(',', '.'));
+  if (!Number.isFinite(amount) || amount <= 0) return {};
+  return {
+    tradeAmount: amount,
+    tradeCurrency: normalizeTradeCurrency(pm[2]),
+  };
+}
+
+function parseStashLocation(bounded: string): {
+  stashTab?: string;
+  stashX?: number;
+  stashY?: number;
+} {
+  // EN: (stash tab "Sell 1"; position: left 5, top 8)
+  // FR: (onglet de réserve "Vente" ; position : gauche 5, haut 8)
+  // DE: (Truhenfach "Verkauf"; Position: links 5, oben 8)
+  const tabMatch =
+    /(?:stash tab|onglet de r[ée]serve|truhenfach|pesta[ñn]a de alijo|aba do ba[úu])\s+["«„]([^"»“\r\n]{1,64})["»“]/i.exec(
+      bounded
+    );
+  const posMatch =
+    /(?:left|gauche|links|izquierda|esquerda|слева)\s+(\d{1,2})\s*,\s*(?:top|haut|oben|arriba|topo|сверху)\s+(\d{1,2})/i.exec(
+      bounded
+    );
+  const out: { stashTab?: string; stashX?: number; stashY?: number } = {};
+  if (tabMatch) out.stashTab = tabMatch[1].trim();
+  if (posMatch) {
+    const x = Number(posMatch[1]);
+    const y = Number(posMatch[2]);
+    if (Number.isFinite(x) && x >= 1 && x <= 24) out.stashX = x;
+    if (Number.isFinite(y) && y >= 1 && y <= 24) out.stashY = y;
+  }
+  return out;
+}
+
+function parseTradeWhisperMeta(msg: string): {
+  tradeItem?: string;
+  tradePrice?: string;
+  tradeAmount?: number;
+  tradeCurrency?: TradeCurrencyKind;
+  tradeLeague?: string;
+  stashTab?: string;
+  stashX?: number;
+  stashY?: number;
+} {
   const bounded = msg.length > 512 ? msg.slice(0, 512) : msg;
+  const stash = parseStashLocation(bounded);
+
   const m =
-    /would like to buy your\s+([^\r\n]{1,120}?)\s+listed for\s+([0-9.]+\s+[A-Za-z ]{1,40}?)(?:\s+in\s+|\s*\(|$)/i.exec(
+    /(?:would like|['’]d like)\s+to buy your\s+([^\r\n]{1,120}?)\s+listed for\s+([0-9.,]+\s+[A-Za-z ]{1,40}?)(?:\s+in\s+([^(\r\n]{1,64}?))?(?:\s*\(|$)/i.exec(
       bounded
     );
   if (m) {
-    return { tradeItem: m[1].trim(), tradePrice: m[2].trim() };
+    const tradePrice = m[2].trim();
+    return {
+      tradeItem: m[1].trim(),
+      tradePrice,
+      ...parseTradePriceParts(tradePrice),
+      ...(m[3]?.trim() ? { tradeLeague: m[3].trim() } : {}),
+      ...stash,
+    };
   }
+
   const mFr =
-    /acheter votre\s+([^\r\n]{1,120}?)\s+(?:affiché|listé) pour\s+([0-9.]+\s+[A-Za-zÀ-ÿ ]{1,40}?)(?:\s+dans\s+|\s*\(|$)/i.exec(
+    /acheter votre\s+([^\r\n]{1,120}?)\s+(?:affich[ée]|list[ée])\s+pour\s+([0-9.,]+\s+[A-Za-zÀ-ÿ ]{1,40}?)(?:\s+dans\s+([^(\r\n]{1,64}?))?(?:\s*\(|$)/i.exec(
       bounded
     );
   if (mFr) {
-    return { tradeItem: mFr[1].trim(), tradePrice: mFr[2].trim() };
+    const tradePrice = mFr[2].trim();
+    return {
+      tradeItem: mFr[1].trim(),
+      tradePrice,
+      ...parseTradePriceParts(tradePrice),
+      ...(mFr[3]?.trim() ? { tradeLeague: mFr[3].trim() } : {}),
+      ...stash,
+    };
   }
-  return {};
+
+  // Bulk exchange whisper: "Hi, I'd like to buy your 1 Divine Orb for my 220 Exalted Orb in ..."
+  const mBulk =
+    /(?:would like|['’]d like)\s+to buy your\s+([0-9.,]+\s+[^\r\n]{1,80}?)\s+for my\s+([0-9.,]+\s+[A-Za-z ]{1,40}?)(?:\s+in\s+([^(\r\n]{1,64}?))?(?:\s*\(|$)/i.exec(
+      bounded
+    );
+  if (mBulk) {
+    const tradePrice = mBulk[2].trim();
+    return {
+      tradeItem: mBulk[1].trim(),
+      tradePrice,
+      ...parseTradePriceParts(tradePrice),
+      ...(mBulk[3]?.trim() ? { tradeLeague: mBulk[3].trim() } : {}),
+      ...stash,
+    };
+  }
+
+  return stash;
 }
 
 function isTradeMessage(msg: string): boolean {

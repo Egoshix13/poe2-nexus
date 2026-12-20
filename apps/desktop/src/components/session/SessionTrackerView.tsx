@@ -2,10 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildTradeWhisperReplies,
   computeLiveZoneElapsedSec,
+  computeSessionProfitSummary,
+  convertPriceToDivine,
   formatClockDuration,
+  type AlvaOverviewPayload,
   type ClientMapRun,
   type ClientSessionSummary,
   type Locale,
+  type TradeCurrencyKind,
 } from '@poe2-nexus/shared';
 import {
   Activity,
@@ -13,28 +17,50 @@ import {
   Check,
   Clock,
   Coffee,
+  Coins,
   Copy,
   Crown,
+  Download,
   Eye,
   Flame,
   FolderSearch,
+  Grid2x2,
   Home,
+  Image,
   Layers,
   MapPin,
   MessageSquare,
+  Plus,
   RefreshCw,
   RotateCcw,
   Skull,
   Swords,
   Timer,
+  Trash2,
   TrendingUp,
   Zap,
 } from 'lucide-react';
 import { useSessionTracker } from '../../hooks/useSessionTracker';
 import { copyClipboardText } from '../../lib/bridge';
+import {
+  addSessionLootDrop,
+  clearSessionLedger,
+  loadSessionLedger,
+  removeSessionLootDrop,
+  subscribeSessionLedger,
+  toggleConfirmedSaleWhisper,
+  type SessionLedgerState,
+} from '../../lib/sessionLedger';
+import {
+  copyCardPngToClipboard,
+  downloadCardPng,
+  renderSessionShareCard,
+} from '../../lib/shareCards';
 
 interface SessionTrackerViewProps {
   clientLogPath: string;
+  alvaOverview?: AlvaOverviewPayload | null;
+  league?: string;
   locale: Locale;
   hudEnabled?: boolean;
   onToggleHud?: () => void;
@@ -42,7 +68,48 @@ interface SessionTrackerViewProps {
 }
 
 type RunFilter = 'all' | 'map' | 'boss' | 'zones';
-type RightFeedTab = 'whispers' | 'milestones';
+type RightFeedTab = 'whispers' | 'ledger' | 'milestones';
+
+/** Compact visual 12×12 (or 24×24 Quad) stash grid highlighting the whispered item's exact (x, y) cell. */
+const StashCellMiniGrid: React.FC<{ x: number; y: number }> = ({ x, y }) => {
+  const isQuad = x > 12 || y > 12;
+  const cols = isQuad ? 24 : 12;
+  const rows = isQuad ? 24 : 12;
+  const cellX = Math.max(1, Math.min(cols, Math.round(x)));
+  const cellY = Math.max(1, Math.min(rows, Math.round(y)));
+  return (
+    <svg
+      viewBox={`0 0 ${cols} ${rows}`}
+      className="h-7 w-7 shrink-0 rounded border border-[#c99c5e]/35 bg-[#0f0f0e]"
+      aria-label={`Stash position ${cellX}, ${cellY}`}
+    >
+      <rect
+        x={cellX - 1}
+        y={cellY - 1}
+        width={isQuad ? 1.8 : 1.15}
+        height={isQuad ? 1.8 : 1.15}
+        rx={0.25}
+        fill="#eed49f"
+      />
+      <line
+        x1={cellX - 0.5}
+        y1={0}
+        x2={cellX - 0.5}
+        y2={rows}
+        stroke="rgba(201,156,94,0.22)"
+        strokeWidth={isQuad ? 0.45 : 0.25}
+      />
+      <line
+        x1={0}
+        y1={cellY - 0.5}
+        x2={cols}
+        y2={cellY - 0.5}
+        stroke="rgba(201,156,94,0.22)"
+        strokeWidth={isQuad ? 0.45 : 0.25}
+      />
+    </svg>
+  );
+};
 
 function formatDeltaSec(deltaSec: number): string {
   const sign = deltaSec <= 0 ? '-' : '+';
@@ -96,6 +163,8 @@ const LiveSessionClock: React.FC<{
 
 export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
   clientLogPath,
+  alvaOverview,
+  league = 'Conquerors of Wraeclast',
   locale,
   hudEnabled,
   onToggleHud,
@@ -125,13 +194,80 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
   const [rightTab, setRightTab] = useState<RightFeedTab>('whispers');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [hoveredBarId, setHoveredBarId] = useState<string | null>(null);
+  const [ledger, setLedger] = useState<SessionLedgerState>(() => loadSessionLedger());
+  const [customDropOpen, setCustomDropOpen] = useState(false);
+  const [customDropLabel, setCustomDropLabel] = useState('');
+  const [customDropAmount, setCustomDropAmount] = useState('1');
+  const [customDropCurrency, setCustomDropCurrency] = useState<TradeCurrencyKind>('divine');
+  const [cardStatus, setCardStatus] = useState<'idle' | 'copied' | 'downloaded'>('idle');
   const copyTimerRef = useRef<number | null>(null);
+  const cardTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    const unsub = subscribeSessionLedger(setLedger);
     return () => {
+      unsub();
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (cardTimerRef.current !== null) window.clearTimeout(cardTimerRef.current);
     };
   }, []);
+
+  const confirmedSaleSet = useMemo(
+    () => new Set(ledger.confirmedWhisperIds),
+    [ledger.confirmedWhisperIds]
+  );
+
+  const profit = useMemo(
+    () =>
+      computeSessionProfitSummary(
+        summary,
+        confirmedSaleSet,
+        ledger.manualDrops,
+        alvaOverview?.coreRates
+      ),
+    [summary, confirmedSaleSet, ledger.manualDrops, alvaOverview]
+  );
+
+  const handleShareCard = async (mode: 'copy' | 'download') => {
+    try {
+      const canvas = renderSessionShareCard({
+        summary,
+        profit,
+        league,
+        locale,
+      });
+      const stamp = new Date().toISOString().slice(0, 10);
+      const fname = `poe2-nexus-session-${stamp}.png`;
+      if (mode === 'download') {
+        await downloadCardPng(canvas, fname);
+        setCardStatus('downloaded');
+      } else {
+        const res = await copyCardPngToClipboard(canvas, fname);
+        setCardStatus(res);
+      }
+      if (cardTimerRef.current !== null) window.clearTimeout(cardTimerRef.current);
+      cardTimerRef.current = window.setTimeout(() => {
+        setCardStatus('idle');
+        cardTimerRef.current = null;
+      }, 2000);
+    } catch {
+      // ignore canvas errors
+    }
+  };
+
+  const handleSubmitCustomDrop = (e: React.FormEvent) => {
+    e.preventDefault();
+    const amt = Number(customDropAmount);
+    if (!Number.isFinite(amt) || amt <= 0) return;
+    addSessionLootDrop(
+      customDropLabel.trim() || `${amt} ${customDropCurrency}`,
+      amt,
+      customDropCurrency
+    );
+    setCustomDropLabel('');
+    setCustomDropAmount('1');
+    setCustomDropOpen(false);
+  };
 
   const filteredRuns = useMemo(() => {
     if (runFilter === 'map') return summary.mapRuns.filter((r) => r.kind === 'map');
@@ -396,7 +532,10 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
             ) : (
               <button
                 type="button"
-                onClick={() => void resetSession()}
+                onClick={() => {
+                  clearSessionLedger();
+                  void resetSession();
+                }}
                 title={
                   isFr
                     ? 'Démarrer un nouveau compteur de session (synchronisé avec le Mini-HUD)'
@@ -408,6 +547,47 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                 {isFr ? 'Nouvelle session' : 'New session'}
               </button>
             )}
+
+            <div className="flex items-center">
+              <button
+                type="button"
+                onClick={() => void handleShareCard('copy')}
+                title={
+                  isFr
+                    ? 'Copier une carte PNG Warm Obsidian prête à coller (Ctrl+V) sur Discord / Reddit'
+                    : 'Copy a Warm Obsidian PNG card ready to paste (Ctrl+V) into Discord / Reddit'
+                }
+                className={`flex h-8 items-center gap-1.5 rounded-l-md border border-r-0 px-2.5 text-[11px] font-medium transition-colors ${
+                  cardStatus !== 'idle'
+                    ? 'border-[#4eae80]/45 bg-[#4eae80]/16 text-[#7fd1a8]'
+                    : 'border-[#c99c5e]/40 bg-[#c99c5e]/12 text-[#eed49f] hover:bg-[#c99c5e]/20'
+                }`}
+              >
+                {cardStatus !== 'idle' ? (
+                  <Check className="h-3.5 w-3.5" />
+                ) : (
+                  <Image className="h-3.5 w-3.5" />
+                )}
+                {cardStatus === 'copied'
+                  ? isFr
+                    ? 'Copiée'
+                    : 'Copied'
+                  : cardStatus === 'downloaded'
+                    ? 'PNG ✓'
+                    : isFr
+                      ? 'Carte Discord'
+                      : 'Share Card'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleShareCard('download')}
+                title={isFr ? 'Télécharger en PNG' : 'Download PNG'}
+                aria-label={isFr ? 'Télécharger la carte PNG' : 'Download PNG card'}
+                className="flex h-8 w-7 items-center justify-center rounded-r-md border border-[#c99c5e]/40 bg-[#131311] text-[#c99c5e] transition-colors hover:bg-[#c99c5e]/16 hover:text-[#eed49f]"
+              >
+                <Download className="h-3.5 w-3.5" />
+              </button>
+            </div>
 
             {onToggleHud && (
               <button
@@ -459,8 +639,8 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
         </div>
       </div>
 
-      {/* 2) 5-Card Session KPI Strip */}
-      <div className="grid shrink-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      {/* 2) 6-Card Session KPI Strip (including Live Alva Div/h) */}
+      <div className="grid shrink-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <div className="rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-3.5">
           <div className="flex items-center justify-between text-[11px] text-[#938e85]">
             <span>{isFr ? 'Maps terminées' : 'Maps completed'}</span>
@@ -541,7 +721,7 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
           </div>
         </div>
 
-        <div className="col-span-2 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-3.5 sm:col-span-1">
+        <div className="rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-3.5">
           <div className="flex items-center justify-between text-[11px] text-[#938e85]">
             <span>{isFr ? 'Morts & niveaux' : 'Deaths & levels'}</span>
             <Skull className="h-3.5 w-3.5 text-[#d85c5c]" />
@@ -556,7 +736,89 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
             {summary.linesParsed.toLocaleString()} {isFr ? 'lignes lues' : 'log lines'}
           </div>
         </div>
+
+        {/* 6th KPI: Live Div/h & Quick Drop Logger (Alva Rates) */}
+        <div className="rounded-lg border border-[#c99c5e]/28 bg-[#1a1a18] p-3.5">
+          <div className="flex items-center justify-between text-[11px] text-[#938e85]">
+            <span>{isFr ? 'Gains (Alva)' : 'Earnings (Alva)'}</span>
+            <Coins className="h-3.5 w-3.5 text-[#c99c5e]" />
+          </div>
+          <div className="mt-1.5 flex items-baseline gap-1.5 font-mono-num">
+            <span className="text-2xl font-semibold text-[#eed49f]">
+              {profit.totalDivine > 0 ? profit.divPerHour.toFixed(1) : '0.0'}
+            </span>
+            <span className="text-xs font-normal text-[#c99c5e]">Div/h</span>
+          </div>
+          <div className="mt-1 flex items-center justify-between gap-1 font-mono-num text-[10px] text-[#938e85]">
+            <span className="truncate">
+              {profit.totalDivine.toFixed(2)} Div
+              {summary.totalMapsRun > 0 ? ` · ${profit.exaltedPerMap} Ex/m` : ''}
+            </span>
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => addSessionLootDrop('Divine Orb', 1, 'divine')}
+                title={isFr ? 'Ajouter +1 Divine drop' : 'Log +1 Divine drop'}
+                className="rounded border border-[#c99c5e]/40 bg-[#131311] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#eed49f] hover:bg-[#c99c5e]/16"
+              >
+                +1D
+              </button>
+              <button
+                type="button"
+                onClick={() => addSessionLootDrop('Exalted Orbs', 10, 'exalted')}
+                title={isFr ? 'Ajouter +10 Exalted' : 'Log +10 Exalted'}
+                className="rounded border border-[rgba(245,240,230,0.12)] bg-[#131311] px-1.5 py-0.5 text-[9.5px] text-[#b5b0a6] hover:text-[#ece9e2]"
+              >
+                +10E
+              </button>
+              <button
+                type="button"
+                onClick={() => setCustomDropOpen((v) => !v)}
+                title={isFr ? 'Ajouter un drop / vente manuel' : 'Log custom drop / sale'}
+                className="rounded border border-[rgba(245,240,230,0.12)] bg-[#131311] p-0.5 text-[#b5b0a6] hover:text-[#ece9e2]"
+              >
+                <Plus className="h-3 w-3" />
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
+
+      {customDropOpen && (
+        <form
+          onSubmit={handleSubmitCustomDrop}
+          className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-[#c99c5e]/35 bg-[#1a1a18] px-3.5 py-2.5"
+        >
+          <Coins className="h-3.5 w-3.5 text-[#c99c5e]" />
+          <input
+            type="text"
+            value={customDropLabel}
+            onChange={(e) => setCustomDropLabel(e.target.value)}
+            placeholder={isFr ? 'Objet / drop (ex. Omen of Whittling)' : 'Item / drop (e.g. Omen of Whittling)'}
+            className="nx-input h-7 min-w-[200px] flex-1 px-2.5 text-[11.5px]"
+          />
+          <input
+            type="number"
+            min="0.05"
+            step="0.1"
+            value={customDropAmount}
+            onChange={(e) => setCustomDropAmount(e.target.value)}
+            className="nx-input h-7 w-20 px-2 text-right font-mono-num text-[11.5px]"
+          />
+          <select
+            value={customDropCurrency}
+            onChange={(e) => setCustomDropCurrency(e.target.value as TradeCurrencyKind)}
+            className="nx-select h-7 px-2 text-[11px]"
+          >
+            <option value="divine">Divine</option>
+            <option value="exalted">Exalted</option>
+            <option value="chaos">Chaos</option>
+          </select>
+          <button type="submit" className="nx-btn-primary h-7 px-3 text-[11px]">
+            {isFr ? 'Ajouter' : 'Log drop'}
+          </button>
+        </form>
+      )}
 
       {/* 3) Map Clear-Time Pace Chart */}
       {paceBars.length >= 2 && (
@@ -886,11 +1148,19 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => setRightTab('ledger')}
+                className={`nx-segment-btn ${rightTab === 'ledger' ? 'nx-segment-btn-active' : ''}`}
+              >
+                <Coins className="h-3.5 w-3.5" />
+                {isFr ? 'Gains' : 'Loot'} ({profit.confirmedSalesCount + profit.dropsCount})
+              </button>
+              <button
+                type="button"
                 onClick={() => setRightTab('milestones')}
                 className={`nx-segment-btn ${rightTab === 'milestones' ? 'nx-segment-btn-active' : ''}`}
               >
                 <Skull className="h-3.5 w-3.5" />
-                {isFr ? 'Morts & niveaux' : 'Events'} ({summary.milestones.length})
+                {isFr ? 'Événements' : 'Events'} ({summary.milestones.length})
               </button>
             </div>
           </div>
@@ -942,20 +1212,80 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                       </div>
                     </div>
 
-                    {(w.tradeItem || w.tradePrice) && (
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 font-mono-num text-[10.5px]">
-                        {w.tradeItem && (
-                          <span className="rounded-md border border-[rgba(245,240,230,0.1)] bg-[#131311] px-2 py-0.5 text-[#ece9e2]">
-                            {w.tradeItem}
-                          </span>
-                        )}
-                        {w.tradePrice && (
-                          <span className="rounded-md border border-[#c99c5e]/40 bg-[#c99c5e]/14 px-2 py-0.5 font-semibold text-[#eed49f]">
-                            {w.tradePrice}
-                          </span>
-                        )}
-                      </div>
-                    )}
+                    {(w.tradeItem || w.tradePrice || w.stashTab) && (() => {
+                      const isConfirmedSale = confirmedSaleSet.has(w.id);
+                      const converted =
+                        w.tradeAmount && w.tradeCurrency
+                          ? convertPriceToDivine(
+                              w.tradeAmount,
+                              w.tradeCurrency,
+                              alvaOverview?.coreRates
+                            )
+                          : null;
+                      return (
+                        <div className="mt-1.5 flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 flex-wrap items-center gap-1.5 font-mono-num text-[10.5px]">
+                            {w.tradeItem && (
+                              <span className="rounded-md border border-[rgba(245,240,230,0.1)] bg-[#131311] px-2 py-0.5 text-[#ece9e2]">
+                                {w.tradeItem}
+                              </span>
+                            )}
+                            {w.tradePrice && (
+                              <span className="rounded-md border border-[#c99c5e]/40 bg-[#c99c5e]/14 px-2 py-0.5 font-semibold text-[#eed49f]">
+                                {w.tradePrice}
+                                {converted &&
+                                  w.tradeCurrency !== 'divine' &&
+                                  converted.divine >= 0.05 && (
+                                    <span className="ml-1 font-normal text-[#c99c5e]">
+                                      (≈{converted.divine.toFixed(2)}D)
+                                    </span>
+                                  )}
+                              </span>
+                            )}
+                            {w.stashTab && (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-[#6b9bc3]/35 bg-[#6b9bc3]/12 px-2 py-0.5 text-[10px] text-[#9bc4e6]">
+                                <Grid2x2 className="h-2.5 w-2.5" />
+                                {w.stashTab}
+                                {w.stashX !== undefined && w.stashY !== undefined
+                                  ? ` · L${w.stashX}, T${w.stashY}`
+                                  : ''}
+                              </span>
+                            )}
+                          </div>
+                          {w.stashX !== undefined && w.stashY !== undefined && (
+                            <StashCellMiniGrid x={w.stashX} y={w.stashY} />
+                          )}
+                          {w.direction === 'in' && w.tradeAmount && w.tradeCurrency && (
+                            <button
+                              type="button"
+                              onClick={() => toggleConfirmedSaleWhisper(w.id)}
+                              title={
+                                isConfirmedSale
+                                  ? isFr
+                                    ? 'Retirer des gains de session'
+                                    : 'Remove from session earnings'
+                                  : isFr
+                                    ? 'Compter cette vente dans le Div/h'
+                                    : 'Count this sale in live Div/h'
+                              }
+                              className={`shrink-0 rounded-md border px-2 py-0.5 font-mono-num text-[10px] font-semibold transition-colors ${
+                                isConfirmedSale
+                                  ? 'border-[#4eae80]/50 bg-[#4eae80]/18 text-[#7fd1a8]'
+                                  : 'border-[rgba(245,240,230,0.12)] bg-[#131311] text-[#b5b0a6] hover:border-[#4eae80]/45 hover:text-[#7fd1a8]'
+                              }`}
+                            >
+                              {isConfirmedSale
+                                ? isFr
+                                  ? 'Vendu ✓'
+                                  : 'Sold ✓'
+                                : isFr
+                                  ? '+ Vendu'
+                                  : '+ Sold'}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     <p className="mt-1 text-[11.5px] leading-relaxed text-[#b5b0a6]">{w.message}</p>
 
@@ -983,6 +1313,79 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                     )}
                   </div>
                 ))
+              )
+            ) : rightTab === 'ledger' ? (
+              profit.confirmedSalesCount + profit.dropsCount === 0 ? (
+                <div className="space-y-2 p-6 text-center text-[#938e85]">
+                  <p>
+                    {isFr
+                      ? 'Aucune vente confirmée ni drop enregistré sur cette session.'
+                      : 'No confirmed sales or drops logged in this session yet.'}
+                  </p>
+                  <p className="text-[11px] text-[#747068]">
+                    {isFr
+                      ? 'Clique sur « + Vendu » sur un whisper entrant ou utilise +1D / +10E ci-dessus.'
+                      : 'Click "+ Sold" on any incoming trade whisper or use +1D / +10E above.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-[rgba(245,240,230,0.045)]">
+                  <div className="flex items-center justify-between bg-[#161614] px-4 py-2 font-mono-num text-[10.5px] text-[#938e85]">
+                    <span>
+                      {isFr ? 'Ventes' : 'Sales'}:{' '}
+                      <strong className="text-[#eed49f]">{profit.salesDivine.toFixed(2)}D</strong> ·{' '}
+                      Drops:{' '}
+                      <strong className="text-[#7fd1a8]">{profit.dropsDivine.toFixed(2)}D</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => clearSessionLedger()}
+                      className="text-[10px] text-[#938e85] hover:text-[#f0a5a5]"
+                    >
+                      {isFr ? 'Vider' : 'Clear'}
+                    </button>
+                  </div>
+                  {profit.entries.map((entry) => (
+                    <div
+                      key={entry.id}
+                      className="flex items-center justify-between gap-2 px-4 py-2.5 text-[11.5px]"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span
+                          className={`rounded px-1.5 py-0.5 font-mono-num text-[9px] font-semibold ${
+                            entry.kind === 'sale'
+                              ? 'bg-[#c99c5e]/16 text-[#eed49f]'
+                              : 'bg-[#4eae80]/16 text-[#7fd1a8]'
+                          }`}
+                        >
+                          {entry.kind === 'sale' ? 'SALE' : 'DROP'}
+                        </span>
+                        <span className="truncate font-medium text-[#ece9e2]">{entry.label}</span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2 font-mono-num text-[11px]">
+                        <span className="font-semibold text-[#eed49f]">
+                          {entry.valueDivine >= 0.25
+                            ? `${entry.valueDivine.toFixed(2)} Div`
+                            : `${Math.round(entry.valueExalted)} Ex`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (entry.sourceWhisperId) {
+                              toggleConfirmedSaleWhisper(entry.sourceWhisperId);
+                            } else {
+                              removeSessionLootDrop(entry.id);
+                            }
+                          }}
+                          aria-label={isFr ? 'Supprimer' : 'Remove'}
+                          className="rounded p-0.5 text-[#747068] hover:text-[#f0a5a5]"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )
             ) : summary.milestones.length === 0 ? (
               <div className="p-6 text-center text-[#938e85]">

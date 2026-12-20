@@ -1,33 +1,48 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   SUPPORTED_TRADE2_LOCALES,
-  buildSlotUpgradeTradeQuery,
   buildUpgradeAdvice,
+  buildWeightedSlotUpgradeQuery,
+  mergeEffectiveBuildWeights,
+  rankBuildStatWeights,
   rateBuildGear,
   type AlvaOverviewPayload,
   type GearRatingTier,
   type LocalEquipChange,
   type Locale,
   type Pob2BuildDetail,
+  type Pob2BuildStatWeights,
   type Pob2BuildSummary,
+  type Pob2EquippedItem,
   type Pob2StatSnapshot,
+  type Pob2WeightFocus,
   type SlotRating,
   type Trade2Locale,
+  type WeightedSlotUpgradeQueryResult,
 } from '@poe2-nexus/shared';
 import {
   Activity,
   AlertTriangle,
   ArrowUpRight,
+  Check,
   Clock,
+  Download,
   ExternalLink,
   FolderOpen,
   History,
+  Image,
   RefreshCw,
+  Scale,
   Shield,
   Swords,
   Undo2,
   Zap,
 } from 'lucide-react';
+import {
+  copyCardPngToClipboard,
+  downloadCardPng,
+  renderBuildAuditShareCard,
+} from '../../lib/shareCards';
 import {
   auditPob2BuildItems,
   detectPob2Info,
@@ -76,19 +91,52 @@ function resistColor(val: number, cap = 75): string {
   return 'text-[#f0a5a5]';
 }
 
-function buildDirectSlotUrl(
+function buildDirectSlotUpgrade(
   rating: SlotRating,
   stats: Pob2StatSnapshot,
   level: number,
   league: string,
   budgetDivine: number,
-  tradeLocale: Trade2Locale
-): string {
-  const host = SUPPORTED_TRADE2_LOCALES[tradeLocale]?.host ?? 'https://www.pathofexile.com';
-  const q = buildSlotUpgradeTradeQuery(rating, stats, level, budgetDivine);
-  return `${host}/trade2/search/poe2/${encodeURIComponent(league)}?q=${encodeURIComponent(
-    JSON.stringify(q)
-  )}`;
+  weights: Pob2BuildStatWeights | null,
+  focus: Pob2WeightFocus,
+  tradeLocale: Trade2Locale,
+  equippedItems?: readonly Pob2EquippedItem[]
+): WeightedSlotUpgradeQueryResult {
+  return buildWeightedSlotUpgradeQuery(
+    rating,
+    stats,
+    level,
+    league,
+    budgetDivine,
+    weights,
+    focus,
+    tradeLocale,
+    equippedItems
+  );
+}
+
+function formatWeightSample(key: string, unit: number): string {
+  if (key === 'life' || key === 'energyShield' || key === 'mana' || key === 'spirit') {
+    return `+${unit}`;
+  }
+  if (key === 'str' || key === 'dex' || key === 'int') return `+${unit}`;
+  if (
+    key === 'spellSkills' ||
+    key === 'projSkills' ||
+    key === 'meleeSkills' ||
+    key === 'minionSkills'
+  ) {
+    return `+${unit}`;
+  }
+  if (
+    key === 'physAttack' ||
+    key === 'fireAttack' ||
+    key === 'coldAttack' ||
+    key === 'lightningAttack'
+  ) {
+    return `+${unit} flat`;
+  }
+  return `+${unit}%`;
 }
 
 function safeFinite(n: unknown, fallback = 0): number {
@@ -118,8 +166,12 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
   const [selectingPath, setSelectingPath] = useState<string | null>(null);
   const [auditing, setAuditing] = useState(false);
   const [liveAudit, setLiveAudit] = useState<LiveAuditState | null>(null);
+  const [statWeights, setStatWeights] = useState<Pob2BuildStatWeights | null>(null);
+  const [weightFocus, setWeightFocus] = useState<Pob2WeightFocus>('balanced');
+  const [cardStatus, setCardStatus] = useState<'idle' | 'copied' | 'downloaded'>('idle');
   const [error, setError] = useState<string | null>(null);
   const [expandedSlot, setExpandedSlot] = useState<string | null>(null);
+  const cardTimerRef = useRef<number | null>(null);
 
   // Separate sequence refs per async action so concurrent events never strand busy states!
   const mountedRef = useRef(true);
@@ -138,6 +190,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (cardTimerRef.current !== null) window.clearTimeout(cardTimerRef.current);
     };
   }, []);
 
@@ -196,11 +249,13 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
         }
         setActiveBuild(activeRes.value.build);
         setLocalChanges(activeRes.value.localChanges || []);
+        setStatWeights(activeRes.value.statWeights ?? null);
       } else {
         if (activeRes.status === 'rejected') errors.push(String(activeRes.reason));
         setActiveBuild(null);
         setLocalChanges([]);
         setLiveAudit(null);
+        setStatWeights(null);
       }
       if (errors.length > 0) setError(errors[0]);
     } catch (err) {
@@ -217,8 +272,8 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
   useEffect(() => {
     let disposed = false;
     const unsubs: (() => void)[] = [];
-    const register = (ev: string, handler: () => void) => {
-      void subscribeTauriEvent(ev, handler)
+    const register = <T,>(ev: string, handler: (payload: T) => void) => {
+      void subscribeTauriEvent<T>(ev, handler)
         .then((fn) => {
           if (disposed) fn();
           else unsubs.push(fn);
@@ -233,10 +288,16 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
           if (res) {
             setActiveBuild(res.build);
             setLocalChanges(res.localChanges || []);
+            setStatWeights(res.statWeights ?? null);
             setLiveAudit(null);
           }
         })
         .catch(() => {});
+    });
+    register<Pob2BuildStatWeights | null>('nexus://pob2-weights-updated', (weights) => {
+      if (!disposed && weights && typeof weights === 'object' && 'probes' in weights) {
+        setStatWeights(weights);
+      }
     });
     register('nexus://settings-updated', () => {
       if (!disposed) void loadAll();
@@ -255,6 +316,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
     setSelectingPath(buildPath);
     setError(null);
     setLiveAudit(null);
+    setStatWeights(null);
     try {
       const res = await setActivePob2Build(buildPath);
       if (!mountedRef.current || seq !== selectSeqRef.current) return;
@@ -296,6 +358,10 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
               : undefined,
       };
       setLiveAudit(parsed);
+      const rawWeights = raw.statWeights as Pob2BuildStatWeights | undefined;
+      if (parsed.ok && rawWeights && typeof rawWeights === 'object' && rawWeights.probes) {
+        setStatWeights(rawWeights);
+      }
       if (!parsed.ok && parsed.reason) {
         setError(parsed.reason);
       }
@@ -314,9 +380,11 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
       if (!mountedRef.current || seq !== undoSeqRef.current) return;
       setLocalChanges(next);
       setLiveAudit(null);
+      setStatWeights(null);
       const refreshed = await getActivePob2Build().catch(() => null);
       if (mountedRef.current && seq === undoSeqRef.current && refreshed) {
         setActiveBuild(refreshed.build);
+        setStatWeights(refreshed.statWeights ?? null);
       }
     } catch (err) {
       if (mountedRef.current && seq === undoSeqRef.current) setError(String(err));
@@ -329,6 +397,16 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
     if (liveAudit?.ok && liveAudit.stats) return liveAudit.stats;
     return activeBuild?.stats ?? {};
   }, [liveAudit, activeBuild]);
+
+  const effectiveWeights: Pob2BuildStatWeights = useMemo(
+    () => mergeEffectiveBuildWeights(statWeights, effectiveStats, effectiveItems),
+    [statWeights, effectiveStats, effectiveItems]
+  );
+
+  const topBuildWeights = useMemo(
+    () => rankBuildStatWeights(effectiveWeights, weightFocus).slice(0, 6),
+    [effectiveWeights, weightFocus]
+  );
 
   const ratings = useMemo(() => {
     if (!activeBuild) return [];
@@ -344,13 +422,63 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
       league,
       budgetDivine,
       alvaOverview?.coreRates ?? null,
-      tradeLocale
+      tradeLocale,
+      effectiveWeights,
+      weightFocus,
+      effectiveItems
     );
-  }, [activeBuild, ratings, effectiveStats, league, budgetDivine, alvaOverview, tradeLocale]);
+  }, [
+    activeBuild,
+    ratings,
+    effectiveStats,
+    league,
+    budgetDivine,
+    alvaOverview,
+    tradeLocale,
+    effectiveWeights,
+    weightFocus,
+    effectiveItems,
+  ]);
 
   const activeWeaponSet = liveAudit?.weaponSet ?? activeBuild?.activeWeaponSet ?? 1;
   const weaponSetLabel = activeWeaponSet === 3 ? 'III' : activeWeaponSet === 2 ? 'II' : 'I';
   const weakestSlot = ratings.find((r) => !r.skipReason) ?? null;
+
+  const handleShareAuditCard = async (mode: 'copy' | 'download') => {
+    if (!activeBuild) return;
+    try {
+      const canvas = renderBuildAuditShareCard({
+        build: activeBuild,
+        stats: effectiveStats,
+        ratings,
+        topWeights: topBuildWeights,
+        usedLiveWeights: effectiveWeights.source === 'pob2_headless',
+        weaponSetLabel,
+        locale,
+      });
+      const safeSlug =
+        activeBuild.name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '')
+          .slice(0, 32) || 'build';
+      const fname = `poe2-nexus-audit-${safeSlug}.png`;
+      if (mode === 'download') {
+        await downloadCardPng(canvas, fname);
+        setCardStatus('downloaded');
+      } else {
+        const res = await copyCardPngToClipboard(canvas, fname);
+        setCardStatus(res);
+      }
+      if (cardTimerRef.current !== null) window.clearTimeout(cardTimerRef.current);
+      cardTimerRef.current = window.setTimeout(() => {
+        if (mountedRef.current) setCardStatus('idle');
+        cardTimerRef.current = null;
+      }, 2000);
+    } catch {
+      // ignore canvas export errors
+    }
+  };
 
   const fireRes = safeFinite(effectiveStats.FireResist, 0);
   const coldRes = safeFinite(effectiveStats.ColdResist, 0);
@@ -452,6 +580,49 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
             {isFr ? 'Actualiser' : 'Refresh'}
           </button>
 
+          {activeBuild && (
+            <div className="flex items-center">
+              <button
+                type="button"
+                onClick={() => void handleShareAuditCard('copy')}
+                title={
+                  isFr
+                    ? 'Copier une carte PNG d’Audit PoB2 prête à coller (Ctrl+V) sur Discord / Reddit'
+                    : 'Copy a Warm Obsidian PoB2 Audit PNG card ready to paste (Ctrl+V) into Discord / Reddit'
+                }
+                className={`flex h-8 items-center gap-1.5 rounded-l-md border border-r-0 px-2.5 text-[11px] font-medium transition-colors ${
+                  cardStatus !== 'idle'
+                    ? 'border-[#4eae80]/45 bg-[#4eae80]/16 text-[#7fd1a8]'
+                    : 'border-[#c99c5e]/40 bg-[#c99c5e]/12 text-[#eed49f] hover:bg-[#c99c5e]/20'
+                }`}
+              >
+                {cardStatus !== 'idle' ? (
+                  <Check className="h-3.5 w-3.5" />
+                ) : (
+                  <Image className="h-3.5 w-3.5" />
+                )}
+                {cardStatus === 'copied'
+                  ? isFr
+                    ? 'Copiée'
+                    : 'Copied'
+                  : cardStatus === 'downloaded'
+                    ? 'PNG ✓'
+                    : isFr
+                      ? 'Carte Audit'
+                      : 'Audit Card'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleShareAuditCard('download')}
+                title={isFr ? 'Télécharger en PNG' : 'Download PNG'}
+                aria-label={isFr ? 'Télécharger la carte PNG' : 'Download PNG card'}
+                className="flex h-8 w-7 items-center justify-center rounded-r-md border border-[#c99c5e]/40 bg-[#131311] text-[#c99c5e] transition-colors hover:bg-[#c99c5e]/16 hover:text-[#eed49f]"
+              >
+                <Download className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
           <button
             type="button"
             disabled={!activeBuild || !(info?.installed && info?.hasLua51) || auditing}
@@ -532,29 +703,44 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
                     </span>
                   )}
                 </div>
-                {weakestSlot && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void openPoeUrl(
-                        buildDirectSlotUrl(
-                          weakestSlot,
-                          effectiveStats,
-                          activeBuild.level,
-                          league,
-                          budgetDivine,
-                          tradeLocale
-                        )
-                      ).catch((err) => setError(String(err)))
-                    }
-                    className="nx-btn-primary flex items-center gap-1.5 px-2.5 py-1 text-[11px]"
-                  >
-                    <span>
-                      {isFr ? `Améliorer ${weakestSlot.slot}` : `Upgrade ${weakestSlot.slot}`}
-                    </span>
-                    <ExternalLink className="h-3 w-3" />
-                  </button>
-                )}
+                {weakestSlot && (() => {
+                  const q = buildDirectSlotUpgrade(
+                    weakestSlot,
+                    effectiveStats,
+                    activeBuild.level,
+                    league,
+                    budgetDivine,
+                    effectiveWeights,
+                    weightFocus,
+                    tradeLocale,
+                    effectiveItems
+                  );
+                  const topLabel = q.topWeights
+                    .slice(0, 3)
+                    .map((w) => (isFr ? w.labelFr : w.labelEn))
+                    .join(', ');
+                  return (
+                    <button
+                      type="button"
+                      title={
+                        isFr
+                          ? `Trade2 Weighted Sum (${q.usedLiveWeights ? 'Live PoB2' : 'Est.'}) · Top : ${topLabel} · ≤ ${budgetDivine} Div`
+                          : `Trade2 Weighted Sum (${q.usedLiveWeights ? 'Live PoB2' : 'Est.'}) · Top: ${topLabel} · ≤ ${budgetDivine} Div`
+                      }
+                      onClick={() =>
+                        void openPoeUrl(q.tradeSearchUrl).catch((err) => setError(String(err)))
+                      }
+                      className="nx-btn-primary flex items-center gap-1.5 px-2.5 py-1 text-[11px]"
+                    >
+                      <span>
+                        {isFr
+                          ? `Améliorer ${weakestSlot.slot} (Weighted)`
+                          : `Upgrade ${weakestSlot.slot} (Weighted)`}
+                      </span>
+                      <ExternalLink className="h-3 w-3" />
+                    </button>
+                  );
+                })()}
               </div>
 
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
@@ -658,6 +844,87 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
             </div>
           </div>
 
+          {/* PoB2 Stat Weights -> Trade2 Weighted Sum */}
+          <section className="rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] px-4 py-3">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Scale className="h-3.5 w-3.5 text-[#c99c5e]" />
+                <h3 className="font-display text-[12.5px] font-semibold text-[#ece9e2]">
+                  {isFr
+                    ? 'Poids PoB2 → Trade2 Weighted Sum'
+                    : 'PoB2 Stat Weights → Trade2 Weighted Sum'}
+                </h3>
+                {effectiveWeights.source === 'pob2_headless' ? (
+                  <span className="rounded-md border border-[#4eae80]/35 bg-[#4eae80]/14 px-2 py-0.5 font-mono-num text-[10px] text-[#7fd1a8]">
+                    {isFr ? 'Live PoB2' : 'Live PoB2'}
+                    {effectiveWeights.probeSlot ? ` · ${effectiveWeights.probeSlot}` : ''}
+                  </span>
+                ) : (
+                  <span className="rounded-md border border-[rgba(245,240,230,0.1)] bg-[#131311] px-2 py-0.5 font-mono-num text-[10px] text-[#938e85]">
+                    {isFr
+                      ? 'Estimation XML — lance « Audit Live PoB2 » pour les vrais %'
+                      : 'XML estimate — run "Live PoB2 Audit" for exact %'}
+                  </span>
+                )}
+              </div>
+
+              <div className="nx-segment">
+                {(
+                  [
+                    ['balanced', isFr ? 'Équilibré' : 'Balanced'],
+                    ['dps', 'DPS'],
+                    ['ehp', 'Tank / EHP'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    data-active={weightFocus === key}
+                    onClick={() => setWeightFocus(key)}
+                    className="px-2.5 py-0.5 text-[10.5px]"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {topBuildWeights.length > 0 && (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                {topBuildWeights.map((w) => (
+                  <div
+                    key={w.key}
+                    className="flex flex-col justify-between rounded-md border border-[rgba(245,240,230,0.06)] bg-[#131311] px-2.5 py-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-1 text-[10.5px]">
+                      <span className="truncate font-medium text-[#ece9e2]">
+                        {isFr ? w.labelFr : w.labelEn}
+                      </span>
+                      <span className="shrink-0 font-mono-num text-[9.5px] text-[#747068]">
+                        {formatWeightSample(w.key, w.unit)}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 font-mono-num text-[10.5px]">
+                      {w.dpsPctPerSample >= 0.1 && (
+                        <span className="font-semibold text-[#eed49f]">
+                          +{w.dpsPctPerSample.toFixed(1)}% DPS
+                        </span>
+                      )}
+                      {w.ehpPctPerSample >= 0.1 && (
+                        <span className="font-semibold text-[#7fd1a8]">
+                          +{w.ehpPctPerSample.toFixed(1)}% EHP
+                        </span>
+                      )}
+                      {w.dpsPctPerSample < 0.1 && w.ehpPctPerSample < 0.1 && (
+                        <span className="text-[#938e85]">w {w.weightPerUnit}</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
           {/* Buy Now vs Wait Upgrade Advisor */}
           <section className="rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -726,12 +993,19 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
                     </span>
                     <button
                       type="button"
+                      title={
+                        adv.usedWeightedSum
+                          ? isFr
+                            ? `Recherche Trade2 Weighted Sum (${adv.usedLiveWeights ? 'Live PoB2' : 'Est.'}) triée par impact réel`
+                            : `Trade2 Weighted Sum search (${adv.usedLiveWeights ? 'Live PoB2' : 'Est.'}) sorted by real build impact`
+                          : undefined
+                      }
                       onClick={() =>
                         void openPoeUrl(adv.tradeSearchUrl).catch((err) => setError(String(err)))
                       }
                       className="nx-btn flex items-center gap-1 px-2 py-0.5 text-[10.5px]"
                     >
-                      Trade2
+                      {adv.usedWeightedSum ? 'Weighted' : 'Trade2'}
                       <ArrowUpRight className="h-3 w-3" />
                     </button>
                   </div>
@@ -847,27 +1121,42 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
                               <span className="text-[10.5px] text-[#747068]">
                                 {isFr ? 'Situationnel' : 'Situational'}
                               </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void openPoeUrl(
-                                    buildDirectSlotUrl(
-                                      r,
-                                      effectiveStats,
-                                      activeBuild.level,
-                                      league,
-                                      budgetDivine,
-                                      tradeLocale
+                            ) : (() => {
+                              const q = buildDirectSlotUpgrade(
+                                r,
+                                effectiveStats,
+                                activeBuild.level,
+                                league,
+                                budgetDivine,
+                                effectiveWeights,
+                                weightFocus,
+                                tradeLocale,
+                                effectiveItems
+                              );
+                              const topLabel = q.topWeights
+                                .slice(0, 3)
+                                .map((w) => (isFr ? w.labelFr : w.labelEn))
+                                .join(', ');
+                              return (
+                                <button
+                                  type="button"
+                                  title={
+                                    isFr
+                                      ? `Trade2 Weighted Sum (${q.usedLiveWeights ? 'Live PoB2' : 'Est.'}) · ${topLabel}`
+                                      : `Trade2 Weighted Sum (${q.usedLiveWeights ? 'Live PoB2' : 'Est.'}) · ${topLabel}`
+                                  }
+                                  onClick={() =>
+                                    void openPoeUrl(q.tradeSearchUrl).catch((err) =>
+                                      setError(String(err))
                                     )
-                                  ).catch((err) => setError(String(err)))
-                                }
-                                className="nx-btn inline-flex items-center gap-1 px-2.5 py-1 text-[10.5px]"
-                              >
-                                {isFr ? 'Upgrade Trade2' : 'Find upgrade'}
-                                <ExternalLink className="h-3 w-3" />
-                              </button>
-                            )}
+                                  }
+                                  className="nx-btn inline-flex items-center gap-1 px-2.5 py-1 text-[10.5px]"
+                                >
+                                  {isFr ? 'Weighted' : 'Weighted'}
+                                  <ExternalLink className="h-3 w-3" />
+                                </button>
+                              );
+                            })()}
                           </td>
                         </tr>
                         {isOpen && (

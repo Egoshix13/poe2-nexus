@@ -121,8 +121,8 @@ pub async fn get_alva_data(
     hours: i64,
     worker_url: String,
 ) -> Result<Value, String> {
-    require_window(&window, &["main", "overlay", "pricecheck"])?;
-    let effective_worker = if window.label() == "pricecheck" {
+    require_window(&window, &["main", "overlay", "pricecheck", "hud"])?;
+    let effective_worker = if window.label() == "pricecheck" || window.label() == "hud" {
         load_stored_worker_url(&state)
     } else {
         worker_url
@@ -728,7 +728,7 @@ pub fn read_clipboard_text(window: WebviewWindow) -> Result<String, String> {
 
 #[tauri::command]
 pub fn copy_clipboard_text(window: WebviewWindow, text: String) -> Result<(), String> {
-    require_window(&window, &["main", "overlay", "pricecheck"])?;
+    require_window(&window, &["main", "overlay", "pricecheck", "hud"])?;
     if text.len() > 4096 {
         return Err("Clipboard text exceeds 4 KB limit".to_string());
     }
@@ -1022,10 +1022,15 @@ pub fn get_active_pob2_build(
     let (_install_ov, builds_ov) = load_pob2_overrides(&state);
     let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
     match pob2::get_active_pob2_build(&conn, &builds_ov)? {
-        Some((build, changes)) => Ok(serde_json::json!({
-            "build": build,
-            "localChanges": changes
-        })),
+        Some((build, changes)) => {
+            let stat_weights =
+                pob2::load_cached_stat_weights(&conn, &build.path, changes.len());
+            Ok(serde_json::json!({
+                "build": build,
+                "localChanges": changes,
+                "statWeights": stat_weights
+            }))
+        }
         None => Ok(Value::Null),
     }
 }
@@ -1099,6 +1104,7 @@ pub async fn compare_item_with_pob2(
 pub async fn audit_pob2_build_items(
     window: WebviewWindow,
     state: State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<Value, String> {
     require_window(&window, &["main", "overlay"])?;
     let (install_ov, builds_ov) = load_pob2_overrides(&state);
@@ -1117,19 +1123,38 @@ pub async fn audit_pob2_build_items(
             }));
         };
         let xml = pob2::read_safe_pob2_xml(std::path::Path::new(&build.path))?;
-        (install_dir, xml, changes)
+        (install_dir, xml, build.path, changes)
     };
+    let build_path_for_cache = data.2.clone();
+    let changes_len_for_cache = data.3.len();
     let _pob2_guard = acquire_pob2_slot(&state.pob2_busy).await?;
-    tokio::task::spawn_blocking(move || {
+    let result = tokio::task::spawn_blocking(move || {
         let req = serde_json::json!({
             "action": "audit",
             "xml": data.1,
-            "localChanges": data.2,
+            "localChanges": data.3,
         });
         pob2::execute_pob2_headless(&data.0, &req)
     })
     .await
-    .map_err(|e| format!("PoB2 audit task error: {e}"))?
+    .map_err(|e| format!("PoB2 audit task error: {e}"))??;
+
+    if result.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+        if let Some(weights) = result.get("statWeights").filter(|v| v.is_object()) {
+            if let Ok(conn) = state.db.lock() {
+                let _ = pob2::save_cached_stat_weights(
+                    &conn,
+                    &build_path_for_cache,
+                    changes_len_for_cache,
+                    weights,
+                );
+            }
+            for label in ["main", "overlay", "pricecheck"] {
+                let _ = app.emit_to(label, "nexus://pob2-weights-updated", weights);
+            }
+        }
+    }
+    Ok(result)
 }
 
 #[tauri::command]

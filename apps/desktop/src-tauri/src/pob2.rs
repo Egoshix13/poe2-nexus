@@ -19,9 +19,10 @@ const MAX_POB2_ITEMS: usize = 512;
 const MAX_POB2_EQUIPPED_SLOTS: usize = 64;
 const MAX_POB2_CLONED_ITEM_BYTES: usize = 2 * 1024 * 1024;
 const MAX_POB2_LOCAL_CHANGES: usize = 32;
-const POB2_WORKER_TIMEOUT_SECS: u64 = 15;
+const POB2_WORKER_TIMEOUT_SECS: u64 = 20;
 const KV_ACTIVE_BUILD: &str = "pob2_active_build_path";
 const KV_LOCAL_CHANGES: &str = "pob2_local_changes_v1";
+const KV_STAT_WEIGHTS: &str = "pob2_stat_weights_v1";
 
 static POB2_MUTEX: Mutex<()> = Mutex::new(());
 static LOCAL_EQUIP_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -984,7 +985,49 @@ pub fn save_local_changes(
     changes: &[Pob2LocalEquipChange],
 ) -> Result<(), String> {
     let json = serde_json::to_string(changes).map_err(|e| e.to_string())?;
-    db::set_kv(conn, KV_LOCAL_CHANGES, &json)
+    db::set_kv(conn, KV_LOCAL_CHANGES, &json)?;
+    let _ = clear_cached_stat_weights(conn);
+    Ok(())
+}
+
+pub fn clear_cached_stat_weights(conn: &Connection) -> Result<(), String> {
+    db::set_kv(conn, KV_STAT_WEIGHTS, "")
+}
+
+pub fn save_cached_stat_weights(
+    conn: &Connection,
+    build_path: &str,
+    local_changes_count: usize,
+    weights: &Value,
+) -> Result<(), String> {
+    let envelope = serde_json::json!({
+        "buildPath": build_path,
+        "localChangesCount": local_changes_count,
+        "weights": weights,
+    });
+    let raw = serde_json::to_string(&envelope).map_err(|e| e.to_string())?;
+    if raw.len() > 128 * 1024 {
+        return Err("Stat weights payload exceeds 128 KB safety cap".to_string());
+    }
+    db::set_kv(conn, KV_STAT_WEIGHTS, &raw)
+}
+
+pub fn load_cached_stat_weights(
+    conn: &Connection,
+    build_path: &str,
+    local_changes_count: usize,
+) -> Option<Value> {
+    let raw = db::get_kv(conn, KV_STAT_WEIGHTS).ok().flatten()?;
+    if raw.trim().is_empty() {
+        return None;
+    }
+    let env: Value = serde_json::from_str(&raw).ok()?;
+    let cached_path = env.get("buildPath").and_then(|v| v.as_str())?;
+    let cached_count = env.get("localChangesCount").and_then(|v| v.as_u64())? as usize;
+    if cached_path != build_path || cached_count != local_changes_count {
+        return None;
+    }
+    env.get("weights").cloned().filter(|v| v.is_object())
 }
 
 pub fn detect_pob2_info(
@@ -1358,7 +1401,9 @@ pub fn execute_pob2_headless(
                 if start.elapsed() > Duration::from_secs(POB2_WORKER_TIMEOUT_SECS) {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err("PoB2 headless calculation timed out (15s)".to_string());
+                    return Err(format!(
+                        "PoB2 headless calculation timed out ({POB2_WORKER_TIMEOUT_SECS}s)"
+                    ));
                 }
                 std::thread::sleep(Duration::from_millis(40));
             }
@@ -1719,5 +1764,40 @@ Implicits: 0
         assert_eq!(p2.active_weapon_set, 2);
         assert_eq!(p2.items.len(), 1);
         assert_eq!(p2.items[0].name, "New Ring");
+    }
+
+    #[test]
+    fn caches_and_invalidates_pob2_stat_weights() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE kv_store (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);",
+        )
+        .unwrap();
+
+        let sample_weights = serde_json::json!({
+            "source": "pob2_headless",
+            "dpsStat": "CombinedDPS",
+            "baseDps": 125000.0,
+            "baseEhp": 22000.0,
+            "probeSlot": "Ring 2",
+            "probes": {
+                "life": { "dpsPct": 0.0, "ehpPct": 0.032, "unit": 100 },
+                "castSpeed": { "dpsPct": 0.65, "ehpPct": 0.0, "unit": 15 }
+            }
+        });
+
+        save_cached_stat_weights(&conn, "C:\\Builds\\spark.xml", 0, &sample_weights).unwrap();
+        // Exact match returns cached weights
+        let loaded = load_cached_stat_weights(&conn, "C:\\Builds\\spark.xml", 0);
+        assert!(loaded.is_some());
+        assert_eq!(loaded.unwrap()["dpsStat"], "CombinedDPS");
+
+        // Different build path or localChangesCount misses cache
+        assert!(load_cached_stat_weights(&conn, "C:\\Builds\\other.xml", 0).is_none());
+        assert!(load_cached_stat_weights(&conn, "C:\\Builds\\spark.xml", 1).is_none());
+
+        // Saving local changes clears cached stat weights
+        save_local_changes(&conn, &[]).unwrap();
+        assert!(load_cached_stat_weights(&conn, "C:\\Builds\\spark.xml", 0).is_none());
     }
 }

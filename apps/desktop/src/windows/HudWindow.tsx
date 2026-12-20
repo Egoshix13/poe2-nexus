@@ -3,27 +3,35 @@ import {
   DEFAULT_SETTINGS,
   FACTION_COLORS,
   computeFactionSummaries,
+  computeSessionProfitSummary,
   formatClockDuration,
   getDictionary,
   isBloodMoonActive,
   isUnderAttack,
+  type AlvaOverviewPayload,
   type AppSettings,
   type CastlesSnapshot,
 } from '@poe2-nexus/shared';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
+  Check,
+  Coins,
   ExternalLink,
   Flame,
   GripHorizontal,
   Lock,
+  MessageSquare,
   RotateCcw,
   Skull,
   Swords,
   Timer,
+  X,
 } from 'lucide-react';
 import { FactionSigil } from '../components/chrome/Sigils';
 import { useSessionTracker } from '../hooks/useSessionTracker';
 import {
+  copyClipboardText,
+  fetchAlvaOverview,
   fetchCastlesLatest,
   focusMainWindow,
   isTauriRuntime,
@@ -33,15 +41,35 @@ import {
   startDraggingCurrentWindow,
   subscribeTauriEvent,
 } from '../lib/bridge';
+import {
+  clearSessionLedger,
+  dismissHudWhisper,
+  loadSessionLedger,
+  subscribeSessionLedger,
+  toggleConfirmedSaleWhisper,
+  type SessionLedgerState,
+} from '../lib/sessionLedger';
 
 export const HudWindow: React.FC = () => {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [snapshot, setSnapshot] = useState<CastlesSnapshot | null>(null);
+  const [alvaOverview, setAlvaOverview] = useState<AlvaOverviewPayload | null>(null);
+  const [ledger, setLedger] = useState<SessionLedgerState>(() => loadSessionLedger());
+  const [hudCopied, setHudCopied] = useState<string | null>(null);
   const [watchCount, setWatchCount] = useState(0);
   const [locked, setLocked] = useState(false);
   const [hudVisible, setHudVisible] = useState(!isTauriRuntime());
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const hudCopyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const unsubLedger = subscribeSessionLedger(setLedger);
+    return () => {
+      unsubLedger();
+      if (hudCopyTimerRef.current !== null) window.clearTimeout(hudCopyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -59,6 +87,11 @@ export const HudWindow: React.FC = () => {
       } catch {
         // wait for live push
       }
+      void fetchAlvaOverview(s.defaultAlvaLeague, 12, s.workerUrl)
+        .then((ov) => {
+          if (active) setAlvaOverview(ov);
+        })
+        .catch(() => {});
     })();
 
     const unsubs: (() => void)[] = [];
@@ -83,6 +116,8 @@ export const HudWindow: React.FC = () => {
         const prev = settingsRef.current;
         const leagueOrWorkerChanged =
           s.defaultWarLeague !== prev.defaultWarLeague || s.workerUrl !== prev.workerUrl;
+        const alvaChanged =
+          s.defaultAlvaLeague !== prev.defaultAlvaLeague || s.workerUrl !== prev.workerUrl;
         setSettings(s);
         setLocked(s.hud.locked);
         if (isTauriRuntime()) setHudVisible(s.hud.enabled);
@@ -90,6 +125,13 @@ export const HudWindow: React.FC = () => {
           void fetchCastlesLatest(s.defaultWarLeague, s.workerUrl)
             .then((snap) => {
               if (active) setSnapshot(snap);
+            })
+            .catch(() => {});
+        }
+        if (alvaChanged) {
+          void fetchAlvaOverview(s.defaultAlvaLeague, 12, s.workerUrl)
+            .then((ov) => {
+              if (active) setAlvaOverview(ov);
             })
             .catch(() => {});
         }
@@ -141,11 +183,56 @@ export const HudWindow: React.FC = () => {
   const showFactions = settings.hud.showFactions ?? true;
 
   // Metadata-gated 2s Client.txt tail + 1s live chrono (completely idle when HUD is hidden!)
-  const { summary, liveZoneSec, logFound, resetSession } = useSessionTracker({
+  const { summary, liveZoneSec, liveSessionSec, logFound, resetSession } = useSessionTracker({
     clientLogPath: settings.clientLogPath,
     enabled: hudVisible && showSessionTimer,
     pollIntervalMs: 2000,
   });
+
+  const confirmedSaleSet = useMemo(
+    () => new Set(ledger.confirmedWhisperIds),
+    [ledger.confirmedWhisperIds]
+  );
+  const dismissedWhisperSet = useMemo(
+    () => new Set(ledger.dismissedHudWhisperIds),
+    [ledger.dismissedHudWhisperIds]
+  );
+
+  const profit = useMemo(
+    () =>
+      computeSessionProfitSummary(
+        summary,
+        confirmedSaleSet,
+        ledger.manualDrops,
+        alvaOverview?.coreRates,
+        liveSessionSec
+      ),
+    [summary, confirmedSaleSet, ledger.manualDrops, alvaOverview, liveSessionSec]
+  );
+
+  // Surface the newest unconfirmed incoming trade whisper from the last 5 minutes right on the Mini-HUD
+  const activeTradeWhisper = useMemo(() => {
+    const cutoffMs = Date.now() - 5 * 60 * 1000;
+    for (const w of summary.whispers) {
+      if (w.direction !== 'in' || !w.isTrade) continue;
+      if (dismissedWhisperSet.has(w.id) || confirmedSaleSet.has(w.id)) continue;
+      const ts = Date.parse(w.timestamp);
+      if (Number.isFinite(ts) && ts >= cutoffMs) {
+        return w;
+      }
+    }
+    return null;
+  }, [summary.whispers, dismissedWhisperSet, confirmedSaleSet]);
+
+  const handleHudCopy = (tag: string, cmd: string) => {
+    void copyClipboardText(cmd).catch(() => {});
+    setHudCopied(tag);
+    if (hudCopyTimerRef.current !== null) window.clearTimeout(hudCopyTimerRef.current);
+    hudCopyTimerRef.current = window.setTimeout(() => {
+      setHudCopied((cur) => (cur === tag ? null : cur));
+      hudCopyTimerRef.current = null;
+    }, 1100);
+  };
 
   const t = getDictionary(settings.locale);
   const castles = snapshot?.data || [];
@@ -213,14 +300,14 @@ export const HudWindow: React.FC = () => {
     <div
       className={
         inTauri
-          ? 'h-full w-full p-1.5 select-none'
+          ? 'flex h-full w-full flex-col justify-start p-1.5 select-none'
           : 'flex h-full w-full items-start justify-start bg-[#111110] p-6 select-none'
       }
       style={{ opacity: settings.hud.opacity }}
     >
       <div
         className={`flex flex-col justify-between gap-1.5 rounded-[10px] border border-[var(--nx-border-strong)] bg-[#141412]/94 px-3 py-2 shadow-2xl backdrop-blur-md ${
-          inTauri ? 'h-full w-full' : 'w-[424px]'
+          inTauri ? 'w-full' : 'w-[424px]'
         }`}
       >
         {/* Top Header Strip (Draggable when unlocked) */}
@@ -263,7 +350,10 @@ export const HudWindow: React.FC = () => {
                   <>
                     <button
                       type="button"
-                      onClick={() => void resetSession()}
+                      onClick={() => {
+                        clearSessionLedger();
+                        void resetSession();
+                      }}
                       title={t.hud.resetSession}
                       className="rounded-md p-1 text-[#938e85] transition-colors hover:bg-white/10 hover:text-[#ece9e2]"
                     >
@@ -345,6 +435,15 @@ export const HudWindow: React.FC = () => {
                     <span className="text-[#ece9e2]">
                       {summary.mapsPerHour > 0 ? `${summary.mapsPerHour.toFixed(1)}${t.hud.perHour}` : '—'}
                     </span>
+                    {profit.totalDivine > 0 && (
+                      <span
+                        title={`${profit.totalDivine.toFixed(2)} Div · ${profit.exaltedPerMap} Ex/map`}
+                        className="inline-flex items-center gap-0.5 font-semibold text-[#eed49f]"
+                      >
+                        <Coins className="h-2.5 w-2.5 text-[#c99c5e]" />
+                        {profit.divPerHour.toFixed(1)} D/h
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
                     <span>
@@ -389,6 +488,65 @@ export const HudWindow: React.FC = () => {
                 />
               ))}
             </div>
+          </div>
+        )}
+
+        {/* Incoming Trade Whisper Companion Strip (ToS-safe clipboard replies + Stash Coords) */}
+        {showSessionTimer && activeTradeWhisper && (
+          <div className="flex items-center justify-between gap-2 rounded-md border border-[#c99c5e]/40 bg-[#1a1814]/95 px-2.5 py-1 text-[10px]">
+            <div className="flex min-w-0 items-center gap-1.5 font-mono-num">
+              <MessageSquare className="h-3 w-3 shrink-0 text-[#c99c5e]" />
+              <span className="truncate font-sans font-semibold text-[#ece9e2]">
+                {activeTradeWhisper.tradeItem || activeTradeWhisper.player}
+              </span>
+              {activeTradeWhisper.tradePrice && (
+                <span className="shrink-0 font-semibold text-[#eed49f]">
+                  {activeTradeWhisper.tradePrice}
+                </span>
+              )}
+              {activeTradeWhisper.stashTab && (
+                <span className="shrink-0 rounded bg-[#c99c5e]/16 px-1 py-0.2 text-[9px] text-[#e5c799]">
+                  {activeTradeWhisper.stashTab}
+                  {activeTradeWhisper.stashX !== undefined && activeTradeWhisper.stashY !== undefined
+                    ? ` (${activeTradeWhisper.stashX},${activeTradeWhisper.stashY})`
+                    : ''}
+                </span>
+              )}
+            </div>
+            {!locked && (
+              <div className="flex shrink-0 items-center gap-1 font-mono-num text-[9.5px]">
+                <button
+                  type="button"
+                  onClick={() => handleHudCopy('inv', `/invite ${activeTradeWhisper.player}`)}
+                  className="rounded border border-[rgba(245,240,230,0.12)] bg-[#131311] px-1.5 py-0.5 text-[#ece9e2] hover:border-[#c99c5e]/55"
+                >
+                  {hudCopied === 'inv' ? '✓' : 'Inv'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleHudCopy('trd', `/tradewith ${activeTradeWhisper.player}`)}
+                  className="rounded border border-[rgba(245,240,230,0.12)] bg-[#131311] px-1.5 py-0.5 text-[#b5b0a6] hover:border-[#c99c5e]/55 hover:text-[#ece9e2]"
+                >
+                  {hudCopied === 'trd' ? '✓' : 'Trd'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleConfirmedSaleWhisper(activeTradeWhisper.id)}
+                  title={settings.locale === 'fr' ? 'Marquer vendu (+Div/h)' : 'Mark sold (+Div/h)'}
+                  className="inline-flex items-center gap-0.5 rounded border border-[#4eae80]/45 bg-[#4eae80]/16 px-1.5 py-0.5 font-semibold text-[#7fd1a8] hover:bg-[#4eae80]/25"
+                >
+                  <Check className="h-2.5 w-2.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => dismissHudWhisper(activeTradeWhisper.id)}
+                  aria-label="Dismiss whisper"
+                  className="rounded p-0.5 text-[#747068] hover:text-[#ece9e2]"
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

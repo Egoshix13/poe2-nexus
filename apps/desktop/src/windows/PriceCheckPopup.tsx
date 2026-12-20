@@ -6,7 +6,9 @@ import {
   buildAdvancedTrade2Payload,
   buildItemResearchLinks,
   buildTrade2StatIndex,
+  buildWeightedSlotUpgradeQuery,
   compareClipboardItemDeterministic,
+  computeItemDecisionVerdict,
   computeSmartMinRoll,
   computeWeaponDpsFilterPlan,
   enrichPob2Comparison,
@@ -14,28 +16,35 @@ import {
   getDefaultFatalIdsForArchetype,
   getLocalizedItemName,
   getWeaponArchetype,
+  mapTradeCategoryToSlot,
   matchAlvaPriceCheck,
   matchItemModsToTrade2Stats,
+  mergeEffectiveBuildWeights,
   parsePoe2ClipboardItem,
   resolveCatalogItem,
   type AlvaOverviewPayload,
   type AppSettings,
   type BuildArchetypeId,
+  type ItemVerdictAction,
   type MatchedModFilter,
   type Pob2BuildDetail,
+  type Pob2BuildStatWeights,
   type Pob2ComparisonResult,
   type Trade2ListingMode,
+  type Trade2Locale,
   type Trade2PriceCheckResult,
   type Trade2SearchProgressEvent,
   type Trade2StatIndex,
 } from '@poe2-nexus/shared';
 import {
   AlertTriangle,
+  ArrowUpRight,
   Check,
   Clock,
   Coins,
   Copy,
   ExternalLink,
+  Hammer,
   History,
   Pin,
   PinOff,
@@ -192,6 +201,45 @@ function formatFallbackNotice(result: Trade2PriceCheckResult, isFr: boolean): st
   return "Base exacte inconnue sur Trade2 — élargie automatiquement à la classe d'objet.";
 }
 
+function verdictStyle(action: ItemVerdictAction): {
+  box: string;
+  badge: string;
+  headline: string;
+} {
+  switch (action) {
+    case 'equip':
+      return {
+        box: 'border-[#4eae80]/40 bg-[#4eae80]/10',
+        badge: 'border-[#4eae80]/45 bg-[#4eae80]/20 text-[#7fd1a8]',
+        headline: 'text-[#d9f1e4]',
+      };
+    case 'sell':
+      return {
+        box: 'border-[#c99c5e]/45 bg-[#c99c5e]/11',
+        badge: 'border-[#c99c5e]/50 bg-[#c99c5e]/22 text-[#eed49f]',
+        headline: 'text-[#f2e6cf]',
+      };
+    case 'craft':
+      return {
+        box: 'border-[#6b9bc3]/40 bg-[#6b9bc3]/10',
+        badge: 'border-[#6b9bc3]/45 bg-[#6b9bc3]/20 text-[#9bc4e6]',
+        headline: 'text-[#dceaf6]',
+      };
+    case 'vendor':
+      return {
+        box: 'border-[#d85c5c]/35 bg-[#d85c5c]/9',
+        badge: 'border-[#d85c5c]/40 bg-[#d85c5c]/18 text-[#f0a5a5]',
+        headline: 'text-[#d7c6c6]',
+      };
+    default:
+      return {
+        box: 'border-[rgba(245,240,230,0.12)] bg-[#111110]/70',
+        badge: 'border-[rgba(245,240,230,0.14)] bg-[rgba(245,240,230,0.06)] text-[#b5b0a6]',
+        headline: 'text-[#c9c4ba]',
+      };
+  }
+}
+
 export const PriceCheckPopup: React.FC = () => {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [alvaOverview, setAlvaOverview] = useState<AlvaOverviewPayload | null>(null);
@@ -230,6 +278,7 @@ export const PriceCheckPopup: React.FC = () => {
 
   // PoB2 Headless Build Delta & Local "Equipped" tracker
   const [pob2ActiveBuild, setPob2ActiveBuild] = useState<Pob2BuildDetail | null>(null);
+  const [pob2StatWeights, setPob2StatWeights] = useState<Pob2BuildStatWeights | null>(null);
   const [pob2Result, setPob2Result] = useState<Pob2ComparisonResult | null>(null);
   const [pob2Loading, setPob2Loading] = useState(false);
   const [pob2SelectedSlot, setPob2SelectedSlot] = useState<string | null>(null);
@@ -341,7 +390,10 @@ export const PriceCheckPopup: React.FC = () => {
           return;
         }
         if (overview) setAlvaOverview(overview);
-        if (activePob2?.build) setPob2ActiveBuild(activePob2.build);
+        if (activePob2?.build) {
+          setPob2ActiveBuild(activePob2.build);
+          setPob2StatWeights(activePob2.statWeights ?? null);
+        }
         if (statSeq === statLoadSeqRef.current && stats.length > 0) {
           const built = buildTrade2StatIndex(stats);
           setStatsCount(stats.length);
@@ -777,10 +829,17 @@ export const PriceCheckPopup: React.FC = () => {
         .then((res) => {
           if (!disposed) {
             setPob2ActiveBuild(res?.build ?? null);
+            setPob2StatWeights(res?.statWeights ?? null);
             setPob2Result(null);
           }
         })
         .catch(() => {});
+    });
+
+    register<Pob2BuildStatWeights | null>('nexus://pob2-weights-updated', (weights) => {
+      if (!disposed && weights && typeof weights === 'object' && 'probes' in weights) {
+        setPob2StatWeights(weights);
+      }
     });
 
     const onStorage = () => setWaystoneProfile(loadWaystoneProfile());
@@ -864,6 +923,101 @@ export const PriceCheckPopup: React.FC = () => {
     () => Math.max(1, ...(analytics?.histogram.map((b) => b.count) || [1])),
     [analytics]
   );
+
+  const activePob2Slot = useMemo(() => {
+    if (!pob2Result?.ok || pob2Result.slots.length === 0) return null;
+    return pob2Result.slots.find((s) => s.slot === pob2SelectedSlot) ?? pob2Result.slots[0] ?? null;
+  }, [pob2Result, pob2SelectedSlot]);
+
+  const effectivePob2Weights = useMemo(() => {
+    if (pob2ActiveBuild) {
+      return mergeEffectiveBuildWeights(
+        pob2StatWeights,
+        pob2ActiveBuild.stats,
+        pob2ActiveBuild.items
+      );
+    }
+    return pob2StatWeights && Object.keys(pob2StatWeights.probes || {}).length > 0
+      ? pob2StatWeights
+      : null;
+  }, [pob2StatWeights, pob2ActiveBuild]);
+
+  const decisionVerdict = useMemo(() => {
+    if (!parsed || waystoneEval?.isWaystone) return null;
+    const exPerDiv = alvaOverview?.coreRates?.exaltedPerDivine || 220;
+    const marketMedianDivine = analytics
+      ? analytics.displayCurrency === 'divine'
+        ? analytics.medianVal
+        : analytics.medianVal / exPerDiv
+      : null;
+    const marketMedianExalted = analytics
+      ? analytics.displayCurrency === 'exalted'
+        ? analytics.medianVal
+        : analytics.medianVal * exPerDiv
+      : null;
+    return computeItemDecisionVerdict({
+      parsed,
+      pob2Result,
+      activeSlot: activePob2Slot,
+      marketMedianExalted,
+      marketMedianDivine,
+      marketListingsTotal: tradeResult?.total ?? 0,
+      alvaValueExalted: alvaMatch?.stackValueExalted ?? null,
+      alvaValueDivine: alvaMatch?.stackValueDivine ?? null,
+      statWeights: effectivePob2Weights,
+      budgetDivine: settings.upgradeBudgetDivine,
+    });
+  }, [
+    parsed,
+    waystoneEval,
+    alvaOverview,
+    pob2Result,
+    activePob2Slot,
+    analytics,
+    tradeResult,
+    alvaMatch,
+    effectivePob2Weights,
+    settings.upgradeBudgetDivine,
+  ]);
+
+  const slotWeightedUpgrade = useMemo(() => {
+    if (!parsed || !pob2ActiveBuild || waystoneEval?.isWaystone) return null;
+    if (parsed.rarity === 'Currency' || parsed.rarity === 'Gem') return null;
+    const mapped = mapTradeCategoryToSlot(parsed.tradeCategory);
+    const slotName = activePob2Slot?.slot ?? mapped?.slot;
+    if (!slotName) return null;
+    const budget =
+      typeof settings.upgradeBudgetDivine === 'number' &&
+      Number.isFinite(settings.upgradeBudgetDivine) &&
+      settings.upgradeBudgetDivine > 0
+        ? settings.upgradeBudgetDivine
+        : 2;
+    const tradeLoc: Trade2Locale = settings.locale === 'fr' ? 'fr' : 'en';
+    return buildWeightedSlotUpgradeQuery(
+      {
+        slot: slotName,
+        trade2Category: parsed.tradeCategory,
+        baseType: parsed.baseType,
+      },
+      pob2ActiveBuild.stats,
+      pob2ActiveBuild.level,
+      settings.defaultAlvaLeague,
+      budget,
+      effectivePob2Weights,
+      'balanced',
+      tradeLoc,
+      pob2ActiveBuild.items
+    );
+  }, [
+    parsed,
+    pob2ActiveBuild,
+    waystoneEval,
+    activePob2Slot,
+    settings.upgradeBudgetDivine,
+    settings.locale,
+    settings.defaultAlvaLeague,
+    effectivePob2Weights,
+  ]);
 
   const accent = rarityAccent(parsed?.rarity || 'Unknown');
   const isFr = settings.locale === 'fr';
@@ -1113,6 +1267,62 @@ export const PriceCheckPopup: React.FC = () => {
               </div>
             )}
 
+            {/* Instant 1-Second Decision Verdict (Equip / Sell / Craft / Vendor) */}
+            {decisionVerdict &&
+              (() => {
+                const vs = verdictStyle(decisionVerdict.action);
+                const craftHint = isFr
+                  ? decisionVerdict.craftHintFr
+                  : decisionVerdict.craftHintEn;
+                const topWeightHint = slotWeightedUpgrade
+                  ? slotWeightedUpgrade.topWeights
+                      .slice(0, 3)
+                      .map((w) => (isFr ? w.labelFr : w.labelEn))
+                      .join(', ')
+                  : '';
+                return (
+                  <div className={`mt-2 rounded-md border px-2.5 py-1.5 ${vs.box}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span
+                          className={`shrink-0 rounded border px-1.5 py-0.5 font-mono-num text-[9.5px] font-bold tracking-[0.04em] ${vs.badge}`}
+                        >
+                          {isFr ? decisionVerdict.badgeFr : decisionVerdict.badgeEn}
+                        </span>
+                        <span className={`truncate text-[10.5px] font-medium ${vs.headline}`}>
+                          {isFr ? decisionVerdict.headlineFr : decisionVerdict.headlineEn}
+                        </span>
+                      </div>
+                      {slotWeightedUpgrade && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void openPoeUrl(slotWeightedUpgrade.tradeSearchUrl).catch(() => {})
+                          }
+                          title={
+                            isFr
+                              ? `Trade2 Weighted Sum (${slotWeightedUpgrade.usedLiveWeights ? 'Live PoB2' : 'Est.'}) · Top : ${topWeightHint} · ≤ ${slotWeightedUpgrade.budgetDivine} Div`
+                              : `Trade2 Weighted Sum (${slotWeightedUpgrade.usedLiveWeights ? 'Live PoB2' : 'Est.'}) · Top: ${topWeightHint} · ≤ ${slotWeightedUpgrade.budgetDivine} Div`
+                          }
+                          className="flex shrink-0 items-center gap-0.5 rounded border border-[#c99c5e]/45 bg-[#111110]/70 px-1.5 py-0.5 font-mono-num text-[9.5px] font-medium text-[#eed49f] transition-colors hover:border-[#c99c5e]/75 hover:bg-[#c99c5e]/16"
+                        >
+                          <span>
+                            {isFr ? 'Weighted' : 'Weighted'} ≤{slotWeightedUpgrade.budgetDivine}D
+                          </span>
+                          <ArrowUpRight className="h-2.5 w-2.5" />
+                        </button>
+                      )}
+                    </div>
+                    {craftHint && (
+                      <div className="mt-1 flex items-center gap-1 font-mono-num text-[9.5px] text-[#9bc4e6]">
+                        <Hammer className="h-2.5 w-2.5 shrink-0 text-[#6b9bc3]" />
+                        <span className="truncate">{craftHint}</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
             {/* PoB2 Headless Build Delta Strip */}
             {(pob2Loading || pob2Result) &&
               parsed.rarity !== 'Currency' &&
@@ -1124,11 +1334,9 @@ export const PriceCheckPopup: React.FC = () => {
                       <RefreshCw className="h-3 w-3 animate-spin text-[#c99c5e]" />
                       <span>{isFr ? 'Calcul PoB2 headless…' : 'Calculating PoB2 delta…'}</span>
                     </div>
-                  ) : pob2Result && pob2Result.ok && pob2Result.slots.length > 0 ? (
+                  ) : pob2Result && pob2Result.ok && activePob2Slot ? (
                     (() => {
-                      const activeSlot =
-                        pob2Result.slots.find((s) => s.slot === pob2SelectedSlot) ??
-                        pob2Result.slots[0]!;
+                      const activeSlot = activePob2Slot;
                       const deltaParts: Array<{ label: string; val: number; fmt: string }> = [];
                       if (Math.abs(activeSlot.dpsDeltaPct) >= 0.1) {
                         deltaParts.push({
