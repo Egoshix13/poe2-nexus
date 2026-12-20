@@ -2,6 +2,29 @@
 
 All notable changes to **PoE2 Nexus** are documented in this file.
 
+## [1.4.1] — 2026-12-20 — PoB2 Auto-Select & Full-Stack Stability, Bug Sweep & Dead-Code Cleanup
+
+### Added & Improved
+- **Zero-Click PoB2 Build Auto-Selection (`pob2.rs`, `PriceCheckPopup.tsx`):** Automatically selects and persists the user's last opened PoB2 build from `Settings.xml` (falling back to the most recently modified `Builds/*.xml`) on the very first `Ctrl+E` or PoB2 Audit open, eliminating manual build selection while respecting explicit user choices.
+- **Multi-Locale Trade Whisper Support (`session-engine.ts`):** Extended whisper parsing to DE/ES/PT/RU (`@Von`/`@От кого`, `вкладка`, Cyrillic currency stems), FR apostrophe currencies (`Orbe d'exaltation`), bulk exchange whispers (`I'd like to buy ... for my ...`), and thousands separators (`1,200`).
+
+### Fixed
+- **Rust / Windows & PoB2 Engine (`pob2.rs`, `poe2_fs.rs`, `trade2.rs`, `pob2_headless.lua`, `commands.rs`, `overlay.rs`, `db.rs`, `news.rs`, `oauth.rs`):**
+  - Stripped Windows canonical verbatim drive prefixes (`\\?\X:\`) cleanly across `pob2.rs` & `poe2_fs.rs` (fixing custom `pob2InstallDir` overrides and canonical build paths while keeping UNC/device prefixes strictly blocked).
+  - Switched symlink checks to `file_type().is_symlink()` so Windows 10/11 OneDrive Files On-Demand cloud placeholders work seamlessly.
+  - Added Ritualist `Ring 3` slot support, self-closing `<ItemSet id="1"/>` parsing, XML fingerprint (`size:mtime`) cache invalidation for PoB2 stat weights, skipped disabled ring slots (`Kalandra's Touch` / `Thief's Torment`) and `Jewel Socket` in Lua probes.
+  - Unified `SlidingWindowRule` window padding (`+500ms`) between `prune()` and `required_wait_ms()` so waking Trade2 queued searches never hit a fake full-window cooldown; handled empty clipboard (`raw_size == 0`) cleanly.
+  - Hardened `save_settings` ordering & targeted `emit_settings_updated` (redacting `toast` payloads), persisted HUD coordinates on fresh installs, guarded `audit_pob2_build_items` against concurrent build switches, wrapped `save_castle_snapshot_and_diff` in a SQLite transaction, and released DB locks before JSON parsing in `news.rs`.
+- **Shared Engines, MCP & Cloudflare Worker (`session-engine.ts`, `build-audit.ts`, `price-check.ts`, `news-engine.ts`, `filter-engine.ts`, `waystone-regex.ts`, `server.ts`, `apps/worker`):**
+  - Replaced line-index `Client.txt` whisper/zone/milestone IDs with deterministic FNV-1a content IDs so confirmed sales and HUD dismissals survive 768 KB tail rollover.
+  - Fixed weapon Local Attack Speed (`explicit.stat_210067635`) vs Gloves/Quiver Global (`explicit.stat_681332047`), realistic heuristic Life/ES EHP weights (removed ~5× inflation), slot-first `classifySlotBucket` (`Crowned Staff` / `Hooded Vest`), `0.05–0.84 Div` verdict formatting and `[2.0, 3.0]` sidegrade routing, leveled `Uncut Skill Gem (Level 20)` Alva priority matching, dual-element resistance extraction, BBCode `[b][url=...]` / `&amp;` decoding, leveling `minIlvl`, Worker `/api/admin/sync` `Allow: POST` & no-CORS 500 handler, stale-hour FX recalculation, and guarded MCP JSON parsing.
+- **Desktop UI & Web (`PriceCheckPopup.tsx`, `Pob2AuditPanel.tsx`, `App.tsx`, `PriceCheckView.tsx`, `SessionTrackerView.tsx`, `HudWindow.tsx`, `shareCards.ts`, `sessionLedger.ts`, `apps/web`):**
+  - Prevented self-triggered `Equip` clicks in `Ctrl+E` from wiping the PoB2 strip & `✓ Saved` flash; made `isEquippable` locale-independent.
+  - Fixed `Balanced / DPS / Tank` active button styling and prevented unrelated settings events from reloading `Pob2AuditPanel`; routed overlay update clicks to main window; wired active `alvaLeague` & live Alva rates to `SessionTrackerView`; fixed 5-minute Mini-HUD whisper auto-expiry, early-session `Div/h` sync, `sessionLedger` `.slice(0, 100)` retention, and PNG card average-line clamping & dynamic label width.
+
+### Cleanup
+- Removed dead Rust commands (`toggle_overlay`, `set_hud_visible`, `read_client_log_tail`), unused capabilities, 30 unused EN/FR i18n keys, 18 unused CSS variables + `.nx-surface`/`.nx-panel`, unused exports across `shared`/`mcp`/`desktop`, and resolved all `cargo clippy --all-targets -- -D warnings` & `tsc --noUnusedLocals --noUnusedParameters` warnings (68/68 unit tests passing).
+
 ## [1.4.0] — 2026-12-20 — PoB2 Weighted Sum & Ctrl+E Verdict, Trade Whisper Companion & Div/h HUD, Shareable Cards & PoB2→Filter Loop
 
 ### Phase 1 — PoB2 Marginal Stat-Weight Engine, 1-Click Trade2 Weighted Sum & 1-Second Ctrl+E Verdict

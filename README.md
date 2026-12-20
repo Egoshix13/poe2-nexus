@@ -30,7 +30,7 @@
 
 Most ARPG overlays ship a 120 MB Electron browser or require Overwolf + ads just to price check an item. **PoE2 Nexus** is built from scratch in **Rust + Tauri v2 (~5 MB installer)** specifically for **Path of Exile 2 (1.0 — *Conquerors of Wraeclast*)**, combining every endgame tool into one ultra-fast obsidian & gold overlay:
 
-| Feature | PoE2 Nexus (`v1.4.0`) | Typical Overlays |
+| Feature | PoE2 Nexus (`v1.4.1`) | Typical Overlays |
 | :--- | :---: | :---: |
 | **Installer Size** | **~5.3 MB (Native Rust / Tauri v2)** | 90–150 MB (Electron / Overwolf) |
 | **Ads / Overwolf / Tracking** | **Zero** | Often bundled |
@@ -155,7 +155,7 @@ npm --workspace=@poe2-nexus/worker run deploy
 
 The **desktop overlay is 100% free, GPLv3 open-source, and ad-free forever** — no paywalls on Price Check, War Map, Alva, or Waystone Radar. Here is what is coming next:
 
-- **Now Live (`v1.4.0` — Free):** **PoB2 Marginal Stat-Weight Engine → 1-Click Trade2 Weighted Sum** (`Balanced / DPS / Tank` focus, 25 verified GGG stat IDs) + **1-Second `Ctrl+E` Decision Verdict** (`EQUIP / SELL / CRAFT / VENDOR` with open-affix build hints), **Trade Whisper Companion (`Client.txt`)** with **Stash Tab & `(x, y)` 12×12/24×24 visual locator**, ToS-safe replies & live **Alva `Div/h` Session + Mini-HUD tracker**, **Shareable 2× Warm Obsidian PNG Cards** for Discord/Reddit (Session & PoB2 Build Audit), **PoB2 Build → Loot Filter BaseType loop**, Warm Obsidian & Burnished Brass redesign, smart **Trade2 dual-policy rate-limit & 12s auto-queue** (`EN/FR/DE/ES/RU/PT/KO`), `@poe2-nexus/mcp` TypeScript MCP server (11 tools), `<1ms` Waystone Hazard Radar, Flat 2D War Map + Timelapse, Alva Spreads & Arbitrage, Regex Builder, Meta Builds 1.0, PoE2 News Feed, and SHA-256 Auto-Updater.
+- **Now Live (`v1.4.1` — Free):** **PoB2 Marginal Stat-Weight Engine → 1-Click Trade2 Weighted Sum** (`Balanced / DPS / Tank` focus, 25 verified GGG stat IDs) + **1-Second `Ctrl+E` Decision Verdict** (`EQUIP / SELL / CRAFT / VENDOR` with open-affix build hints), **Trade Whisper Companion (`Client.txt`)** with **Stash Tab & `(x, y)` 12×12/24×24 visual locator**, ToS-safe replies & live **Alva `Div/h` Session + Mini-HUD tracker**, **Shareable 2× Warm Obsidian PNG Cards** for Discord/Reddit (Session & PoB2 Build Audit), **PoB2 Build → Loot Filter BaseType loop**, Warm Obsidian & Burnished Brass redesign, smart **Trade2 dual-policy rate-limit & 12s auto-queue** (`EN/FR/DE/ES/RU/PT/KO`), `@poe2-nexus/mcp` TypeScript MCP server (11 tools), `<1ms` Waystone Hazard Radar, Flat 2D War Map + Timelapse, Alva Spreads & Arbitrage, Regex Builder, Meta Builds 1.0, PoE2 News Feed, and SHA-256 Auto-Updater.
 - **Coming Next (Free):** Built-in 1-click **Official GGG OAuth 2.1 Sign-In** *(registration submitted)*, additional game client languages (`DE / ES / RU / PT / KO`), and official **WinGet** (`winget install Egoshix13.PoE2Nexus`).
 - **Upcoming — PoE2 Nexus Cloud & Guild Discord Bot *(Preview / Hype)*:**
   - **24/7 Discord DM Alerts (even when your PC is off):** Instant pings when an Alva currency hits your target price, a Blood Moon ignites, or a watched citadel is attacked.
