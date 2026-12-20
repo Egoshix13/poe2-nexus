@@ -2,6 +2,22 @@
 
 All notable changes to **PoE2 Nexus** are documented in this file.
 
+## [1.4.0] — 2026-12-20 — PoB2 Weighted Sum & Ctrl+E Verdict, Trade Whisper Companion & Div/h HUD, Shareable Cards & PoB2→Filter Loop
+
+### Phase 1 — PoB2 Marginal Stat-Weight Engine, 1-Click Trade2 Weighted Sum & 1-Second Ctrl+E Verdict
+- **Native PoB2 Marginal Stat-Weight Probe (`pob2_headless.lua`, `pob2.rs`, `commands.rs`):** Extended the sandboxed `audit` action to probe **25 canonical PoE2 item stats** on a neutral equipment slot (`Ring 2` → `Belt` → `Ring 1`, avoiding amulet/quiver bonus multipliers) to measure exact marginal `% DPS` and `% EHP` per stat unit, cached cleanly in SQLite (`pob2_stat_weights_v1`, 128 KB cap, auto-invalidated on build switch or local equip/undo) and synced across windows via targeted `emit_to` (`nexus://pob2-weights-updated`).
+- **Authentic Trade2 Weighted Sum Generator (`build-audit.ts`, `Pob2AuditPanel.tsx`):** Added **25 live-verified GGG PoE2 Trade2 stat IDs** with per-slot eligibility filtering, `Balanced / DPS / Tank` focus toggle, automatic boots movement-speed floor, hybrid heuristic DPS backfill when PoB2 reports `baseDps === 0`, and authentic `type: "weight"` + `sort: { "statgroup.0": "desc" }` Trade2 queries capped by character level and Divine budget across every upgrade button.
+- **Instant 1-Second `Ctrl+E` Decision Verdict (`PriceCheckPopup.tsx`):** Crosses real PoB2 deltas, Trade2/Alva market value, Divine budget, and open prefixes/suffixes (`Ctrl+Alt+C`) into an instant decision banner (`MAJOR UPGRADE / EQUIP`, `SELL / SELL FOR UPGRADES`, `CRAFT POTENTIAL`, `SIDEGRADE`, `SKIP / VENDOR`) with build-weighted craft hints and a 1-click **`Weighted ≤ X D`** upgrade button.
+
+### Phase 2 — Trade Whisper Companion (`Client.txt`) & Live `Div/h` Session / Mini-HUD Tracker
+- **Multi-Locale Trade Whisper Stash Locator (`session-engine.ts`, `SessionTrackerView.tsx`, `HudWindow.tsx`):** Parses EN/FR/DE/ES/PT/RU Trade2 whispers for normalized currency amounts, league, **stash tab**, and **`(x, y)` coordinates**, rendering a compact **12×12 (auto 24×24 Quad) visual stash grid**, Alva Divine conversions, ToS-safe `/tradewith` clipboard replies, and a live incoming Trade Whisper banner directly inside the transparent Mini-HUD.
+- **Live Alva `Div/h` Earnings Ledger (`sessionLedger.ts`, `SessionTrackerView.tsx`, `HudWindow.tsx`):** Tracks 1-click confirmed whisper sales (`Sold ✓`) and quick drops (`+1D`, `+10E`, custom) across windows using live Alva rates to display real-time `Div/h`, total Divine, and `Ex/map` in both the Session Tracker and Mini-HUD.
+
+### Phase 3 — Shareable Warm Obsidian Cards, PoB2→Filter Loop & Worker D1 Optimization
+- **Shareable 2× Warm Obsidian PNG Cards (`shareCards.ts`, `SessionTrackerView.tsx`, `Pob2AuditPanel.tsx`):** Zero-dependency local HTML5 Canvas (`1200×630` @2×) card renderer with 1-click PNG clipboard copy (`Ctrl+V` into Discord / Reddit) and `.png` download for both **Session Summaries** and **PoB2 Build Audits**.
+- **Closed Loop `Active PoB2 Build → Loot Filter` (`filter-engine.ts`, `LootFiltersView.tsx`):** Automatically recommends and injects high-iLvl Cyan crafting base highlights for the active PoB2 build's weakest non-unique slots (`< 80%`) with linear $O(n)$ idempotent block replacement and automatic `.bak` backups.
+- **Cloudflare Worker D1 Optimization (`apps/worker`, `0004_alva_digest_items.sql`):** Stored compact hourly item & top-pair snapshots directly inside `alva_hourly_digests`, switched War Map history to `WHERE c.id IN (...)`, and ran retention pruning once daily at `03:05 UTC` (~97% fewer D1 writes and ~99.7% fewer D1 reads).
+
 ## [1.3.2] — 2026-12-20 — Warm Obsidian Visual Redesign, Trade2 Rate-Limit Overhaul & Full Monorepo Bug/Perf Pass
 
 ### Visual Redesign (*Warm Obsidian & Burnished Brass*)

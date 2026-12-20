@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OUT_PATH = path.resolve(__dirname, '../packages/shared/src/data/items-catalog.json');
 const USER_AGENT =
-  'poe2-nexus/1.3.2 (contact: egoshix30@gmail.com; https://github.com/Egoshix13/poe2-nexus; catalog-sync)';
+  'poe2-nexus/1.4.0 (contact: egoshix30@gmail.com; https://github.com/Egoshix13/poe2-nexus; catalog-sync)';
 
 async function fetchJson(url, optional = false) {
   try {

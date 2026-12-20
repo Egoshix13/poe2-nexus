@@ -36,7 +36,7 @@ body:
     attributes:
       label: Diagnostics (Settings → Copy Diagnostics)
       placeholder: |
-        App: PoE2 Nexus v1.3.2
+        App: PoE2 Nexus v1.4.0
         Locale: en
         ...
       render: text
