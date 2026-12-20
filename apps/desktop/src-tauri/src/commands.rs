@@ -61,7 +61,7 @@ impl Drop for BusyGuard {
 
 async fn acquire_pob2_slot(flag: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> Result<BusyGuard, String> {
     use std::sync::atomic::Ordering;
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(6);
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(18);
     loop {
         if flag
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -769,12 +769,27 @@ pub async fn query_trade2_price_check(
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
         .and_then(|v| v.get("respectHalfRateLimit").and_then(|b| b.as_bool()))
         .unwrap_or(true);
+    // Isolate superseding sequence counters per window/channel so Sniper scans never abort Ctrl+E popups!
+    let seq_channel = if req_id.as_deref().map(|r| r.starts_with("sniper-")).unwrap_or(false) {
+        format!("{}:sniper", window.label())
+    } else {
+        window.label().to_string()
+    };
+    let req_seq = {
+        let mut map = state
+            .trade2_req_seqs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        map.entry(seq_channel)
+            .or_insert_with(|| std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)))
+            .clone()
+    };
     trade2::query_trade2_price_check(
         &app,
         &state.http,
         &state.trade2_cache,
         &state.trade2_budget,
-        &state.trade2_req_seq,
+        &req_seq,
         &league,
         query_payload,
         req_id.as_deref(),
@@ -831,20 +846,32 @@ pub fn get_oauth_status(
 pub async fn start_oauth_login(
     window: WebviewWindow,
     state: State<'_, AppState>,
+    app: AppHandle,
     client_id: String,
     redirect_port: u16,
 ) -> Result<oauth::OAuthStatusPayload, String> {
     require_window(&window, &["main", "overlay"])?;
-    oauth::start_oauth_login(&state.http, &state.db, &client_id, redirect_port).await
+    let status = oauth::start_oauth_login(&state.http, &state.db, &client_id, redirect_port).await?;
+    for label in ["main", "overlay"] {
+        let _ = app.emit_to(label, "nexus://oauth-status-updated", &status);
+    }
+    Ok(status)
 }
 
 #[tauri::command]
 pub fn disconnect_oauth(
     window: WebviewWindow,
     state: State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<(), String> {
     require_window(&window, &["main", "overlay"])?;
-    oauth::disconnect_oauth(&state.db)
+    oauth::disconnect_oauth(&state.db)?;
+    if let Ok(status) = oauth::get_oauth_status(&state.db) {
+        for label in ["main", "overlay"] {
+            let _ = app.emit_to(label, "nexus://oauth-status-updated", &status);
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -936,6 +963,27 @@ pub async fn push_poe_cloud_filter(
         .await
 }
 
+#[tauri::command]
+pub async fn fetch_poe_stash_tabs(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    league: String,
+) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay"])?;
+    oauth::fetch_poe_stash_tabs(&state.http, &state.db, &league).await
+}
+
+#[tauri::command]
+pub async fn fetch_poe_stash_items(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    league: String,
+    stash_id: String,
+) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay"])?;
+    oauth::fetch_poe_stash_items(&state.http, &state.db, &league, &stash_id).await
+}
+
 // ============================================================
 // PoB2 Headless Bridge & Local Equip Diff Commands
 // ============================================================
@@ -985,6 +1033,13 @@ pub fn list_pob2_builds(
     pob2::list_pob2_builds(&builds_ov)
 }
 
+fn emit_pob2_build_updated(app: &AppHandle, kind: &str) {
+    let payload = serde_json::json!({ "kind": kind });
+    for label in ["main", "overlay", "pricecheck"] {
+        let _ = app.emit_to(label, "nexus://pob2-build-updated", &payload);
+    }
+}
+
 #[tauri::command]
 pub fn set_active_pob2_build(
     window: WebviewWindow,
@@ -998,7 +1053,7 @@ pub fn set_active_pob2_build(
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
         pob2::set_active_pob2_build(&conn, &build_path, &builds_ov)?
     };
-    let _ = app.emit("nexus://pob2-build-updated", &parsed.path);
+    emit_pob2_build_updated(&app, "build_changed");
     Ok(serde_json::json!({
         "build": parsed,
         "localChanges": []
@@ -1170,6 +1225,7 @@ pub async fn audit_pob2_build_items(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn equip_local_pob2_item(
     window: WebviewWindow,
     state: State<'_, AppState>,
@@ -1178,14 +1234,30 @@ pub fn equip_local_pob2_item(
     item_name: String,
     raw_item_text: String,
     weapon_set: Option<i64>,
+    translated_text: Option<String>,
 ) -> Result<Vec<pob2::Pob2LocalEquipChange>, String> {
     require_window(&window, &["main", "overlay", "pricecheck"])?;
+    if raw_item_text.len() > 32 * 1024 {
+        return Err("Item text exceeds 32 KB limit".to_string());
+    }
+    if let Some(ref tr) = translated_text {
+        if tr.len() > 32 * 1024 {
+            return Err("Translated item text exceeds 32 KB limit".to_string());
+        }
+        if !tr.trim().is_empty() {
+            pob2::verify_translated_numbers(&raw_item_text, tr)?;
+        }
+    }
+    let effective_text = translated_text
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(&raw_item_text);
     let (_install_ov, builds_ov) = load_pob2_overrides(&state);
     let changes = {
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
-        pob2::equip_local_item(&conn, &builds_ov, &slot, &item_name, &raw_item_text, weapon_set)?
+        pob2::equip_local_item(&conn, &builds_ov, &slot, &item_name, effective_text, weapon_set)?
     };
-    let _ = app.emit("nexus://pob2-build-updated", &changes.len());
+    emit_pob2_build_updated(&app, "local_changes");
     Ok(changes)
 }
 
@@ -1201,6 +1273,39 @@ pub fn undo_local_pob2_changes(
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
         pob2::undo_local_changes(&conn, slot.as_deref())?
     };
-    let _ = app.emit("nexus://pob2-build-updated", &changes.len());
+    emit_pob2_build_updated(&app, "local_changes");
     Ok(changes)
+}
+
+#[tauri::command]
+pub async fn import_pob2_build(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    app: AppHandle,
+    input: String,
+    custom_name: Option<String>,
+) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay"])?;
+    if input.len() > 2 * 1024 * 1024 {
+        return Err("PoB2 import input exceeds 2 MB limit".to_string());
+    }
+    let xml = pob2::import_pob2_build_from_input(&state.http, &input).await?;
+    let imports_dir = pob2::app_pob2_imports_dir()
+        .ok_or_else(|| "Unable to resolve PoE2 Nexus imports directory".to_string())?;
+    let (_install_ov, builds_ov) = load_pob2_overrides(&state);
+    let parsed = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        pob2::save_imported_pob2_xml_into(
+            &conn,
+            &builds_ov,
+            &imports_dir,
+            &xml,
+            custom_name.as_deref(),
+        )?
+    };
+    emit_pob2_build_updated(&app, "build_imported");
+    Ok(serde_json::json!({
+        "build": parsed,
+        "localChanges": []
+    }))
 }

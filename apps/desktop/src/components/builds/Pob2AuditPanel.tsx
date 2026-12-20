@@ -3,9 +3,14 @@ import {
   SUPPORTED_TRADE2_LOCALES,
   buildUpgradeAdvice,
   buildWeightedSlotUpgradeQuery,
+  compareClipboardItemDeterministic,
+  computeSniperGainPerDivine,
+  enrichPob2Comparison,
   mergeEffectiveBuildWeights,
+  parsePoe2ClipboardItem,
   rankBuildStatWeights,
   rateBuildGear,
+  synthesizePob2ItemTextFromTrade2Listing,
   type AlvaOverviewPayload,
   type GearRatingTier,
   type LocalEquipChange,
@@ -23,15 +28,19 @@ import {
   ArrowUpRight,
   Check,
   Clock,
+  Copy,
+  Crosshair,
   Download,
   ExternalLink,
   FolderOpen,
   History,
   Image,
+  Link2,
   RefreshCw,
   Scale,
   Shield,
   Swords,
+  Trash2,
   Undo2,
   Zap,
 } from 'lucide-react';
@@ -41,13 +50,26 @@ import {
   renderBuildAuditShareCard,
 } from '../../lib/shareCards';
 import {
+  MAX_SNIPER_PINS,
+  loadSniperPins,
+  saveSniperPins,
+  subscribeSniperPins,
+  type SniperScoredCandidate,
+  type UpgradeSniperPin,
+} from '../../lib/sniperStore';
+import {
   auditPob2BuildItems,
+  compareItemWithPob2,
+  copyClipboardText,
   detectPob2Info,
   fetchAlvaOverview,
   getActivePob2Build,
+  importPob2Build,
   listPob2Builds,
   loadSettings,
   openPoeUrl,
+  pushAlertNotification,
+  queryTrade2PriceCheck,
   setActivePob2Build,
   subscribeTauriEvent,
   undoLocalPob2Changes,
@@ -56,6 +78,7 @@ import {
 
 interface Pob2AuditPanelProps {
   locale: Locale;
+  isOverlay?: boolean;
 }
 
 interface LiveAuditState {
@@ -123,7 +146,10 @@ function formatSigned(n: number, suffix = ''): string {
   return `${rounded > 0 ? '+' : ''}${rounded}${suffix}`;
 }
 
-export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
+export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
+  locale,
+  isOverlay = false,
+}) => {
   const isFr = locale === 'fr';
   const [info, setInfo] = useState<Pob2InstallInfoPayload | null>(null);
   const [builds, setBuilds] = useState<Pob2BuildSummary[]>([]);
@@ -144,12 +170,27 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
   const [cardStatus, setCardStatus] = useState<'idle' | 'copied' | 'downloaded'>('idle');
   const [error, setError] = useState<string | null>(null);
   const [expandedSlot, setExpandedSlot] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importInput, setImportInput] = useState('');
+  const [importName, setImportName] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [sniperPins, setSniperPins] = useState<UpgradeSniperPin[]>(() => loadSniperPins());
+  const [scanningPinId, setScanningPinId] = useState<string | null>(null);
+  const [copiedWhisperId, setCopiedWhisperId] = useState<string | null>(null);
+  const [toastsEnabled, setToastsEnabled] = useState(true);
   const cardTimerRef = useRef<number | null>(null);
+  const whisperTimerRef = useRef<number | null>(null);
+  const sniperBusyRef = useRef(false);
+  const sniperSeqRef = useRef(0);
+  const sniperPinsRef = useRef(sniperPins);
+  sniperPinsRef.current = sniperPins;
 
   // Separate sequence refs per async action so concurrent events never strand busy states!
   const mountedRef = useRef(true);
   const loadSeqRef = useRef(0);
   const selectSeqRef = useRef(0);
+  const importSeqRef = useRef(0);
+  const buildsListSeqRef = useRef(0);
   const auditSeqRef = useRef(0);
   const undoSeqRef = useRef(0);
   const externalSyncSeqRef = useRef(0);
@@ -162,9 +203,12 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
 
   useEffect(() => {
     mountedRef.current = true;
+    const unsubSniper = subscribeSniperPins(setSniperPins);
     return () => {
       mountedRef.current = false;
+      unsubSniper();
       if (cardTimerRef.current !== null) window.clearTimeout(cardTimerRef.current);
+      if (whisperTimerRef.current !== null) window.clearTimeout(whisperTimerRef.current);
     };
   }, []);
 
@@ -198,6 +242,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
           [...extraLocales].sort().join(','),
         ]);
         setLeague(s.defaultAlvaLeague || 'Conquerors of Wraeclast');
+        setToastsEnabled(s.toastsEnabled !== false);
         if (
           typeof s.upgradeBudgetDivine === 'number' &&
           Number.isFinite(s.upgradeBudgetDivine) &&
@@ -264,6 +309,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
     };
     register('nexus://pob2-build-updated', () => {
       const reqSeq = ++externalSyncSeqRef.current;
+      const listSeq = ++buildsListSeqRef.current;
       void getActivePob2Build()
         .then((res) => {
           if (disposed || reqSeq !== externalSyncSeqRef.current) return;
@@ -273,6 +319,11 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
             setStatWeights(res.statWeights ?? null);
             setLiveAudit(null);
           }
+        })
+        .catch(() => {});
+      void listPob2Builds()
+        .then((nextList) => {
+          if (!disposed && listSeq === buildsListSeqRef.current) setBuilds(nextList);
         })
         .catch(() => {});
     });
@@ -288,8 +339,12 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
       workerUrl?: string;
       upgradeBudgetDivine?: number;
       tradeStatsLocales?: string[];
+      toastsEnabled?: boolean;
     }>('nexus://settings-updated', (s) => {
       if (disposed || !s) return;
+      if (typeof s.toastsEnabled === 'boolean') {
+        setToastsEnabled(s.toastsEnabled);
+      }
       const extraLocales = Array.isArray(s.tradeStatsLocales) ? s.tradeStatsLocales : [];
       const nextKey = JSON.stringify([
         s.pob2InstallDir || '',
@@ -299,7 +354,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
         s.upgradeBudgetDivine ?? '',
         [...extraLocales].sort().join(','),
       ]);
-      // Skip full panel reload on unrelated setting events (HUD drag, locale toggle, hotkeys)
+      // Skip full panel reload on unrelated setting events (HUD drag, locale toggle, hotkeys, toast toggle)
       if (relevantSettingsKeyRef.current !== null && nextKey === relevantSettingsKeyRef.current) {
         return;
       }
@@ -376,6 +431,56 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
     }
   };
 
+  const handleImportBuild = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = importInput.trim();
+    if (!raw || importing || selectingPath !== null) return;
+    const seq = ++importSeqRef.current;
+    ++selectSeqRef.current;
+    ++auditSeqRef.current;
+    setAuditing(false);
+    setImporting(true);
+    setError(null);
+    setLiveAudit(null);
+    setStatWeights(null);
+    try {
+      const res = await importPob2Build(raw, importName.trim() || undefined);
+      if (!mountedRef.current || seq !== importSeqRef.current) return;
+      setActiveBuild(res.build);
+      setLocalChanges(res.localChanges || []);
+      // Optimistically upsert the newly imported build into the selector so it appears selected immediately
+      setBuilds((prev) => {
+        const filtered = prev.filter((b) => b.path !== res.build.path);
+        const optimistic: Pob2BuildSummary = {
+          fileName: res.build.path.split(/[/\\]/).pop() || `${res.build.name}.xml`,
+          path: res.build.path,
+          name: res.build.name,
+          className: res.build.className,
+          ascendancy: res.build.ascendancy,
+          level: res.build.level,
+          mainSocketGroup: res.build.mainSocketGroup,
+          modifiedAt: new Date().toISOString(),
+          sizeBytes: 0,
+          source: 'imported',
+        };
+        return [optimistic, ...filtered];
+      });
+      setImportInput('');
+      setImportName('');
+      setImportOpen(false);
+      const listSeq = ++buildsListSeqRef.current;
+      void listPob2Builds()
+        .then((nextList) => {
+          if (mountedRef.current && listSeq === buildsListSeqRef.current) setBuilds(nextList);
+        })
+        .catch(() => {});
+    } catch (err) {
+      if (mountedRef.current && seq === importSeqRef.current) setError(String(err));
+    } finally {
+      if (mountedRef.current && seq === importSeqRef.current) setImporting(false);
+    }
+  };
+
   const handleUndo = async (slot?: string) => {
     const seq = ++undoSeqRef.current;
     setError(null);
@@ -448,6 +553,307 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
   const weaponSetLabel = activeWeaponSet === 3 ? 'III' : activeWeaponSet === 2 ? 'II' : 'I';
   const weakestSlot = ratings.find((r) => !r.skipReason) ?? null;
 
+  const visibleSniperPins = useMemo(
+    () => sniperPins.filter((p) => !p.buildPath || p.buildPath === activeBuild?.path),
+    [sniperPins, activeBuild?.path]
+  );
+
+  const handleTogglePinSlot = (slotName: string, trade2Category?: string, baseType = '') => {
+    const current = loadSniperPins();
+    const buildPath = activeBuild?.path;
+    const existing = current.find(
+      (p) => p.slot === slotName && (!p.buildPath || p.buildPath === buildPath)
+    );
+    if (existing) {
+      saveSniperPins(current.filter((p) => p.id !== existing.id));
+      return;
+    }
+    if (current.length >= MAX_SNIPER_PINS) {
+      setError(
+        isFr
+          ? `Maximum ${MAX_SNIPER_PINS} slots épinglés dans le Sniper (respecte les limites GGG Trade2).`
+          : `Maximum ${MAX_SNIPER_PINS} pinned Sniper slots (keeps GGG Trade2 rate limits safe).`
+      );
+      return;
+    }
+    const nextPin: UpgradeSniperPin = {
+      id: `pin:${slotName}:${Date.now()}`,
+      buildPath,
+      slot: slotName,
+      trade2Category,
+      baseType,
+      league,
+      budgetDivine,
+      focus: weightFocus,
+      autoScanEnabled: false,
+      seenListingIds: [],
+      candidates: [],
+    };
+    saveSniperPins([nextPin, ...current]);
+  };
+
+  const handleTogglePinAuto = (pinId: string) => {
+    const current = loadSniperPins();
+    saveSniperPins(
+      current.map((p) => (p.id === pinId ? { ...p, autoScanEnabled: !p.autoScanEnabled } : p))
+    );
+  };
+
+  const handleRemovePin = (pinId: string) => {
+    const current = loadSniperPins();
+    saveSniperPins(current.filter((p) => p.id !== pinId));
+  };
+
+  const handleCopySniperWhisper = (id: string, text: string) => {
+    void copyClipboardText(text).catch(() => {});
+    setCopiedWhisperId(id);
+    if (whisperTimerRef.current !== null) window.clearTimeout(whisperTimerRef.current);
+    whisperTimerRef.current = window.setTimeout(() => {
+      if (mountedRef.current) setCopiedWhisperId((cur) => (cur === id ? null : cur));
+      whisperTimerRef.current = null;
+    }, 1400);
+  };
+
+  const scanSniperPin = useCallback(
+    async (pin: UpgradeSniperPin, isManual: boolean) => {
+      if (!activeBuild || sniperBusyRef.current) return;
+      sniperBusyRef.current = true;
+      const scanSeq = ++sniperSeqRef.current;
+      const targetBuildPath = activeBuild.path;
+      const scanLeague = isManual ? league : pin.league;
+      const scanBudget = isManual ? budgetDivine : pin.budgetDivine;
+      const scanFocus = isManual ? weightFocus : pin.focus;
+      setScanningPinId(pin.id);
+      if (isManual) setError(null);
+      try {
+        // Always query EN Trade2 host for Sniper so GGG /fetch returns English mods PoB2 evaluates natively
+        const weighted = buildWeightedSlotUpgradeQuery(
+          {
+            slot: pin.slot,
+            trade2Category: pin.trade2Category,
+            baseType: pin.baseType,
+          },
+          effectiveStats,
+          activeBuild.level,
+          scanLeague,
+          scanBudget,
+          effectiveWeights,
+          scanFocus,
+          'en',
+          effectiveItems
+        );
+        const res = await queryTrade2PriceCheck(scanLeague, weighted.tradeQuery, {
+          reqId: `sniper-${pin.id}-${Date.now()}`,
+          forceRefresh: isManual,
+          searchLocale: 'en',
+        });
+        if (
+          !mountedRef.current ||
+          scanSeq !== sniperSeqRef.current ||
+          activeBuildPathRef.current !== targetBuildPath ||
+          res.superseded
+        ) {
+          return;
+        }
+        if (res.fetchError) {
+          if (isManual) setError(res.fetchError);
+          return;
+        }
+        const rates = alvaOverview?.coreRates ?? {
+          exaltedPerDivine: 220,
+          chaosPerDivine: 24,
+          exaltedPerChaos: 9.2,
+        };
+        const exPerDiv =
+          rates.exaltedPerDivine > 0 && Number.isFinite(rates.exaltedPerDivine)
+            ? rates.exaltedPerDivine
+            : 220;
+        const chPerDiv =
+          rates.chaosPerDivine > 0 && Number.isFinite(rates.chaosPerDivine)
+            ? rates.chaosPerDivine
+            : 24;
+        const listingToDivine = (amount: number, currency: string): number => {
+          const cur = currency.trim().toLowerCase();
+          if (cur === 'divine' || cur === 'div') return amount;
+          if (cur === 'chaos' || cur === 'c') return amount / chPerDiv;
+          if (cur === 'mirror' || cur === 'mir') return amount * 1000;
+          return amount / exPerDiv;
+        };
+
+        // Preserve GGG's `statgroup.0` DESC order directly (never re-sort ascending by price or
+        // discard underpriced non-buyout bargains via price-check fixer heuristics!)
+        const candidatesToEval = res.listings.filter((l) => Boolean(l.baseType)).slice(0, 3);
+
+        const scored: SniperScoredCandidate[] = [];
+        const canRunPob2 = Boolean(info?.installed && info?.hasLua51);
+        for (const listing of candidatesToEval) {
+          if (
+            !mountedRef.current ||
+            scanSeq !== sniperSeqRef.current ||
+            activeBuildPathRef.current !== targetBuildPath
+          ) {
+            return;
+          }
+          const synth = synthesizePob2ItemTextFromTrade2Listing(listing, pin.trade2Category);
+          if (!synth) continue;
+          let cmp = null;
+          if (canRunPob2) {
+            const rawCmp = await compareItemWithPob2(synth).catch(() => null);
+            const enr = enrichPob2Comparison(rawCmp);
+            if (enr.ok && enr.slots.length > 0) cmp = enr;
+          }
+          if (!cmp) {
+            const parsedSynth = parsePoe2ClipboardItem(synth);
+            if (parsedSynth) {
+              const withCategory = parsedSynth.tradeCategory
+                ? parsedSynth
+                : { ...parsedSynth, tradeCategory: pin.trade2Category };
+              cmp = compareClipboardItemDeterministic(withCategory, effectiveItems);
+            }
+          }
+          if (!cmp || cmp.slots.length === 0) continue;
+          const slotMatch = cmp.slots.find((s) => s.slot === pin.slot) ?? cmp.slots[0];
+          const priceDiv = listingToDivine(listing.amount, listing.currency);
+          scored.push({
+            id: listing.id,
+            itemName: listing.itemName,
+            baseType: listing.baseType || '',
+            priceAmount: listing.amount,
+            priceCurrency: listing.currency,
+            priceDivine: Number(priceDiv.toFixed(2)),
+            account: listing.account,
+            sellerStatus: listing.sellerStatus,
+            isInstantBuyout: listing.isInstantBuyout,
+            whisper: listing.whisper,
+            indexedAt: listing.indexedAt,
+            dpsDeltaPct: slotMatch.dpsDeltaPct,
+            ehpDeltaPct: slotMatch.ehpDeltaPct,
+            lifeDelta: slotMatch.lifeDelta,
+            esDelta: slotMatch.esDelta,
+            score: slotMatch.score,
+            gainPerDiv: computeSniperGainPerDivine(slotMatch.score, priceDiv),
+            verdict: slotMatch.verdict,
+            source: cmp.source,
+          });
+        }
+
+        if (
+          !mountedRef.current ||
+          scanSeq !== sniperSeqRef.current ||
+          activeBuildPathRef.current !== targetBuildPath
+        ) {
+          return;
+        }
+        const latestPins = loadSniperPins();
+        const livePin = latestPins.find((p) => p.id === pin.id);
+        if (!livePin) return;
+
+        scored.sort((a, b) => b.score - a.score);
+        const prevSeen = new Set(livePin.seenListingIds);
+        const freshUpgrades = scored.filter(
+          (c) => !prevSeen.has(c.id) && c.verdict === 'upgrade' && c.score >= 4.0
+        );
+        const nextSeen = Array.from(
+          new Set([...livePin.seenListingIds, ...scored.map((c) => c.id)])
+        ).slice(-60);
+
+        saveSniperPins(
+          latestPins.map((p) =>
+            p.id === pin.id
+              ? {
+                  ...p,
+                  league: scanLeague,
+                  budgetDivine: scanBudget,
+                  focus: scanFocus,
+                  lastScannedAt: new Date().toISOString(),
+                  lastTotalMatches: res.total,
+                  tradeUrl: res.tradeUrl || weighted.tradeSearchUrl,
+                  seenListingIds: nextSeen,
+                  candidates: scored,
+                }
+              : p
+          )
+        );
+
+        if (freshUpgrades.length > 0) {
+          const top = freshUpgrades[0];
+          const deltaTxt = [
+            Math.abs(top.dpsDeltaPct) >= 0.1
+              ? `${top.dpsDeltaPct > 0 ? '+' : ''}${top.dpsDeltaPct}% DPS`
+              : '',
+            Math.abs(top.ehpDeltaPct) >= 0.1
+              ? `${top.ehpDeltaPct > 0 ? '+' : ''}${top.ehpDeltaPct}% EHP`
+              : '',
+          ]
+            .filter(Boolean)
+            .join(' · ');
+          void pushAlertNotification(
+            {
+              id: `sniper:${pin.slot}:${top.id}`,
+              kind: 'price_alert',
+              severity: 'profit',
+              title: isFr
+                ? `SNIPER UPGRADE — ${pin.slot}`
+                : `UPGRADE SNIPER — ${pin.slot}`,
+              message: `${top.itemName} (${top.priceAmount} ${top.priceCurrency}) · ${
+                deltaTxt || `+${top.score} pts`
+              }`,
+              league: scanLeague,
+              timestamp: new Date().toISOString(),
+            },
+            toastsEnabled
+          ).catch(() => {});
+        }
+      } catch (err) {
+        if (isManual && mountedRef.current && scanSeq === sniperSeqRef.current) {
+          setError(String(err));
+        }
+      } finally {
+        sniperBusyRef.current = false;
+        if (mountedRef.current && scanSeq === sniperSeqRef.current) {
+          setScanningPinId(null);
+        }
+      }
+    },
+    [
+      activeBuild,
+      league,
+      budgetDivine,
+      weightFocus,
+      effectiveStats,
+      effectiveWeights,
+      effectiveItems,
+      alvaOverview,
+      info,
+      isFr,
+      toastsEnabled,
+    ]
+  );
+
+  const scanSniperPinRef = useRef(scanSniperPin);
+  scanSniperPinRef.current = scanSniperPin;
+
+  // Conservative 5-minute auto-poll in Main window only (1 pin at a time, paused when hidden)
+  const hasAutoPins = visibleSniperPins.some((p) => p.autoScanEnabled);
+  useEffect(() => {
+    if (isOverlay || !hasAutoPins || !activeBuild?.path) return;
+    const parseTs = (iso?: string) => {
+      const n = iso ? Date.parse(iso) : 0;
+      return Number.isFinite(n) ? n : 0;
+    };
+    const id = window.setInterval(() => {
+      if (document.hidden || sniperBusyRef.current) return;
+      const curBuild = activeBuildPathRef.current;
+      const due = sniperPinsRef.current
+        .filter((p) => p.autoScanEnabled && (!p.buildPath || p.buildPath === curBuild))
+        .sort((a, b) => parseTs(a.lastScannedAt) - parseTs(b.lastScannedAt))[0];
+      if (due) {
+        void scanSniperPinRef.current(due, false);
+      }
+    }, 5 * 60 * 1000);
+    return () => window.clearInterval(id);
+  }, [isOverlay, hasAutoPins, activeBuild?.path]);
+
   const handleShareAuditCard = async (mode: 'copy' | 'download') => {
     if (!activeBuild) return;
     try {
@@ -469,9 +875,11 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
       const fname = `poe2-nexus-audit-${safeSlug}.png`;
       if (mode === 'download') {
         await downloadCardPng(canvas, fname);
+        if (!mountedRef.current) return;
         setCardStatus('downloaded');
       } else {
         const res = await copyCardPngToClipboard(canvas, fname);
+        if (!mountedRef.current) return;
         setCardStatus(res);
       }
       if (cardTimerRef.current !== null) window.clearTimeout(cardTimerRef.current);
@@ -526,7 +934,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
               aria-label={isFr ? 'Sélectionner un build PoB2' : 'Select PoB2 build'}
               value={activeBuild?.path || ''}
               onChange={(e) => void handleSelectBuild(e.target.value)}
-              disabled={builds.length === 0 || selectingPath !== null}
+              disabled={builds.length === 0 || selectingPath !== null || importing}
               className="nx-select h-8 min-w-[220px] px-2.5 text-[11.5px]"
             >
               <option value="">
@@ -540,11 +948,30 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
               </option>
               {builds.map((b) => (
                 <option key={b.path} value={b.path}>
+                  {b.source === 'imported' ? '[pobb.in] ' : ''}
                   {b.name} (Lv {b.level} {b.ascendancy || b.className})
                 </option>
               ))}
             </select>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setImportOpen((v) => !v)}
+            title={
+              isFr
+                ? 'Importer un build PoB2 depuis un lien pobb.in ou un code d’export PoB2'
+                : 'Import a PoB2 build from a pobb.in URL or PoB2 export code'
+            }
+            className={`flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-medium transition-colors ${
+              importOpen
+                ? 'border-[#c99c5e]/55 bg-[#c99c5e]/16 text-[#eed49f]'
+                : 'nx-btn'
+            }`}
+          >
+            <Link2 className="h-3.5 w-3.5 text-[#c99c5e]" />
+            {isFr ? 'Importer pobb.in' : 'Import pobb.in'}
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -645,6 +1072,56 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
         </div>
       </div>
 
+      {importOpen && (
+        <form
+          onSubmit={(e) => void handleImportBuild(e)}
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-[#c99c5e]/35 bg-[#1a1a18] px-4 py-2.5"
+        >
+          <Link2 className="h-3.5 w-3.5 shrink-0 text-[#c99c5e]" />
+          <input
+            type="text"
+            value={importInput}
+            onChange={(e) => setImportInput(e.target.value)}
+            placeholder={
+              isFr
+                ? 'Colle un lien https://pobb.in/... ou un code d’export PoB2'
+                : 'Paste a https://pobb.in/... link or PoB2 export code'
+            }
+            className="nx-input h-8 min-w-[260px] flex-1 px-2.5 font-mono-num text-[11px]"
+          />
+          <input
+            type="text"
+            value={importName}
+            onChange={(e) => setImportName(e.target.value)}
+            maxLength={48}
+            placeholder={isFr ? 'Nom (optionnel)' : 'Name (optional)'}
+            className="nx-input h-8 w-40 px-2.5 text-[11px]"
+          />
+          <button
+            type="submit"
+            disabled={importing || selectingPath !== null || !importInput.trim()}
+            className="nx-btn-primary flex h-8 items-center gap-1.5 px-3 text-[11px] disabled:opacity-45"
+          >
+            <RefreshCw className={`h-3 w-3 ${importing ? 'animate-spin' : 'hidden'}`} />
+            {importing
+              ? isFr
+                ? 'Import…'
+                : 'Importing…'
+              : isFr
+                ? 'Importer & Activer'
+                : 'Import & Activate'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setImportOpen(false)}
+            className="px-1.5 text-[11px] text-[#938e85] hover:text-[#ece9e2]"
+            aria-label={isFr ? 'Fermer' : 'Close'}
+          >
+            ✕
+          </button>
+        </form>
+      )}
+
       {error && (
         <div
           role="alert"
@@ -682,6 +1159,16 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
                 {isFr ? 'Dossier scanné' : 'Scanned folder'}: {info.buildsDir}
               </p>
             )}
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => setImportOpen(true)}
+                className="nx-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[11.5px]"
+              >
+                <Link2 className="h-3.5 w-3.5" />
+                {isFr ? 'Importer via pobb.in ou code PoB2' : 'Import from pobb.in or PoB2 code'}
+              </button>
+            </div>
           </div>
         </div>
       ) : (
@@ -930,6 +1417,200 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
             )}
           </section>
 
+          {/* PoB2-Scored Trade2 Upgrade Sniper (Pinned Watchlist, Rate-Limit Safe) */}
+          {visibleSniperPins.length > 0 && (
+            <section className="rounded-lg border border-[#c99c5e]/28 bg-[#1a1a18] p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Crosshair className="h-4 w-4 text-[#c99c5e]" />
+                  <h3 className="font-display text-[13px] font-semibold text-[#ece9e2]">
+                    {isFr
+                      ? `Upgrade Sniper Trade2 scoré PoB2 (${visibleSniperPins.length}/${MAX_SNIPER_PINS})`
+                      : `PoB2-scored Trade2 Upgrade Sniper (${visibleSniperPins.length}/${MAX_SNIPER_PINS})`}
+                  </h3>
+                  <span className="rounded border border-[rgba(245,240,230,0.09)] bg-[#131311] px-2 py-0.5 font-mono-num text-[10px] text-[#938e85]">
+                    {isFr ? '100 % ToS-safe · Copie whisper 1 clic' : '100% ToS-safe · 1-click whisper copy'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-3">
+                {visibleSniperPins.map((pin) => {
+                  const isScanning = scanningPinId === pin.id;
+                  return (
+                    <div
+                      key={pin.id}
+                      className="flex flex-col justify-between gap-2 rounded-lg border border-[rgba(245,240,230,0.08)] bg-[#131311] p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="truncate font-semibold text-[#ece9e2]">{pin.slot}</span>
+                          <span className="rounded border border-[#c99c5e]/35 bg-[#c99c5e]/12 px-1.5 py-0.5 font-mono-num text-[9.5px] text-[#eed49f]">
+                            ≤{pin.budgetDivine}D
+                          </span>
+                          <span className="rounded border border-[rgba(245,240,230,0.08)] px-1.5 py-0.5 font-mono-num text-[9.5px] uppercase text-[#938e85]">
+                            {pin.focus}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleTogglePinAuto(pin.id)}
+                            title={
+                              isFr
+                                ? 'Scan auto conservateur toutes les 5 min (respecte le rate limit GGG)'
+                                : 'Conservative 5-minute auto scan (respects GGG rate limits)'
+                            }
+                            className={`rounded border px-1.5 py-0.5 font-mono-num text-[9.5px] transition-colors ${
+                              pin.autoScanEnabled
+                                ? 'border-[#4eae80]/45 bg-[#4eae80]/15 text-[#7fd1a8]'
+                                : 'border-[rgba(245,240,230,0.1)] text-[#938e85] hover:text-[#ece9e2]'
+                            }`}
+                          >
+                            {pin.autoScanEnabled ? 'Auto 5m' : 'Auto'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={scanningPinId !== null}
+                            onClick={() => void scanSniperPin(pin, true)}
+                            className="nx-btn-primary flex items-center gap-1 px-2 py-0.5 text-[10px] disabled:opacity-45"
+                          >
+                            <RefreshCw className={`h-2.5 w-2.5 ${isScanning ? 'animate-spin' : ''}`} />
+                            {isScanning ? (isFr ? 'Scan…' : 'Scan…') : 'Scan'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePin(pin.id)}
+                            aria-label={isFr ? 'Retirer du Sniper' : 'Unpin Sniper slot'}
+                            className="rounded p-1 text-[#747068] hover:text-[#f0a5a5]"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {pin.candidates.length === 0 ? (
+                        <div className="rounded border border-dashed border-[rgba(245,240,230,0.07)] px-2.5 py-3 text-center text-[10.5px] text-[#747068]">
+                          {pin.lastScannedAt
+                            ? isFr
+                              ? `Aucun candidat scoré (${pin.lastTotalMatches ?? 0} annonces). Essaie d’ajuster le budget.`
+                              : `No scored candidates (${pin.lastTotalMatches ?? 0} matches). Try adjusting budget.`
+                            : isFr
+                              ? 'Clique sur « Scan » pour évaluer les 3 meilleurs items Trade2 dans PoB2.'
+                              : 'Click "Scan" to score the top 3 Trade2 listings in PoB2.'}
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {pin.candidates.map((cand) => {
+                            const wKey = `${pin.id}:${cand.id}`;
+                            const isUpgrade = cand.verdict === 'upgrade';
+                            return (
+                              <div
+                                key={cand.id}
+                                className="rounded-md border border-[rgba(245,240,230,0.07)] bg-[#1a1a18] px-2.5 py-1.5"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="truncate text-[11px] font-medium text-[#ece9e2]">
+                                    {cand.itemName}
+                                  </span>
+                                  <span className="shrink-0 font-mono-num text-[10.5px] font-semibold text-[#eed49f]">
+                                    {cand.priceAmount} {cand.priceCurrency}
+                                  </span>
+                                </div>
+                                <div className="mt-1 flex flex-wrap items-center justify-between gap-1.5 font-mono-num text-[10px]">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {Math.abs(cand.dpsDeltaPct) >= 0.1 && (
+                                      <span
+                                        className={
+                                          cand.dpsDeltaPct > 0
+                                            ? 'font-semibold text-[#7fd1a8]'
+                                            : 'text-[#f0a5a5]'
+                                        }
+                                      >
+                                        {cand.dpsDeltaPct > 0 ? '+' : ''}
+                                        {cand.dpsDeltaPct}% DPS
+                                      </span>
+                                    )}
+                                    {Math.abs(cand.ehpDeltaPct) >= 0.1 && (
+                                      <span
+                                        className={
+                                          cand.ehpDeltaPct > 0
+                                            ? 'font-semibold text-[#9bc4e6]'
+                                            : 'text-[#f0a5a5]'
+                                        }
+                                      >
+                                        {cand.ehpDeltaPct > 0 ? '+' : ''}
+                                        {cand.ehpDeltaPct}% EHP
+                                      </span>
+                                    )}
+                                    {Math.abs(cand.dpsDeltaPct) < 0.1 &&
+                                      Math.abs(cand.ehpDeltaPct) < 0.1 && (
+                                        <span className={isUpgrade ? 'text-[#7fd1a8]' : 'text-[#938e85]'}>
+                                          {cand.score > 0 ? '+' : ''}
+                                          {cand.score} pts
+                                        </span>
+                                      )}
+                                    {cand.gainPerDiv > 0 && (
+                                      <span className="text-[#747068]">
+                                        ({cand.gainPerDiv}/D)
+                                      </span>
+                                    )}
+                                  </div>
+                                  {cand.whisper && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCopySniperWhisper(wKey, cand.whisper!)}
+                                      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9.5px] transition-colors ${
+                                        copiedWhisperId === wKey
+                                          ? 'border-[#4eae80]/45 bg-[#4eae80]/16 text-[#7fd1a8]'
+                                          : 'border-[rgba(245,240,230,0.1)] text-[#b5b0a6] hover:border-[#c99c5e]/50 hover:text-[#ece9e2]'
+                                      }`}
+                                    >
+                                      {copiedWhisperId === wKey ? (
+                                        <>
+                                          <Check className="h-2.5 w-2.5" />
+                                          {isFr ? 'Copié' : 'Copied'}
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Copy className="h-2.5 w-2.5" />
+                                          Whisper
+                                        </>
+                                      )}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between font-mono-num text-[9.5px] text-[#747068]">
+                        <span>
+                          {pin.lastScannedAt
+                            ? `${isFr ? 'Scanné' : 'Scanned'} ${new Date(pin.lastScannedAt).toLocaleTimeString()}`
+                            : pin.league}
+                        </span>
+                        {pin.tradeUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void openPoeUrl(pin.tradeUrl!).catch((err) => setError(String(err)))
+                            }
+                            className="inline-flex items-center gap-0.5 text-[#c99c5e] hover:text-[#eed49f]"
+                          >
+                            Trade2 <ArrowUpRight className="h-2.5 w-2.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           {/* Buy Now vs Wait Upgrade Advisor */}
           <section className="rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -996,23 +1677,57 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
                       {adv.currentRating.scorePct}% →{' '}
                       <span className="text-[#eed49f]">+{adv.estimatedScoreGain} pts</span>
                     </span>
-                    <button
-                      type="button"
-                      title={
-                        adv.usedWeightedSum
-                          ? isFr
-                            ? `Recherche Trade2 Weighted Sum (${adv.usedLiveWeights ? 'Live PoB2' : 'Est.'}) triée par impact réel`
-                            : `Trade2 Weighted Sum search (${adv.usedLiveWeights ? 'Live PoB2' : 'Est.'}) sorted by real build impact`
-                          : undefined
-                      }
-                      onClick={() =>
-                        void openPoeUrl(adv.tradeSearchUrl).catch((err) => setError(String(err)))
-                      }
-                      className="nx-btn flex items-center gap-1 px-2 py-0.5 text-[10.5px]"
-                    >
-                      {adv.usedWeightedSum ? 'Weighted' : 'Trade2'}
-                      <ArrowUpRight className="h-3 w-3" />
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      {(() => {
+                        const isPinned = visibleSniperPins.some((p) => p.slot === adv.slot);
+                        return (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleTogglePinSlot(
+                                adv.slot,
+                                adv.currentRating.trade2Category,
+                                adv.currentRating.baseType
+                              )
+                            }
+                            title={
+                              isPinned
+                                ? isFr
+                                  ? 'Retirer ce slot du Sniper Trade2'
+                                  : 'Unpin slot from Trade2 Sniper'
+                                : isFr
+                                  ? 'Épingler dans l’Upgrade Sniper scoré PoB2'
+                                  : 'Pin to PoB2-scored Upgrade Sniper'
+                            }
+                            className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] transition-colors ${
+                              isPinned
+                                ? 'border-[#c99c5e]/55 bg-[#c99c5e]/16 text-[#eed49f]'
+                                : 'border-[rgba(245,240,230,0.1)] text-[#938e85] hover:border-[#c99c5e]/45 hover:text-[#ece9e2]'
+                            }`}
+                          >
+                            <Crosshair className="h-3 w-3" />
+                            {isPinned ? (isFr ? 'Épinglé' : 'Pinned') : 'Sniper'}
+                          </button>
+                        );
+                      })()}
+                      <button
+                        type="button"
+                        title={
+                          adv.usedWeightedSum
+                            ? isFr
+                              ? `Recherche Trade2 Weighted Sum (${adv.usedLiveWeights ? 'Live PoB2' : 'Est.'}) triée par impact réel`
+                              : `Trade2 Weighted Sum search (${adv.usedLiveWeights ? 'Live PoB2' : 'Est.'}) sorted by real build impact`
+                            : undefined
+                        }
+                        onClick={() =>
+                          void openPoeUrl(adv.tradeSearchUrl).catch((err) => setError(String(err)))
+                        }
+                        className="nx-btn flex items-center gap-1 px-2 py-0.5 text-[10.5px]"
+                      >
+                        {adv.usedWeightedSum ? 'Weighted' : 'Trade2'}
+                        <ArrowUpRight className="h-3 w-3" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}

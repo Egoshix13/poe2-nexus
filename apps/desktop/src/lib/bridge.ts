@@ -943,11 +943,24 @@ export async function fetchTrade2Stats(
   forceRefresh = false
 ): Promise<Trade2StatEntry[]> {
   if (isTauriRuntime()) {
-    const res = await invoke<{ entries?: Trade2StatEntry[] }>('get_trade2_stats', {
+    const res = await invoke<{ locale?: string; entries?: Trade2StatEntry[] }>('get_trade2_stats', {
       locale,
       forceRefresh,
     });
-    return res.entries || [];
+    // `ko` intentionally routes to the EN host; tag returned entries with their true host locale
+    const actualLocale = (
+      res.locale === 'en' ||
+      res.locale === 'fr' ||
+      res.locale === 'de' ||
+      res.locale === 'es' ||
+      res.locale === 'ru' ||
+      res.locale === 'pt'
+        ? res.locale
+        : locale === 'ko'
+          ? 'en'
+          : locale
+    ) as Trade2StatEntry['locale'];
+    return (res.entries || []).map((entry) => ({ ...entry, locale: actualLocale }));
   }
   return [];
 }
@@ -1029,6 +1042,30 @@ export async function pushPoeCloudFilter(
   filterText: string
 ): Promise<unknown> {
   return await invoke('push_poe_cloud_filter', { filterName, description, filterText });
+}
+
+export async function fetchPoeStashTabs(
+  league: string
+): Promise<import('@poe2-nexus/shared').PoeStashTabSummary[]> {
+  if (!isTauriRuntime()) return [];
+  const res = await invoke<{ stashes?: import('@poe2-nexus/shared').PoeStashTabSummary[] }>(
+    'fetch_poe_stash_tabs',
+    { league }
+  );
+  return res.stashes || [];
+}
+
+export async function fetchPoeStashItems(
+  league: string,
+  stashId: string
+): Promise<import('@poe2-nexus/shared').PoeStashSnapshotPayload> {
+  if (!isTauriRuntime()) {
+    throw new Error('GGG OAuth Stash API runs in the native Windows desktop app.');
+  }
+  return await invoke<import('@poe2-nexus/shared').PoeStashSnapshotPayload>('fetch_poe_stash_items', {
+    league,
+    stashId,
+  });
 }
 
 export interface ReleaseCheckResult {
@@ -1226,12 +1263,14 @@ export async function equipLocalPob2Item(args: {
   itemName: string;
   rawItemText: string;
   weaponSet?: number | null;
+  translatedText?: string | null;
 }): Promise<import('@poe2-nexus/shared').LocalEquipChange[]> {
   return await invoke('equip_local_pob2_item', {
     slot: args.slot,
     itemName: args.itemName,
     rawItemText: args.rawItemText,
     weaponSet: args.weaponSet ?? null,
+    translatedText: args.translatedText ?? null,
   });
 }
 
@@ -1239,4 +1278,20 @@ export async function undoLocalPob2Changes(
   slot?: string
 ): Promise<import('@poe2-nexus/shared').LocalEquipChange[]> {
   return await invoke('undo_local_pob2_changes', { slot: slot ?? null });
+}
+
+export async function importPob2Build(
+  input: string,
+  customName?: string
+): Promise<{
+  build: import('@poe2-nexus/shared').Pob2BuildDetail;
+  localChanges: import('@poe2-nexus/shared').LocalEquipChange[];
+}> {
+  if (!isTauriRuntime()) {
+    throw new Error('PoB2 pobb.in / export code import runs in the native Windows desktop app.');
+  }
+  return await invoke('import_pob2_build', {
+    input,
+    customName: customName?.trim() || null,
+  });
 }

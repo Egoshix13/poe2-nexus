@@ -1,7 +1,13 @@
-import type { SessionLootEntry, TradeCurrencyKind } from '@poe2-nexus/shared';
+import type {
+  PoeStashSnapshotPayload,
+  SessionLootEntry,
+  TradeCurrencyKind,
+} from '@poe2-nexus/shared';
 
 const LS_SESSION_LEDGER = 'poe2nexus:session_ledger_v1';
+const LS_DUMP_BASELINE = 'poe2nexus:dump_baseline_v1';
 const SESSION_LEDGER_EVENT = 'nexus:session-ledger-changed';
+const DUMP_BASELINE_EVENT = 'nexus:dump-baseline-changed';
 
 export interface SessionLedgerState {
   confirmedWhisperIds: string[];
@@ -37,7 +43,7 @@ function sanitizeLedger(raw: unknown): SessionLedgerState {
             d.amount > 0 &&
             typeof d.currency === 'string'
         )
-        .slice(0, 100)
+        .slice(0, 120)
     : [];
   return { confirmedWhisperIds, dismissedHudWhisperIds, manualDrops };
 }
@@ -107,7 +113,7 @@ export function addSessionLootDrop(
   };
   return saveSessionLedger({
     ...cur,
-    manualDrops: [entry, ...cur.manualDrops].slice(0, 100),
+    manualDrops: [entry, ...cur.manualDrops].slice(0, 120),
   });
 }
 
@@ -119,7 +125,118 @@ export function removeSessionLootDrop(id: string): SessionLedgerState {
   });
 }
 
+/**
+ * Replaces previously synced dump-tab entries for a specific baseline (`baselineKey = "<tabId>:<epoch>"`)
+ * atomically so re-diffing the same snapshot updates live `Div/h` without double-counting,
+ * while Reset Baseline preserves earlier farmed profit in the same session and large Quad tabs
+ * can never evict manual drops.
+ */
+export function replaceDumpTabEntries(
+  baselineKey: string,
+  entries: readonly SessionLootEntry[]
+): SessionLedgerState {
+  const safeKey = baselineKey.replace(/[^A-Za-z0-9_:-]/g, '').slice(0, 80) || 'dump:active';
+  const prefix = `dump:${safeKey}:`;
+  const cur = loadSessionLedger();
+  const keptManual = cur.manualDrops.filter((d) => !d.id.startsWith('dump:'));
+  const keptOtherDumps = cur.manualDrops.filter(
+    (d) => d.id.startsWith('dump:') && !d.id.startsWith(prefix)
+  );
+  const cappedDump = entries.slice(0, 60);
+  const remainingSlots = Math.max(0, 120 - keptManual.length - cappedDump.length);
+  return saveSessionLedger({
+    ...cur,
+    manualDrops: [...keptManual, ...cappedDump, ...keptOtherDumps.slice(0, remainingSlots)],
+  });
+}
+
+function sanitizeDumpBaseline(raw: unknown): PoeStashSnapshotPayload | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const parsed = raw as Partial<PoeStashSnapshotPayload>;
+  if (
+    typeof parsed.stashId !== 'string' ||
+    !parsed.stashId.trim() ||
+    typeof parsed.league !== 'string' ||
+    !parsed.league.trim() ||
+    typeof parsed.name !== 'string' ||
+    typeof parsed.capturedAt !== 'string' ||
+    !Array.isArray(parsed.items)
+  ) {
+    return null;
+  }
+  const items = parsed.items.filter(
+    (it) =>
+      Boolean(it) &&
+      typeof it === 'object' &&
+      typeof it.id === 'string' &&
+      typeof it.name === 'string' &&
+      typeof it.typeLine === 'string' &&
+      typeof it.baseType === 'string' &&
+      typeof it.stackSize === 'number' &&
+      Number.isFinite(it.stackSize) &&
+      typeof it.frameType === 'number' &&
+      Number.isFinite(it.frameType)
+  );
+  return {
+    league: parsed.league,
+    stashId: parsed.stashId,
+    name: parsed.name,
+    capturedAt: parsed.capturedAt,
+    truncated: typeof parsed.truncated === 'boolean' ? parsed.truncated : undefined,
+    items,
+  };
+}
+
+export function loadDumpTabBaseline(): PoeStashSnapshotPayload | null {
+  try {
+    const raw = localStorage.getItem(LS_DUMP_BASELINE);
+    if (!raw) return null;
+    return sanitizeDumpBaseline(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+export function saveDumpTabBaseline(snap: PoeStashSnapshotPayload | null): void {
+  const clean = snap ? sanitizeDumpBaseline(snap) : null;
+  try {
+    if (!clean) {
+      localStorage.removeItem(LS_DUMP_BASELINE);
+    } else {
+      localStorage.setItem(LS_DUMP_BASELINE, JSON.stringify(clean));
+    }
+  } catch {
+    // ignore quota error
+  }
+  try {
+    window.dispatchEvent(new CustomEvent(DUMP_BASELINE_EVENT, { detail: clean }));
+  } catch {
+    // ignore
+  }
+}
+
+export function subscribeDumpTabBaseline(
+  handler: (next: PoeStashSnapshotPayload | null) => void
+): () => void {
+  const onCustom = (e: Event) => {
+    const detail = (e as CustomEvent<PoeStashSnapshotPayload | null>).detail;
+    handler(detail === undefined ? loadDumpTabBaseline() : sanitizeDumpBaseline(detail));
+  };
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === null || e.key === LS_DUMP_BASELINE) {
+      handler(loadDumpTabBaseline());
+    }
+  };
+  window.addEventListener(DUMP_BASELINE_EVENT, onCustom);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener(DUMP_BASELINE_EVENT, onCustom);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
 export function clearSessionLedger(): SessionLedgerState {
+  saveDumpTabBaseline(null);
   return saveSessionLedger({ ...EMPTY_LEDGER });
 }
 
@@ -129,7 +246,7 @@ export function subscribeSessionLedger(handler: (next: SessionLedgerState) => vo
     handler(detail ? sanitizeLedger(detail) : loadSessionLedger());
   };
   const onStorage = (e: StorageEvent) => {
-    if (e.key === LS_SESSION_LEDGER) {
+    if (e.key === null || e.key === LS_SESSION_LEDGER) {
       handler(loadSessionLedger());
     }
   };

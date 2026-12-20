@@ -13,6 +13,7 @@ mod updater;
 
 use reqwest::Client;
 use rusqlite::Connection;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, AtomicU64},
@@ -31,7 +32,7 @@ pub struct AppState {
     pub http: Client,
     pub trade2_cache: Mutex<trade2::Trade2QueryCache>,
     pub trade2_budget: Mutex<trade2::Trade2RateBudget>,
-    pub trade2_req_seq: AtomicU64,
+    pub trade2_req_seqs: Mutex<HashMap<String, Arc<AtomicU64>>>,
     pub pob2_busy: Arc<AtomicBool>,
 }
 
@@ -80,7 +81,7 @@ pub fn run() {
         http: ggg::build_http_client(),
         trade2_cache: Mutex::new(trade2::Trade2QueryCache::new()),
         trade2_budget: Mutex::new(trade2::Trade2RateBudget::new()),
-        trade2_req_seq: AtomicU64::new(0),
+        trade2_req_seqs: Mutex::new(HashMap::new()),
         pob2_busy: Arc::new(AtomicBool::new(false)),
     };
 
@@ -258,6 +259,8 @@ pub fn run() {
             commands::fetch_poe_character_detail,
             commands::fetch_poe_cloud_filters,
             commands::push_poe_cloud_filter,
+            commands::fetch_poe_stash_tabs,
+            commands::fetch_poe_stash_items,
             commands::get_poe2_news,
             commands::install_latest_update,
             commands::detect_pob2_info,
@@ -268,6 +271,7 @@ pub fn run() {
             commands::audit_pob2_build_items,
             commands::equip_local_pob2_item,
             commands::undo_local_pob2_changes,
+            commands::import_pob2_build,
         ])
         .run(tauri::generate_context!())
         .expect("error while running poe2-nexus");

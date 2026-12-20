@@ -47,6 +47,7 @@ import { Pob2AuditPanel } from './Pob2AuditPanel';
 interface BuildPlannerViewProps {
   poe2DocsPath: string;
   locale: Locale;
+  isOverlay?: boolean;
   externalBuildToImport?: Poe2BuildFile | null;
   onConsumedExternalBuild?: () => void;
 }
@@ -68,6 +69,7 @@ function createBlankBuild(): Poe2BuildFile {
 export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
   poe2DocsPath,
   locale,
+  isOverlay = false,
   externalBuildToImport,
   onConsumedExternalBuild,
 }) => {
@@ -532,7 +534,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
 
       {/* Main Split */}
       {subTab === 'pob2' ? (
-        <Pob2AuditPanel locale={locale} />
+        <Pob2AuditPanel locale={locale} isOverlay={isOverlay} />
       ) : (
         <div className="flex min-h-0 flex-1 gap-3.5 overflow-hidden">
           {/* Left Sidebar (292px) */}

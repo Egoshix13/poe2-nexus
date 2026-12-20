@@ -1,8 +1,14 @@
-use crate::db;
+use crate::{db, ggg};
+use base64::{
+    engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD},
+    Engine as _,
+};
+use flate2::read::ZlibDecoder;
+use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use rusqlite::Connection;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -13,6 +19,7 @@ use std::time::{Duration, Instant};
 
 const POB2_HEADLESS_LUA: &str = include_str!("../lua/pob2_headless.lua");
 const MAX_POB2_XML_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_POBBIN_CODE_BYTES: usize = 512 * 1024;
 const MAX_POB2_RESP_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_POB2_PLAYER_STATS: usize = 512;
 const MAX_POB2_ITEMS: usize = 512;
@@ -50,6 +57,8 @@ pub struct Pob2BuildSummary {
     pub main_socket_group: i64,
     pub modified_at: String,
     pub size_bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -336,7 +345,45 @@ pub fn auto_detect_pob2_builds_dir(override_dir: &str) -> Option<PathBuf> {
     None
 }
 
-fn validate_build_xml_path(raw_path: &str, builds_override: &str) -> Result<PathBuf, String> {
+/// App-managed directory for builds imported via `pobb.in` URL or PoB2 export code.
+/// Never touches or modifies Path of Building 2's own `Builds/` folder.
+pub fn app_pob2_imports_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        return Some(
+            PathBuf::from(appdata)
+                .join("dev.poe2nexus.app")
+                .join("pob2_imports"),
+        );
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
+        return Some(
+            PathBuf::from(xdg)
+                .join("dev.poe2nexus.app")
+                .join("pob2_imports"),
+        );
+    }
+
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(|home| PathBuf::from(home).join(".poe2nexus").join("pob2_imports"))
+}
+
+fn runtime_imports_dir() -> Option<PathBuf> {
+    if cfg!(test) {
+        None
+    } else {
+        app_pob2_imports_dir()
+    }
+}
+
+fn validate_build_xml_path_with_imports(
+    raw_path: &str,
+    builds_override: &str,
+    imports_dir: Option<&Path>,
+) -> Result<PathBuf, String> {
     let trimmed = strip_win_drive_verbatim(raw_path.trim());
     if trimmed.is_empty()
         || trimmed.chars().any(|c| c.is_control())
@@ -344,18 +391,35 @@ fn validate_build_xml_path(raw_path: &str, builds_override: &str) -> Result<Path
     {
         return Err("Invalid PoB2 build file path".to_string());
     }
-    let base_dir = auto_detect_pob2_builds_dir(builds_override)
-        .ok_or_else(|| "PoB2 Builds directory not found".to_string())?;
-    let canon_base = std::fs::canonicalize(&base_dir)
-        .map_err(|e| format!("Failed resolving PoB2 builds directory: {e}"))?;
+
+    let mut allowed_roots: Vec<PathBuf> = Vec::new();
+    if let Some(base_dir) = auto_detect_pob2_builds_dir(builds_override) {
+        if let Ok(canon_base) = std::fs::canonicalize(&base_dir) {
+            allowed_roots.push(canon_base);
+        }
+    }
+    if let Some(imp_dir) = imports_dir {
+        if imp_dir.is_dir() && !is_symlink_or_reparse(imp_dir) {
+            if let Ok(canon_imp) = std::fs::canonicalize(imp_dir) {
+                allowed_roots.push(canon_imp);
+            }
+        }
+    }
+    if allowed_roots.is_empty() {
+        return Err("PoB2 Builds directory not found".to_string());
+    }
+
     let candidate = PathBuf::from(trimmed);
     if is_symlink_or_reparse(&candidate) {
         return Err("Symlink PoB2 build files are not allowed".to_string());
     }
     let canon_file = std::fs::canonicalize(&candidate)
         .map_err(|e| format!("Failed resolving PoB2 build XML: {e}"))?;
-    if !canon_file.starts_with(&canon_base) {
-        return Err("PoB2 build path must reside inside the PoB2 Builds directory".to_string());
+    if !allowed_roots.iter().any(|root| canon_file.starts_with(root)) {
+        return Err(
+            "PoB2 build path must reside inside the PoB2 Builds or Nexus Imports directory"
+                .to_string(),
+        );
     }
     if canon_file
         .extension()
@@ -370,6 +434,11 @@ fn validate_build_xml_path(raw_path: &str, builds_override: &str) -> Result<Path
         return Err("PoB2 build XML exceeds 2 MB safety limit".to_string());
     }
     Ok(clean_canonical_path(canon_file))
+}
+
+fn validate_build_xml_path(raw_path: &str, builds_override: &str) -> Result<PathBuf, String> {
+    let imp = runtime_imports_dir();
+    validate_build_xml_path_with_imports(raw_path, builds_override, imp.as_deref())
 }
 
 fn unescape_xml(raw: &str) -> String {
@@ -426,6 +495,28 @@ fn find_open_tag(xml: &str, from: usize, tag_name: &str) -> Option<usize> {
     None
 }
 
+pub fn validate_safe_pob2_xml_content(xml: &str) -> Result<(), String> {
+    if (xml.len() as u64) > MAX_POB2_XML_BYTES {
+        return Err("PoB2 XML exceeds 2 MB safety limit".to_string());
+    }
+    let upper = xml.to_ascii_uppercase();
+    for forbidden in ["<!DOCTYPE", "<!ENTITY", "<!ATTLIST", "<!ELEMENT", "<!NOTATION", "<XI:INCLUDE"] {
+        if upper.contains(forbidden) {
+            return Err(format!("Rejected PoB2 XML containing forbidden declaration ({forbidden})"));
+        }
+    }
+    if let Some(decl_end) = xml.find("?>") {
+        let decl_upper = xml[..decl_end].to_ascii_uppercase();
+        if decl_upper.contains("UTF-16") || decl_upper.contains("UTF-7") {
+            return Err("Unsupported PoB2 XML encoding declaration".to_string());
+        }
+    }
+    if !xml.contains("<PathOfBuilding2") && !xml.contains("<PathOfBuilding") {
+        return Err("File is not a valid Path of Building 2 XML".to_string());
+    }
+    Ok(())
+}
+
 pub fn read_safe_pob2_xml(path: &Path) -> Result<String, String> {
     if is_symlink_or_reparse(path) {
         return Err("Refusing to read symlink or reparse PoB2 XML".to_string());
@@ -443,21 +534,7 @@ pub fn read_safe_pob2_xml(path: &Path) -> Result<String, String> {
         return Err("PoB2 XML exceeds 2 MB safety limit".to_string());
     }
     let xml = String::from_utf8(raw).map_err(|_| "PoB2 XML must be valid UTF-8".to_string())?;
-    let upper = xml.to_ascii_uppercase();
-    for forbidden in ["<!DOCTYPE", "<!ENTITY", "<!ATTLIST", "<!ELEMENT", "<!NOTATION", "<XI:INCLUDE"] {
-        if upper.contains(forbidden) {
-            return Err(format!("Rejected PoB2 XML containing forbidden declaration ({forbidden})"));
-        }
-    }
-    if let Some(decl_end) = xml.find("?>") {
-        let decl_upper = xml[..decl_end].to_ascii_uppercase();
-        if decl_upper.contains("UTF-16") || decl_upper.contains("UTF-7") {
-            return Err("Unsupported PoB2 XML encoding declaration".to_string());
-        }
-    }
-    if !xml.contains("<PathOfBuilding2") && !xml.contains("<PathOfBuilding") {
-        return Err("File is not a valid Path of Building 2 XML".to_string());
-    }
+    validate_safe_pob2_xml_content(&xml)?;
     Ok(xml)
 }
 
@@ -534,16 +611,22 @@ fn parse_item_raw_block(raw_xml_body: &str) -> ParsedItemRawBlock {
                 continue;
             }
             let lower = line.to_ascii_lowercase();
-            let is_grants_skill = lower.starts_with("grants skill:")
+            let is_grants_or_bonded = lower.starts_with("grants skill:")
                 || lower.starts_with("octroie l'aptitude")
-                || lower.starts_with("confère l'aptitude");
+                || lower.starts_with("confère l'aptitude")
+                || lower.starts_with("bonded:")
+                || lower.starts_with("lié :")
+                || lower.starts_with("lié:");
             if line.starts_with('{')
-                || (line.contains(':') && !is_grants_skill)
+                || (line.contains(':') && !is_grants_or_bonded)
                 || matches!(
                     line.as_str(),
                     "Corrupted"
                         | "Corrompu"
                         | "Corrompue"
+                        | "Sanctified"
+                        | "Sanctifié"
+                        | "Sanctifiée"
                         | "Unidentified"
                         | "Non identifié"
                         | "Non identifiée"
@@ -910,15 +993,23 @@ pub fn verify_translated_numbers(original: &str, translated: &str) -> Result<(),
                 && chars[i + 3].is_ascii_digit()
                 && (i + 4 == chars.len() || !chars[i + 4].is_ascii_digit())
             {
-                // Treat single comma/dot before 3 digits as thousands only if comma/space, or dot followed by more dots
-                if ch == ',' || ch == ' ' {
+                // Treat single comma/dot before 3 digits as thousands only if leading group is non-zero
+                // (prevents EU 3-decimal numbers like `0,125` from turning into `125`!)
+                let prev_digits_start = chars[..i]
+                    .iter()
+                    .rposition(|c| !c.is_ascii_digit())
+                    .map(|p| p + 1)
+                    .unwrap_or(0);
+                let prev_group = &chars[prev_digits_start..i];
+                let starts_with_zero_group = prev_group.len() == 1 && prev_group[0] == '0';
+                if (ch == ',' || ch == ' ') && !starts_with_zero_group {
                     i += 1;
                     continue;
                 }
-                // Dot thousands: only collapse if preceded by <=3 digits without an earlier decimal
-                let prev_digits = chars[..i].iter().rev().take_while(|c| c.is_ascii_digit()).count();
+                // Dot thousands: only collapse if preceded by <=3 non-zero digits and followed by another sep
+                let prev_digits = prev_group.len();
                 let next_is_sep = i + 4 < chars.len() && (chars[i + 4] == ',' || chars[i + 4] == '.');
-                if prev_digits <= 3 && next_is_sep {
+                if ch == '.' && !starts_with_zero_group && prev_digits <= 3 && next_is_sep {
                     i += 1;
                     continue;
                 }
@@ -1121,14 +1212,20 @@ pub fn detect_pob2_info(
     }
 }
 
-pub fn list_pob2_builds(builds_override: &str) -> Result<Vec<Pob2BuildSummary>, String> {
-    let Some(base) = auto_detect_pob2_builds_dir(builds_override) else {
-        return Ok(Vec::new());
-    };
-    let mut xml_paths: Vec<PathBuf> = Vec::new();
-    if let Ok(rd) = std::fs::read_dir(&base) {
+fn collect_xml_paths_in_dir(
+    base: &Path,
+    source_tag: &'static str,
+    allow_subdirs: bool,
+    max_for_dir: usize,
+    out: &mut Vec<(PathBuf, &'static str)>,
+) {
+    if is_symlink_or_reparse(base) || !base.is_dir() {
+        return;
+    }
+    let mut added = 0usize;
+    if let Ok(rd) = std::fs::read_dir(base) {
         for entry in rd.flatten() {
-            if xml_paths.len() >= 200 {
+            if added >= max_for_dir {
                 break;
             }
             let p = entry.path();
@@ -1141,11 +1238,12 @@ pub fn list_pob2_builds(builds_override: &str) -> Result<Vec<Pob2BuildSummary>, 
                     .map(|e| e.eq_ignore_ascii_case("xml"))
                     .unwrap_or(false)
             {
-                xml_paths.push(p);
-            } else if p.is_dir() && xml_paths.len() < 200 {
+                out.push((p, source_tag));
+                added += 1;
+            } else if allow_subdirs && p.is_dir() && added < max_for_dir {
                 if let Ok(sub) = std::fs::read_dir(&p) {
                     for se in sub.flatten() {
-                        if xml_paths.len() >= 200 {
+                        if added >= max_for_dir {
                             break;
                         }
                         let sp = se.path();
@@ -1159,16 +1257,31 @@ pub fn list_pob2_builds(builds_override: &str) -> Result<Vec<Pob2BuildSummary>, 
                                 .map(|e| e.eq_ignore_ascii_case("xml"))
                                 .unwrap_or(false)
                         {
-                            xml_paths.push(sp);
+                            out.push((sp, source_tag));
+                            added += 1;
                         }
                     }
                 }
             }
         }
     }
+}
+
+pub fn list_pob2_builds_with_imports(
+    builds_override: &str,
+    imports_dir: Option<&Path>,
+) -> Result<Vec<Pob2BuildSummary>, String> {
+    let mut xml_paths: Vec<(PathBuf, &'static str)> = Vec::new();
+    if let Some(base) = auto_detect_pob2_builds_dir(builds_override) {
+        collect_xml_paths_in_dir(&base, "local", true, 200, &mut xml_paths);
+    }
+    if let Some(imp) = imports_dir {
+        collect_xml_paths_in_dir(imp, "imported", false, 100, &mut xml_paths);
+    }
 
     let mut out = Vec::new();
-    for p in xml_paths {
+    let mut seen_canon = HashSet::new();
+    for (p, source_tag) in xml_paths {
         let file_name = p
             .file_name()
             .and_then(|s| s.to_str())
@@ -1177,9 +1290,15 @@ pub fn list_pob2_builds(builds_override: &str) -> Result<Vec<Pob2BuildSummary>, 
         if file_name.eq_ignore_ascii_case("settings.xml") {
             continue;
         }
-        let Ok(xml) = read_safe_pob2_xml(&p) else { continue };
-        let Ok(parsed) = parse_pob2_xml_summary(&xml, &p) else { continue };
-        let meta = std::fs::metadata(&p).ok();
+        let Ok(canon) = std::fs::canonicalize(&p) else { continue };
+        let clean_path = clean_canonical_path(canon);
+        let dedup_key = clean_path.to_string_lossy().to_ascii_lowercase();
+        if !seen_canon.insert(dedup_key) {
+            continue;
+        }
+        let Ok(xml) = read_safe_pob2_xml(&clean_path) else { continue };
+        let Ok(parsed) = parse_pob2_xml_summary(&xml, &clean_path) else { continue };
+        let meta = std::fs::metadata(&clean_path).ok();
         let size_bytes = meta.as_ref().map(|m| m.len()).unwrap_or(0);
         let modified_at = meta
             .and_then(|m| m.modified().ok())
@@ -1195,10 +1314,308 @@ pub fn list_pob2_builds(builds_override: &str) -> Result<Vec<Pob2BuildSummary>, 
             main_socket_group: parsed.main_socket_group,
             modified_at,
             size_bytes,
+            source: Some(source_tag.to_string()),
         });
     }
     out.sort_by(|a, b| b.modified_at.cmp(&a.modified_at));
     Ok(out)
+}
+
+pub fn list_pob2_builds(builds_override: &str) -> Result<Vec<Pob2BuildSummary>, String> {
+    let imp = runtime_imports_dir();
+    list_pob2_builds_with_imports(builds_override, imp.as_deref())
+}
+
+/// Strictly validates a `pobb.in` share URL (HTTPS only, host `pobb.in`, `/<id>` or `/u/<user>/<id>`)
+/// and rewrites it to its canonical raw export endpoint (`https://pobb.in/.../raw`).
+pub fn validate_pobbin_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 256 {
+        return Err("Invalid pobb.in URL length".to_string());
+    }
+    let low = trimmed.to_ascii_lowercase();
+    let with_scheme = if low.starts_with("pobb.in/") || low.starts_with("www.pobb.in/") {
+        format!("https://{trimmed}")
+    } else {
+        trimmed.to_string()
+    };
+    let parsed = Url::parse(&with_scheme).map_err(|_| "Malformed pobb.in URL".to_string())?;
+    if parsed.scheme() != "https" {
+        return Err("Only HTTPS pobb.in URLs are allowed".to_string());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() || parsed.port().is_some() {
+        return Err("pobb.in URL must not contain credentials or custom ports".to_string());
+    }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err("pobb.in URL must not contain query parameters or fragments".to_string());
+    }
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "Missing host in pobb.in URL".to_string())?
+        .to_ascii_lowercase();
+    if host != "pobb.in" && host != "www.pobb.in" {
+        return Err("Only pobb.in URLs are permitted for remote build import".to_string());
+    }
+    let segments: Vec<&str> = parsed
+        .path_segments()
+        .map(|it| it.filter(|s| !s.is_empty()).collect())
+        .unwrap_or_default();
+    let is_safe_seg = |s: &str, min_l: usize, max_l: usize| {
+        s.len() >= min_l
+            && s.len() <= max_l
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    };
+    match segments.as_slice() {
+        [slug] | [slug, "raw"] => {
+            if !is_safe_seg(slug, 4, 40) {
+                return Err("Invalid pobb.in build identifier".to_string());
+            }
+            Ok(format!("https://pobb.in/{slug}/raw"))
+        }
+        ["u", user, slug] | ["u", user, slug, "raw"] => {
+            if !is_safe_seg(user, 1, 48) || !is_safe_seg(slug, 2, 48) {
+                return Err("Invalid pobb.in user build identifier".to_string());
+            }
+            Ok(format!("https://pobb.in/u/{user}/{slug}/raw"))
+        }
+        _ => Err("Expected pobb.in/<id> or pobb.in/u/<user>/<id> link format".to_string()),
+    }
+}
+
+/// Safely decodes either a raw PoB2 XML or a Base64 + zlib PoB2 export code with a strict
+/// 2 MB decompressed size cap (anti-zip-bomb) and full XXE/DOCTYPE rejection.
+pub fn decode_pob2_export_code(raw_input: &str) -> Result<String, String> {
+    let trimmed = raw_input.trim().trim_start_matches('\u{feff}');
+    if trimmed.is_empty() {
+        return Err("Paste a pobb.in link or PoB2 export code first".to_string());
+    }
+    if trimmed.starts_with('<') {
+        validate_safe_pob2_xml_content(trimmed)?;
+        return Ok(trimmed.to_string());
+    }
+
+    let compact: String = trimmed.chars().filter(|c| !c.is_whitespace()).collect();
+    if compact.len() > MAX_POBBIN_CODE_BYTES {
+        return Err("PoB2 export code exceeds 512 KB limit".to_string());
+    }
+
+    let compressed = URL_SAFE_NO_PAD
+        .decode(&compact)
+        .or_else(|_| URL_SAFE.decode(&compact))
+        .or_else(|_| STANDARD_NO_PAD.decode(&compact))
+        .or_else(|_| STANDARD.decode(&compact))
+        .map_err(|_| "Invalid Base64 PoB2 export code".to_string())?;
+
+    let mut decoder = ZlibDecoder::new(compressed.as_slice()).take(MAX_POB2_XML_BYTES + 1);
+    let mut xml_bytes = Vec::new();
+    decoder
+        .read_to_end(&mut xml_bytes)
+        .map_err(|e| format!("Failed decompressing PoB2 build code (zlib): {e}"))?;
+    if (xml_bytes.len() as u64) > MAX_POB2_XML_BYTES {
+        return Err("Decompressed PoB2 build XML exceeds 2 MB safety limit".to_string());
+    }
+    let xml = String::from_utf8(xml_bytes)
+        .map_err(|_| "Decompressed PoB2 build XML is not valid UTF-8".to_string())?;
+    validate_safe_pob2_xml_content(&xml)?;
+    Ok(xml)
+}
+
+pub async fn fetch_pobbin_raw_code(client: &reqwest::Client, raw_url: &str) -> Result<String, String> {
+    let safe_url = validate_pobbin_url(raw_url)?;
+    // `client` is configured with `redirect::Policy::none()` in `ggg::build_http_client()`
+    let resp = client
+        .get(&safe_url)
+        .timeout(Duration::from_secs(12))
+        .header("Accept", "text/plain")
+        .send()
+        .await
+        .map_err(|e| format!("Failed fetching pobb.in build: {e}"))?;
+
+    if resp.status().is_redirection() {
+        return Err("pobb.in returned an unexpected redirect — paste the raw PoB2 export code instead".to_string());
+    }
+    if resp.status().as_u16() == 404 {
+        return Err("pobb.in build not found (HTTP 404)".to_string());
+    }
+    if !resp.status().is_success() {
+        return Err(format!("pobb.in returned HTTP {}", resp.status().as_u16()));
+    }
+    let bytes = ggg::read_bounded_bytes(resp, MAX_POBBIN_CODE_BYTES).await?;
+    String::from_utf8(bytes).map_err(|_| "pobb.in returned non-UTF-8 content".to_string())
+}
+
+fn is_windows_reserved_device_name(stem: &str) -> bool {
+    let upper = stem.to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
+fn sanitize_imported_build_stem(raw: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, ' ' | '_' | '-') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let squashed = cleaned
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join("_")
+        .trim_matches(|c| c == '_' || c == '-' || c == '.')
+        .to_string();
+    let capped: String = squashed.chars().take(48).collect();
+    if capped.is_empty() || capped.eq_ignore_ascii_case("settings") {
+        "Imported_PoB2_Build".to_string()
+    } else if is_windows_reserved_device_name(&capped) {
+        format!("Build_{capped}")
+    } else {
+        capped
+    }
+}
+
+pub fn save_imported_pob2_xml_into(
+    conn: &Connection,
+    builds_override: &str,
+    imports_dir: &Path,
+    xml: &str,
+    custom_name: Option<&str>,
+) -> Result<Pob2ParsedBuild, String> {
+    validate_safe_pob2_xml_content(xml)?;
+
+    // Parse once to derive default descriptive filename (`Ascendancy_Lv90`)
+    let probe = parse_pob2_xml_summary(xml, Path::new("Imported.xml"))?;
+    let default_stem = {
+        let who = if !probe.ascendancy.trim().is_empty() && probe.ascendancy != "None" {
+            probe.ascendancy.as_str()
+        } else {
+            probe.class_name.as_str()
+        };
+        format!("{who}_Lv{}", probe.level)
+    };
+    let stem = custom_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(sanitize_imported_build_stem)
+        .unwrap_or_else(|| sanitize_imported_build_stem(&default_stem));
+
+    if imports_dir.exists() && is_symlink_or_reparse(imports_dir) {
+        return Err("Refusing to write into symlink imports directory".to_string());
+    }
+    std::fs::create_dir_all(imports_dir)
+        .map_err(|e| format!("Failed creating PoB2 imports directory: {e}"))?;
+    if is_symlink_or_reparse(imports_dir) {
+        return Err("Refusing to write into symlink imports directory".to_string());
+    }
+    let canon_imp = std::fs::canonicalize(imports_dir)
+        .map_err(|e| format!("Failed resolving PoB2 imports directory: {e}"))?;
+
+    // Enforce bounded imported build count (100 max) to prevent unbounded disk growth
+    let existing_count = std::fs::read_dir(&canon_imp)
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| {
+                    e.path()
+                        .extension()
+                        .and_then(|ex| ex.to_str())
+                        .map(|ex| ex.eq_ignore_ascii_case("xml"))
+                        .unwrap_or(false)
+                })
+                .count()
+        })
+        .unwrap_or(0);
+    if existing_count >= 100 {
+        return Err("Maximum of 100 imported PoB2 builds reached".to_string());
+    }
+
+    // Atomically create a non-clobbering filename inside `pob2_imports/` (retrying on AlreadyExists)
+    let mut written_path: Option<PathBuf> = None;
+    for suffix in 0..=99u32 {
+        let fname = if suffix == 0 {
+            format!("{stem}.xml")
+        } else {
+            format!("{stem}_{suffix}.xml")
+        };
+        let candidate = canon_imp.join(&fname);
+        use std::io::Write;
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(mut f) => {
+                f.write_all(xml.as_bytes())
+                    .map_err(|e| format!("Failed writing imported PoB2 XML: {e}"))?;
+                written_path = Some(candidate);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("Failed creating imported PoB2 XML: {e}")),
+        }
+    }
+    let target_path = written_path
+        .ok_or_else(|| "Too many imported builds with the same name — choose a custom name".to_string())?;
+
+    let valid_path = validate_build_xml_path_with_imports(
+        &target_path.to_string_lossy(),
+        builds_override,
+        Some(&canon_imp),
+    )?;
+    let parsed = parse_pob2_xml_summary(xml, &valid_path)?;
+    db::set_kv(conn, KV_ACTIVE_BUILD, &valid_path.to_string_lossy())?;
+    save_local_changes(conn, &[])?;
+    Ok(parsed)
+}
+
+pub async fn import_pob2_build_from_input(
+    client: &reqwest::Client,
+    input: &str,
+) -> Result<String, String> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Err("Paste a pobb.in link or PoB2 export code first".to_string());
+    }
+    let low = trimmed.to_ascii_lowercase();
+    let looks_like_url = low.starts_with("http://")
+        || low.starts_with("https://")
+        || low.starts_with("pobb.in/")
+        || low.starts_with("www.pobb.in/");
+    let raw_code = if looks_like_url {
+        fetch_pobbin_raw_code(client, trimmed).await?
+    } else {
+        trimmed.to_string()
+    };
+    tokio::task::spawn_blocking(move || decode_pob2_export_code(&raw_code))
+        .await
+        .map_err(|e| format!("PoB2 decode task error: {e}"))?
 }
 
 pub fn set_active_pob2_build(
@@ -1964,5 +2381,77 @@ Implicits: 0
         assert!(summary.items.is_empty());
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn v150_pobbin_url_zlib_import_reserved_names_and_eu_decimals() {
+        use flate2::{write::ZlibEncoder, Compression};
+        use std::io::Write;
+
+        // 1. pobb.in URL validation (strict HTTPS allowlist, /id, /u/user/id, /raw, rejects foreign/http/query)
+        assert_eq!(
+            validate_pobbin_url("https://pobb.in/AbC123_-x").unwrap(),
+            "https://pobb.in/AbC123_-x/raw"
+        );
+        assert_eq!(
+            validate_pobbin_url("HTTPS://pobb.in/u/Egoshix/Build_99").unwrap(),
+            "https://pobb.in/u/Egoshix/Build_99/raw"
+        );
+        assert_eq!(
+            validate_pobbin_url("https://pobb.in/AbC123/raw").unwrap(),
+            "https://pobb.in/AbC123/raw"
+        );
+        assert!(validate_pobbin_url("http://pobb.in/AbC123").is_err());
+        assert!(validate_pobbin_url("https://evil.example/AbC123").is_err());
+        assert!(validate_pobbin_url("https://pobb.in/AbC123?foo=bar").is_err());
+        assert!(validate_pobbin_url("https://user@pobb.in/AbC123").is_err());
+
+        // 2. PoB2 Base64 + zlib export code decode (valid roundtrip, XXE rejection, zip-bomb rejection)
+        let encode_pob = |xml: &[u8]| -> String {
+            let mut enc = ZlibEncoder::new(Vec::new(), Compression::default());
+            enc.write_all(xml).unwrap();
+            let compressed = enc.finish().unwrap();
+            base64::engine::general_purpose::URL_SAFE.encode(compressed)
+        };
+        let sample_xml = r#"<?xml version="1.0" encoding="UTF-8"?><PathOfBuilding2><Build className="Shadow" ascendClassName="Infiltrator" level="91"/><Items><ItemSet id="1"/></Items></PathOfBuilding2>"#;
+        let code = encode_pob(sample_xml.as_bytes());
+        let decoded = decode_pob2_export_code(&code).unwrap();
+        assert!(decoded.contains("Infiltrator"));
+
+        let xxe_xml = r#"<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///C:/Windows/win.ini">]><PathOfBuilding2/>"#;
+        assert!(decode_pob2_export_code(&encode_pob(xxe_xml.as_bytes())).is_err());
+
+        let bomb_xml = format!("<PathOfBuilding2>{}</PathOfBuilding2>", "A".repeat(2_200_000));
+        assert!(decode_pob2_export_code(&encode_pob(bomb_xml.as_bytes())).is_err());
+
+        // 3. save_imported_pob2_xml_into sanitizes Windows reserved names & retries cleanly on collisions
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE kv_store (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);",
+        )
+        .unwrap();
+        let imp_dir = std::env::temp_dir().join(format!(
+            "poe2_nexus_imp_{}",
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let p1 = save_imported_pob2_xml_into(&conn, "", &imp_dir, sample_xml, Some("CON")).unwrap();
+        let fn1 = Path::new(&p1.path).file_name().unwrap().to_string_lossy().to_string();
+        assert!(!fn1.eq_ignore_ascii_case("CON.xml"));
+        let p2 = save_imported_pob2_xml_into(&conn, "", &imp_dir, sample_xml, Some("CON")).unwrap();
+        assert_ne!(p1.path, p2.path);
+        let listed = list_pob2_builds_with_imports("", Some(&imp_dir)).unwrap();
+        assert!(listed
+            .iter()
+            .any(|b| b.source.as_deref() == Some("imported") && b.level == 91));
+        let _ = std::fs::remove_dir_all(&imp_dir);
+
+        // 4. EU 3-decimal regression (0,125 == 0.125, != 125) + Bonded/Sanctified item parser
+        assert!(verify_translated_numbers("0,125% regen", "0.125% regen").is_ok());
+        assert!(verify_translated_numbers("0,125% regen", "125% regen").is_err());
+        let bonded_clip = "Item Class: Gloves\nRarity: Rare\nStorm Grip\nSuede Bracers\n--------\nBonded: 20% chance to gain Charge (rune)\n--------\n+90 to maximum Life\nSanctified";
+        let (_rar, _nm, _base, _ilvl, _rlvl, imps, mods, _raw) = parse_item_raw_block(bonded_clip);
+        assert!(imps.iter().any(|m| m.contains("Bonded:")));
+        assert!(mods.iter().any(|m| m.contains("maximum Life")));
+        assert!(!mods.iter().any(|m| m.eq_ignore_ascii_case("Sanctified")));
     }
 }

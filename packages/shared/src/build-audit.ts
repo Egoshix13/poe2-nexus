@@ -6,7 +6,7 @@
  * Desktop, Worker, and MCP Server.
  */
 
-import type { ParsedClipboardItem } from './price-check.js';
+import type { ParsedClipboardItem, Trade2ListingSummary } from './price-check.js';
 import type { AlvaOverviewPayload } from './types.js';
 
 export type Trade2Locale = 'en' | 'fr' | 'de' | 'es' | 'ru' | 'pt' | 'ko';
@@ -154,6 +154,7 @@ export interface Pob2BuildSummary {
   mainSocketGroup: number;
   modifiedAt: string;
   sizeBytes: number;
+  source?: 'local' | 'imported';
 }
 
 export interface Pob2EquippedItem {
@@ -1481,6 +1482,353 @@ export function computeItemDecisionVerdict(input: ItemVerdictInput): ItemDecisio
   return null;
 }
 
+// ============================================================
+// Live Alva Craft Advisor / Slam Cost Calculator (Ctrl+E)
+// ============================================================
+
+export interface CraftAdvisorStep {
+  id: string;
+  titleEn: string;
+  titleFr: string;
+  detailEn: string;
+  detailFr: string;
+  costExalted: number | null;
+  costDivine: number | null;
+  currencySummary: string;
+  recommended: boolean;
+}
+
+export interface ItemCraftPlan {
+  eligible: boolean;
+  headlineEn: string;
+  headlineFr: string;
+  cheapestRecommendedExalted: number | null;
+  cheapestRecommendedDivine: number | null;
+  marketCompareEn?: string;
+  marketCompareFr?: string;
+  steps: CraftAdvisorStep[];
+}
+
+export interface ItemCraftPlanInput {
+  parsed: ParsedClipboardItem;
+  alvaOverview?: AlvaOverviewPayload | null;
+  statWeights?: Pob2BuildStatWeights | null;
+  targetSlot?: string;
+  marketMedianDivine?: number | null;
+  budgetDivine?: number;
+}
+
+const CRAFT_ALVA_IDS = {
+  exalted: 'Metadata/Items/Currency/CurrencyAddModToRare',
+  chaos: 'Metadata/Items/Currency/CurrencyRerollRare',
+  regal: 'Metadata/Items/Currency/CurrencyUpgradeMagicToRare',
+  vaal: 'Metadata/Items/Currency/CurrencyCorrupt',
+  omenSinistralExalt: 'Metadata/Items/Currency/OmenOnExaltAddPrefixes',
+  omenDextralExalt: 'Metadata/Items/Currency/OmenOnExaltAddSuffixes',
+  omenGreaterExalt: 'Metadata/Items/Currency/OmenOnExaltAddTwoMods',
+  omenWhittling: 'Metadata/Items/Currency/OmenOnChaosLowestLevelMod',
+} as const;
+
+function formatCraftCostSummary(ex: number | null, div: number | null): string {
+  if (div !== null && div >= 0.85) {
+    return `${div >= 10 ? div.toFixed(0) : div.toFixed(1)} Div`;
+  }
+  if (ex !== null && ex >= 1) {
+    return `${Math.round(ex)} Ex`;
+  }
+  if (ex !== null && ex > 0) {
+    return `${ex.toFixed(1)} Ex`;
+  }
+  return '—';
+}
+
+/**
+ * Computes context-aware PoE2 crafting actions priced live via Alva Exchange rates,
+ * paired with build-weighted top open prefix/suffix gains and "Craft vs Buy" guidance.
+ */
+export function buildItemCraftPlan(input: ItemCraftPlanInput): ItemCraftPlan | null {
+  const { parsed, alvaOverview, statWeights, targetSlot, marketMedianDivine, budgetDivine } = input;
+  if (!parsed || parsed.corrupted || parsed.mirrored || parsed.unidentified) return null;
+  if (parsed.rarity !== 'Rare' && parsed.rarity !== 'Magic') return null;
+
+  const catLow = (parsed.tradeCategory || '').toLowerCase();
+  if (
+    catLow.startsWith('map.') ||
+    catLow.startsWith('flask') ||
+    catLow === 'card' ||
+    catLow === 'sanctum.relic' ||
+    catLow === 'currency' ||
+    catLow.startsWith('gem.')
+  ) {
+    return null;
+  }
+
+  const exPerDiv =
+    alvaOverview?.coreRates?.exaltedPerDivine &&
+    Number.isFinite(alvaOverview.coreRates.exaltedPerDivine) &&
+    alvaOverview.coreRates.exaltedPerDivine > 0
+      ? alvaOverview.coreRates.exaltedPerDivine
+      : 220;
+  const exPerChaos =
+    alvaOverview?.coreRates?.exaltedPerChaos &&
+    Number.isFinite(alvaOverview.coreRates.exaltedPerChaos) &&
+    alvaOverview.coreRates.exaltedPerChaos > 0
+      ? alvaOverview.coreRates.exaltedPerChaos
+      : exPerDiv / 24;
+
+  const byId = new Map((alvaOverview?.items ?? []).map((it) => [it.itemId, it]));
+  const byNameLow = new Map(
+    (alvaOverview?.items ?? []).map((it) => [it.name.toLowerCase(), it])
+  );
+
+  const priceOf = (
+    metadataId: string,
+    nameFallback: string,
+    coreFallbackEx?: number
+  ): { ex: number; div: number } | null => {
+    const hit = byId.get(metadataId) ?? byNameLow.get(nameFallback.toLowerCase());
+    if (hit) {
+      const ex =
+        typeof hit.priceInExalted === 'number' && Number.isFinite(hit.priceInExalted) && hit.priceInExalted > 0
+          ? hit.priceInExalted
+          : typeof hit.priceInDivine === 'number' && Number.isFinite(hit.priceInDivine) && hit.priceInDivine > 0
+            ? hit.priceInDivine * exPerDiv
+            : null;
+      const div =
+        typeof hit.priceInDivine === 'number' && Number.isFinite(hit.priceInDivine) && hit.priceInDivine > 0
+          ? hit.priceInDivine
+          : ex !== null
+            ? ex / exPerDiv
+            : null;
+      if (ex !== null && div !== null) {
+        return { ex: Number(ex.toFixed(2)), div: Number(div.toFixed(4)) };
+      }
+    }
+    if (coreFallbackEx !== undefined && Number.isFinite(coreFallbackEx) && coreFallbackEx > 0) {
+      return {
+        ex: Number(coreFallbackEx.toFixed(2)),
+        div: Number((coreFallbackEx / exPerDiv).toFixed(4)),
+      };
+    }
+    return null;
+  };
+
+  const exaltPrice = priceOf(CRAFT_ALVA_IDS.exalted, 'Exalted Orb', 1);
+  const chaosPrice = priceOf(CRAFT_ALVA_IDS.chaos, 'Chaos Orb', exPerChaos);
+  const regalPrice = priceOf(CRAFT_ALVA_IDS.regal, 'Regal Orb');
+  const vaalPrice = priceOf(CRAFT_ALVA_IDS.vaal, 'Vaal Orb');
+  const sinistralExalt = priceOf(CRAFT_ALVA_IDS.omenSinistralExalt, 'Omen of Sinistral Exaltation');
+  const dextralExalt = priceOf(CRAFT_ALVA_IDS.omenDextralExalt, 'Omen of Dextral Exaltation');
+  const greaterExalt = priceOf(CRAFT_ALVA_IDS.omenGreaterExalt, 'Omen of Greater Exaltation');
+  const whittlingPrice = priceOf(CRAFT_ALVA_IDS.omenWhittling, 'Omen of Whittling');
+
+  const openP = parsed.affixSummary?.openPrefixes ?? 0;
+  const openS = parsed.affixSummary?.openSuffixes ?? 0;
+  const openTotal = openP + openS;
+  const t1Count = parsed.affixSummary?.t1Count ?? 0;
+  const t2Count = parsed.affixSummary?.t2Count ?? 0;
+  const hasLowTierMod = parsed.mods.some(
+    (m) => (m.kind === 'explicit' || m.kind === 'desecrated') && typeof m.tier === 'number' && m.tier >= 5
+  );
+  const hasAdvanced = Boolean(parsed.affixSummary?.hasAdvancedData);
+
+  const slot = targetSlot ?? mapTradeCategoryToSlot(parsed.tradeCategory)?.slot;
+  const rankedSlot =
+    statWeights && slot ? rankBuildStatWeights(statWeights, 'balanced', slot, parsed.baseType) : [];
+  const topPrefix = rankedSlot.find(
+    (w) => POE2_WEIGHTED_STAT_DEFS.find((d) => d.key === w.key)?.affixKind === 'prefix'
+  );
+  const topSuffix = rankedSlot.find(
+    (w) => POE2_WEIGHTED_STAT_DEFS.find((d) => d.key === w.key)?.affixKind === 'suffix'
+  );
+  const fmtGain = (w: RankedBuildStatWeight | undefined): string => {
+    if (!w || w.impactScore < 1.2) return '';
+    return w.dpsPctPerSample >= w.ehpPctPerSample
+      ? ` (+${w.dpsPctPerSample.toFixed(1)}% DPS)`
+      : ` (+${w.ehpPctPerSample.toFixed(1)}% EHP)`;
+  };
+
+  const steps: CraftAdvisorStep[] = [];
+  const sumCost = (
+    a: { ex: number; div: number } | null,
+    b?: { ex: number; div: number } | null
+  ): { ex: number | null; div: number | null } => {
+    if (!a) return { ex: null, div: null };
+    if (b === undefined) return { ex: a.ex, div: a.div };
+    if (!b) return { ex: null, div: null };
+    return {
+      ex: Number((a.ex + b.ex).toFixed(2)),
+      div: Number((a.div + b.div).toFixed(4)),
+    };
+  };
+
+  if (parsed.rarity === 'Magic') {
+    const c = sumCost(regalPrice, exaltPrice);
+    steps.push({
+      id: 'regal-exalt',
+      titleEn: 'Regal + Exalt Slam',
+      titleFr: 'Orbe royal + Exalt',
+      detailEn: 'Upgrade Magic base to Rare (3 mods) and slam an open affix.',
+      detailFr: 'Passe la base Magique en Rare (3 mods) puis ajoute un affixe libre.',
+      costExalted: c.ex ?? regalPrice?.ex ?? null,
+      costDivine: c.div ?? regalPrice?.div ?? null,
+      currencySummary: formatCraftCostSummary(c.ex ?? regalPrice?.ex ?? null, c.div ?? regalPrice?.div ?? null),
+      recommended: t1Count >= 1 || (parsed.itemLevel ?? 0) >= 80,
+    });
+  } else {
+    if (openTotal > 0) {
+      const targetHintEn =
+        openP > 0 && topPrefix
+          ? `Can hit ${topPrefix.labelEn}${fmtGain(topPrefix)}`
+          : openS > 0 && topSuffix
+            ? `Can hit ${topSuffix.labelEn}${fmtGain(topSuffix)}`
+            : `${openP} open prefix · ${openS} open suffix`;
+      const targetHintFr =
+        openP > 0 && topPrefix
+          ? `Peut roll ${topPrefix.labelFr}${fmtGain(topPrefix)}`
+          : openS > 0 && topSuffix
+            ? `Peut roll ${topSuffix.labelFr}${fmtGain(topSuffix)}`
+            : `${openP} préfixe(s) · ${openS} suffixe(s) libre(s)`;
+
+      steps.push({
+        id: 'exalt-slam',
+        titleEn: openTotal > 1 ? `Exalt Slam (×${openTotal} open)` : 'Exalt Slam (1 open)',
+        titleFr: openTotal > 1 ? `Slam Exalt (×${openTotal} libres)` : 'Slam Exalt (1 libre)',
+        detailEn: targetHintEn,
+        detailFr: targetHintFr,
+        costExalted: exaltPrice ? Number((exaltPrice.ex * 1).toFixed(2)) : null,
+        costDivine: exaltPrice ? exaltPrice.div : null,
+        currencySummary: formatCraftCostSummary(exaltPrice?.ex ?? null, exaltPrice?.div ?? null),
+        recommended: true,
+      });
+
+      if (openTotal >= 2 && greaterExalt) {
+        const c = sumCost(greaterExalt, exaltPrice);
+        steps.push({
+          id: 'greater-exalt',
+          titleEn: 'Omen of Greater Exaltation',
+          titleFr: 'Présage d’Exaltation majeure',
+          detailEn: 'Adds 2 modifiers from a single Exalted Orb (compare vs 2× Exalt).',
+          detailFr: 'Ajoute 2 modificateurs avec un seul Orbe exalté (à comparer à 2× Exalt).',
+          costExalted: c.ex,
+          costDivine: c.div,
+          currencySummary: formatCraftCostSummary(c.ex, c.div),
+          recommended: c.ex !== null && exaltPrice !== null && c.ex < exaltPrice.ex * 2,
+        });
+      }
+
+      // Targeted Prefix / Suffix Omen is valuable only when BOTH sides are open and base is strong
+      if (openP > 0 && openS > 0 && (t1Count >= 1 || (parsed.itemLevel ?? 0) >= 80)) {
+        const preferPrefix =
+          (topPrefix?.impactScore ?? 0) >= (topSuffix?.impactScore ?? 0);
+        const omenCost = preferPrefix ? sinistralExalt : dextralExalt;
+        const c = sumCost(omenCost, exaltPrice);
+        steps.push({
+          id: preferPrefix ? 'sinistral-exalt' : 'dextral-exalt',
+          titleEn: preferPrefix ? 'Sinistral Exalt (Prefix)' : 'Dextral Exalt (Suffix)',
+          titleFr: preferPrefix ? 'Exalt sénestre (Préfixe)' : 'Exalt dextre (Suffixe)',
+          detailEn: preferPrefix
+            ? `Guarantees a Prefix roll${topPrefix ? ` — chase ${topPrefix.labelEn}${fmtGain(topPrefix)}` : ''}.`
+            : `Guarantees a Suffix roll${topSuffix ? ` — chase ${topSuffix.labelEn}${fmtGain(topSuffix)}` : ''}.`,
+          detailFr: preferPrefix
+            ? `Garantit un Préfixe${topPrefix ? ` — vise ${topPrefix.labelFr}${fmtGain(topPrefix)}` : ''}.`
+            : `Garantit un Suffixe${topSuffix ? ` — vise ${topSuffix.labelFr}${fmtGain(topSuffix)}` : ''}.`,
+          costExalted: c.ex,
+          costDivine: c.div,
+          currencySummary: formatCraftCostSummary(c.ex, c.div),
+          recommended:
+            c.div !== null &&
+            (marketMedianDivine == null || c.div <= Math.max(0.4, marketMedianDivine * 0.5)),
+        });
+      }
+    }
+
+    if (t1Count + t2Count >= 2 && (openTotal === 0 || hasLowTierMod)) {
+      const c = sumCost(whittlingPrice, chaosPrice);
+      const worthWhittling =
+        c.div !== null &&
+        (marketMedianDivine == null
+          ? c.div <= Math.max(2, budgetDivine ?? 2)
+          : marketMedianDivine >= c.div * 1.15);
+      steps.push({
+        id: 'whittling-chaos',
+        titleEn: 'Omen of Whittling + Chaos',
+        titleFr: 'Présage d’Amenuisement + Chaos',
+        detailEn: 'Safely rerolls only the lowest-level modifier on this high-tier base.',
+        detailFr: 'Relance uniquement le mod de plus bas niveau sur cette base haut palier.',
+        costExalted: c.ex,
+        costDivine: c.div,
+        currencySummary: formatCraftCostSummary(c.ex, c.div),
+        recommended: Boolean(worthWhittling),
+      });
+    }
+
+    const explicitCount = parsed.mods.filter(
+      (m) => m.kind === 'explicit' || m.kind === 'fractured' || m.kind === 'desecrated'
+    ).length;
+    const isLikelyFullModRare = (hasAdvanced && openTotal === 0) || explicitCount >= 6;
+    if (
+      (!hasAdvanced || openTotal === 0) &&
+      (marketMedianDivine == null || marketMedianDivine < 1.2)
+    ) {
+      steps.push({
+        id: 'vaal-corrupt',
+        titleEn: 'Vaal Orb Corrupt',
+        titleFr: 'Corruption (Orbe vaal)',
+        detailEn: 'Budget finisher: chance for extra Rune Socket or Corrupted Implicit.',
+        detailFr: 'Finition budget : chance de châsse de Rune bonus ou implicite corrompu.',
+        costExalted: vaalPrice?.ex ?? null,
+        costDivine: vaalPrice?.div ?? null,
+        currencySummary: formatCraftCostSummary(vaalPrice?.ex ?? null, vaalPrice?.div ?? null),
+        recommended: isLikelyFullModRare && (marketMedianDivine == null || marketMedianDivine < 0.6),
+      });
+    }
+  }
+
+  if (steps.length === 0) return null;
+
+  const recommendedSteps = steps.filter((s) => s.recommended && s.costExalted !== null);
+  recommendedSteps.sort((a, b) => (a.costExalted ?? Infinity) - (b.costExalted ?? Infinity));
+  const cheapest = recommendedSteps[0] ?? steps.find((s) => s.costExalted !== null) ?? null;
+
+  let marketCompareEn: string | undefined;
+  let marketCompareFr: string | undefined;
+  if (
+    typeof marketMedianDivine === 'number' &&
+    Number.isFinite(marketMedianDivine) &&
+    marketMedianDivine > 0 &&
+    cheapest?.costDivine !== null &&
+    cheapest?.costDivine !== undefined
+  ) {
+    const costStr = formatCraftCostSummary(cheapest.costExalted, cheapest.costDivine);
+    const mktStr = formatCraftCostSummary(marketMedianDivine * exPerDiv, marketMedianDivine);
+    if (cheapest.costDivine <= marketMedianDivine * 0.45) {
+      marketCompareEn = `Craft (${costStr}) vs Market (${mktStr}) — profitable slam`;
+      marketCompareFr = `Craft (${costStr}) vs Marché (${mktStr}) — slam rentable`;
+    } else if (cheapest.costDivine > marketMedianDivine * 0.9) {
+      marketCompareEn = `Craft (${costStr}) > Market (${mktStr}) — cheaper to buy`;
+      marketCompareFr = `Craft (${costStr}) > Marché (${mktStr}) — moins cher d’acheter`;
+    }
+  }
+
+  return {
+    eligible: true,
+    headlineEn:
+      openTotal > 0
+        ? `${openTotal} open affix${openTotal > 1 ? 'es' : ''} — live Alva craft costs`
+        : 'Live Alva finishing options',
+    headlineFr:
+      openTotal > 0
+        ? `${openTotal} affixe${openTotal > 1 ? 's' : ''} libre${openTotal > 1 ? 's' : ''} — coûts craft Alva live`
+        : 'Options de finition Alva live',
+    cheapestRecommendedExalted: cheapest?.costExalted ?? null,
+    cheapestRecommendedDivine: cheapest?.costDivine ?? null,
+    marketCompareEn,
+    marketCompareFr,
+    steps: steps.slice(0, 4),
+  };
+}
+
 export function computeUpgradeScore(base: Pob2StatSnapshot, candidate: Pob2StatSnapshot): number {
   const num = (s: Pob2StatSnapshot, k: string) => {
     const v = s[k];
@@ -1762,14 +2110,15 @@ function extractCanonicalNumbers(text: string): { nums: string[]; badToken?: str
   if (/\d[eE][+-]?\d/.test(norm)) {
     return { nums: [], badToken: 'scientific_notation' };
   }
-  // Repeatedly collapse thousands groups (EN `1,234,567`, FR/RU `1 234 567`, DE/ES/PT `1.234.567`)
+  // Repeatedly collapse thousands groups ONLY when leading digit group is non-zero
+  // (prevents EU 3-decimal values like `0,125` from collapsing into `125`!)
   let collapsed = norm;
   let prev = '';
   while (collapsed !== prev) {
     prev = collapsed;
     collapsed = collapsed
-      .replace(/(\d)[, ](\d{3})(?!\d)/g, '$1$2')
-      .replace(/(^|[^\d.])(\d{1,3})\.(\d{3})\.(\d{3})/g, '$1$2$3$4');
+      .replace(/(^|[^\d])([1-9]\d{0,2})[, ](\d{3})(?!\d)/g, '$1$2$3')
+      .replace(/(^|[^\d.])([1-9]\d{0,2})\.(\d{3})\.(\d{3})/g, '$1$2$3$4');
   }
   // Convert remaining EU decimal commas between digits (e.g. `1,5%`) to dot
   collapsed = collapsed.replace(/(\d),(\d)/g, '$1.$2');
@@ -2121,4 +2470,161 @@ export function compareClipboardItemDeterministic(
     unsupportedMods: [],
     slots,
   };
+}
+
+// ============================================================
+// Trade2 Upgrade Sniper — Synthesize PoB2 Item Text from /fetch Listing
+// ============================================================
+
+const SNIPER_CATEGORY_TO_ITEM_CLASS: Record<string, string> = {
+  'accessory.amulet': 'Amulets',
+  'accessory.ring': 'Rings',
+  'accessory.belt': 'Belts',
+  'armour.chest': 'Body Armours',
+  'armour.boots': 'Boots',
+  'armour.gloves': 'Gloves',
+  'armour.helmet': 'Helmets',
+  'armour.shield': 'Shields',
+  'armour.towershield': 'Shields',
+  'armour.targe': 'Shields',
+  'armour.crestshield': 'Shields',
+  'armour.buckler': 'Bucklers',
+  'armour.focus': 'Foci',
+  'armour.quiver': 'Quivers',
+  'weapon.bow': 'Bows',
+  'weapon.crossbow': 'Crossbows',
+  'weapon.claw': 'Claws',
+  'weapon.dagger': 'Daggers',
+  'weapon.flail': 'Flails',
+  'weapon.oneaxe': 'One Hand Axes',
+  'weapon.onemace': 'One Hand Maces',
+  'weapon.onesword': 'One Hand Swords',
+  'weapon.twoaxe': 'Two Hand Axes',
+  'weapon.twomace': 'Two Hand Maces',
+  'weapon.twosword': 'Two Hand Swords',
+  'weapon.warstaff': 'Quarterstaves',
+  'weapon.spear': 'Spears',
+  'weapon.sceptre': 'Sceptres',
+  'weapon.staff': 'Staves',
+  'weapon.wand': 'Wands',
+  'weapon.talisman': 'Talismans',
+  'weapon.trap': 'Traps',
+  jewel: 'Jewels',
+};
+
+/**
+ * Reconstructs valid English Path of Building 2 item clipboard text directly from a
+ * GGG Trade2 `/fetch` listing so the Upgrade Sniper can compute exact `% DPS / % EHP`
+ * via PoB2 headless (or deterministic fallback) with zero extra network calls.
+ */
+export function synthesizePob2ItemTextFromTrade2Listing(
+  listing: Trade2ListingSummary,
+  trade2Category?: string
+): string | null {
+  const baseType = (listing.baseType || '').trim();
+  const hasAnyMods = Boolean(
+    listing.explicitMods?.length ||
+      listing.implicitMods?.length ||
+      listing.enchantMods?.length ||
+      listing.fracturedMods?.length ||
+      listing.desecratedMods?.length ||
+      listing.runeMods?.length ||
+      listing.grantedSkills?.length
+  );
+  if (!baseType || !hasAnyMods) return null;
+
+  const rarity =
+    listing.rarity === 'Unique' ||
+    listing.rarity === 'Magic' ||
+    listing.rarity === 'Normal' ||
+    listing.rarity === 'Rare'
+      ? listing.rarity
+      : 'Rare';
+
+  // Extract custom rare/unique title separately from baseType
+  let title = (listing.itemName || '').trim();
+  if (title.endsWith(baseType) && title.length > baseType.length) {
+    title = title.slice(0, title.length - baseType.length).trim();
+  }
+
+  const sections: string[] = [];
+  const headerLines: string[] = [];
+  const itemClass = trade2Category ? SNIPER_CATEGORY_TO_ITEM_CLASS[trade2Category] : undefined;
+  if (itemClass) {
+    headerLines.push(`Item Class: ${itemClass}`);
+  }
+  headerLines.push(`Rarity: ${rarity}`);
+  if ((rarity === 'Rare' || rarity === 'Unique') && title && title !== baseType) {
+    headerLines.push(title);
+  }
+  headerLines.push(baseType);
+  sections.push(headerLines.join('\n'));
+
+  const propLines: string[] = [];
+  if (listing.properties && listing.properties.length > 0) {
+    for (const p of listing.properties) {
+      if (p.name && p.value) propLines.push(`${p.name}: ${p.value}`);
+    }
+  }
+  if (listing.grantedSkills && listing.grantedSkills.length > 0) {
+    for (const gs of listing.grantedSkills) {
+      if (gs.trim()) propLines.push(gs.trim());
+    }
+  }
+  if (propLines.length > 0) {
+    sections.push(propLines.join('\n'));
+  }
+
+  if (typeof listing.sockets === 'number' && listing.sockets > 0) {
+    const count = Math.min(6, Math.max(1, Math.floor(listing.sockets)));
+    sections.push(`Sockets: ${Array.from({ length: count }, () => 'S').join(' ')}`);
+  }
+
+  if (typeof listing.itemLevel === 'number' && listing.itemLevel > 0) {
+    sections.push(`Item Level: ${listing.itemLevel}`);
+  }
+
+  const stripBracketMarkup = (mod: string) =>
+    mod.replace(/\[([^|\]]+)\|([^\]]+)\]/g, '$2').replace(/\[([^\]]+)\]/g, '$1').trim();
+
+  const expandTaggedMods = (list: readonly string[] | undefined, suffix: string): string[] => {
+    const out: string[] = [];
+    for (const rawMod of list ?? []) {
+      const cleaned = stripBracketMarkup(rawMod);
+      if (!cleaned) continue;
+      for (const line of cleaned.split(/\r?\n/)) {
+        const t = line.trim();
+        if (t) out.push(suffix ? `${t} ${suffix}` : t);
+      }
+    }
+    return out;
+  };
+
+  const enchants = expandTaggedMods(listing.enchantMods, '(enchant)');
+  if (enchants.length > 0) sections.push(enchants.join('\n'));
+
+  const runes = expandTaggedMods(listing.runeMods, '(rune)');
+  if (runes.length > 0) sections.push(runes.join('\n'));
+
+  const implicits = expandTaggedMods(listing.implicitMods, '(implicit)');
+  if (implicits.length > 0) sections.push(implicits.join('\n'));
+
+  const explicits: string[] = [
+    ...expandTaggedMods(listing.fracturedMods, '(fractured)'),
+    ...expandTaggedMods(listing.explicitMods, ''),
+    ...expandTaggedMods(listing.desecratedMods, '(desecrated)'),
+  ];
+  if (explicits.length > 0) sections.push(explicits.join('\n'));
+
+  if (listing.corrupted) {
+    sections.push('Corrupted');
+  }
+
+  return sections.join('\n--------\n');
+}
+
+export function computeSniperGainPerDivine(score: number, priceDivine: number): number {
+  if (!Number.isFinite(score) || score <= 0) return 0;
+  const safePrice = Number.isFinite(priceDivine) && priceDivine > 0 ? Math.max(0.05, priceDivine) : 1;
+  return Number((score / safePrice).toFixed(1));
 }

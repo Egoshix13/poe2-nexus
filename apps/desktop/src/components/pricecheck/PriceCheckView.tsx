@@ -19,6 +19,7 @@ import {
   type AlvaOverviewPayload,
   type Locale,
   type MatchedModFilter,
+  type OAuthStatus,
   type Trade2ListingMode,
   type Trade2PriceCheckResult,
   type Trade2SearchProgressEvent,
@@ -60,8 +61,10 @@ interface PriceCheckViewProps {
   incomingClipboard?: { text: string; nonce: number } | null;
   locale: Locale;
   hudEnabled?: boolean;
+  oauthStatus?: OAuthStatus;
   onToggleHud?: () => void;
   onOpenSettings?: () => void;
+  onOpenAccount?: () => void;
 }
 
 type PcSubTab = 'price' | 'session';
@@ -152,8 +155,10 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
   incomingClipboard,
   locale,
   hudEnabled,
+  oauthStatus,
   onToggleHud,
   onOpenSettings,
+  onOpenAccount,
 }) => {
   const t = getDictionary(locale);
   const isFr = locale === 'fr';
@@ -1485,8 +1490,10 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
             league={league}
             locale={locale}
             hudEnabled={hudEnabled}
+            oauthStatus={oauthStatus}
             onToggleHud={onToggleHud}
             onOpenSettings={onOpenSettings}
+            onOpenAccount={onOpenAccount}
           />
         </div>
       )}

@@ -2311,6 +2311,11 @@ pub async fn query_trade2_price_check(
                         .and_then(|i| i.get("typeLine"))
                         .and_then(|v| v.as_str())
                         .unwrap_or("");
+                    let base_type = item
+                        .and_then(|i| i.get("baseType"))
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(type_line);
                     let item_name = if !name.is_empty() && !type_line.is_empty() {
                         format!("{name} {type_line}")
                     } else if !type_line.is_empty() {
@@ -2318,20 +2323,197 @@ pub async fn query_trade2_price_check(
                     } else {
                         name.to_string()
                     };
-                    Some(serde_json::json!({
+                    let rarity = match item.and_then(|i| i.get("frameType")).and_then(|v| v.as_u64())
+                    {
+                        Some(0) => "Normal",
+                        Some(1) => "Magic",
+                        Some(2) => "Rare",
+                        Some(3 | 9 | 10) => "Unique",
+                        _ => "Rare",
+                    };
+                    let strip_poe_brackets = |raw: &str| -> String {
+                        let mut out = String::with_capacity(raw.len());
+                        let mut rest = raw;
+                        while let Some(open) = rest.find('[') {
+                            out.push_str(&rest[..open]);
+                            let after_open = &rest[open + 1..];
+                            if let Some(close) = after_open.find(']') {
+                                let inner = &after_open[..close];
+                                let display = inner.rsplit('|').next().unwrap_or(inner);
+                                out.push_str(display);
+                                rest = &after_open[close + 1..];
+                            } else {
+                                out.push('[');
+                                rest = after_open;
+                            }
+                        }
+                        out.push_str(rest);
+                        out.trim().to_string()
+                    };
+                    let collect_mods = |field: &str| -> Vec<String> {
+                        item.and_then(|i| i.get(field))
+                            .and_then(|v| v.as_array())
+                            .map(|arr| {
+                                arr.iter()
+                                    .take(16)
+                                    .filter_map(|m| m.as_str().map(|s| s.to_string()))
+                                    .collect()
+                            })
+                            .unwrap_or_default()
+                    };
+                    let explicit_mods = collect_mods("explicitMods");
+                    let implicit_mods = collect_mods("implicitMods");
+                    let enchant_mods = collect_mods("enchantMods");
+                    let fractured_mods = collect_mods("fracturedMods");
+                    let desecrated_mods = collect_mods("desecratedMods");
+                    let rune_mods = collect_mods("runeMods");
+                    let sockets_count = item
+                        .and_then(|i| i.get("sockets"))
+                        .and_then(|v| v.as_array())
+                        .map(|a| a.len() as u64)
+                        .filter(|&n| n > 0);
+                    let granted_skills: Vec<String> = item
+                        .and_then(|i| i.get("grantedSkills"))
+                        .and_then(|v| v.as_array())
+                        .map(|arr| {
+                            arr.iter()
+                                .take(4)
+                                .filter_map(|gs| {
+                                    let val = gs
+                                        .get("values")
+                                        .and_then(|v| v.as_array())
+                                        .and_then(|va| va.first())
+                                        .and_then(|pair| pair.as_array())
+                                        .and_then(|pa| pa.first())
+                                        .and_then(|s| s.as_str())?;
+                                    let clean = strip_poe_brackets(val);
+                                    if clean.is_empty() {
+                                        None
+                                    } else {
+                                        Some(format!("Grants Skill: {clean}"))
+                                    }
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let properties: Vec<Value> = item
+                        .and_then(|i| i.get("properties"))
+                        .and_then(|v| v.as_array())
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|p| {
+                                    let raw_name = p.get("name")?.as_str()?.trim();
+                                    let clean_name = strip_poe_brackets(raw_name);
+                                    let clean_low = clean_name.to_ascii_lowercase();
+                                    let canonical_name = if clean_low == "quality"
+                                        || clean_low.starts_with("quality (")
+                                    {
+                                        clean_name.as_str()
+                                    } else if clean_low == "armour" {
+                                        "Armour"
+                                    } else if clean_low == "evasion rating" {
+                                        "Evasion Rating"
+                                    } else if clean_low == "energy shield" {
+                                        "Energy Shield"
+                                    } else if clean_low == "block chance" {
+                                        "Block chance"
+                                    } else if clean_low == "physical damage" {
+                                        "Physical Damage"
+                                    } else if clean_low == "elemental damage" {
+                                        "Elemental Damage"
+                                    } else if clean_low == "fire damage" {
+                                        "Fire Damage"
+                                    } else if clean_low == "cold damage" {
+                                        "Cold Damage"
+                                    } else if clean_low == "lightning damage" {
+                                        "Lightning Damage"
+                                    } else if clean_low == "chaos damage" {
+                                        "Chaos Damage"
+                                    } else if clean_low == "critical hit chance" {
+                                        "Critical Hit Chance"
+                                    } else if clean_low == "attacks per second" {
+                                        "Attacks per Second"
+                                    } else if clean_low == "spirit" {
+                                        "Spirit"
+                                    } else if clean_low == "charm slots" {
+                                        "Charm Slots"
+                                    } else {
+                                        return None;
+                                    };
+                                    let vals: Vec<String> = p
+                                        .get("values")
+                                        .and_then(|v| v.as_array())
+                                        .map(|va| {
+                                            va.iter()
+                                                .filter_map(|pair| {
+                                                    pair.as_array()
+                                                        .and_then(|pa| pa.first())
+                                                        .and_then(|s| s.as_str())
+                                                        .map(|s| s.trim().to_string())
+                                                })
+                                                .filter(|s| !s.is_empty())
+                                                .collect()
+                                        })
+                                        .unwrap_or_default();
+                                    if vals.is_empty() {
+                                        return None;
+                                    }
+                                    Some(serde_json::json!({
+                                        "name": canonical_name,
+                                        "value": vals.join(", "),
+                                    }))
+                                })
+                                .take(14)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+
+                    let mut obj = serde_json::json!({
                         "id": entry.get("id").and_then(|v| v.as_str()).unwrap_or(""),
                         "amount": amount,
                         "currency": currency,
                         "account": account,
                         "indexedAt": indexed_at,
                         "itemName": item_name,
+                        "baseType": base_type,
+                        "rarity": rarity,
                         "itemLevel": item.and_then(|i| i.get("ilvl")).and_then(|v| v.as_u64()),
                         "corrupted": item.and_then(|i| i.get("corrupted")).and_then(|v| v.as_bool()).unwrap_or(false),
                         "isInstantBuyout": is_instant,
                         "fee": fee,
                         "whisper": whisper,
                         "sellerStatus": seller_status,
-                    }))
+                    });
+                    if let Some(m) = obj.as_object_mut() {
+                        if let Some(sc) = sockets_count {
+                            m.insert("sockets".to_string(), Value::from(sc));
+                        }
+                        if !granted_skills.is_empty() {
+                            m.insert("grantedSkills".to_string(), serde_json::json!(granted_skills));
+                        }
+                        if !properties.is_empty() {
+                            m.insert("properties".to_string(), Value::Array(properties));
+                        }
+                        if !implicit_mods.is_empty() {
+                            m.insert("implicitMods".to_string(), serde_json::json!(implicit_mods));
+                        }
+                        if !explicit_mods.is_empty() {
+                            m.insert("explicitMods".to_string(), serde_json::json!(explicit_mods));
+                        }
+                        if !enchant_mods.is_empty() {
+                            m.insert("enchantMods".to_string(), serde_json::json!(enchant_mods));
+                        }
+                        if !fractured_mods.is_empty() {
+                            m.insert("fracturedMods".to_string(), serde_json::json!(fractured_mods));
+                        }
+                        if !desecrated_mods.is_empty() {
+                            m.insert("desecratedMods".to_string(), serde_json::json!(desecrated_mods));
+                        }
+                        if !rune_mods.is_empty() {
+                            m.insert("runeMods".to_string(), serde_json::json!(rune_mods));
+                        }
+                    }
+                    Some(obj)
                 })
                 .collect()
         })

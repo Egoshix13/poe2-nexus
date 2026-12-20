@@ -4,6 +4,7 @@ import {
   DEFAULT_SETTINGS,
   analyzeTrade2Listings,
   buildAdvancedTrade2Payload,
+  buildItemCraftPlan,
   buildItemResearchLinks,
   buildTrade2StatIndex,
   buildWeightedSlotUpgradeQuery,
@@ -22,6 +23,7 @@ import {
   mergeEffectiveBuildWeights,
   parsePoe2ClipboardItem,
   resolveCatalogItem,
+  translateClipboardItemToEnglishForPob2,
   type AlvaOverviewPayload,
   type AppSettings,
   type BuildArchetypeId,
@@ -286,6 +288,7 @@ export const PriceCheckPopup: React.FC = () => {
   const [pob2EquippedFlash, setPob2EquippedFlash] = useState<string | null>(null);
   const [pob2Equipping, setPob2Equipping] = useState(false);
   const [pob2EquipError, setPob2EquipError] = useState<string | null>(null);
+  const [craftDrawerOpen, setCraftDrawerOpen] = useState(false);
 
   const mountedRef = useRef(true);
   const statLoadSeqRef = useRef(0);
@@ -294,7 +297,10 @@ export const PriceCheckPopup: React.FC = () => {
   const equipFlashTimerRef = useRef<number | null>(null);
   const copiedListingTimerRef = useRef<number | null>(null);
   const statLocaleKeyRef = useRef('');
+  const statLoadedKeyRef = useRef('');
+  const matchedLocaleKeyRef = useRef('');
   const pob2ReqRef = useRef(0);
+  const pob2BuildSyncSeqRef = useRef(0);
   const ownEquipUntilRef = useRef(0);
   const pob2BuildRef = useRef<Pob2BuildDetail | null>(null);
   pob2BuildRef.current = pob2ActiveBuild;
@@ -399,10 +405,14 @@ export const PriceCheckPopup: React.FC = () => {
         if (statSeq === statLoadSeqRef.current && stats.length > 0) {
           const built = buildTrade2StatIndex(stats);
           setStatsCount(stats.length);
+          statLoadedKeyRef.current = initKey;
           statIndexRef.current = built;
           setStatIndex(built);
           resolveStatsGate(built);
         } else {
+          if (statSeq === statLoadSeqRef.current) {
+            statLocaleKeyRef.current = statLoadedKeyRef.current;
+          }
           resolveStatsGate(statIndexRef.current);
         }
       } catch {
@@ -448,6 +458,11 @@ export const PriceCheckPopup: React.FC = () => {
   }, []);
 
   const parsed = useMemo(() => parsePoe2ClipboardItem(rawText), [rawText]);
+  const pob2Translation = useMemo(
+    () => (parsed ? translateClipboardItemToEnglishForPob2(parsed, statIndex) : null),
+    [parsed, statIndex]
+  );
+  const pob2TranslatedKeyRef = useRef<string>('');
   const weaponArchetype = useMemo(
     () => (parsed ? getWeaponArchetype(parsed.tradeCategory) : 'none'),
     [parsed]
@@ -539,28 +554,171 @@ export const PriceCheckPopup: React.FC = () => {
   const modFiltersRef = useRef(modFilters);
   modFiltersRef.current = modFilters;
 
-  // If dual EN+FR stats finish loading late (after the 1.5s cold-start gate), unlock checkboxes AND re-query once
-  useEffect(() => {
-    if (!parsed || !statIndex) return;
-    const curMods = modFiltersRef.current;
-    if (curMods.length > 0 && curMods.some((m) => m.statId !== null)) return;
-    const matched = matchItemModsToTrade2Stats(parsed, statIndex, {
-      dpsFilterActive:
-        filterOptsRef.current.dps || filterOptsRef.current.pdps || filterOptsRef.current.edps,
-    });
-    setModFilters(matched);
-    if (matched.some((m) => m.enabled && m.statId)) {
-      const instantAlva = matchAlvaPriceCheck(parsed, alvaRef.current);
-      const prof = loadWaystoneProfile();
-      const wsCheck = evaluateWaystoneItem(parsed, prof.archetype, prof.fatalModIds);
-      if (!instantAlva && !(wsCheck.isWaystone && parsed.rarity !== 'Unique')) {
-        void runTrade2Query(parsed, matched, {
-          mode: listingModeRef.current,
-          ...filterOptsRef.current,
+  const runPob2Compare = useCallback(
+    (
+      itemText: string,
+      nextParsed: NonNullable<ReturnType<typeof parsePoe2ClipboardItem>>,
+      idx: Trade2StatIndex | null
+    ) => {
+      const pob2Seq = ++pob2ReqRef.current;
+      let translatedArg: string | undefined;
+      if (nextParsed.clientLocale !== 'en') {
+        const tr = translateClipboardItemToEnglishForPob2(nextParsed, idx);
+        if (!tr.verified) {
+          // Never spawn LuaJIT on untranslated non-EN text or lossy Lv1 synthetic armour/weapon bases;
+          // immediately compute deterministic Q20 DPS/Defense fallback against the active PoB2 build.
+          if (pob2BuildRef.current?.items?.length) {
+            const fb = compareClipboardItemDeterministic(nextParsed, pob2BuildRef.current.items);
+            setPob2Result({
+              ...fb,
+              reason: tr.reason || fb.reason,
+            });
+            setPob2SelectedSlot(fb.slots[0]?.slot ?? null);
+            setPob2Loading(false);
+            return;
+          }
+          setPob2Loading(true);
+          void getActivePob2Build()
+            .then((res) => {
+              if (!mountedRef.current || pob2Seq !== pob2ReqRef.current) return;
+              if (res?.build) {
+                setPob2ActiveBuild(res.build);
+                setPob2StatWeights(res.statWeights ?? null);
+                if (res.build.items?.length) {
+                  const fb = compareClipboardItemDeterministic(nextParsed, res.build.items);
+                  setPob2Result({
+                    ...fb,
+                    reason: tr.reason || fb.reason,
+                  });
+                  setPob2SelectedSlot(fb.slots[0]?.slot ?? null);
+                  return;
+                }
+              }
+              setPob2Result({
+                ok: false,
+                source: 'fallback_deterministic',
+                reason: tr.reason || 'Deterministic EN translation unavailable for this item.',
+                dpsStat: 'CombinedDPS',
+                itemName: nextParsed.name,
+                unsupportedMods: [],
+                slots: [],
+              });
+            })
+            .catch(() => {
+              if (!mountedRef.current || pob2Seq !== pob2ReqRef.current) return;
+              setPob2Result({
+                ok: false,
+                source: 'fallback_deterministic',
+                reason: tr.reason || 'Deterministic EN translation unavailable for this item.',
+                dpsStat: 'CombinedDPS',
+                itemName: nextParsed.name,
+                unsupportedMods: [],
+                slots: [],
+              });
+            })
+            .finally(() => {
+              if (mountedRef.current && pob2Seq === pob2ReqRef.current) setPob2Loading(false);
+            });
+          return;
+        }
+        translatedArg = tr.translatedText;
+        pob2TranslatedKeyRef.current = `${itemText}::${statLoadedKeyRef.current}`;
+      } else {
+        pob2TranslatedKeyRef.current = `${itemText}::en`;
+      }
+
+      setPob2Loading(true);
+      void compareItemWithPob2(itemText, translatedArg)
+        .then((raw) => {
+          if (!mountedRef.current || pob2Seq !== pob2ReqRef.current) return;
+          const enriched = enrichPob2Comparison(raw);
+          if (enriched.ok && enriched.slots.length > 0) {
+            setPob2Result(enriched);
+            setPob2SelectedSlot(enriched.slots[0]?.slot ?? null);
+            // If Rust auto-selected a PoB2 build on first Ctrl+E, hydrate active build state immediately
+            if (!pob2BuildRef.current) {
+              void getActivePob2Build()
+                .then((res) => {
+                  if (mountedRef.current && res?.build) {
+                    setPob2ActiveBuild(res.build);
+                    setPob2StatWeights(res.statWeights ?? null);
+                  }
+                })
+                .catch(() => {});
+            }
+          } else if (pob2BuildRef.current?.items?.length) {
+            const fb = compareClipboardItemDeterministic(nextParsed, pob2BuildRef.current.items);
+            setPob2Result({
+              ...fb,
+              reason: enriched.reason || fb.reason,
+            });
+            setPob2SelectedSlot(fb.slots[0]?.slot ?? null);
+          } else {
+            setPob2Result(enriched);
+          }
+        })
+        .catch((err) => {
+          if (!mountedRef.current || pob2Seq !== pob2ReqRef.current) return;
+          setPob2Result({
+            ok: false,
+            source: 'fallback_deterministic',
+            reason: String(err),
+            dpsStat: 'CombinedDPS',
+            itemName: nextParsed.name,
+            unsupportedMods: [],
+            slots: [],
+          });
+        })
+        .finally(() => {
+          if (mountedRef.current && pob2Seq === pob2ReqRef.current) setPob2Loading(false);
         });
+    },
+    []
+  );
+
+  // If multi-locale stats finish loading late or user adds DE/ES/RU/PT in Settings, unlock checkboxes,
+  // re-query Trade2 once, AND re-run PoB2 with verified EN translation for non-EN items.
+  useEffect(() => {
+    if (!parsed || !statIndex || !rawText) return;
+    const loadedKey = `${rawText}::${statLoadedKeyRef.current}`;
+    const curMods = modFiltersRef.current;
+    const needsModRematch =
+      parsed.mods.length > 0 &&
+      (matchedLocaleKeyRef.current !== loadedKey ||
+        curMods.length === 0 ||
+        !curMods.some((m) => m.statId !== null));
+    if (needsModRematch) {
+      const matched = matchItemModsToTrade2Stats(parsed, statIndex, {
+        dpsFilterActive:
+          filterOptsRef.current.dps || filterOptsRef.current.pdps || filterOptsRef.current.edps,
+      });
+      matchedLocaleKeyRef.current = loadedKey;
+      setModFilters(matched);
+      if (matched.some((m) => m.enabled && m.statId)) {
+        const instantAlva = matchAlvaPriceCheck(parsed, alvaRef.current);
+        const prof = loadWaystoneProfile();
+        const wsCheck = evaluateWaystoneItem(parsed, prof.archetype, prof.fatalModIds);
+        if (!instantAlva && !(wsCheck.isWaystone && parsed.rarity !== 'Unique')) {
+          void runTrade2Query(parsed, matched, {
+            mode: listingModeRef.current,
+            ...filterOptsRef.current,
+          });
+        }
       }
     }
-  }, [parsed, statIndex, runTrade2Query]);
+    if (
+      parsed.clientLocale !== 'en' &&
+      pob2TranslatedKeyRef.current !== loadedKey &&
+      parsed.rarity !== 'Currency' &&
+      parsed.rarity !== 'Gem' &&
+      Boolean(mapTradeCategoryToSlot(parsed.tradeCategory) || parsed.tradeCategory === 'jewel')
+    ) {
+      const tr = translateClipboardItemToEnglishForPob2(parsed, statIndex);
+      if (tr.verified) {
+        runPob2Compare(rawText, parsed, statIndex);
+      }
+    }
+  }, [parsed, rawText, statIndex, runTrade2Query, runPob2Compare]);
 
   const evaluateIncomingItemText = useCallback(
     (itemText: string, addToHistory = true) => {
@@ -646,13 +804,18 @@ export const PriceCheckPopup: React.FC = () => {
       setCorruptedFilter(nextCorr);
 
       // Cancel any in-flight PoB2 compare from previous item
-      const pob2Seq = ++pob2ReqRef.current;
+      ++pob2ReqRef.current;
+      pob2TranslatedKeyRef.current = '';
+      matchedLocaleKeyRef.current = statIndexRef.current
+        ? `${itemText}::${statLoadedKeyRef.current}`
+        : '';
       ownEquipUntilRef.current = 0;
       setPob2Result(null);
       setPob2SelectedSlot(null);
       setPob2EquippedFlash(null);
       setPob2EquipError(null);
       setPob2Equipping(false);
+      setCraftDrawerOpen(false);
 
       // Instant Alva Match OR Waystone Hazard Radar: skip automatic Trade2 & PoB2 hits (0ms)
       const instantAlva = matchAlvaPriceCheck(nextParsed, alvaRef.current);
@@ -693,51 +856,18 @@ export const PriceCheckPopup: React.FC = () => {
               'gemme',
             ].some((k) => (nextParsed.itemClass || '').toLowerCase().includes(k))));
       if (isEquippable) {
-        setPob2Loading(true);
-        void compareItemWithPob2(itemText)
-          .then((raw) => {
-            if (!mountedRef.current || pob2Seq !== pob2ReqRef.current) return;
-            const enriched = enrichPob2Comparison(raw);
-            if (enriched.ok && enriched.slots.length > 0) {
-              setPob2Result(enriched);
-              setPob2SelectedSlot(enriched.slots[0]?.slot ?? null);
-              // If Rust auto-selected a PoB2 build on first Ctrl+E, hydrate active build state immediately
-              if (!pob2BuildRef.current) {
-                void getActivePob2Build()
-                  .then((res) => {
-                    if (mountedRef.current && res?.build) {
-                      setPob2ActiveBuild(res.build);
-                      setPob2StatWeights(res.statWeights ?? null);
-                    }
-                  })
-                  .catch(() => {});
-              }
-            } else if (pob2BuildRef.current?.items?.length) {
-              const fb = compareClipboardItemDeterministic(nextParsed, pob2BuildRef.current.items);
-              setPob2Result({
-                ...fb,
-                reason: enriched.reason || fb.reason,
-              });
-              setPob2SelectedSlot(fb.slots[0]?.slot ?? null);
-            } else {
-              setPob2Result(enriched);
-            }
-          })
-          .catch((err) => {
-            if (!mountedRef.current || pob2Seq !== pob2ReqRef.current) return;
-            setPob2Result({
-              ok: false,
-              source: 'fallback_deterministic',
-              reason: String(err),
-              dpsStat: 'CombinedDPS',
-              itemName: nextParsed.name,
-              unsupportedMods: [],
-              slots: [],
-            });
-          })
-          .finally(() => {
-            if (mountedRef.current && pob2Seq === pob2ReqRef.current) setPob2Loading(false);
+        if (nextParsed.clientLocale !== 'en' && !statIndexRef.current && statsLoadPromiseRef.current) {
+          setPob2Loading(true);
+          void Promise.race([
+            statsLoadPromiseRef.current,
+            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1500)),
+          ]).then((loadedIdx) => {
+            if (!mountedRef.current || evalSeq !== evalSeqRef.current) return;
+            runPob2Compare(itemText, nextParsed, loadedIdx ?? statIndexRef.current);
           });
+        } else {
+          runPob2Compare(itemText, nextParsed, statIndexRef.current);
+        }
       } else {
         setPob2Loading(false);
       }
@@ -785,7 +915,7 @@ export const PriceCheckPopup: React.FC = () => {
 
       void runTrade2Query(nextParsed, initialMods, queryOpts);
     },
-    [runTrade2Query]
+    [runTrade2Query, runPob2Compare]
   );
 
   // Listen for instant Ctrl+E item capture events from Rust
@@ -833,18 +963,11 @@ export const PriceCheckPopup: React.FC = () => {
           })
           .catch(() => {});
       }
-      const prevList = Array.isArray(prev.tradeStatsLocales) ? prev.tradeStatsLocales : [];
       const nextList = Array.isArray(s.tradeStatsLocales) ? s.tradeStatsLocales : [];
-      const prevLocalesKey = Array.from(new Set(['en', 'fr', ...prevList]))
-        .sort()
-        .join(',');
       const nextLocalesKey = Array.from(new Set(['en', 'fr', ...nextList]))
         .sort()
         .join(',');
-      if (
-        !statIndexRef.current ||
-        (prevLocalesKey !== nextLocalesKey && nextLocalesKey !== statLocaleKeyRef.current)
-      ) {
+      if (nextLocalesKey !== statLocaleKeyRef.current) {
         statLocaleKeyRef.current = nextLocalesKey;
         const statSeq = ++statLoadSeqRef.current;
         void fetchDualTrade2Stats(false, nextList)
@@ -852,25 +975,35 @@ export const PriceCheckPopup: React.FC = () => {
             if (!disposed && statSeq === statLoadSeqRef.current && stats.length > 0) {
               const built = buildTrade2StatIndex(stats);
               setStatsCount(stats.length);
+              statLoadedKeyRef.current = nextLocalesKey;
               statIndexRef.current = built;
               setStatIndex(built);
+            } else if (!disposed && statSeq === statLoadSeqRef.current) {
+              statLocaleKeyRef.current = statLoadedKeyRef.current;
             }
           })
-          .catch(() => {});
+          .catch(() => {
+            if (!disposed && statSeq === statLoadSeqRef.current) {
+              statLocaleKeyRef.current = statLoadedKeyRef.current;
+            }
+          });
       }
     });
 
-    register<unknown>('nexus://pob2-build-updated', () => {
+    register<{ kind?: string } | null>('nexus://pob2-build-updated', (payload) => {
       const fromSelfEquip = Date.now() <= ownEquipUntilRef.current;
+      const isExternalBuildChange = payload?.kind !== 'local_changes' && !fromSelfEquip;
+      if (isExternalBuildChange) {
+        ++pob2ReqRef.current;
+        setPob2Loading(false);
+        setPob2Result(null);
+      }
+      const syncSeq = ++pob2BuildSyncSeqRef.current;
       void getActivePob2Build()
         .then((res) => {
-          if (!disposed) {
+          if (!disposed && syncSeq === pob2BuildSyncSeqRef.current) {
             setPob2ActiveBuild(res?.build ?? null);
             setPob2StatWeights(res?.statWeights ?? null);
-            // Keep the current PoB2 strip & "✓ Saved" flash visible when this popup triggered the equip!
-            if (!fromSelfEquip) {
-              setPob2Result(null);
-            }
           }
         })
         .catch(() => {});
@@ -1020,6 +1153,33 @@ export const PriceCheckPopup: React.FC = () => {
     tradeResult,
     alvaMatch,
     effectivePob2Weights,
+    settings.upgradeBudgetDivine,
+  ]);
+
+  const craftPlan = useMemo(() => {
+    if (!parsed || waystoneEval?.isWaystone) return null;
+    const exPerDiv = alvaOverview?.coreRates?.exaltedPerDivine || 220;
+    const marketMedianDivine = analytics
+      ? analytics.displayCurrency === 'divine'
+        ? analytics.medianVal
+        : analytics.medianVal / exPerDiv
+      : null;
+    return buildItemCraftPlan({
+      parsed,
+      alvaOverview,
+      statWeights: effectivePob2Weights,
+      targetSlot: activePob2Slot?.slot ?? decisionVerdict?.targetSlot,
+      marketMedianDivine,
+      budgetDivine: settings.upgradeBudgetDivine,
+    });
+  }, [
+    parsed,
+    waystoneEval,
+    alvaOverview,
+    analytics,
+    effectivePob2Weights,
+    activePob2Slot,
+    decisionVerdict,
     settings.upgradeBudgetDivine,
   ]);
 
@@ -1356,15 +1516,160 @@ export const PriceCheckPopup: React.FC = () => {
                         </button>
                       )}
                     </div>
-                    {craftHint && (
-                      <div className="mt-1 flex items-center gap-1 font-mono-num text-[9.5px] text-[#9bc4e6]">
-                        <Hammer className="h-2.5 w-2.5 shrink-0 text-[#6b9bc3]" />
-                        <span className="truncate">{craftHint}</span>
+                    {(craftHint || craftPlan) && (
+                      <div className="mt-1 flex items-center justify-between gap-2 font-mono-num text-[9.5px] text-[#9bc4e6]">
+                        <div className="flex min-w-0 items-center gap-1">
+                          <Hammer className="h-2.5 w-2.5 shrink-0 text-[#6b9bc3]" />
+                          <span className="truncate">
+                            {craftHint ||
+                              (isFr ? craftPlan?.headlineFr : craftPlan?.headlineEn)}
+                          </span>
+                        </div>
+                        {craftPlan && craftPlan.steps.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setCraftDrawerOpen((v) => !v)}
+                            className={`shrink-0 rounded border px-1.5 py-0.5 text-[9px] font-medium transition-colors ${
+                              craftDrawerOpen
+                                ? 'border-[#6b9bc3]/60 bg-[#6b9bc3]/20 text-[#dceaf6]'
+                                : 'border-[#6b9bc3]/35 bg-[#111110]/70 text-[#9bc4e6] hover:border-[#6b9bc3]/60'
+                            }`}
+                          >
+                            {isFr ? 'Coûts Alva' : 'Craft Alva'}
+                            {craftPlan.cheapestRecommendedExalted !== null
+                              ? ` · ${
+                                  craftPlan.cheapestRecommendedDivine !== null &&
+                                  craftPlan.cheapestRecommendedDivine >= 0.85
+                                    ? `${craftPlan.cheapestRecommendedDivine.toFixed(1)}D`
+                                    : `${Math.round(craftPlan.cheapestRecommendedExalted)}E`
+                                }`
+                              : ''}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {craftDrawerOpen && craftPlan && craftPlan.steps.length > 0 && (
+                      <div className="mt-1.5 max-h-[116px] space-y-1 overflow-y-auto border-t border-[rgba(245,240,230,0.08)] pt-1.5 pr-0.5 font-mono-num text-[9.5px]">
+                        {(craftPlan.marketCompareEn || craftPlan.marketCompareFr) && (
+                          <div className="text-[9.5px] font-medium text-[#eed49f]">
+                            {isFr ? craftPlan.marketCompareFr : craftPlan.marketCompareEn}
+                          </div>
+                        )}
+                        {craftPlan.steps.map((st) => (
+                          <div
+                            key={st.id}
+                            className="flex items-start justify-between gap-2 rounded border border-[rgba(245,240,230,0.06)] bg-[#111110]/70 px-2 py-1"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 font-sans text-[10px] font-medium text-[#ece9e2]">
+                                <span className="truncate">{isFr ? st.titleFr : st.titleEn}</span>
+                                {st.recommended && (
+                                  <span className="shrink-0 rounded bg-[#4eae80]/16 px-1 py-0.2 font-mono-num text-[8.5px] text-[#7fd1a8]">
+                                    {isFr ? 'OK' : 'BEST'}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="truncate font-sans text-[9.5px] text-[#938e85]">
+                                {isFr ? st.detailFr : st.detailEn}
+                              </div>
+                            </div>
+                            <span className="shrink-0 font-semibold text-[#eed49f]">
+                              {st.currencySummary}
+                            </span>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>
                 );
               })()}
+
+            {/* Standalone Craft Advisor / Weighted Strip when no Decision Verdict is present */}
+            {!decisionVerdict && (craftPlan || slotWeightedUpgrade) && (
+              <div className="mt-2 rounded-md border border-[rgba(245,240,230,0.1)] bg-[#111110]/75 px-2.5 py-1.5">
+                <div className="flex items-center justify-between gap-2 font-mono-num text-[9.5px] text-[#9bc4e6]">
+                  <div className="flex min-w-0 items-center gap-1">
+                    {craftPlan && <Hammer className="h-2.5 w-2.5 shrink-0 text-[#6b9bc3]" />}
+                    <span className="truncate">
+                      {craftPlan
+                        ? isFr
+                          ? craftPlan.headlineFr
+                          : craftPlan.headlineEn
+                        : isFr
+                          ? 'Recherche Trade2 pondérée PoB2'
+                          : 'PoB2 Weighted Trade2 Upgrade'}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {craftPlan && craftPlan.steps.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setCraftDrawerOpen((v) => !v)}
+                        className={`rounded border px-1.5 py-0.5 text-[9px] font-medium transition-colors ${
+                          craftDrawerOpen
+                            ? 'border-[#6b9bc3]/60 bg-[#6b9bc3]/20 text-[#dceaf6]'
+                            : 'border-[#6b9bc3]/35 bg-[#111110]/70 text-[#9bc4e6] hover:border-[#6b9bc3]/60'
+                        }`}
+                      >
+                        {isFr ? 'Coûts Alva' : 'Craft Alva'}
+                        {craftPlan.cheapestRecommendedExalted !== null
+                          ? ` · ${
+                              craftPlan.cheapestRecommendedDivine !== null &&
+                              craftPlan.cheapestRecommendedDivine >= 0.85
+                                ? `${craftPlan.cheapestRecommendedDivine.toFixed(1)}D`
+                                : `${Math.round(craftPlan.cheapestRecommendedExalted)}E`
+                            }`
+                          : ''}
+                      </button>
+                    )}
+                    {slotWeightedUpgrade && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void openPoeUrl(slotWeightedUpgrade.tradeSearchUrl).catch(() => {})
+                        }
+                        className="flex items-center gap-0.5 rounded border border-[#c99c5e]/45 bg-[#111110]/70 px-1.5 py-0.5 text-[9.5px] font-medium text-[#eed49f] hover:border-[#c99c5e]/75"
+                      >
+                        <span>Weighted ≤{slotWeightedUpgrade.budgetDivine}D</span>
+                        <ArrowUpRight className="h-2.5 w-2.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {craftDrawerOpen && craftPlan && craftPlan.steps.length > 0 && (
+                  <div className="mt-1.5 max-h-[116px] space-y-1 overflow-y-auto border-t border-[rgba(245,240,230,0.08)] pt-1.5 pr-0.5 font-mono-num text-[9.5px]">
+                    {(craftPlan.marketCompareEn || craftPlan.marketCompareFr) && (
+                      <div className="text-[9.5px] font-medium text-[#eed49f]">
+                        {isFr ? craftPlan.marketCompareFr : craftPlan.marketCompareEn}
+                      </div>
+                    )}
+                    {craftPlan.steps.map((st) => (
+                      <div
+                        key={st.id}
+                        className="flex items-start justify-between gap-2 rounded border border-[rgba(245,240,230,0.06)] bg-[#141412] px-2 py-1"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 font-sans text-[10px] font-medium text-[#ece9e2]">
+                            <span className="truncate">{isFr ? st.titleFr : st.titleEn}</span>
+                            {st.recommended && (
+                              <span className="shrink-0 rounded bg-[#4eae80]/16 px-1 py-0.2 font-mono-num text-[8.5px] text-[#7fd1a8]">
+                                {isFr ? 'OK' : 'BEST'}
+                              </span>
+                            )}
+                          </div>
+                          <div className="truncate font-sans text-[9.5px] text-[#938e85]">
+                            {isFr ? st.detailFr : st.detailEn}
+                          </div>
+                        </div>
+                        <span className="shrink-0 font-semibold text-[#eed49f]">
+                          {st.currencySummary}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* PoB2 Headless Build Delta Strip */}
             {(pob2Loading || pob2Result) &&
@@ -1472,6 +1777,20 @@ export const PriceCheckPopup: React.FC = () => {
                                 {pob2Result.source === 'pob2_headless' ? 'PoB2' : 'Est.'}
                                 {wsTag ? ` · ${wsTag}` : ''}
                               </span>
+                              {pob2Result.source === 'pob2_headless' &&
+                                parsed.clientLocale !== 'en' &&
+                                pob2Translation?.verified && (
+                                  <span
+                                    title={
+                                      isFr
+                                        ? `Traduction déterministe ${parsed.clientLocale.toUpperCase()}→EN vérifiée (${pob2Translation.matchedMods}/${pob2Translation.totalMods} mods, 0 LLM)`
+                                        : `Verified deterministic ${parsed.clientLocale.toUpperCase()}→EN translation (${pob2Translation.matchedMods}/${pob2Translation.totalMods} mods, 0 LLM)`
+                                    }
+                                    className="rounded border border-[#6b9bc3]/35 bg-[#6b9bc3]/12 px-1 py-0.5 font-mono-num text-[9px] font-medium text-[#9bc4e6]"
+                                  >
+                                    {parsed.clientLocale.toUpperCase()}→EN
+                                  </span>
+                                )}
                               {(pob2Result.buildName || pob2ActiveBuild?.name) && (
                                 <span
                                   title={pob2Result.buildName || pob2ActiveBuild?.name}
@@ -1502,13 +1821,22 @@ export const PriceCheckPopup: React.FC = () => {
 
                             <button
                               type="button"
-                              disabled={pob2Equipping || parsed.clientLocale !== 'en'}
+                              disabled={
+                                pob2Equipping ||
+                                (parsed.clientLocale !== 'en' && !pob2Translation?.verified)
+                              }
                               title={
-                                parsed.clientLocale !== 'en'
-                                  ? isFr
-                                    ? 'Équipement local PoB2 réservé aux objets EN (texte brut requis par PoB2)'
-                                    : 'Local PoB2 equip currently requires English item text'
-                                  : undefined
+                                parsed.clientLocale !== 'en' && !pob2Translation?.verified
+                                  ? statIndex !== null && pob2Translation?.reason
+                                    ? pob2Translation.reason
+                                    : isFr
+                                      ? 'Traduction déterministe EN en attente du dictionnaire GGG Trade2'
+                                      : 'Waiting for GGG Trade2 stat dictionary to translate item to EN'
+                                  : parsed.clientLocale !== 'en'
+                                    ? isFr
+                                      ? `Équiper localement via traduction vérifiée ${parsed.clientLocale.toUpperCase()}→EN`
+                                      : `Equip locally using verified ${parsed.clientLocale.toUpperCase()}→EN translation`
+                                    : undefined
                               }
                               onClick={() => {
                                 const seqSnapshot = pob2ReqRef.current;
@@ -1521,6 +1849,10 @@ export const PriceCheckPopup: React.FC = () => {
                                   itemName: parsed.name,
                                   rawItemText: rawText,
                                   weaponSet: pob2Result.weaponSet ?? null,
+                                  translatedText:
+                                    parsed.clientLocale !== 'en' && pob2Translation?.verified
+                                      ? pob2Translation.translatedText
+                                      : null,
                                 })
                                   .then(() => {
                                     if (!mountedRef.current || seqSnapshot !== pob2ReqRef.current)

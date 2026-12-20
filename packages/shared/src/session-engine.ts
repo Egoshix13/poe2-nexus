@@ -9,6 +9,9 @@
  * - Deaths per map, level-ups, character/ascendancy detection, loading screen durations & whispers
  */
 
+import { resolveCatalogItem } from './catalog.js';
+import type { AlvaItemPrice, AlvaOverviewPayload } from './types.js';
+
 export type ClientZoneKind = 'map' | 'boss' | 'hideout' | 'town' | 'campaign';
 export type ClientSessionScope = 'current' | 'all';
 
@@ -1156,5 +1159,262 @@ export function parseClientLogLines(
     linesParsed,
     sessionCountInLog,
     scope,
+  };
+}
+
+// ============================================================
+// Dump Tab Auto-Loot Snapshot Diff (GGG OAuth Stash API -> Alva Div/h)
+// ============================================================
+
+export interface PoeStashTabSummary {
+  id: string;
+  name: string;
+  type: string;
+  index: number;
+  parentName?: string | null;
+}
+
+export interface PoeStashItemRecord {
+  id: string;
+  name: string;
+  typeLine: string;
+  baseType: string;
+  stackSize: number;
+  frameType: number;
+  ilvl?: number | null;
+  gemLevel?: number | null;
+}
+
+export interface PoeStashSnapshotPayload {
+  league: string;
+  stashId: string;
+  name: string;
+  capturedAt: string;
+  truncated?: boolean;
+  items: PoeStashItemRecord[];
+}
+
+export interface DumpTabDiffItem {
+  key: string;
+  name: string;
+  deltaCount: number;
+  unitDivine: number;
+  unitExalted: number;
+  totalDivine: number;
+  totalExalted: number;
+}
+
+export interface DumpTabDiffResult {
+  tabId: string;
+  baselineKey: string;
+  alvaPricesLoaded: boolean;
+  totalDeltaDivine: number;
+  totalDeltaExalted: number;
+  pricedItems: DumpTabDiffItem[];
+  unpricedItems: Array<{ name: string; deltaCount: number }>;
+  ledgerEntries: SessionLootEntry[];
+}
+
+function normalizeDumpItemLookup(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function isFungibleStashItem(
+  it: PoeStashItemRecord,
+  alvaByNorm?: ReadonlyMap<string, AlvaItemPrice>
+): boolean {
+  // PoE frameType: 0=Normal, 1=Magic, 2=Rare, 3=Unique, 4=Gem, 5=Currency, 6=DivinationCard, 8=Omen
+  // Skip non-stackable Magic/Rare/Unique equipment (frameType 1/2/3 with stackSize <= 1)
+  const stack = it.stackSize || 1;
+  if ((it.frameType === 1 || it.frameType === 2 || it.frameType === 3) && stack <= 1) {
+    return false;
+  }
+  const base = (it.baseType || it.typeLine || it.name || '').trim();
+  if (!base) return false;
+  // Skip white Normal non-stackable gear (e.g. white bases with ilvl > 0) unless explicitly listed on Alva
+  if (it.frameType === 0 && stack <= 1 && typeof it.ilvl === 'number' && it.ilvl > 0) {
+    const nk = normalizeDumpItemLookup(base);
+    if (!alvaByNorm || !alvaByNorm.has(nk)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function stashItemAggregateKey(it: PoeStashItemRecord): { key: string; displayName: string } {
+  const base = (it.baseType || it.typeLine || it.name || '').trim();
+  const displayName =
+    it.gemLevel && it.gemLevel >= 1 && /uncut/i.test(base) && !/\(Level\s+\d+\)/i.test(base)
+      ? `${base} (Level ${it.gemLevel})`
+      : base;
+  return {
+    key: normalizeDumpItemLookup(displayName),
+    displayName,
+  };
+}
+
+/**
+ * Diffs two read-only GGG OAuth Stash Tab snapshots (`before` vs `after`),
+ * computes positive stack deltas for fungible loot (currencies, runes, omens, soul cores,
+ * essences, fragments, uncut gems), values every delta via live Alva Exchange rates,
+ * and emits deterministic deduplicated `SessionLootEntry[]` ready for live `Div/h`.
+ */
+export function diffDumpTabSnapshots(
+  tabId: string,
+  beforeItems: readonly PoeStashItemRecord[],
+  afterItems: readonly PoeStashItemRecord[],
+  alvaOverview: AlvaOverviewPayload | null | undefined,
+  timestampIso = new Date().toISOString(),
+  baselineCapturedAt?: string
+): DumpTabDiffResult {
+  const safeTabId = tabId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48) || 'dump';
+  const baselineEpoch = baselineCapturedAt
+    ? String(Date.parse(baselineCapturedAt) || fnv1aHex(baselineCapturedAt))
+    : 'active';
+  const baselineKey = `${safeTabId}:${baselineEpoch}`;
+  const alvaPricesLoaded = Boolean(alvaOverview && alvaOverview.items.length > 0);
+  const exPerDiv =
+    alvaOverview?.coreRates?.exaltedPerDivine &&
+    Number.isFinite(alvaOverview.coreRates.exaltedPerDivine) &&
+    alvaOverview.coreRates.exaltedPerDivine > 0
+      ? alvaOverview.coreRates.exaltedPerDivine
+      : 220;
+  const chPerDiv =
+    alvaOverview?.coreRates?.chaosPerDivine &&
+    Number.isFinite(alvaOverview.coreRates.chaosPerDivine) &&
+    alvaOverview.coreRates.chaosPerDivine > 0
+      ? alvaOverview.coreRates.chaosPerDivine
+      : 24;
+
+  // Build normalized Alva lookup map once for O(1) matching
+  const alvaByNorm = new Map<string, AlvaItemPrice>();
+  for (const item of alvaOverview?.items ?? []) {
+    const meta = resolveCatalogItem(item.itemId);
+    for (const alias of [item.name, meta.name, item.nameFr, meta.nameFr]) {
+      if (!alias) continue;
+      const nk = normalizeDumpItemLookup(alias);
+      if (nk && !alvaByNorm.has(nk)) {
+        alvaByNorm.set(nk, item);
+      }
+    }
+  }
+
+  const sumCounts = (list: readonly PoeStashItemRecord[]) => {
+    const counts = new Map<string, { displayName: string; count: number }>();
+    for (const it of list) {
+      if (!isFungibleStashItem(it, alvaByNorm)) continue;
+      const { key, displayName } = stashItemAggregateKey(it);
+      if (!key) continue;
+      const stack = Number.isFinite(it.stackSize) && it.stackSize > 0 ? Math.floor(it.stackSize) : 1;
+      const prev = counts.get(key);
+      if (prev) {
+        prev.count += stack;
+      } else {
+        counts.set(key, { displayName, count: stack });
+      }
+    }
+    return counts;
+  };
+
+  const beforeMap = sumCounts(beforeItems);
+  const afterMap = sumCounts(afterItems);
+
+  const resolveUnitPrice = (
+    key: string
+  ): { unitDivine: number; unitExalted: number } | null => {
+    const alvaHit = alvaByNorm.get(key);
+    if (alvaHit) {
+      const div =
+        typeof alvaHit.priceInDivine === 'number' &&
+        Number.isFinite(alvaHit.priceInDivine) &&
+        alvaHit.priceInDivine > 0
+          ? alvaHit.priceInDivine
+          : typeof alvaHit.priceInExalted === 'number' &&
+              Number.isFinite(alvaHit.priceInExalted) &&
+              alvaHit.priceInExalted > 0
+            ? alvaHit.priceInExalted / exPerDiv
+            : null;
+      if (div !== null && div > 0) {
+        return { unitDivine: div, unitExalted: div * exPerDiv };
+      }
+    }
+    if (key === 'divine orb' || key === 'orbe divin') {
+      return { unitDivine: 1, unitExalted: exPerDiv };
+    }
+    if (key === 'exalted orb' || key === 'orbe exalte') {
+      return { unitDivine: 1 / exPerDiv, unitExalted: 1 };
+    }
+    if (key === 'chaos orb' || key === 'orbe du chaos') {
+      return { unitDivine: 1 / chPerDiv, unitExalted: exPerDiv / chPerDiv };
+    }
+    return null;
+  };
+
+  const pricedItems: DumpTabDiffItem[] = [];
+  const unpricedItems: Array<{ name: string; deltaCount: number }> = [];
+  let totalDeltaDivine = 0;
+  let totalDeltaExalted = 0;
+
+  for (const [key, afterEntry] of afterMap.entries()) {
+    const prevCount = beforeMap.get(key)?.count ?? 0;
+    const deltaCount = afterEntry.count - prevCount;
+    if (deltaCount <= 0) continue;
+
+    const unit = resolveUnitPrice(key);
+    if (!unit) {
+      unpricedItems.push({ name: afterEntry.displayName, deltaCount });
+      continue;
+    }
+
+    const totalDiv = unit.unitDivine * deltaCount;
+    const totalEx = unit.unitExalted * deltaCount;
+    if (totalEx < 0.2) continue; // Skip dust < 0.2 Ex
+
+    totalDeltaDivine += totalDiv;
+    totalDeltaExalted += totalEx;
+
+    pricedItems.push({
+      key,
+      name: afterEntry.displayName,
+      deltaCount,
+      unitDivine: Number(unit.unitDivine.toFixed(4)),
+      unitExalted: Number(unit.unitExalted.toFixed(2)),
+      totalDivine: Number(totalDiv.toFixed(4)),
+      totalExalted: Number(totalEx.toFixed(1)),
+    });
+  }
+
+  pricedItems.sort((a, b) => b.totalDivine - a.totalDivine);
+  unpricedItems.sort((a, b) => b.deltaCount - a.deltaCount);
+
+  // Build ledger entries in descending Divine value order so top drops are never truncated
+  const sortedLedgerEntries: SessionLootEntry[] = pricedItems.map((it) => {
+    const useExalted = it.totalDivine < 0.1;
+    return {
+      id: `dump:${baselineKey}:${it.key.slice(0, 48)}`,
+      label: `Dump: +${it.deltaCount}× ${it.name}`,
+      amount: useExalted
+        ? Math.max(0.1, Number(it.totalExalted.toFixed(1)))
+        : Math.max(0.01, Number(it.totalDivine.toFixed(3))),
+      currency: useExalted ? 'exalted' : 'divine',
+      kind: 'drop',
+      timestamp: timestampIso,
+    };
+  });
+
+  return {
+    tabId: safeTabId,
+    baselineKey,
+    alvaPricesLoaded,
+    totalDeltaDivine: Number(totalDeltaDivine.toFixed(2)),
+    totalDeltaExalted: Number(totalDeltaExalted.toFixed(1)),
+    pricedItems,
+    unpricedItems: unpricedItems.slice(0, 15),
+    ledgerEntries: sortedLedgerEntries,
   };
 }

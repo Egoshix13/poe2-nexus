@@ -1,5 +1,5 @@
 import { resolveCatalogItem } from './catalog.js';
-import type { Trade2Locale } from './build-audit.js';
+import { verifyTranslatedItemNumbers, type Trade2Locale } from './build-audit.js';
 import type { AlvaItemPrice, AlvaOverviewPayload } from './types.js';
 
 export type ItemRarity = 'Normal' | 'Magic' | 'Rare' | 'Unique' | 'Currency' | 'Gem' | 'Unknown';
@@ -91,6 +91,7 @@ export interface Trade2StatEntry {
   id: string;
   text: string;
   group: string;
+  locale?: Trade2Locale;
 }
 
 export interface Trade2RateLimitInfo {
@@ -101,6 +102,11 @@ export interface Trade2RateLimitInfo {
   windowSec?: number;
 }
 
+export interface Trade2ListingProperty {
+  name: string;
+  value: string;
+}
+
 export interface Trade2ListingSummary {
   id: string;
   amount: number;
@@ -108,6 +114,8 @@ export interface Trade2ListingSummary {
   account: string;
   indexedAt: string;
   itemName: string;
+  baseType?: string;
+  rarity?: string;
   itemLevel?: number;
   corrupted?: boolean;
   isInstantBuyout?: boolean;
@@ -117,6 +125,15 @@ export interface Trade2ListingSummary {
   normalizedExalted?: number;
   normalizedDivine?: number;
   suspectedFixer?: boolean;
+  sockets?: number;
+  grantedSkills?: string[];
+  properties?: Trade2ListingProperty[];
+  implicitMods?: string[];
+  explicitMods?: string[];
+  enchantMods?: string[];
+  fracturedMods?: string[];
+  desecratedMods?: string[];
+  runeMods?: string[];
 }
 
 export interface Trade2PriceCheckResult {
@@ -358,6 +375,160 @@ const ITEM_CLASS_TO_TRADE2_CATEGORY: Record<string, string> = {
   "noyaux d'âme": 'currency.soulcore',
   'idoles': 'currency.idol',
   'objets monétaires empilables': 'currency',
+  // German (DE)
+  'amulette': 'accessory.amulet',
+  'ringe': 'accessory.ring',
+  'gürtel': 'accessory.belt',
+  'körperrüstungen': 'armour.chest',
+  'brustpanzer': 'armour.chest',
+  'stiefel': 'armour.boots',
+  'handschuhe': 'armour.gloves',
+  'helme': 'armour.helmet',
+  'schilde': 'armour.shield',
+  'turmschilde': 'armour.towershield',
+  'foki': 'armour.focus',
+  'köcher': 'armour.quiver',
+  'bögen': 'weapon.bow',
+  'armbrüste': 'weapon.crossbow',
+  'klauen': 'weapon.claw',
+  'dolche': 'weapon.dagger',
+  'flegel': 'weapon.flail',
+  'einhandäxte': 'weapon.oneaxe',
+  'einhandstreitkolben': 'weapon.onemace',
+  'einhandschwerter': 'weapon.onesword',
+  'zweihandäxte': 'weapon.twoaxe',
+  'zweihandstreitkolben': 'weapon.twomace',
+  'zweihandschwerter': 'weapon.twosword',
+  'kampfstäbe': 'weapon.warstaff',
+  'speere': 'weapon.spear',
+  'zepter': 'weapon.sceptre',
+  'stäbe': 'weapon.staff',
+  'zauberstäbe': 'weapon.wand',
+  'juwelen': 'jewel',
+  'wegsteine': 'map.waystone',
+  'lebensfläschchen': 'flask.life',
+  'manafläschchen': 'flask.mana',
+  'talismane': 'flask.charm',
+  'tafeln': 'map.tablet',
+  'kartenfragmente': 'map.fragment',
+  'expeditions-logbücher': 'map.logbook',
+  'relikte': 'sanctum.relic',
+  'fertigkeitengemmen': 'gem.activegem',
+  'unterstützungsgemmen': 'gem.supportgem',
+  'stapelbare währung': 'currency',
+  'omen': 'currency.omen',
+  // Spanish (ES)
+  'amuletos': 'accessory.amulet',
+  'anillos': 'accessory.ring',
+  'cinturones': 'accessory.belt',
+  'armaduras corporales': 'armour.chest',
+  'botas': 'armour.boots',
+  'guantes': 'armour.gloves',
+  'cascos': 'armour.helmet',
+  'escudos': 'armour.shield',
+  'focos': 'armour.focus',
+  'carcajes': 'armour.quiver',
+  'arcos': 'weapon.bow',
+  'ballestas': 'weapon.crossbow',
+  'garras': 'weapon.claw',
+  'dagas': 'weapon.dagger',
+  'mayales': 'weapon.flail',
+  'hachas a una mano': 'weapon.oneaxe',
+  'mazas a una mano': 'weapon.onemace',
+  'espadas a una mano': 'weapon.onesword',
+  'hachas a dos manos': 'weapon.twoaxe',
+  'mazas a dos manos': 'weapon.twomace',
+  'espadas a dos manos': 'weapon.twosword',
+  'bastones de combate': 'weapon.warstaff',
+  'lanzas': 'weapon.spear',
+  'cetros': 'weapon.sceptre',
+  'báculos': 'weapon.staff',
+  'varitas': 'weapon.wand',
+  'joyas': 'jewel',
+  'piedras de vía': 'map.waystone',
+  'frascos de vida': 'flask.life',
+  'frascos de maná': 'flask.mana',
+  'amuletos de cintura': 'flask.charm',
+  'tablillas': 'map.tablet',
+  'fragmentos de mapa': 'map.fragment',
+  'diarios de expedición': 'map.logbook',
+  'reliquias': 'sanctum.relic',
+  'gemas de habilidad': 'gem.activegem',
+  'gemas de asistencia': 'gem.supportgem',
+  'objetos monetarios apilables': 'currency',
+  'augurios': 'currency.omen',
+  // Russian (RU)
+  'амулеты': 'accessory.amulet',
+  'кольца': 'accessory.ring',
+  'пояса': 'accessory.belt',
+  'нательные доспехи': 'armour.chest',
+  'обувь': 'armour.boots',
+  'перчатки': 'armour.gloves',
+  'шлемы': 'armour.helmet',
+  'щиты': 'armour.shield',
+  'фокусы': 'armour.focus',
+  'колчаны': 'armour.quiver',
+  'луки': 'weapon.bow',
+  'арбалеты': 'weapon.crossbow',
+  'когти': 'weapon.claw',
+  'кинжалы': 'weapon.dagger',
+  'цепы': 'weapon.flail',
+  'одноручные топоры': 'weapon.oneaxe',
+  'одноручные булавы': 'weapon.onemace',
+  'одноручные мечи': 'weapon.onesword',
+  'двуручные топоры': 'weapon.twoaxe',
+  'двуручные булавы': 'weapon.twomace',
+  'двуручные мечи': 'weapon.twosword',
+  'боевые посохи': 'weapon.warstaff',
+  'копья': 'weapon.spear',
+  'скипетры': 'weapon.sceptre',
+  'посохи': 'weapon.staff',
+  'жезлы': 'weapon.wand',
+  'самоцветы': 'jewel',
+  'путевые камни': 'map.waystone',
+  'флаконы жизни': 'flask.life',
+  'флаконы маны': 'flask.mana',
+  'обереги': 'flask.charm',
+  'плитки': 'map.tablet',
+  'фрагменты карт': 'map.fragment',
+  'журналы экспедиции': 'map.logbook',
+  'реликвии': 'sanctum.relic',
+  'камни умений': 'gem.activegem',
+  'камни поддержки': 'gem.supportgem',
+  'валюта': 'currency',
+  'предзнаменования': 'currency.omen',
+  // Portuguese (BR)
+  'anéis': 'accessory.ring',
+  'cintos': 'accessory.belt',
+  'peitorais': 'armour.chest',
+  'armaduras': 'armour.chest',
+  'luvas': 'armour.gloves',
+  'elmos': 'armour.helmet',
+  'aljavas': 'armour.quiver',
+  'bestas': 'weapon.crossbow',
+  'adagas': 'weapon.dagger',
+  'manguais': 'weapon.flail',
+  'machados de uma mão': 'weapon.oneaxe',
+  'maças de uma mão': 'weapon.onemace',
+  'espadas de uma mão': 'weapon.onesword',
+  'machados de duas mãos': 'weapon.twoaxe',
+  'maças de duas mãos': 'weapon.twomace',
+  'espadas de duas mãos': 'weapon.twosword',
+  'bordões': 'weapon.warstaff',
+  'lanças': 'weapon.spear',
+  'cajados': 'weapon.staff',
+  'varinhas': 'weapon.wand',
+  'joias': 'jewel',
+  'pedras de via': 'map.waystone',
+  'frascos de mana': 'flask.mana',
+  'berloques': 'flask.charm',
+  'tábuas': 'map.tablet',
+  'diários de expedição': 'map.logbook',
+  'relíquias': 'sanctum.relic',
+  'gemas de habilidade': 'gem.activegem',
+  'gemas de suporte': 'gem.supportgem',
+  'moedas empilháveis': 'currency',
+  'presságios': 'currency.omen',
 };
 
 const RARITY_MAP: Record<string, ItemRarity> = {
@@ -410,10 +581,11 @@ const RARITY_MAP: Record<string, ItemRarity> = {
 };
 
 function normalizeNumericText(raw: string): string {
-  // Collapse comma/space thousands separators (e.g. "1,250" or "1 250" -> "1250") before handling EU decimal commas ("1,45" -> "1.45")
+  // Collapse comma/space thousands separators (only leading [1-9] so `0,125` stays decimal!)
+  // before handling EU decimal commas ("1,45" or "0,125" -> "1.45" / "0.125")
   return raw
-    .replace(/(\d)[,\u00A0 ](\d{3})(?!\d)/g, '$1$2')
-    .replace(/(\d)[,\u00A0 ](\d{3})(?!\d)/g, '$1$2')
+    .replace(/(^|[^\d])([1-9]\d{0,2})[,\u00A0 ](\d{3})(?!\d)/g, '$1$2$3')
+    .replace(/(^|[^\d])([1-9]\d{0,2})[,\u00A0 ](\d{3})(?!\d)/g, '$1$2$3')
     .replace(/(\d),(\d)/g, '$1.$2');
 }
 
@@ -480,31 +652,74 @@ function parseAdvancedModHeader(line: string): AdvancedModHeader | null {
   const headLow = head.toLowerCase();
 
   let generation: ParsedClipboardMod['generation'];
-  if (headLow.includes('prefix') || headLow.includes('préfixe') || headLow.includes('prefixe')) {
+  if (
+    headLow.includes('prefix') ||
+    headLow.includes('préfixe') ||
+    headLow.includes('prefixe') ||
+    headLow.includes('präfix') ||
+    headLow.includes('prefijo') ||
+    headLow.includes('префикс') ||
+    headLow.includes('prefixo')
+  ) {
     generation = 'prefix';
-  } else if (headLow.includes('suffix') || headLow.includes('suffixe')) {
+  } else if (
+    headLow.includes('suffix') ||
+    headLow.includes('suffixe') ||
+    headLow.includes('sufijo') ||
+    headLow.includes('суффикс') ||
+    headLow.includes('sufixo')
+  ) {
     generation = 'suffix';
-  } else if (headLow.includes('implicit') || headLow.includes('implicite')) {
+  } else if (
+    headLow.includes('implicit') ||
+    headLow.includes('implicite') ||
+    headLow.includes('implizit') ||
+    headLow.includes('implícit') ||
+    headLow.includes('собственн')
+  ) {
     generation = 'implicit';
-  } else if (headLow.includes('corrupted') || headLow.includes('corrompu')) {
+  } else if (
+    headLow.includes('corrupted') ||
+    headLow.includes('corromp') ||
+    headLow.includes('verderbt') ||
+    headLow.includes('corrupt') ||
+    headLow.includes('оскверн')
+  ) {
     generation = 'corrupted';
-  } else if (headLow.includes('enchant')) {
+  } else if (
+    headLow.includes('enchant') ||
+    headLow.includes('verzauber') ||
+    headLow.includes('encant') ||
+    headLow.includes('зачарован')
+  ) {
     generation = 'enchant';
-  } else if (headLow.includes('rune') || headLow.includes('augment')) {
+  } else if (headLow.includes('rune') || headLow.includes('augment') || headLow.includes('рун')) {
     generation = 'rune';
   }
 
   let kindOverride: ParsedClipboardMod['kind'] | undefined;
-  if (headLow.includes('fractured') || headLow.includes('fractur')) kindOverride = 'fractured';
-  else if (headLow.includes('desecrated') || headLow.includes('profan')) kindOverride = 'desecrated';
-  else if (generation === 'implicit' || generation === 'corrupted') kindOverride = 'implicit';
+  if (
+    headLow.includes('fractured') ||
+    headLow.includes('fractur') ||
+    headLow.includes('gebrochen') ||
+    headLow.includes('расколот') ||
+    headLow.includes('fraturad')
+  ) {
+    kindOverride = 'fractured';
+  } else if (
+    headLow.includes('desecrated') ||
+    headLow.includes('profan') ||
+    headLow.includes('entweiht')
+  ) {
+    kindOverride = 'desecrated';
+  } else if (generation === 'implicit' || generation === 'corrupted') kindOverride = 'implicit';
   else if (generation === 'enchant') kindOverride = 'enchant';
   else if (generation === 'rune') kindOverride = 'rune';
 
-  const tierMatch = /\((?:Tier|Palier)\s*:\s*(\d+)\)/i.exec(head);
+  const tierMatch = /\((?:Tier|Palier|Stufe|Nivel|Уровень|N[íi]vel)\s*:\s*(\d+)\)/i.exec(head);
   const tier = tierMatch ? Number(tierMatch[1]) : undefined;
 
-  const nameMatch = /["«]([^"»]+)["»]/.exec(head);
+  const nameMatch = /["«„“]([^"»“”]+)["»“”]/.exec(head);
   const modName = nameMatch ? nameMatch[1].trim() : undefined;
 
   const tags = tagPart
@@ -526,21 +741,26 @@ function stripAndMeasureRollRanges(rawLine: string): {
   rollRange?: ParsedClipboardMod['rollRange'];
 } {
   const ranges: Array<{ value: number; min: number; max: number; pct: number }> = [];
-  const cleanText = rawLine.replace(
-    /([+-]?\d+(?:\.\d+)?)\((-?\d+(?:\.\d+)?)\s*(?:-|–)\s*(-?\d+(?:\.\d+)?)\)/g,
-    (_full, valStr: string, minStr: string, maxStr: string) => {
-      const rawValue = Number(valStr);
-      const a = Number(minStr);
-      const b = Number(maxStr);
-      // Handle rare lines formatted with a leading minus outside a positive range, e.g. `-12(10-15)%`
-      const value = rawValue < 0 && a >= 0 && b >= 0 ? Math.abs(rawValue) : rawValue;
-      const min = Math.min(a, b);
-      const max = Math.max(a, b);
-      const pct = max > min ? Math.max(0, Math.min(100, Math.round(((value - min) / (max - min)) * 100))) : 100;
-      ranges.push({ value, min, max, pct });
-      return valStr;
-    }
-  );
+  const norm = normalizeNumericText(rawLine).replace(/[–—]/g, '-');
+  // Strip both ranged rolls `176(170-179)` AND fixed rolls `10(10)`
+  const cleanText = norm
+    .replace(
+      /([+-]?\d+(?:\.\d+)?)\((-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)\)/g,
+      (_full, valStr: string, minStr: string, maxStr: string) => {
+        const rawValue = Number(valStr);
+        const a = Number(minStr);
+        const b = Number(maxStr);
+        // Handle rare lines formatted with a leading minus outside a positive range, e.g. `-12(10-15)%`
+        const value = rawValue < 0 && a >= 0 && b >= 0 ? Math.abs(rawValue) : rawValue;
+        const min = Math.min(a, b);
+        const max = Math.max(a, b);
+        const pct =
+          max > min ? Math.max(0, Math.min(100, Math.round(((value - min) / (max - min)) * 100))) : 100;
+        ranges.push({ value, min, max, pct });
+        return valStr;
+      }
+    )
+    .replace(/([+-]?\d+(?:\.\d+)?)\((-?\d+(?:\.\d+)?)\)/g, '$1');
 
   if (ranges.length === 0) {
     return { cleanText };
@@ -679,19 +899,25 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
     const sec = sections[sIdx];
     const joined = sec.join('\n');
 
-    if (sec.length === 1 && /^(Corrupted|Corrompue?)$/i.test(sec[0])) {
+    const CORRUPTED_LINE_RE = /^(?:Corrupted|Corrompue?|Verderbt|Corrupt[oa]|Осквернено|Corrompid[oa])$/i;
+    const MIRRORED_LINE_RE = /^(?:Mirrored|Reflétée?|Gespiegelt|Reflejad[oa]|Отражено|Espelhad[oa])$/i;
+    const UNIDENTIFIED_LINE_RE =
+      /^(?:Unidentified|Non identifiée?|Unidentifiziert|Sin identificar|Неопознано|Não identificad[oa])$/i;
+    const SANCTIFIED_LINE_RE = /^(?:Sanctified|Sanctifiée?|Geheiligt|Santificad[oa]|Освящено)$/i;
+
+    if (sec.length === 1 && CORRUPTED_LINE_RE.test(sec[0])) {
       corrupted = true;
       continue;
     }
-    if (sec.length === 1 && /^(Mirrored|Reflétée?)$/i.test(sec[0])) {
+    if (sec.length === 1 && MIRRORED_LINE_RE.test(sec[0])) {
       mirrored = true;
       continue;
     }
-    if (sec.length === 1 && /^(Unidentified|Non identifiée?)$/i.test(sec[0])) {
+    if (sec.length === 1 && UNIDENTIFIED_LINE_RE.test(sec[0])) {
       unidentified = true;
       continue;
     }
-    if (sec.length === 1 && /^(Sanctified|Sanctifiée?)$/i.test(sec[0])) {
+    if (sec.length === 1 && SANCTIFIED_LINE_RE.test(sec[0])) {
       sanctified = true;
       continue;
     }
@@ -699,7 +925,7 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
     let consumedAsMeta = false;
     let pendingAdv: (AdvancedModHeader & { groupId: number }) | null = null;
     const sectionHasTaggedMod = sec.some((l) =>
-      /\((?:implicit|implicite|enchant|enchantement|rune|augment|augmentée?|desecrated|profanée?|fractured|fracturée?)\)$/i.test(
+      /\((?:implicit|implicite|implizit|impl[íi]cito|собственное|enchant|enchantement|verzaubert|encantamiento|зачарование|encantamento|rune|augment|augmentée?|руна|desecrated|profanée?|entweiht|profanado|осквернённое|fractured|fracturée?|gebrochen|fracturado|расколотое|fraturado)\)$/i.test(
         l
       )
     );
@@ -714,19 +940,19 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
           continue;
         }
       }
-      if (/^(Corrupted|Corrompue?)$/i.test(line)) {
+      if (CORRUPTED_LINE_RE.test(line)) {
         corrupted = true;
         continue;
       }
-      if (/^(Mirrored|Reflétée?)$/i.test(line)) {
+      if (MIRRORED_LINE_RE.test(line)) {
         mirrored = true;
         continue;
       }
-      if (/^(Unidentified|Non identifiée?)$/i.test(line)) {
+      if (UNIDENTIFIED_LINE_RE.test(line)) {
         unidentified = true;
         continue;
       }
-      if (/^(Sanctified|Sanctifiée?)$/i.test(line)) {
+      if (SANCTIFIED_LINE_RE.test(line)) {
         sanctified = true;
         continue;
       }
@@ -744,28 +970,56 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
         continue;
       }
 
-      const ilvlRest = stripLeadingPrefix(line, ['Item Level:', "Niveau de l'objet:"]);
+      const ilvlRest = stripLeadingPrefix(line, [
+        'Item Level:',
+        "Niveau de l'objet:",
+        'Gegenstandsstufe:',
+        'Nivel de objeto:',
+        'Уровень предмета:',
+        'Nível do Item:',
+      ]);
       if (ilvlRest !== null) {
         itemLevel = parseFirstNumber(ilvlRest);
         consumedAsMeta = true;
         continue;
       }
 
-      const areaLvlRest = stripLeadingPrefix(line, ['Area Level:', 'Niveau de la zone:']);
+      const areaLvlRest = stripLeadingPrefix(line, [
+        'Area Level:',
+        'Niveau de la zone:',
+        'Gebietsstufe:',
+        'Nivel de área:',
+        'Уровень области:',
+        'Nível da Área:',
+      ]);
       if (areaLvlRest !== null) {
         areaLevel = parseFirstNumber(areaLvlRest);
         consumedAsMeta = true;
         continue;
       }
 
-      const qualRest = stripLeadingPrefix(line, ['Quality:', 'Qualité:']);
+      const qualRest = stripLeadingPrefix(line, [
+        'Quality:',
+        'Qualité:',
+        'Qualität:',
+        'Calidad:',
+        'Качество:',
+        'Qualidade:',
+      ]);
       if (qualRest !== null) {
         quality = parseFirstNumber(qualRest);
         consumedAsMeta = true;
         continue;
       }
 
-      const sockRest = stripLeadingPrefix(line, ['Sockets:', 'Châsses:']);
+      const sockRest = stripLeadingPrefix(line, [
+        'Sockets:',
+        'Châsses:',
+        'Fassungen:',
+        'Engarces:',
+        'Гнезда:',
+        'Encaixes:',
+      ]);
       if (sockRest !== null) {
         // Strip "(augmented)" / "(augmenté)" before counting standalone socket tokens (avoids counting 'a'/'g'!)
         const cleanSockets = sockRest.replace(/\([^)]*\)/g, '');
@@ -797,50 +1051,99 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
         continue;
       }
 
-      const reqRest = stripLeadingPrefix(line, ['Requires:', 'Requis:']);
+      const reqRest = stripLeadingPrefix(line, [
+        'Requires:',
+        'Requis:',
+        'Anforderungen:',
+        'Requiere:',
+        'Требуется:',
+        'Requer:',
+      ]);
       if (reqRest !== null) {
-        const lvl = /(?:Level|Niveau)\s+(\d+)/i.exec(reqRest);
+        const lvl = /(?:Level|Niveau|Stufe|Nivel|Уровень|N[íi]vel)\s+(\d+)/i.exec(reqRest);
         if (lvl) requiredLevel = Number(lvl[1]);
         consumedAsMeta = true;
         continue;
       }
 
-      const spiritRest = stripLeadingPrefix(line, ['Spirit:', 'Esprit:']);
+      const spiritRest = stripLeadingPrefix(line, [
+        'Spirit:',
+        'Esprit:',
+        'Wille:',
+        'Espíritu:',
+        'Дух:',
+        'Espírito:',
+      ]);
       if (spiritRest !== null) {
         spirit = parseFirstNumber(spiritRest);
         consumedAsMeta = true;
         continue;
       }
 
-      const arRest = stripLeadingPrefix(line, ['Armour:', 'Armure:']);
+      const arRest = stripLeadingPrefix(line, [
+        'Armour:',
+        'Armure:',
+        'Rüstung:',
+        'Armadura:',
+        'Броня:',
+      ]);
       if (arRest !== null) {
         defenses.armour = parseFirstNumber(arRest);
         consumedAsMeta = true;
         continue;
       }
 
-      const evRest = stripLeadingPrefix(line, ['Evasion Rating:', "Score d'Évasion:"]);
+      const evRest = stripLeadingPrefix(line, [
+        'Evasion Rating:',
+        "Score d'Évasion:",
+        'Ausweichwert:',
+        'Evasión:',
+        'Уклонение:',
+        'Evasão:',
+      ]);
       if (evRest !== null) {
         defenses.evasion = parseFirstNumber(evRest);
         consumedAsMeta = true;
         continue;
       }
 
-      const esRest = stripLeadingPrefix(line, ['Energy Shield:', "Bouclier d'énergie:"]);
+      const esRest = stripLeadingPrefix(line, [
+        'Energy Shield:',
+        "Bouclier d'énergie:",
+        'Energieschild:',
+        'Escudo de energía:',
+        'Энергетический щит:',
+        'Escudo de Energia:',
+      ]);
       if (esRest !== null) {
         defenses.energyShield = parseFirstNumber(esRest);
         consumedAsMeta = true;
         continue;
       }
 
-      const blkRest = stripLeadingPrefix(line, ['Block chance:', 'Chances de blocage:', 'Chances de Bloquer:']);
+      const blkRest = stripLeadingPrefix(line, [
+        'Block chance:',
+        'Chances de blocage:',
+        'Chances de Bloquer:',
+        'Chance auf Blocken:',
+        'Probabilidad de bloqueo:',
+        'Шанс блока:',
+        'Chance de Bloqueio:',
+      ]);
       if (blkRest !== null) {
         defenses.block = parseFirstNumber(blkRest);
         consumedAsMeta = true;
         continue;
       }
 
-      const physRest = stripLeadingPrefix(line, ['Physical Damage:', 'Dégâts physiques:']);
+      const physRest = stripLeadingPrefix(line, [
+        'Physical Damage:',
+        'Dégâts physiques:',
+        'Physischer Schaden:',
+        'Daño físico:',
+        'Физический урон:',
+        'Dano Físico:',
+      ]);
       if (physRest !== null) {
         physAvg = parseDamageAvg(physRest);
         consumedAsMeta = true;
@@ -856,6 +1159,22 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
         'Dégâts de feu:',
         'Dégâts de froid:',
         'Dégâts de foudre:',
+        'Elementarschaden:',
+        'Feuerschaden:',
+        'Kälteschaden:',
+        'Blitzschaden:',
+        'Daño elemental:',
+        'Daño de fuego:',
+        'Daño de hielo:',
+        'Daño de rayo:',
+        'Урон от стихий:',
+        'Урон от огня:',
+        'Урон от холода:',
+        'Урон от молнии:',
+        'Dano Elemental:',
+        'Dano de Fogo:',
+        'Dano de Gelo:',
+        'Dano de Raio:',
       ]);
       if (elemRest !== null) {
         elemAvg += parseDamageAvg(elemRest);
@@ -863,21 +1182,42 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
         continue;
       }
 
-      const chaosRest = stripLeadingPrefix(line, ['Chaos Damage:', 'Dégâts de chaos:']);
+      const chaosRest = stripLeadingPrefix(line, [
+        'Chaos Damage:',
+        'Dégâts de chaos:',
+        'Chaosschaden:',
+        'Daño de caos:',
+        'Урон хаосом:',
+        'Dano de Caos:',
+      ]);
       if (chaosRest !== null) {
         chaosAvg += parseDamageAvg(chaosRest);
         consumedAsMeta = true;
         continue;
       }
 
-      const apsRest = stripLeadingPrefix(line, ['Attacks per Second:', 'Attaques par seconde:']);
+      const apsRest = stripLeadingPrefix(line, [
+        'Attacks per Second:',
+        'Attaques par seconde:',
+        'Angriffe pro Sekunde:',
+        'Ataques por segundo:',
+        'Атак в секунду:',
+        'Ataques por Segundo:',
+      ]);
       if (apsRest !== null) {
         offense.attacksPerSecond = parseFirstNumber(apsRest);
         consumedAsMeta = true;
         continue;
       }
 
-      const critRest = stripLeadingPrefix(line, ['Critical Hit Chance:', 'Chances de coup critique:']);
+      const critRest = stripLeadingPrefix(line, [
+        'Critical Hit Chance:',
+        'Chances de coup critique:',
+        'Kritische Trefferchance:',
+        'Probabilidad de impacto crítico:',
+        'Шанс критического попадания:',
+        'Chance de Acerto Crítico:',
+      ]);
       if (critRest !== null) {
         offense.critChance = parseFirstNumber(critRest);
         consumedAsMeta = true;
@@ -941,21 +1281,45 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
         continue;
       }
 
-      if (/\((?:implicit|implicite)\)$/i.test(line)) {
+      if (/\((?:implicit|implicite|implizit|impl[íi]cito|собственное)\)$/i.test(line)) {
         if (pendingAdv?.kindOverride && pendingAdv.kindOverride !== 'implicit') pendingAdv = null;
-        pushModLine(line.replace(/\s*\((?:implicit|implicite)\)$/i, '').trim(), 'implicit', true);
-      } else if (/\((?:enchant|enchantement)\)$/i.test(line)) {
+        pushModLine(
+          line.replace(/\s*\((?:implicit|implicite|implizit|impl[íi]cito|собственное)\)$/i, '').trim(),
+          'implicit',
+          true
+        );
+      } else if (/\((?:enchant|enchantement|verzaubert|encantamiento|зачарование|encantamento)\)$/i.test(line)) {
         if (pendingAdv?.kindOverride && pendingAdv.kindOverride !== 'enchant') pendingAdv = null;
-        pushModLine(line.replace(/\s*\((?:enchant|enchantement)\)$/i, '').trim(), 'enchant', true);
-      } else if (/\((?:rune|augment|augmentée?)\)$/i.test(line)) {
+        pushModLine(
+          line
+            .replace(/\s*\((?:enchant|enchantement|verzaubert|encantamiento|зачарование|encantamento)\)$/i, '')
+            .trim(),
+          'enchant',
+          true
+        );
+      } else if (/\((?:rune|augment|augmentée?|руна)\)$/i.test(line)) {
         if (pendingAdv?.kindOverride && pendingAdv.kindOverride !== 'rune') pendingAdv = null;
-        pushModLine(line.replace(/\s*\((?:rune|augment|augmentée?)\)$/i, '').trim(), 'rune', true);
-      } else if (/\((?:desecrated|profanée?)\)$/i.test(line)) {
+        pushModLine(
+          line.replace(/\s*\((?:rune|augment|augmentée?|руна)\)$/i, '').trim(),
+          'rune',
+          true
+        );
+      } else if (/\((?:desecrated|profanée?|entweiht|profanado|осквернённое)\)$/i.test(line)) {
         if (pendingAdv?.kindOverride && pendingAdv.kindOverride !== 'desecrated') pendingAdv = null;
-        pushModLine(line.replace(/\s*\((?:desecrated|profanée?)\)$/i, '').trim(), 'desecrated', true);
-      } else if (/\((?:fractured|fracturée?)\)$/i.test(line)) {
+        pushModLine(
+          line.replace(/\s*\((?:desecrated|profanée?|entweiht|profanado|осквернённое)\)$/i, '').trim(),
+          'desecrated',
+          true
+        );
+      } else if (/\((?:fractured|fracturée?|gebrochen|fracturado|расколотое|fraturado)\)$/i.test(line)) {
         if (pendingAdv?.kindOverride && pendingAdv.kindOverride !== 'fractured') pendingAdv = null;
-        pushModLine(line.replace(/\s*\((?:fractured|fracturée?)\)$/i, '').trim(), 'fractured', true);
+        pushModLine(
+          line
+            .replace(/\s*\((?:fractured|fracturée?|gebrochen|fracturado|расколотое|fraturado)\)$/i, '')
+            .trim(),
+          'fractured',
+          true
+        );
       } else if (!consumedAsMeta && !joined.startsWith('Note:')) {
         const isFlavorOrReminder =
           line.startsWith('"') ||
@@ -1113,6 +1477,9 @@ export interface Trade2StatIndex {
   byGroupTemplate: Map<string, Trade2StatEntry[]>;
   anyGroupTemplate: Map<string, Trade2StatEntry[]>;
   byStrippedSignature: Map<string, Trade2StatEntry[]>;
+  /** Exact English stat template text indexed by GGG stat ID (`explicit.stat_*`, `implicit.stat_*`, etc.)
+   *  for zero-latency deterministic non-EN -> EN PoB2 item translation. */
+  enTextById: Map<string, string>;
   pseudoResId?: string;
   pseudoLifeId?: string;
   pseudoAllAttrId?: string;
@@ -1120,7 +1487,7 @@ export interface Trade2StatIndex {
 
 /** Normalize a mod line OR GGG stat template into a canonical hashable pattern */
 export function normalizeStatTemplate(text: string): string {
-  return text
+  return normalizeNumericText(text)
     .toLowerCase()
     .replace(/[\u00A0\u202F]/g, ' ')
     .replace(/[’‘]/g, "'")
@@ -1156,7 +1523,7 @@ const STRIP_FILLER_WORDS = new Set([
 
 function buildStrippedSignature(normTmpl: string): string {
   const tokens = normTmpl
-    .replace(/[^a-zà-ÿ#% ]/g, ' ')
+    .replace(/[^\p{L}#% ]/gu, ' ')
     .split(/\s+/)
     .filter((w) => w.length > 0 && !STRIP_FILLER_WORDS.has(w));
   return tokens.join(' ');
@@ -1202,12 +1569,13 @@ function flipPolarityTemplate(normTmpl: string): string | null {
 }
 
 export function extractModRollValue(text: string): number | null {
-  const nums = Array.from(text.matchAll(/[+-]?\d+(?:\.\d+)?/g)).map((m) => Number(m[0]));
+  const clean = normalizeNumericText(text);
+  const nums = Array.from(clean.matchAll(/[+-]?\d+(?:\.\d+)?/g)).map((m) => Number(m[0]));
   if (nums.length === 0) return null;
   if (
     nums.length >= 2 &&
     /(?:adds|ajoute(?:\s+de)?|conf[èe]re(?:\s+de)?|infligent(?:\s+de)?|ont(?:\s+de)?)\s+[+-]?\d+(?:\.\d+)?\s+(?:to|à)\s+[+-]?\d+(?:\.\d+)?/i.test(
-      text
+      clean
     )
   ) {
     return Number(((nums[0] + nums[1]) / 2).toFixed(1));
@@ -1219,11 +1587,20 @@ export function buildTrade2StatIndex(entries: readonly Trade2StatEntry[]): Trade
   const byGroupTemplate = new Map<string, Trade2StatEntry[]>();
   const anyGroupTemplate = new Map<string, Trade2StatEntry[]>();
   const byStrippedSignature = new Map<string, Trade2StatEntry[]>();
+  const enTextById = new Map<string, string>();
+  const hasAnyExplicitLocale = entries.some((e) => e.locale !== undefined);
+  const nonAsciiLetterRe = /[àâäçéèêëîïôöùûüÿœæäößñáíóúãõа-яё가-힣]/i;
   let pseudoResId: string | undefined;
   let pseudoLifeId: string | undefined;
   let pseudoAllAttrId: string | undefined;
 
   for (const e of entries) {
+    if (e.locale === 'en') {
+      if (!enTextById.has(e.id)) enTextById.set(e.id, e.text);
+    } else if (!hasAnyExplicitLocale && !enTextById.has(e.id) && !nonAsciiLetterRe.test(e.text)) {
+      enTextById.set(e.id, e.text);
+    }
+
     const tmpl = normalizeStatTemplate(e.text);
     const gk = `${e.group}:${tmpl}`;
     let gList = byGroupTemplate.get(gk);
@@ -1285,6 +1662,7 @@ export function buildTrade2StatIndex(entries: readonly Trade2StatEntry[]): Trade
     byGroupTemplate,
     anyGroupTemplate,
     byStrippedSignature,
+    enTextById,
     pseudoResId,
     pseudoLifeId,
     pseudoAllAttrId,
@@ -2531,4 +2909,675 @@ export function buildTrade2SearchPayload(
     collapseByAccount: true,
     modFilters: [],
   });
+}
+
+// ============================================================
+// Deterministic Multi-Locale -> EN PoB2 Item Translator (0 LLM, 0ms)
+// ============================================================
+
+export interface TranslatedPob2ItemResult {
+  translatedText: string;
+  matchedMods: number;
+  unmatchedMods: number;
+  totalMods: number;
+  verified: boolean;
+  usedSyntheticBase: boolean;
+  syntheticBaseLossy: boolean;
+  reason?: string;
+}
+
+/**
+ * Categories where PoB2 does NOT override pasted item stats from a base-type defense/weapon table,
+ * making a verified PoB2 synthetic base type 100% lossless for headless delta calculation.
+ */
+const LOSSLESS_SYNTHETIC_BASE_CATEGORIES = new Set([
+  'accessory.ring',
+  'accessory.amulet',
+  'accessory.belt',
+  'armour.quiver',
+  'jewel',
+  'weapon.wand',
+  'weapon.staff',
+  'weapon.sceptre',
+]);
+
+const TRADE2_CATEGORY_TO_EN_ITEM_CLASS: Record<string, string> = {
+  'accessory.amulet': 'Amulets',
+  'accessory.ring': 'Rings',
+  'accessory.belt': 'Belts',
+  'armour.chest': 'Body Armours',
+  'armour.boots': 'Boots',
+  'armour.gloves': 'Gloves',
+  'armour.helmet': 'Helmets',
+  'armour.shield': 'Shields',
+  'armour.towershield': 'Shields',
+  'armour.targe': 'Shields',
+  'armour.crestshield': 'Shields',
+  'armour.buckler': 'Bucklers',
+  'armour.focus': 'Foci',
+  'armour.quiver': 'Quivers',
+  'weapon.bow': 'Bows',
+  'weapon.crossbow': 'Crossbows',
+  'weapon.claw': 'Claws',
+  'weapon.dagger': 'Daggers',
+  'weapon.flail': 'Flails',
+  'weapon.oneaxe': 'One Hand Axes',
+  'weapon.onemace': 'One Hand Maces',
+  'weapon.onesword': 'One Hand Swords',
+  'weapon.twoaxe': 'Two Hand Axes',
+  'weapon.twomace': 'Two Hand Maces',
+  'weapon.twosword': 'Two Hand Swords',
+  'weapon.warstaff': 'Quarterstaves',
+  'weapon.spear': 'Spears',
+  'weapon.sceptre': 'Sceptres',
+  'weapon.staff': 'Staves',
+  'weapon.wand': 'Wands',
+  'weapon.talisman': 'Talismans',
+  'weapon.rod': 'Fishing Rods',
+  'weapon.trap': 'Traps',
+  jewel: 'Jewels',
+};
+
+/** Verified PoB2 English base type names (directly matching PoB2 `Data/Bases/*.lua`) per category & defense profile. */
+function pickVerifiedPob2BaseType(parsed: ParsedClipboardItem): string | null {
+  const cat = parsed.tradeCategory;
+  if (!cat) return null;
+  const hasAr = (parsed.defenses.armour ?? 0) > 0;
+  const hasEv = (parsed.defenses.evasion ?? 0) > 0;
+  const hasEs = (parsed.defenses.energyShield ?? 0) > 0;
+
+  if (cat === 'armour.chest') {
+    if (hasEv && hasEs) return 'Hermit Garb';
+    if (hasAr && hasEs) return 'Pilgrim Vestments';
+    if (hasAr && hasEv) return 'Chain Mail';
+    if (hasEs) return 'Tattered Robe';
+    if (hasEv) return 'Leather Vest';
+    return 'Rusted Cuirass';
+  }
+  if (cat === 'armour.helmet') {
+    if (hasEv && hasEs) return 'Hewn Mask';
+    if (hasAr && hasEs) return 'Iron Crown';
+    if (hasAr && hasEv) return 'Brimmed Helm';
+    if (hasEs) return 'Twig Circlet';
+    if (hasEv) return 'Shabby Hood';
+    return 'Rusted Greathelm';
+  }
+  if (cat === 'armour.gloves') {
+    if (hasEv && hasEs) return 'Gauze Wraps';
+    if (hasAr && hasEs) return 'Rope Cuffs';
+    if (hasAr && hasEv) return 'Ringmail Gauntlets';
+    if (hasEs) return 'Torn Gloves';
+    if (hasEv) return 'Suede Bracers';
+    return 'Stocky Mitts';
+  }
+  if (cat === 'armour.boots') {
+    if (hasEv && hasEs) return 'Frayed Shoes';
+    if (hasAr && hasEs) return 'Padded Leggings';
+    if (hasAr && hasEv) return 'Mail Sabatons';
+    if (hasEs) return 'Straw Sandals';
+    if (hasEv) return 'Rawhide Boots';
+    return 'Rough Greaves';
+  }
+
+  const map: Record<string, string> = {
+    'accessory.amulet': 'Crimson Amulet',
+    'accessory.ring': 'Iron Ring',
+    'accessory.belt': 'Rawhide Belt',
+    'armour.shield': 'Splintered Tower Shield',
+    'armour.towershield': 'Splintered Tower Shield',
+    'armour.targe': 'Splintered Tower Shield',
+    'armour.crestshield': 'Splintered Tower Shield',
+    'armour.buckler': 'Leather Buckler',
+    'armour.focus': 'Twig Focus',
+    'armour.quiver': 'Broadhead Quiver',
+    'weapon.bow': 'Shortbow',
+    'weapon.crossbow': 'Makeshift Crossbow',
+    'weapon.claw': 'Crude Claw',
+    'weapon.dagger': 'Glass Shank',
+    'weapon.flail': 'Splintered Flail',
+    'weapon.oneaxe': 'Dull Hatchet',
+    'weapon.onemace': 'Wooden Club',
+    'weapon.onesword': 'Shortsword',
+    'weapon.twoaxe': 'Splitting Greataxe',
+    'weapon.twomace': 'Felled Greatclub',
+    'weapon.twosword': 'Corroded Longsword',
+    'weapon.warstaff': 'Wrapped Quarterstaff',
+    'weapon.spear': 'Hunting Spear',
+    'weapon.sceptre': 'Rattling Sceptre',
+    'weapon.staff': 'Ashen Staff',
+    'weapon.wand': 'Withered Wand',
+    'weapon.talisman': 'Changeling Talisman',
+    'weapon.trap': 'Basket Trap',
+    jewel: 'Ruby',
+  };
+  return map[cat] ?? null;
+}
+
+function normalizeEuNumbersInLine(line: string): string {
+  // Normalize Unicode spaces & dashes, collapse thousands separators ONLY when leading digit is [1-9]
+  // (so `0,125` stays decimal!), and turn EU decimal commas (`1,45` / `0,125`) into English dots for PoB2 LuaJIT.
+  let s = line.replace(/[\u00A0\u202F]/g, ' ').replace(/[−–—]/g, '-');
+  let prev = '';
+  while (s !== prev) {
+    prev = s;
+    s = s.replace(/(^|[^\d])([1-9]\d{0,2})[, ](\d{3})(?!\d)/g, '$1$2$3');
+  }
+  return s.replace(/(\d),(\d)/g, '$1.$2');
+}
+
+function flipEnglishTemplatePolarity(template: string): string {
+  const pairs: Array<[RegExp, string]> = [
+    [/\bincreased\b/gi, 'reduced'],
+    [/\breduced\b/gi, 'increased'],
+    [/\bmore\b/gi, 'less'],
+    [/\bless\b/gi, 'more'],
+    [/\bfewer\b/gi, 'more'],
+    [/\bfaster\b/gi, 'slower'],
+    [/\bslower\b/gi, 'faster'],
+    [/\blonger\b/gi, 'shorter'],
+    [/\bshorter\b/gi, 'longer'],
+    [/\bhigher\b/gi, 'lower'],
+    [/\blower\b/gi, 'higher'],
+  ];
+  for (const [re, repl] of pairs) {
+    const next = template.replace(re, repl);
+    if (next !== template) {
+      return next;
+    }
+  }
+  return template;
+}
+
+function extractRawNumericTokensForTemplate(line: string): string[] {
+  // Captures optional sign + number + optional Ctrl+Alt+C roll range `(min-max)` or fixed roll `(10)` as one token per placeholder
+  const clean = normalizeEuNumbersInLine(line);
+  const re = /[+-]?\d+(?:\.\d+)?(?:\(-?\d+(?:\.\d+)?(?:\s*-\s*-?\d+(?:\.\d+)?)?\))?/g;
+  return Array.from(clean.matchAll(re), (m) => m[0]);
+}
+
+function projectTokensOntoEnglishTemplate(
+  enTemplate: string,
+  tokens: readonly string[],
+  negated: boolean
+): string | null {
+  let tmpl = enTemplate
+    .replace(/\s*\(Local\)\s*$/i, '')
+    .replace(/\s*\(Local\)\s+/gi, ' ')
+    .trim();
+  if (negated) {
+    tmpl = flipEnglishTemplatePolarity(tmpl);
+  }
+  const placeholderCount = (tmpl.match(/#/g) || []).length;
+  if (placeholderCount !== tokens.length) {
+    return null;
+  }
+  if (placeholderCount === 0) {
+    return tmpl;
+  }
+
+  let idx = 0;
+  return tmpl.replace(/([+-])?#/g, (_full, signPrefix: string | undefined) => {
+    const rawTok = tokens[idx++] ?? '';
+    if (signPrefix === '+') {
+      if (rawTok.startsWith('+') || rawTok.startsWith('-')) return rawTok;
+      return `+${rawTok}`;
+    }
+    if (signPrefix === '-') {
+      if (rawTok.startsWith('-')) return rawTok;
+      return `-${rawTok.replace(/^\+/, '')}`;
+    }
+    return rawTok;
+  });
+}
+
+function translateMetadataPropertyLine(line: string): string | null {
+  const normVal = (rest: string) =>
+    normalizeEuNumbersInLine(rest)
+      .replace(/\(\s*(?:augmentée?|erhöht|aumentad[oa]|увеличено)\s*\)/gi, '(augmented)')
+      .replace(/\(\s*(?:non atteint|nicht erfüllt|no cumplido|не выполнено|não atendido)\s*\)/gi, '(unmet)')
+      .trim();
+
+  const headerPrefixes: Array<[readonly string[], string]> = [
+    [['Quality:', 'Qualité:', 'Qualität:', 'Calidad:', 'Качество:', 'Qualidade:'], 'Quality'],
+    [['Item Level:', "Niveau de l'objet:", 'Gegenstandsstufe:', 'Nivel de objeto:', 'Уровень предмета:', 'Nível do Item:'], 'Item Level'],
+    [['Area Level:', 'Niveau de la zone:', 'Gebietsstufe:', 'Nivel de área:', 'Уровень области:', 'Nível da Área:'], 'Area Level'],
+    [['Sockets:', 'Châsses:', 'Fassungen:', 'Engarces:', 'Гнезда:', 'Encaixes:'], 'Sockets'],
+    [['Spirit:', 'Esprit:', 'Wille:', 'Espíritu:', 'Дух:', 'Espírito:'], 'Spirit'],
+    [['Armour:', 'Armure:', 'Rüstung:', 'Armadura:', 'Броня:'], 'Armour'],
+    [['Evasion Rating:', "Score d'Évasion:", 'Ausweichwert:', 'Evasión:', 'Уклонение:', 'Evasão:'], 'Evasion Rating'],
+    [['Energy Shield:', "Bouclier d'énergie:", 'Energieschild:', 'Escudo de energía:', 'Энергетический щит:', 'Escudo de Energia:'], 'Energy Shield'],
+    [['Block chance:', 'Chances de blocage:', 'Chances de Bloquer:', 'Chance auf Blocken:', 'Probabilidad de bloqueo:', 'Шанс блока:', 'Chance de Bloqueio:'], 'Block chance'],
+    [['Physical Damage:', 'Dégâts physiques:', 'Physischer Schaden:', 'Daño físico:', 'Физический урон:', 'Dano Físico:'], 'Physical Damage'],
+    [['Elemental Damage:', 'Dégâts élémentaires:', 'Elementarschaden:', 'Daño elemental:', 'Урон от стихий:', 'Dano Elemental:'], 'Elemental Damage'],
+    [['Fire Damage:', 'Dégâts de feu:', 'Feuerschaden:', 'Daño de fuego:', 'Урон от огня:', 'Dano de Fogo:'], 'Fire Damage'],
+    [['Cold Damage:', 'Dégâts de froid:', 'Kälteschaden:', 'Daño de hielo:', 'Урон от холода:', 'Dano de Gelo:'], 'Cold Damage'],
+    [['Lightning Damage:', 'Dégâts de foudre:', 'Blitzschaden:', 'Daño de rayo:', 'Урон от молнии:', 'Dano de Raio:'], 'Lightning Damage'],
+    [['Chaos Damage:', 'Dégâts de chaos:', 'Chaosschaden:', 'Daño de caos:', 'Урон хаосом:', 'Dano de Caos:'], 'Chaos Damage'],
+    [['Attacks per Second:', 'Attaques par seconde:', 'Angriffe pro Sekunde:', 'Ataques por segundo:', 'Атак в секунду:', 'Ataques por Segundo:'], 'Attacks per Second'],
+    [['Critical Hit Chance:', 'Chances de coup critique:', 'Kritische Trefferchance:', 'Probabilidad de impacto crítico:', 'Шанс критического попадания:', 'Chance de Acerto Crítico:'], 'Critical Hit Chance'],
+    [['Reload Time:', 'Temps de rechargement:', 'Nachladezeit:', 'Tiempo de recarga:', 'Время перезарядки:', 'Tempo de Recarga:'], 'Reload Time'],
+  ];
+
+  for (const [prefixes, enLabel] of headerPrefixes) {
+    const rest = stripLeadingPrefix(line, prefixes);
+    if (rest !== null) {
+      return `${enLabel}: ${normVal(rest)}`;
+    }
+  }
+
+  const reqRest = stripLeadingPrefix(line, ['Requires:', 'Requis:', 'Anforderungen:', 'Requiere:', 'Требуется:', 'Requer:']);
+  if (reqRest !== null) {
+    const translatedReq = normVal(reqRest)
+      .replace(/(?<![\p{L}\p{N}_])(?:Niveau|Stufe|Nivel|Уровень|Nível)(?![\p{L}\p{N}_])/giu, 'Level')
+      .replace(/(?<![\p{L}\p{N}_])(?:Força|Forca|For|Stärke|Fuerza|Сила)(?![\p{L}\p{N}_])/giu, 'Str')
+      .replace(/(?<![\p{L}\p{N}_])(?:Dex|Geschick|Destreza|Ловкость)(?![\p{L}\p{N}_])/giu, 'Dex')
+      .replace(/(?<![\p{L}\p{N}_])(?:Int|Intelligenz|Inteligencia|Inteligência|Интеллект)(?![\p{L}\p{N}_])/giu, 'Int');
+    return `Requires: ${translatedReq}`;
+  }
+
+  const lvlRest = stripLeadingPrefix(line, ['Level:', 'Niveau:', 'Stufe:', 'Nivel:', 'Уровень:', 'Nível:']);
+  if (lvlRest !== null) return `Level: ${normVal(lvlRest)}`;
+  const strRest = stripLeadingPrefix(line, ['Str:', 'Força:', 'For:', 'Stärke:', 'Fuerza:', 'Сила:']);
+  if (strRest !== null) return `Str: ${normVal(strRest)}`;
+  const dexRest = stripLeadingPrefix(line, ['Dex:', 'Geschick:', 'Destreza:', 'Ловкость:']);
+  if (dexRest !== null) return `Dex: ${normVal(dexRest)}`;
+  const intRest = stripLeadingPrefix(line, ['Int:', 'Intelligenz:', 'Inteligencia:', 'Inteligência:', 'Интеллект:']);
+  if (intRest !== null) return `Int: ${normVal(intRest)}`;
+
+  if (/^(?:Requirements|Prérequis|Anforderungen|Requisitos|Требования)\s*:?$/i.test(line)) {
+    return 'Requirements:';
+  }
+  if (/^(?:Corrupted|Corrompue?|Verderbt|Corrupt[oa]|Осквернено|Corrompid[oa])$/i.test(line)) {
+    return 'Corrupted';
+  }
+  if (/^(?:Mirrored|Reflétée?|Gespiegelt|Reflejad[oa]|Отражено|Espelhad[oa])$/i.test(line)) {
+    return 'Mirrored';
+  }
+  if (/^(?:Unidentified|Non identifiée?|Unidentifiziert|Sin identificar|Неопознано|Não identificad[oa])$/i.test(line)) {
+    return 'Unidentified';
+  }
+  return null;
+}
+
+function translateAdvancedHeaderLine(line: string): string | null {
+  const adv = parseAdvancedModHeader(line);
+  if (!adv) return null;
+  const kindPrefix =
+    adv.kindOverride === 'fractured'
+      ? 'Fractured '
+      : adv.kindOverride === 'desecrated'
+        ? 'Desecrated '
+        : '';
+  const genLabel =
+    adv.generation === 'prefix'
+      ? 'Prefix Modifier'
+      : adv.generation === 'suffix'
+        ? 'Suffix Modifier'
+        : adv.generation === 'implicit'
+          ? 'Implicit Modifier'
+          : adv.generation === 'corrupted'
+            ? 'Corrupted Implicit Modifier'
+            : adv.generation === 'enchant'
+              ? 'Enchantment'
+              : adv.generation === 'rune'
+                ? 'Rune Modifier'
+                : 'Modifier';
+  // Omit localized `modName` so PoB2 never misclassifies localized names as crafted modifiers.
+  // Preserve every numeric token present in the original `{ ... }` header (e.g. Tier AND catalyst/quality %)
+  // so strict 1:1 line-by-line numeric verification passes cleanly.
+  const tierPart = adv.tier !== undefined ? ` (Tier: ${adv.tier})` : '';
+  const origNorm = normalizeEuNumbersInLine(line);
+  const origNums = Array.from(origNorm.matchAll(/[+-]?\d+(?:\.\d+)?/g), (m) => m[0]);
+  const extraNums: string[] = [];
+  let tierConsumed = adv.tier === undefined;
+  const tierStr = adv.tier !== undefined ? String(adv.tier) : '';
+  for (const tok of origNums) {
+    if (!tierConsumed && tok.replace(/^\+/, '') === tierStr) {
+      tierConsumed = true;
+      continue;
+    }
+    extraNums.push(tok);
+  }
+  const extraPart = extraNums.length > 0 ? ` — ${extraNums.join(' ')}` : '';
+  return `{ ${kindPrefix}${genLabel}${tierPart}${extraPart} }`;
+}
+
+function stripLocalizedModTag(line: string): {
+  body: string;
+  enTag: string;
+  kind: ParsedClipboardMod['kind'];
+} {
+  const rules: Array<[RegExp, string, ParsedClipboardMod['kind']]> = [
+    [/\s*\((?:implicit|implicite|implizit|impl[íi]cito|собственное)\)$/i, ' (implicit)', 'implicit'],
+    [/\s*\((?:enchant|enchantement|verzaubert|encantamiento|зачарование|encantamento)\)$/i, ' (enchant)', 'enchant'],
+    [/\s*\((?:rune|augment|augmentée?|руна)\)$/i, ' (rune)', 'rune'],
+    [/\s*\((?:desecrated|profanée?|entweiht|profanado|осквернённое)\)$/i, ' (desecrated)', 'desecrated'],
+    [/\s*\((?:fractured|fracturée?|gebrochen|fracturado|расколотое|fraturado)\)$/i, ' (fractured)', 'fractured'],
+  ];
+  for (const [re, enTag, kind] of rules) {
+    if (re.test(line)) {
+      return { body: line.replace(re, '').trim(), enTag, kind };
+    }
+  }
+  return { body: line, enTag: '', kind: 'explicit' };
+}
+
+function isNonModDecorativeLine(trimmed: string): boolean {
+  return (
+    trimmed.startsWith('"') ||
+    trimmed.startsWith('«') ||
+    trimmed.startsWith('„') ||
+    (trimmed.startsWith('(') && trimmed.endsWith(')')) ||
+    /^(?:Note|Clic droit|Maj \+ clic|Placez|Maintenez Alt|Hold Alt|Right click|Shift click|Rechtsklick|Umschalt|Haz clic|Нажмите|Clique com)/i.test(
+      trimmed
+    )
+  );
+}
+
+/**
+ * Deterministically translates a non-English PoE2 clipboard item (`FR / DE / ES / RU / PT`) into
+ * valid English PoB2 item text using the already-loaded multi-locale GGG Trade2 stat dictionary
+ * (0 LLM, 0ms latency) and enforces strict 1:1 numeric verification via `verifyTranslatedItemNumbers`.
+ */
+export function translateClipboardItemToEnglishForPob2(
+  parsed: ParsedClipboardItem,
+  statIndex: Trade2StatIndex | null
+): TranslatedPob2ItemResult {
+  if (parsed.clientLocale === 'en') {
+    return {
+      translatedText: parsed.raw,
+      matchedMods: parsed.mods.length,
+      unmatchedMods: 0,
+      totalMods: parsed.mods.length,
+      verified: true,
+      usedSyntheticBase: false,
+      syntheticBaseLossy: false,
+    };
+  }
+
+  const rawLines = parsed.raw.split('\n');
+  const outLines: string[] = [];
+  let sectionIdx = 0;
+  let pendingAdvKind: ParsedClipboardMod['kind'] | null = null;
+  let usedSyntheticBase = false;
+  let matchedMods = 0;
+  let totalMods = 0;
+
+  // Locate the base-type line index inside header section 0 (last non-meta title line)
+  let baseTypeLineIdx = -1;
+  for (let i = 0; i < rawLines.length; i++) {
+    const t = rawLines[i].trim();
+    if (/^-{5,}$/.test(t)) break;
+    if (
+      t &&
+      !t.startsWith('<<') &&
+      stripLeadingPrefix(t, [
+        'Item Class:',
+        "Classe d'objet:",
+        'Gegenstandsklasse:',
+        'Clase de objeto:',
+        'Класс предмета:',
+        'Classe do Item:',
+        '아이템 종류:',
+        'Rarity:',
+        'Rareté:',
+        'Seltenheit:',
+        'Rareza:',
+        'Редкость:',
+        'Raridade:',
+        '아이템 희귀도:',
+      ]) === null
+    ) {
+      baseTypeLineIdx = i;
+    }
+  }
+
+  const verifiedBase = parsed.rarity !== 'Unique' ? pickVerifiedPob2BaseType(parsed) : null;
+  const enItemClass =
+    (parsed.tradeCategory ? TRADE2_CATEGORY_TO_EN_ITEM_CLASS[parsed.tradeCategory] : undefined) ||
+    parsed.itemClass;
+
+  for (let i = 0; i < rawLines.length; i++) {
+    const rawLine = rawLines[i];
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      outLines.push(rawLine);
+      continue;
+    }
+    if (/^-{5,}$/.test(trimmed)) {
+      sectionIdx += 1;
+      pendingAdvKind = null;
+      outLines.push('--------');
+      continue;
+    }
+
+    if (sectionIdx === 0) {
+      if (
+        stripLeadingPrefix(trimmed, [
+          'Item Class:',
+          "Classe d'objet:",
+          'Gegenstandsklasse:',
+          'Clase de objeto:',
+          'Класс предмета:',
+          'Classe do Item:',
+          '아이템 종류:',
+        ]) !== null
+      ) {
+        outLines.push(`Item Class: ${enItemClass}`);
+        continue;
+      }
+      if (
+        stripLeadingPrefix(trimmed, [
+          'Rarity:',
+          'Rareté:',
+          'Seltenheit:',
+          'Rareza:',
+          'Редкость:',
+          'Raridade:',
+          '아이템 희귀도:',
+        ]) !== null
+      ) {
+        outLines.push(`Rarity: ${parsed.rarity}`);
+        continue;
+      }
+      if (i === baseTypeLineIdx && verifiedBase && !/\d/.test(trimmed)) {
+        outLines.push(verifiedBase);
+        usedSyntheticBase = true;
+        continue;
+      }
+      outLines.push(trimmed);
+      continue;
+    }
+
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      const adv = parseAdvancedModHeader(trimmed);
+      pendingAdvKind = adv?.kindOverride ?? null;
+      const trAdv = translateAdvancedHeaderLine(trimmed);
+      outLines.push(trAdv ?? trimmed);
+      continue;
+    }
+
+    const propLine = translateMetadataPropertyLine(trimmed);
+    if (propLine !== null) {
+      outLines.push(propLine);
+      continue;
+    }
+
+    // Ignore flavor text / reminder notes without counting them as mods
+    if (isNonModDecorativeLine(trimmed)) {
+      outLines.push(trimmed);
+      continue;
+    }
+
+    // Try matching multi-line GGG Trade2 stats (2..4 consecutive same-kind mod lines) first
+    if (statIndex && statIndex.enTextById.size > 0) {
+      const firstTag = stripLocalizedModTag(trimmed);
+      const groupKind = pendingAdvKind ?? firstTag.kind;
+      const candidateLines: Array<{ body: string; cleanText: string; enTag: string }> = [
+        {
+          body: firstTag.body,
+          cleanText: stripAndMeasureRollRanges(normalizeEuNumbersInLine(firstTag.body)).cleanText,
+          enTag: firstTag.enTag,
+        },
+      ];
+      for (let look = 1; look < 4 && i + look < rawLines.length; look++) {
+        const nextTrim = rawLines[i + look].trim();
+        if (
+          !nextTrim ||
+          /^-{5,}$/.test(nextTrim) ||
+          (nextTrim.startsWith('{') && nextTrim.endsWith('}')) ||
+          translateMetadataPropertyLine(nextTrim) !== null ||
+          isNonModDecorativeLine(nextTrim)
+        ) {
+          break;
+        }
+        const nextTag = stripLocalizedModTag(nextTrim);
+        if ((pendingAdvKind ?? nextTag.kind) !== groupKind) break;
+        candidateLines.push({
+          body: nextTag.body,
+          cleanText: stripAndMeasureRollRanges(normalizeEuNumbersInLine(nextTag.body)).cleanText,
+          enTag: nextTag.enTag,
+        });
+      }
+
+      let matchedMulti = false;
+      for (let span = candidateLines.length; span >= 2; span--) {
+        const slice = candidateLines.slice(0, span);
+        const joinedClean = slice.map((s) => s.cleanText).join('\n');
+        const resolvedMulti = resolveStatEntryForText(
+          joinedClean,
+          groupKind,
+          parsed.tradeCategory,
+          statIndex
+        );
+        if (resolvedMulti.matched) {
+          const enTemplate = statIndex.enTextById.get(resolvedMulti.matched.id);
+          if (enTemplate) {
+            const tmplLines = enTemplate.split('\n');
+            if (tmplLines.length === span) {
+              const tokens = extractRawNumericTokensForTemplate(
+                slice.map((s) => s.body).join('\n')
+              );
+              const projected = projectTokensOntoEnglishTemplate(
+                enTemplate,
+                tokens,
+                resolvedMulti.negated
+              );
+              if (projected) {
+                const projLines = projected.split('\n');
+                if (projLines.length === span) {
+                  for (let k = 0; k < span; k++) {
+                    outLines.push(`${projLines[k]}${slice[k].enTag}`);
+                  }
+                  totalMods += span;
+                  matchedMods += span;
+                  i += span - 1;
+                  matchedMulti = true;
+                  break;
+                }
+              }
+            }
+          }
+        }
+      }
+      if (matchedMulti) continue;
+    }
+
+    totalMods += 1;
+    const { body, enTag, kind: tagKind } = stripLocalizedModTag(trimmed);
+    const effectiveKind = pendingAdvKind ?? tagKind;
+    const { cleanText } = stripAndMeasureRollRanges(normalizeEuNumbersInLine(body));
+
+    let translatedMod: string | null = null;
+    if (statIndex && statIndex.enTextById.size > 0) {
+      const resolved = resolveStatEntryForText(cleanText, effectiveKind, parsed.tradeCategory, statIndex);
+      if (resolved.matched) {
+        const enTemplate = statIndex.enTextById.get(resolved.matched.id);
+        if (enTemplate && !enTemplate.includes('\n')) {
+          const tokens = extractRawNumericTokensForTemplate(body);
+          const projected = projectTokensOntoEnglishTemplate(enTemplate, tokens, resolved.negated);
+          if (projected) {
+            translatedMod = `${projected}${enTag}`;
+          }
+        }
+      }
+    }
+
+    if (translatedMod) {
+      matchedMods += 1;
+      outLines.push(translatedMod);
+    } else {
+      outLines.push(`${normalizeEuNumbersInLine(body)}${enTag}`);
+    }
+  }
+
+  const translatedText = outLines.join('\n');
+  const numCheck = verifyTranslatedItemNumbers(parsed.raw, translatedText);
+  const unmatchedMods = Math.max(0, totalMods - matchedMods);
+  const syntheticBaseLossy =
+    usedSyntheticBase &&
+    !(parsed.tradeCategory && LOSSLESS_SYNTHETIC_BASE_CATEGORIES.has(parsed.tradeCategory));
+
+  if (!numCheck.ok) {
+    return {
+      translatedText,
+      matchedMods,
+      unmatchedMods,
+      totalMods,
+      verified: false,
+      usedSyntheticBase,
+      syntheticBaseLossy,
+      reason: `Numeric verification mismatch (missing: ${numCheck.missing.join(',') || 'none'}, extra: ${numCheck.extra.join(',') || 'none'})`,
+    };
+  }
+  if (syntheticBaseLossy) {
+    return {
+      translatedText,
+      matchedMods,
+      unmatchedMods,
+      totalMods,
+      verified: false,
+      usedSyntheticBase,
+      syntheticBaseLossy: true,
+      reason: `Localized base "${parsed.baseType || parsed.itemClass}" cannot be mapped losslessly to a PoB2 armour/weapon base (using deterministic Q20 fallback).`,
+    };
+  }
+  if (totalMods > 0 && matchedMods === 0) {
+    return {
+      translatedText,
+      matchedMods,
+      unmatchedMods,
+      totalMods,
+      verified: false,
+      usedSyntheticBase,
+      syntheticBaseLossy: false,
+      reason: 'GGG multi-locale stat dictionary not loaded yet for EN translation.',
+    };
+  }
+  const hasSufficientCoverage =
+    totalMods === 0 ||
+    matchedMods === totalMods ||
+    (totalMods >= 3 && matchedMods / totalMods >= 0.75);
+  if (!hasSufficientCoverage) {
+    return {
+      translatedText,
+      matchedMods,
+      unmatchedMods,
+      totalMods,
+      verified: false,
+      usedSyntheticBase,
+      syntheticBaseLossy: false,
+      reason: `Incomplete EN mod translation (${matchedMods}/${totalMods} mods matched).`,
+    };
+  }
+
+  return {
+    translatedText,
+    matchedMods,
+    unmatchedMods,
+    totalMods,
+    verified: true,
+    usedSyntheticBase,
+    syntheticBaseLossy: false,
+  };
 }

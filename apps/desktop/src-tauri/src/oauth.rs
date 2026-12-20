@@ -10,10 +10,15 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Mutex,
 };
+use std::time::{Duration as StdDuration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 static OAUTH_REFRESH_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+static LAST_STASH_TABS_CALL: Mutex<Option<Instant>> = Mutex::new(None);
+static LAST_STASH_ITEMS_CALL: Mutex<Option<Instant>> = Mutex::new(None);
+static STASH_RATE_BLOCKED_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+const STASH_API_MIN_INTERVAL_MS: u64 = 1800;
 
 struct OAuthRefreshGuard;
 
@@ -27,7 +32,8 @@ const OAUTH_AUTHORIZE_URL: &str = "https://www.pathofexile.com/oauth/authorize";
 const OAUTH_TOKEN_URL: &str = "https://www.pathofexile.com/oauth/token";
 const GGG_API_BASE: &str = "https://api.pathofexile.com";
 const OAUTH_VAULT_KEY: &str = "ggg_oauth_vault_v1";
-const OAUTH_SCOPES: &str = "account:profile account:characters account:item_filter account:leagues";
+const OAUTH_SCOPES: &str =
+    "account:profile account:characters account:item_filter account:leagues account:stashes";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct StoredOAuthVault {
@@ -457,11 +463,28 @@ async fn fetch_authed_json(client: &Client, token: &str, api_path: &str) -> Resu
         .send()
         .await
         .map_err(|e| format!("GGG API network error: {e}"))?;
-    if resp.status().as_u16() == 401 {
+    let code = resp.status().as_u16();
+    if code == 401 {
         return Err("OAuth token expired or revoked — please reconnect".to_string());
     }
+    if code == 429 {
+        let retry_secs = resp
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .unwrap_or(30)
+            .clamp(5, 600);
+        if api_path.starts_with("/stash/") {
+            let mut blk = STASH_RATE_BLOCKED_UNTIL
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            *blk = Some(Instant::now() + StdDuration::from_secs(retry_secs));
+        }
+        return Err(format!("GGG API rate limit reached (HTTP 429) — retry in {retry_secs}s"));
+    }
     if !resp.status().is_success() {
-        return Err(format!("GGG API HTTP {}", resp.status().as_u16()));
+        return Err(format!("GGG API HTTP {code}"));
     }
     read_bounded_oauth_json(resp, 4 * 1024 * 1024).await
 }
@@ -622,6 +645,228 @@ pub async fn push_poe_cloud_filter(
     read_bounded_oauth_json(resp, 256 * 1024).await
 }
 
+const ALLOWED_STASH_LEAGUES: &[&str] = &[
+    "Conquerors of Wraeclast",
+    "HC Conquerors of Wraeclast",
+    "SSF Conquerors of Wraeclast",
+    "HC SSF Conquerors of Wraeclast",
+    "Standard",
+    "Hardcore",
+    "SSF Standard",
+    "HC SSF Standard",
+];
+
+pub fn validate_stash_league(league: &str) -> Result<&'static str, String> {
+    ALLOWED_STASH_LEAGUES
+        .iter()
+        .copied()
+        .find(|&l| l == league)
+        .ok_or_else(|| format!("Unsupported PoE2 stash league: {league}"))
+}
+
+fn ensure_stash_scope(db_mutex: &Mutex<Connection>) -> Result<(), String> {
+    let vault = load_vault(db_mutex)?
+        .ok_or_else(|| "Not connected to Path of Exile OAuth".to_string())?;
+    if !vault.scopes.iter().any(|s| s == "account:stashes") {
+        return Err(
+            "Missing GGG OAuth 'account:stashes' scope — reconnect your Path of Exile account in the Account tab."
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
+/// Smoothly enforces a per-endpoint minimum spacing (`1.8s`) and honors any active GGG 429 block
+/// without burning cooldowns on local auth/validation errors.
+async fn wait_stash_rate_slot(slot_lock: &Mutex<Option<Instant>>) -> Result<(), String> {
+    {
+        let blk = STASH_RATE_BLOCKED_UNTIL
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(until) = *blk {
+            let now = Instant::now();
+            if until > now {
+                let rem = until.saturating_duration_since(now).as_secs().max(1);
+                return Err(format!("GGG Stash API rate limit active — wait {rem}s"));
+            }
+        }
+    }
+    let sleep_dur = {
+        let mut guard = slot_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        let min_gap = StdDuration::from_millis(STASH_API_MIN_INTERVAL_MS);
+        let wait = guard
+            .map(|prev| min_gap.saturating_sub(now.saturating_duration_since(prev)))
+            .unwrap_or(StdDuration::ZERO);
+        *guard = Some(now + wait);
+        wait
+    };
+    if !sleep_dur.is_zero() {
+        tokio::time::sleep(sleep_dur).await;
+    }
+    Ok(())
+}
+
+pub fn validate_stash_id(raw: &str) -> Result<&str, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 64
+        || !trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+    {
+        return Err("Invalid GGG stash tab identifier".to_string());
+    }
+    Ok(trimmed)
+}
+
+fn flatten_stash_tabs(raw: &Value, parent_name: Option<&str>, out: &mut Vec<Value>) {
+    let Some(arr) = raw.as_array() else { return };
+    for tab in arr {
+        if out.len() >= 200 {
+            break;
+        }
+        let id = tab.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        let name = tab.get("name").and_then(|v| v.as_str()).unwrap_or("");
+        let kind = tab.get("type").and_then(|v| v.as_str()).unwrap_or("NormalStash");
+        let index = tab.get("index").and_then(|v| v.as_i64()).unwrap_or(0);
+        if kind == "Folder" {
+            // Only recurse into Folder containers (MapStash/UniqueStash substashes require parent/child path)
+            if let Some(children) = tab.get("children") {
+                let folder_label = if name.is_empty() { parent_name } else { Some(name) };
+                flatten_stash_tabs(children, folder_label, out);
+            }
+        } else if !id.is_empty() {
+            out.push(serde_json::json!({
+                "id": id,
+                "name": name,
+                "type": kind,
+                "index": index,
+                "parentName": parent_name,
+            }));
+        }
+    }
+}
+
+fn strip_stash_bracket_markup(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(open) = rest.find('[') {
+        out.push_str(&rest[..open]);
+        let after_open = &rest[open + 1..];
+        if let Some(close) = after_open.find(']') {
+            let inner = &after_open[..close];
+            out.push_str(inner.rsplit('|').next().unwrap_or(inner));
+            rest = &after_open[close + 1..];
+        } else {
+            out.push('[');
+            rest = after_open;
+        }
+    }
+    out.push_str(rest);
+    out.trim().to_string()
+}
+
+pub async fn fetch_poe_stash_tabs(
+    client: &Client,
+    db_mutex: &Mutex<Connection>,
+    league: &str,
+) -> Result<Value, String> {
+    let valid_league = validate_stash_league(league)?;
+    ensure_stash_scope(db_mutex)?;
+    let token = get_valid_access_token(client, db_mutex).await?;
+    wait_stash_rate_slot(&LAST_STASH_TABS_CALL).await?;
+    let path = format!("/stash/poe2/{}", urlencoding::encode(valid_league));
+    let raw = fetch_authed_json(client, &token, &path).await?;
+    let mut tabs = Vec::new();
+    if let Some(stashes) = raw.get("stashes") {
+        flatten_stash_tabs(stashes, None, &mut tabs);
+    }
+    Ok(serde_json::json!({
+        "league": valid_league,
+        "stashes": tabs,
+    }))
+}
+
+pub async fn fetch_poe_stash_items(
+    client: &Client,
+    db_mutex: &Mutex<Connection>,
+    league: &str,
+    stash_id: &str,
+) -> Result<Value, String> {
+    let valid_league = validate_stash_league(league)?;
+    let valid_stash_id = validate_stash_id(stash_id)?;
+    ensure_stash_scope(db_mutex)?;
+    let token = get_valid_access_token(client, db_mutex).await?;
+    wait_stash_rate_slot(&LAST_STASH_ITEMS_CALL).await?;
+    let path = format!(
+        "/stash/poe2/{}/{}",
+        urlencoding::encode(valid_league),
+        urlencoding::encode(valid_stash_id)
+    );
+    let raw = fetch_authed_json(client, &token, &path).await?;
+    let stash = raw.get("stash").unwrap_or(&raw);
+    let tab_name = stash
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("Dump Tab");
+    let raw_items_arr = stash.get("items").and_then(|v| v.as_array());
+    let truncated = raw_items_arr.map(|a| a.len() > 600).unwrap_or(false);
+    let items: Vec<Value> = raw_items_arr
+        .map(|arr| {
+            arr.iter()
+                .take(600)
+                .map(|it| {
+                    let gem_level = it
+                        .get("properties")
+                        .and_then(|p| p.as_array())
+                        .and_then(|props| {
+                            props.iter().find_map(|pr| {
+                                let nm = strip_stash_bracket_markup(
+                                    pr.get("name").and_then(|v| v.as_str())?,
+                                );
+                                if nm.eq_ignore_ascii_case("Level")
+                                    || nm.eq_ignore_ascii_case("Gem Level")
+                                    || nm.eq_ignore_ascii_case("Skill Level")
+                                {
+                                    pr.get("values")
+                                        .and_then(|vs| vs.as_array())
+                                        .and_then(|vs| vs.first())
+                                        .and_then(|pair| pair.as_array())
+                                        .and_then(|pair| pair.first())
+                                        .and_then(|s| s.as_str())
+                                        .and_then(|s| s.split_whitespace().next())
+                                        .and_then(|s| s.parse::<u32>().ok())
+                                } else {
+                                    None
+                                }
+                            })
+                        });
+                    serde_json::json!({
+                        "id": it.get("id").and_then(|v| v.as_str()).unwrap_or(""),
+                        "name": it.get("name").and_then(|v| v.as_str()).unwrap_or(""),
+                        "typeLine": it.get("typeLine").and_then(|v| v.as_str()).unwrap_or(""),
+                        "baseType": it.get("baseType").and_then(|v| v.as_str()).unwrap_or(""),
+                        "stackSize": it.get("stackSize").and_then(|v| v.as_u64()).unwrap_or(1),
+                        "frameType": it.get("frameType").and_then(|v| v.as_u64()).unwrap_or(0),
+                        "ilvl": it.get("ilvl").and_then(|v| v.as_u64()),
+                        "gemLevel": gem_level,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    Ok(serde_json::json!({
+        "league": valid_league,
+        "stashId": valid_stash_id,
+        "name": tab_name,
+        "capturedAt": Utc::now().to_rfc3339(),
+        "truncated": truncated,
+        "items": items,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -642,5 +887,49 @@ mod tests {
         assert_ne!(enc.as_slice(), secret, "Encrypted payload must not equal plaintext");
         let dec = dpapi_decrypt(&enc).expect("DPAPI decrypt should succeed");
         assert_eq!(dec.as_slice(), secret);
+    }
+
+    #[test]
+    fn v150_stash_league_id_folder_flattening_and_bracket_strip() {
+        assert_eq!(
+            validate_stash_league("SSF Conquerors of Wraeclast").unwrap(),
+            "SSF Conquerors of Wraeclast"
+        );
+        assert!(validate_stash_league("../Standard").is_err());
+
+        assert_eq!(validate_stash_id("tab_123-abc").unwrap(), "tab_123-abc");
+        assert!(validate_stash_id("tab/123").is_err());
+        assert!(validate_stash_id("").is_err());
+
+        // Folder children are flattened, whereas MapStash substashes are NOT flattened (avoids 404s)
+        let raw_stashes = serde_json::json!([
+            {
+                "id": "folder_1",
+                "name": "Farming",
+                "type": "Folder",
+                "index": 0,
+                "children": [
+                    { "id": "quad_1", "name": "Dump Quad", "type": "QuadStash", "index": 1 }
+                ]
+            },
+            {
+                "id": "map_parent",
+                "name": "Waystones",
+                "type": "MapStash",
+                "index": 2,
+                "children": [
+                    { "id": "sub_t15", "name": "Tier 15", "type": "MapStash", "index": 0 }
+                ]
+            }
+        ]);
+        let mut flat = Vec::new();
+        flatten_stash_tabs(&raw_stashes, None, &mut flat);
+        assert_eq!(flat.len(), 2);
+        assert_eq!(flat[0]["id"], "quad_1");
+        assert_eq!(flat[0]["parentName"], "Farming");
+        assert_eq!(flat[1]["id"], "map_parent");
+
+        assert_eq!(strip_stash_bracket_markup("[GemLevel|Gem Level]"), "Gem Level");
+        assert_eq!(strip_stash_bracket_markup("[Level]"), "Level");
     }
 }

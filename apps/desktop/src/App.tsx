@@ -701,6 +701,14 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
         .catch(() => {});
     });
 
+    register<unknown>('nexus://oauth-status-updated', () => {
+      void getOAuthStatus()
+        .then((status) => {
+          if (!disposed) setOAuthStatus(status);
+        })
+        .catch(() => {});
+    });
+
     return () => {
       disposed = true;
       unsubs.forEach((fn) => fn());
@@ -956,8 +964,10 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
             incomingClipboard={incomingClipboard}
             locale={settings.locale}
             hudEnabled={settings.hud.enabled}
+            oauthStatus={oauthStatus}
             onToggleHud={() => void handleToggleHudQuick()}
             onOpenSettings={() => setActiveTab('settings')}
+            onOpenAccount={() => setActiveTab('oauth-profile')}
           />
         )}
 
@@ -1012,8 +1022,10 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
                   league={alvaLeague}
                   locale={settings.locale}
                   hudEnabled={settings.hud.enabled}
+                  oauthStatus={oauthStatus}
                   onToggleHud={() => void handleToggleHudQuick()}
                   onOpenSettings={() => setActiveTab('settings')}
+                  onOpenAccount={() => setActiveTab('oauth-profile')}
                 />
               )}
               {activeTab === 'tools' && <ToolsRegexView locale={settings.locale} />}
@@ -1021,6 +1033,7 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
                 <BuildPlannerView
                   poe2DocsPath={settings.poe2DocsPath}
                   locale={settings.locale}
+                  isOverlay={isOverlay}
                   externalBuildToImport={externalBuildToImport}
                   onConsumedExternalBuild={() => setExternalBuildToImport(null)}
                 />

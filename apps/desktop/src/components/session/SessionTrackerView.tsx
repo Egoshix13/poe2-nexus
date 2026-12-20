@@ -4,11 +4,16 @@ import {
   computeLiveZoneElapsedSec,
   computeSessionProfitSummary,
   convertPriceToDivine,
+  diffDumpTabSnapshots,
   formatClockDuration,
   type AlvaOverviewPayload,
   type ClientMapRun,
   type ClientSessionSummary,
+  type DumpTabDiffResult,
   type Locale,
+  type OAuthStatus,
+  type PoeStashSnapshotPayload,
+  type PoeStashTabSummary,
   type TradeCurrencyKind,
 } from '@poe2-nexus/shared';
 import {
@@ -30,6 +35,7 @@ import {
   Layers,
   MapPin,
   MessageSquare,
+  Package,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -41,12 +47,16 @@ import {
   Zap,
 } from 'lucide-react';
 import { useSessionTracker } from '../../hooks/useSessionTracker';
-import { copyClipboardText } from '../../lib/bridge';
+import { copyClipboardText, fetchPoeStashItems, fetchPoeStashTabs } from '../../lib/bridge';
 import {
   addSessionLootDrop,
   clearSessionLedger,
+  loadDumpTabBaseline,
   loadSessionLedger,
   removeSessionLootDrop,
+  replaceDumpTabEntries,
+  saveDumpTabBaseline,
+  subscribeDumpTabBaseline,
   subscribeSessionLedger,
   toggleConfirmedSaleWhisper,
   type SessionLedgerState,
@@ -63,12 +73,18 @@ interface SessionTrackerViewProps {
   league?: string;
   locale: Locale;
   hudEnabled?: boolean;
+  oauthStatus?: OAuthStatus;
   onToggleHud?: () => void;
   onOpenSettings?: () => void;
+  onOpenAccount?: () => void;
 }
 
 type RunFilter = 'all' | 'map' | 'boss' | 'zones';
 type RightFeedTab = 'whispers' | 'ledger' | 'milestones';
+
+// Module-level 60s cache per league so switching tabs never triggers redundant GGG Stash API calls
+const stashTabsCache = new Map<string, { tabs: PoeStashTabSummary[]; fetchedAt: number }>();
+const STASH_TABS_CACHE_TTL_MS = 60_000;
 
 /** Compact visual 12×12 (or 24×24 Quad) stash grid highlighting the whispered item's exact (x, y) cell. */
 const StashCellMiniGrid: React.FC<{ x: number; y: number }> = ({ x, y }) => {
@@ -167,8 +183,10 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
   league = 'Conquerors of Wraeclast',
   locale,
   hudEnabled,
+  oauthStatus,
   onToggleHud,
   onOpenSettings,
+  onOpenAccount,
 }) => {
   const isFr = locale === 'fr';
   const {
@@ -199,19 +217,154 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
   const [customDropLabel, setCustomDropLabel] = useState('');
   const [customDropAmount, setCustomDropAmount] = useState('1');
   const [customDropCurrency, setCustomDropCurrency] = useState<TradeCurrencyKind>('divine');
+  const [dumpOpen, setDumpOpen] = useState(false);
+  const [stashTabs, setStashTabs] = useState<PoeStashTabSummary[]>([]);
+  const [selectedTabId, setSelectedTabId] = useState<string>(
+    () => loadDumpTabBaseline()?.stashId ?? ''
+  );
+  const [dumpBaseline, setDumpBaseline] = useState<PoeStashSnapshotPayload | null>(() =>
+    loadDumpTabBaseline()
+  );
+  const [dumpLastDiff, setDumpLastDiff] = useState<DumpTabDiffResult | null>(null);
+  const [dumpTruncated, setDumpTruncated] = useState(false);
+  const [dumpBusy, setDumpBusy] = useState(false);
+  const [dumpError, setDumpError] = useState<string | null>(null);
   const [cardStatus, setCardStatus] = useState<'idle' | 'copied' | 'downloaded'>('idle');
   const [coarseNowMs, setCoarseNowMs] = useState(() => Date.now());
   const copyTimerRef = useRef<number | null>(null);
   const cardTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+  const dumpSeqRef = useRef(0);
+
+  const hasStashScope = Boolean(
+    oauthStatus?.connected && oauthStatus.scopes?.includes('account:stashes')
+  );
 
   useEffect(() => {
-    const unsub = subscribeSessionLedger(setLedger);
+    mountedRef.current = true;
+    const unsubLedger = subscribeSessionLedger(setLedger);
+    const unsubBaseline = subscribeDumpTabBaseline((next) => {
+      setDumpBaseline(next);
+      if (!next) {
+        setDumpLastDiff(null);
+        setDumpTruncated(false);
+      }
+    });
     return () => {
-      unsub();
+      mountedRef.current = false;
+      unsubLedger();
+      unsubBaseline();
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       if (cardTimerRef.current !== null) window.clearTimeout(cardTimerRef.current);
     };
   }, []);
+
+  const loadStashTabsForLeague = async (forceRefresh = false) => {
+    if (!hasStashScope || dumpBusy) return;
+    if (!forceRefresh) {
+      const cached = stashTabsCache.get(league);
+      if (cached && Date.now() - cached.fetchedAt < STASH_TABS_CACHE_TTL_MS) {
+        setStashTabs(cached.tabs);
+        setSelectedTabId((prev) => {
+          if (cached.tabs.length === 0) return '';
+          if (prev && cached.tabs.some((t) => t.id === prev)) return prev;
+          const dumpGuess =
+            cached.tabs.find((t) => /dump|loot|farm|quad/i.test(t.name) || t.type === 'QuadStash') ??
+            cached.tabs[0];
+          return dumpGuess.id;
+        });
+        return;
+      }
+    }
+    const seq = ++dumpSeqRef.current;
+    setDumpBusy(true);
+    setDumpError(null);
+    try {
+      const tabs = await fetchPoeStashTabs(league);
+      if (!mountedRef.current || seq !== dumpSeqRef.current) return;
+      stashTabsCache.set(league, { tabs, fetchedAt: Date.now() });
+      setStashTabs(tabs);
+      setSelectedTabId((prev) => {
+        if (tabs.length === 0) return '';
+        if (prev && tabs.some((t) => t.id === prev)) return prev;
+        const dumpGuess =
+          tabs.find((t) => /dump|loot|farm|quad/i.test(t.name) || t.type === 'QuadStash') ??
+          tabs[0];
+        return dumpGuess.id;
+      });
+    } catch (err) {
+      if (mountedRef.current && seq === dumpSeqRef.current) setDumpError(String(err));
+    } finally {
+      if (mountedRef.current && seq === dumpSeqRef.current) setDumpBusy(false);
+    }
+  };
+
+  // Clear stale tab list whenever league or stash scope changes, then auto-load if Dump panel is open
+  useEffect(() => {
+    ++dumpSeqRef.current;
+    setDumpBusy(false);
+    setDumpError(null);
+    setStashTabs([]);
+    setSelectedTabId(
+      dumpBaseline && dumpBaseline.league === league ? dumpBaseline.stashId : ''
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [league, hasStashScope]);
+
+  useEffect(() => {
+    if (dumpOpen && hasStashScope && stashTabs.length === 0) {
+      void loadStashTabsForLeague(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dumpOpen, hasStashScope, league, stashTabs.length]);
+
+  const handleCaptureDumpBaseline = async () => {
+    if (!selectedTabId || dumpBusy) return;
+    const seq = ++dumpSeqRef.current;
+    setDumpBusy(true);
+    setDumpError(null);
+    try {
+      const snap = await fetchPoeStashItems(league, selectedTabId);
+      if (!mountedRef.current || seq !== dumpSeqRef.current) return;
+      setDumpBaseline(snap);
+      saveDumpTabBaseline(snap);
+      setDumpLastDiff(null);
+      setDumpTruncated(Boolean(snap.truncated));
+    } catch (err) {
+      if (mountedRef.current && seq === dumpSeqRef.current) setDumpError(String(err));
+    } finally {
+      if (mountedRef.current && seq === dumpSeqRef.current) setDumpBusy(false);
+    }
+  };
+
+  const handleDiffDumpSnapshot = async () => {
+    if (!dumpBaseline || dumpBusy) return;
+    const seq = ++dumpSeqRef.current;
+    setDumpBusy(true);
+    setDumpError(null);
+    try {
+      const afterSnap = await fetchPoeStashItems(dumpBaseline.league, dumpBaseline.stashId);
+      if (!mountedRef.current || seq !== dumpSeqRef.current) return;
+      const diff = diffDumpTabSnapshots(
+        dumpBaseline.stashId,
+        dumpBaseline.items,
+        afterSnap.items,
+        alvaOverview,
+        afterSnap.capturedAt,
+        dumpBaseline.capturedAt
+      );
+      setDumpLastDiff(diff);
+      setDumpTruncated(Boolean(dumpBaseline.truncated || afterSnap.truncated));
+      replaceDumpTabEntries(diff.baselineKey, diff.ledgerEntries);
+      if (diff.ledgerEntries.length > 0) {
+        setRightTab('ledger');
+      }
+    } catch (err) {
+      if (mountedRef.current && seq === dumpSeqRef.current) setDumpError(String(err));
+    } finally {
+      if (mountedRef.current && seq === dumpSeqRef.current) setDumpBusy(false);
+    }
+  };
 
   // Coarse 15s clock tick so Div/h stays synced with Mini-HUD during early sessions before 60s of closed maps
   const hasLoggedEarnings =
@@ -261,14 +414,16 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
       const fname = `poe2-nexus-session-${stamp}.png`;
       if (mode === 'download') {
         await downloadCardPng(canvas, fname);
+        if (!mountedRef.current) return;
         setCardStatus('downloaded');
       } else {
         const res = await copyCardPngToClipboard(canvas, fname);
+        if (!mountedRef.current) return;
         setCardStatus(res);
       }
       if (cardTimerRef.current !== null) window.clearTimeout(cardTimerRef.current);
       cardTimerRef.current = window.setTimeout(() => {
-        setCardStatus('idle');
+        if (mountedRef.current) setCardStatus('idle');
         cardTimerRef.current = null;
       }, 2000);
     } catch {
@@ -555,6 +710,8 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                 type="button"
                 onClick={() => {
                   clearSessionLedger();
+                  setDumpBaseline(null);
+                  setDumpLastDiff(null);
                   void resetSession();
                 }}
                 title={
@@ -794,6 +951,22 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => setDumpOpen((v) => !v)}
+                title={
+                  isFr
+                    ? 'Auto-Loot Dump Tab (snapshot GGG OAuth valorisé via Alva)'
+                    : 'Dump Tab Auto-Loot (GGG OAuth snapshot valued via live Alva)'
+                }
+                className={`rounded border px-1.5 py-0.5 text-[9.5px] font-medium transition-colors ${
+                  dumpOpen || dumpBaseline
+                    ? 'border-[#4eae80]/45 bg-[#4eae80]/14 text-[#7fd1a8]'
+                    : 'border-[rgba(245,240,230,0.12)] bg-[#131311] text-[#b5b0a6] hover:text-[#ece9e2]'
+                }`}
+              >
+                Dump
+              </button>
+              <button
+                type="button"
                 onClick={() => setCustomDropOpen((v) => !v)}
                 title={isFr ? 'Ajouter un drop / vente manuel' : 'Log custom drop / sale'}
                 className="rounded border border-[rgba(245,240,230,0.12)] bg-[#131311] p-0.5 text-[#b5b0a6] hover:text-[#ece9e2]"
@@ -804,6 +977,134 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
           </div>
         </div>
       </div>
+
+      {dumpOpen && (
+        <div className="flex shrink-0 flex-col gap-2 rounded-lg border border-[#4eae80]/35 bg-[#1a1a18] px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Package className="h-3.5 w-3.5 text-[#7fd1a8]" />
+              <span className="font-display text-[12px] font-semibold text-[#ece9e2]">
+                {isFr ? 'Auto-Loot Dump Tab (Alva)' : 'Dump Tab Auto-Loot (Alva)'}
+              </span>
+              {dumpBaseline && (
+                <span className="rounded border border-[#4eae80]/35 bg-[#4eae80]/12 px-1.5 py-0.5 font-mono-num text-[10px] text-[#7fd1a8]">
+                  {dumpBaseline.name} ({dumpBaseline.league}) · {dumpBaseline.items.length}{' '}
+                  {isFr ? 'objets (base)' : 'items (baseline)'}
+                </span>
+              )}
+              {dumpLastDiff && (
+                <span className="rounded border border-[#c99c5e]/40 bg-[#c99c5e]/14 px-1.5 py-0.5 font-mono-num text-[10px] font-semibold text-[#eed49f]">
+                  +{dumpLastDiff.totalDeltaDivine.toFixed(2)} Div (
+                  {dumpLastDiff.pricedItems.length} {isFr ? 'valorisés' : 'valued'}
+                  {dumpLastDiff.unpricedItems.length > 0
+                    ? ` · ${dumpLastDiff.unpricedItems.length} ${isFr ? 'hors Alva' : 'unpriced'}`
+                    : ''}
+                  )
+                </span>
+              )}
+            </div>
+
+            {hasStashScope ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <select
+                  aria-label={isFr ? 'Onglet de réserve Dump' : 'Dump Stash Tab'}
+                  value={selectedTabId}
+                  onChange={(e) => setSelectedTabId(e.target.value)}
+                  disabled={dumpBusy || stashTabs.length === 0}
+                  className="nx-select h-7 min-w-[150px] px-2 text-[11px]"
+                >
+                  {stashTabs.length === 0 ? (
+                    <option value="">{isFr ? 'Charger les onglets…' : 'Load stash tabs…'}</option>
+                  ) : (
+                    stashTabs.map((tab) => (
+                      <option key={tab.id} value={tab.id}>
+                        {tab.parentName ? `${tab.parentName} / ` : ''}
+                        {tab.name} ({tab.type.replace(/Stash$/, '')})
+                      </option>
+                    ))
+                  )}
+                </select>
+                <button
+                  type="button"
+                  disabled={dumpBusy}
+                  onClick={() => void loadStashTabsForLeague(true)}
+                  title={isFr ? 'Rafraîchir la liste des onglets' : 'Refresh stash tab list'}
+                  className="nx-btn flex h-7 w-7 items-center justify-center"
+                >
+                  <RefreshCw className={`h-3 w-3 ${dumpBusy ? 'animate-spin' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  disabled={dumpBusy || !selectedTabId}
+                  onClick={() => void handleCaptureDumpBaseline()}
+                  className="nx-btn h-7 px-2.5 text-[11px] disabled:opacity-45"
+                >
+                  {dumpBaseline
+                    ? isFr
+                      ? 'Nouveau départ'
+                      : 'Reset baseline'
+                    : isFr
+                      ? 'Capturer départ'
+                      : 'Start snapshot'}
+                </button>
+                <button
+                  type="button"
+                  disabled={dumpBusy || !dumpBaseline}
+                  onClick={() => void handleDiffDumpSnapshot()}
+                  className="nx-btn-primary h-7 px-2.5 text-[11px] disabled:opacity-45"
+                >
+                  {isFr ? 'Diff → Div/h' : 'Diff → Div/h'}
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#938e85]">
+                <span>
+                  {oauthStatus?.connected
+                    ? isFr
+                      ? 'Reconnecte ton compte GGG pour autoriser la lecture des onglets (account:stashes).'
+                      : 'Reconnect your GGG account to grant read-only stash access (account:stashes).'
+                    : isFr
+                      ? 'Connecte ton compte GGG OAuth (lecture seule) pour valoriser automatiquement ton Dump Tab.'
+                      : 'Connect GGG OAuth (read-only) to auto-value your Dump Tab into live Div/h.'}
+                </span>
+                {onOpenAccount && (
+                  <button
+                    type="button"
+                    onClick={onOpenAccount}
+                    className="nx-btn-primary h-7 px-2.5 text-[11px]"
+                  >
+                    {isFr ? 'Ouvrir Compte GGG' : 'Open GGG Account'}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          {dumpBaseline && dumpBaseline.league !== league && (
+            <div className="text-[10.5px] text-[#ecc280]">
+              {isFr
+                ? `Attention : snapshot pris sur « ${dumpBaseline.league} » (ligue actuelle : « ${league} »). Clique sur « Nouveau départ » si tu as changé de ligue.`
+                : `Note: baseline captured on "${dumpBaseline.league}" (current league: "${league}"). Click "Reset baseline" if you switched leagues.`}
+            </div>
+          )}
+          {dumpLastDiff && !dumpLastDiff.alvaPricesLoaded && (
+            <div className="text-[10.5px] text-[#ecc280]">
+              {isFr
+                ? 'Tarifs Alva pas encore chargés — seules les monnaies principales (Divine/Exalted/Chaos) ont été valorisées.'
+                : 'Alva Exchange rates not loaded yet — only core currencies (Divine/Exalted/Chaos) were valued.'}
+            </div>
+          )}
+          {dumpTruncated && (
+            <div className="text-[10.5px] text-[#ecc280]">
+              {isFr
+                ? 'Onglet très rempli (> 600 objets) : certains objets au-delà de la limite de sécurité ont été ignorés.'
+                : 'Very large stash tab (> 600 items): items past the safety cap were truncated.'}
+            </div>
+          )}
+          {dumpError && (
+            <div className="text-[11px] text-[#ecc280]">{dumpError}</div>
+          )}
+        </div>
+      )}
 
       {customDropOpen && (
         <form

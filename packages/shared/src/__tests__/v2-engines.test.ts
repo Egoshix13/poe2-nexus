@@ -1,16 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildItemCraftPlan,
   buildUpgradeAdvice,
   buildWeightedSlotUpgradeQuery,
   compareClipboardItemDeterministic,
   computeItemDecisionVerdict,
+  computeSniperGainPerDivine,
   deriveHeuristicBuildWeights,
   enrichPob2Comparison,
   mapTradeCategoryToSlot,
   mergeEffectiveBuildWeights,
   rankBuildStatWeights,
   rateBuildGear,
+  synthesizePob2ItemTextFromTrade2Listing,
   targetGoodModsForLevel,
   verifyTranslatedItemNumbers,
   type Pob2BuildStatWeights,
@@ -52,6 +55,7 @@ import {
   parsePoe2ClipboardItem,
   scoreModForAutoSelect,
   shouldPreferLocalForStat,
+  translateClipboardItemToEnglishForPob2,
 } from '../price-check.js';
 import {
   buildTradeWhisperReplies,
@@ -59,6 +63,7 @@ import {
   computeLiveZoneElapsedSec,
   computeSessionProfitSummary,
   convertPriceToDivine,
+  diffDumpTabSnapshots,
   formatClockDuration,
   normalizeTradeCurrency,
   parseClientLogLines,
@@ -2640,4 +2645,333 @@ test('v1.4.1 full-stack bug sweep regressions: stable whisper IDs, localized tra
   }
   const allNewsText = blocks.map((b) => (b.kind === 'paragraph' ? b.spans.map((s) => s.text).join('') : '')).join(' ');
   assert.equal(allNewsText.includes('Intro before unclosed'), true);
+});
+
+test('v1.5.0 multi-locale -> EN PoB2 translator (FR/DE/RU/PT), 0,125 EU decimal, lossless vs lossy base guard, and multi-line stats', () => {
+  const multiIdx = buildTrade2StatIndex([
+    { id: 'explicit.stat_life', text: '+# to maximum Life', group: 'explicit', locale: 'en' },
+    { id: 'explicit.stat_life', text: '+# à la Vie maximale', group: 'explicit', locale: 'fr' },
+    { id: 'explicit.stat_life', text: '+# zu maximalem Leben', group: 'explicit', locale: 'de' },
+    { id: 'explicit.stat_life', text: '+# к максимуму здоровья', group: 'explicit', locale: 'ru' },
+    { id: 'explicit.stat_life', text: '+# de Vida máxima', group: 'explicit', locale: 'pt' },
+    { id: 'explicit.stat_fire', text: '+#% to Fire Resistance', group: 'explicit', locale: 'en' },
+    { id: 'explicit.stat_fire', text: '+#% à la Résistance au Feu', group: 'explicit', locale: 'fr' },
+    { id: 'explicit.stat_fire', text: '+#% zu Feuerwiderstand', group: 'explicit', locale: 'de' },
+    { id: 'explicit.stat_fire', text: '+#% к сопротивлению огню', group: 'explicit', locale: 'ru' },
+    { id: 'explicit.stat_cast', text: '#% increased Cast Speed', group: 'explicit', locale: 'en' },
+    { id: 'explicit.stat_cast', text: "#% d'augmentation de la vitesse d'incantation", group: 'explicit', locale: 'fr' },
+    { id: 'explicit.stat_cast', text: '#% erhöhte Zaubergeschwindigkeit', group: 'explicit', locale: 'de' },
+    { id: 'explicit.stat_regen', text: 'Regenerate #% of Life per second', group: 'explicit', locale: 'en' },
+    { id: 'explicit.stat_regen', text: 'Regeneriert #% Leben pro Sekunde', group: 'explicit', locale: 'de' },
+    { id: 'explicit.stat_mana_multi', text: '+# to maximum Mana\n#% increased Mana Regeneration Rate', group: 'explicit', locale: 'en' },
+    { id: 'explicit.stat_mana_multi', text: '+# au Mana maximal\n#% d’augmentation de la vitesse de régénération du Mana', group: 'explicit', locale: 'fr' },
+  ]);
+
+  // 1. FR Ring (lossless synthetic base) with Ctrl+Alt+C headers, catalyst quality %, NBSP thousands, fixed roll 10(10), and 2-line mod
+  const frRing = parsePoe2ClipboardItem(
+    [
+      "Classe d'objet : Bagues",
+      'Rareté : Rare',
+      'Anneau Solaire',
+      'Bague de rubis',
+      '--------',
+      "Niveau de l'objet : 82",
+      '--------',
+      '{ Modificateur de préfixe « Vigoureux » (Palier : 1) — Vie (+20%) }',
+      '+1\u00A0050(1\u00A0000–1\u00A0100) à la Vie maximale',
+      '{ Modificateur de suffixe « de célérité » (Palier : 1) — Vitesse }',
+      "10(10)% d'augmentation de la vitesse d'incantation",
+      '+65 au Mana maximal',
+      '25% d’augmentation de la vitesse de régénération du Mana',
+    ].join('\n')
+  );
+  assert.ok(frRing);
+  assert.equal(frRing.clientLocale, 'fr');
+  const trFr = translateClipboardItemToEnglishForPob2(frRing, multiIdx);
+  assert.equal(trFr.verified, true);
+  assert.equal(trFr.syntheticBaseLossy, false);
+  assert.equal(trFr.matchedMods, 4);
+  assert.equal(trFr.unmatchedMods, 0);
+  assert.ok(trFr.translatedText.includes('Item Class: Rings'));
+  assert.ok(trFr.translatedText.includes('Iron Ring'));
+  assert.ok(trFr.translatedText.includes('+1050(1000-1100) to maximum Life'));
+  assert.ok(trFr.translatedText.includes('10(10)% increased Cast Speed'));
+  assert.ok(trFr.translatedText.includes('+65 to maximum Mana'));
+  assert.ok(trFr.translatedText.includes('25% increased Mana Regeneration Rate'));
+  // Localized modName must be omitted so PoB2 never marks it as crafted
+  assert.equal(trFr.translatedText.includes('Vigoureux'), false);
+
+  // 2. DE Ring with „..." quotes, (Stufe: 1), and 0,125 3-decimal EU comma
+  const deRing = parsePoe2ClipboardItem(
+    [
+      'Gegenstandsklasse: Ringe',
+      'Seltenheit: Selten',
+      'Glutring',
+      'Rubinring',
+      '--------',
+      'Gegenstandsstufe: 80',
+      '--------',
+      '{ Präfix-Modifikator „Erhaben" (Stufe: 1) — Leben }',
+      '+92(85–95) zu maximalem Leben',
+      'Regeneriert 0,125% Leben pro Sekunde',
+    ].join('\n')
+  );
+  assert.ok(deRing);
+  assert.equal(deRing.clientLocale, 'de');
+  const trDe = translateClipboardItemToEnglishForPob2(deRing, multiIdx);
+  assert.equal(trDe.verified, true);
+  assert.ok(trDe.translatedText.includes('+92(85-95) to maximum Life'));
+  assert.ok(trDe.translatedText.includes('Regenerate 0.125% of Life per second'));
+  assert.equal(verifyTranslatedItemNumbers('0,125% regen', '0.125% regen').ok, true);
+  assert.equal(verifyTranslatedItemNumbers('0,125% regen', '125% regen').ok, false);
+
+  // 3. PT Requires line translates `Força` -> `Str` (NEVER `Strça`!) & RU `Уровень`/`Сила` work with Unicode boundaries
+  const ptRing = parsePoe2ClipboardItem(
+    [
+      'Classe do Item: Anéis',
+      'Raridade: Raro',
+      'Anel Rubi',
+      'Anel de Ferro',
+      '--------',
+      'Requer: Nível 68, Força 120, Inteligência 80',
+      '--------',
+      '+80 de Vida máxima',
+    ].join('\n')
+  );
+  assert.ok(ptRing);
+  assert.equal(ptRing.clientLocale, 'pt');
+  const trPt = translateClipboardItemToEnglishForPob2(ptRing, multiIdx);
+  assert.equal(trPt.verified, true);
+  assert.ok(trPt.translatedText.includes('Requires: Level 68, Str 120, Int 80'));
+  assert.equal(trPt.translatedText.includes('Strça'), false);
+
+  const ruRing = parsePoe2ClipboardItem(
+    [
+      'Класс предмета: Кольца',
+      'Редкость: Редкий',
+      'Кольцо',
+      'Железное кольцо',
+      '--------',
+      'Требуется: Уровень 75, Сила 90',
+      '--------',
+      '+85 к максимуму здоровья',
+      '+41% к сопротивлению огню',
+    ].join('\n')
+  );
+  assert.ok(ruRing);
+  assert.equal(ruRing.clientLocale, 'ru');
+  const trRu = translateClipboardItemToEnglishForPob2(ruRing, multiIdx);
+  assert.equal(trRu.verified, true);
+  assert.ok(trRu.translatedText.includes('Requires: Level 75, Str 90'));
+
+  // 4. Lossy synthetic base guard: non-EN Rare Body Armour must set syntheticBaseLossy=true & verified=false
+  const frChest = parsePoe2ClipboardItem(
+    [
+      "Classe d'objet : Armures de torse",
+      'Rareté : Rare',
+      'Carapace',
+      'Manteau de cire',
+      '--------',
+      "Bouclier d'énergie : 520",
+      '--------',
+      '+110 à la Vie maximale',
+    ].join('\n')
+  );
+  assert.ok(frChest);
+  const trChest = translateClipboardItemToEnglishForPob2(frChest, multiIdx);
+  assert.equal(trChest.usedSyntheticBase, true);
+  assert.equal(trChest.syntheticBaseLossy, true);
+  assert.equal(trChest.verified, false);
+});
+
+test('v1.5.0 Live Alva Craft Advisor, Dump Tab Auto-Loot Diff, and Upgrade Sniper synthesis', () => {
+  const alvaRates: AlvaOverviewPayload = {
+    league: 'Conquerors of Wraeclast',
+    latestHourTs: 1797600000,
+    hoursIncluded: 12,
+    coreRates: { exaltedPerDivine: 200, chaosPerDivine: 25, exaltedPerChaos: 8 },
+    items: [
+      {
+        itemId: CORE_CURRENCY_IDS.divine,
+        name: 'Divine Orb',
+        nameFr: 'Orbe divin',
+        category: 'currency',
+        priceInDivine: 1,
+        priceInExalted: 200,
+        priceInChaos: 25,
+        volume24hDivine: 5000,
+        volume1hDivine: 300,
+        volumeUnits24h: 5000,
+        stockHigh: 100,
+        stockLow: 20,
+        change24hPct: 0,
+        change7dPct: 0,
+        pairCount: 10,
+        sparkline: [1],
+      },
+      {
+        itemId: CORE_CURRENCY_IDS.exalted,
+        name: 'Exalted Orb',
+        nameFr: 'Orbe exalté',
+        category: 'currency',
+        priceInDivine: 0.005,
+        priceInExalted: 1,
+        priceInChaos: 0.125,
+        volume24hDivine: 4000,
+        volume1hDivine: 200,
+        volumeUnits24h: 800000,
+        stockHigh: 5000,
+        stockLow: 1000,
+        change24hPct: 0,
+        change7dPct: 0,
+        pairCount: 10,
+        sparkline: [0.005],
+      },
+      {
+        itemId: 'omen-of-greater-exaltation',
+        name: 'Omen of Greater Exaltation',
+        category: 'omens',
+        priceInDivine: 0.15,
+        priceInExalted: 30,
+        priceInChaos: 3.75,
+        volume24hDivine: 300,
+        volume1hDivine: 30,
+        volumeUnits24h: 2000,
+        stockHigh: 50,
+        stockLow: 10,
+        change24hPct: 0,
+        change7dPct: 0,
+        pairCount: 4,
+        sparkline: [0.15],
+      },
+      {
+        itemId: 'omen-of-whittling',
+        name: 'Omen of Whittling',
+        category: 'omens',
+        priceInDivine: 1.2,
+        priceInExalted: 240,
+        priceInChaos: 30,
+        volume24hDivine: 800,
+        volume1hDivine: 50,
+        volumeUnits24h: 600,
+        stockHigh: 40,
+        stockLow: 5,
+        change24hPct: 0,
+        change7dPct: 0,
+        pairCount: 4,
+        sparkline: [1.2],
+      },
+      {
+        itemId: 'uncut-skill-gem-20',
+        name: 'Uncut Skill Gem (Level 20)',
+        category: 'uncutgems',
+        priceInDivine: 1.5,
+        priceInExalted: 300,
+        priceInChaos: 37.5,
+        volume24hDivine: 200,
+        volume1hDivine: 20,
+        volumeUnits24h: 130,
+        stockHigh: 20,
+        stockLow: 5,
+        change24hPct: 0,
+        change7dPct: 0,
+        pairCount: 2,
+        sparkline: [1.5],
+      },
+    ],
+    spreads: [],
+    triangular: [],
+  };
+
+  // 1. Live Alva Craft Advisor: 2 open affixes with expensive Greater Exaltation (31E > 2E) marks Greater Exaltation NOT recommended!
+  const openRare = parsePoe2ClipboardItem(
+    [
+      'Item Class: Rings',
+      'Rarity: Rare',
+      'Sol Band',
+      'Ruby Ring',
+      '--------',
+      'Item Level: 82',
+      '--------',
+      '{ Prefix Modifier "Prime" (Tier: 1) — Life }',
+      '+105(100-109) to maximum Life',
+      '{ Prefix Modifier "Resplendent" (Tier: 1) — Defences }',
+      '+55(50-60) to maximum Energy Shield',
+      '{ Suffix Modifier "of the Magma" (Tier: 1) — Resistance }',
+      '+43(41-45)% to Fire Resistance',
+      '{ Suffix Modifier "of the Glacier" (Tier: 6) — Resistance }',
+      '+14(12-16)% to Cold Resistance',
+    ].join('\n')
+  );
+  assert.ok(openRare);
+  const plan = buildItemCraftPlan({
+    parsed: openRare,
+    alvaOverview: alvaRates,
+    marketMedianDivine: 2.5,
+    budgetDivine: 3,
+  });
+  assert.ok(plan);
+  const exaltStep = plan.steps.find((s) => s.id === 'exalt-slam');
+  const greaterStep = plan.steps.find((s) => s.id === 'greater-exalt');
+  const whittlingStep = plan.steps.find((s) => s.id === 'whittling-chaos');
+  assert.equal(exaltStep?.recommended, true);
+  assert.equal(greaterStep?.recommended, false); // 31 Ex > 2× Exalt -> not recommended!
+  assert.ok(whittlingStep && whittlingStep.costDivine !== null && whittlingStep.costDivine > 1.2);
+
+  // Plain Ctrl+C 3-mod Rare (no advanced affix data) must NOT recommend bricking with Vaal Orb
+  const plainRare = parsePoe2ClipboardItem(
+    ['Item Class: Rings', 'Rarity: Rare', 'Basic Loop', 'Iron Ring', '--------', '+80 to maximum Life', '+30% to Fire Resistance'].join('\n')
+  );
+  assert.ok(plainRare);
+  const plainPlan = buildItemCraftPlan({ parsed: plainRare, alvaOverview: alvaRates });
+  assert.equal(plainPlan?.steps.some((s) => s.id === 'vaal-corrupt' && s.recommended), false);
+
+  // 2. Dump Tab Snapshot Diff: positive deltas, baseline namespacing, Uncut Gem Lv20, white Normal gear skipped, Divine-DESC sort
+  const before = [
+    { id: '1', name: '', typeLine: 'Exalted Orb', baseType: 'Exalted Orb', stackSize: 10, frameType: 5 },
+    { id: '2', name: '', typeLine: 'Divine Orb', baseType: 'Divine Orb', stackSize: 1, frameType: 5 },
+  ];
+  const after = [
+    { id: '1', name: '', typeLine: 'Exalted Orb', baseType: 'Exalted Orb', stackSize: 50, frameType: 5 }, // +40 Ex = 0.2 Div
+    { id: '2', name: '', typeLine: 'Divine Orb', baseType: 'Divine Orb', stackSize: 3, frameType: 5 }, // +2 Div
+    { id: '3', name: '', typeLine: 'Uncut Skill Gem', baseType: 'Uncut Skill Gem', stackSize: 1, frameType: 4, gemLevel: 20 }, // +1.5 Div
+    { id: '4', name: '', typeLine: 'Waxed Jacket', baseType: 'Waxed Jacket', stackSize: 1, frameType: 0, ilvl: 82 }, // White gear -> SKIP!
+  ];
+  const diff = diffDumpTabSnapshots('tab_quad_1', before, after, alvaRates, '2026-12-20T22:00:00Z', '2026-12-20T21:00:00Z');
+  assert.equal(diff.alvaPricesLoaded, true);
+  assert.equal(diff.totalDeltaDivine, 3.7); // 2 + 1.5 + 0.2 = 3.7 Div!
+  assert.equal(diff.pricedItems.length, 3);
+  assert.equal(diff.unpricedItems.length, 0); // White Waxed Jacket skipped cleanly!
+  assert.equal(diff.ledgerEntries[0]?.label.includes('Divine Orb'), true); // Sorted DESC by Divine value!
+  assert.ok(diff.ledgerEntries[0]?.id.startsWith(`dump:${diff.baselineKey}:`));
+
+  // 3. Upgrade Sniper PoB2 synthesis: Item Class, Sockets, Grants Skill, multi-line tagged mods + deterministic fallback
+  const synthText = synthesizePob2ItemTextFromTrade2Listing(
+    {
+      id: 'lst-1',
+      amount: 1.5,
+      currency: 'divine',
+      account: 'ExileSeller',
+      indexedAt: '2026-12-20T22:00:00Z',
+      itemName: 'Storm Branch Rattling Sceptre',
+      baseType: 'Rattling Sceptre',
+      rarity: 'Rare',
+      itemLevel: 82,
+      sockets: 2,
+      properties: [{ name: 'Spirit', value: '140' }],
+      grantedSkills: ['Grants Skill: Level 19 Skeletal Warrior Minion'],
+      implicitMods: ['+25% to Fire Resistance'],
+      explicitMods: ['+4 to Level of all Minion Skills', 'Allies in your Presence deal 40% increased Damage\nMinions have +20% to all Elemental Resistances'],
+    },
+    'weapon.sceptre'
+  );
+  assert.ok(synthText);
+  assert.ok(synthText.includes('Item Class: Sceptres'));
+  assert.ok(synthText.includes('Sockets: S S'));
+  assert.ok(synthText.includes('Grants Skill: Level 19 Skeletal Warrior Minion'));
+  assert.ok(synthText.includes('+25% to Fire Resistance (implicit)'));
+  const parsedSynth = parsePoe2ClipboardItem(synthText);
+  assert.ok(parsedSynth);
+  assert.equal(parsedSynth.tradeCategory, 'weapon.sceptre');
+  assert.equal(computeSniperGainPerDivine(15, 1.5), 10);
 });
