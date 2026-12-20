@@ -172,8 +172,8 @@ export const HudWindow: React.FC = () => {
     }
     if (summary.currentZoneKind === 'map') {
       return {
-        dot: 'bg-[#3db885] animate-pulse',
-        pill: 'bg-[#3db885]/20 text-emerald-200 ring-1 ring-[#3db885]/40',
+        dot: 'bg-[#4ea87b] animate-pulse',
+        pill: 'bg-[#4ea87b]/20 text-emerald-200 ring-1 ring-[#4ea87b]/40',
         chrono: 'text-[#8be9c0]',
         tag: summary.currentZoneWaystoneTier ? `T${summary.currentZoneWaystoneTier}` : t.hud.inMap,
       };
@@ -187,9 +187,9 @@ export const HudWindow: React.FC = () => {
       };
     }
     return {
-      dot: 'bg-[#c8a258]',
-      pill: 'bg-[#c8a258]/15 text-[#f2dfb3] ring-1 ring-[#c8a258]/35',
-      chrono: 'text-[#f2dfb3]',
+      dot: 'bg-[#c94a38]',
+      pill: 'bg-[#c94a38]/15 text-[#eceef0] ring-1 ring-[#c94a38]/35',
+      chrono: 'text-[#eceef0]',
       tag: summary.currentZoneKind === 'town' ? t.hud.inTown : t.hud.inHideout,
     };
   }, [
@@ -202,46 +202,46 @@ export const HudWindow: React.FC = () => {
 
   const hideoutColor =
     summary.hideoutRatioPct <= 20
-      ? 'text-[#3db885]'
+      ? 'text-[#4ea87b]'
       : summary.hideoutRatioPct <= 35
-        ? 'text-[#e4c580]'
+        ? 'text-[#e6e8ea]'
         : 'text-rose-400';
 
   return (
     <div className="h-full w-full p-1.5 select-none" style={{ opacity: settings.hud.opacity }}>
-      <div className="flex h-full flex-col justify-between gap-1.5 rounded-2xl border border-white/[0.11] bg-[#0b0d13]/96 px-3 py-2 shadow-2xl">
+      <div className="flex h-full flex-col justify-between gap-1.5 rounded-[2px] border border-white/[0.11] bg-[#0f1113]/96 px-3 py-2 shadow-2xl">
         {/* Top Header Strip (Draggable when unlocked) */}
         <div className="flex items-center justify-between gap-2 text-[10px]">
           <div
             onMouseDown={() => {
               if (!locked) void startDraggingCurrentWindow();
             }}
-            className={`flex min-w-0 items-center gap-1.5 font-display font-bold tracking-wider text-[#e4c580] uppercase ${
+            className={`flex min-w-0 items-center gap-1.5 font-display font-bold tracking-wider text-[#e6e8ea] uppercase ${
               locked ? 'cursor-default' : 'cursor-move'
             }`}
           >
             {locked ? (
-              <Lock className="h-3 w-3 shrink-0 text-stone-500" />
+              <Lock className="h-3 w-3 shrink-0 text-zinc-500" />
             ) : (
-              <GripHorizontal className="h-3.5 w-3.5 shrink-0 text-[#c8a258]" />
+              <GripHorizontal className="h-3.5 w-3.5 shrink-0 text-[#d8dee4]" />
             )}
             <span className="truncate">{snapshot?.league || settings.defaultWarLeague}</span>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 font-mono-num">
             {bloodMoons > 0 && (
-              <span className="animate-blood-pulse flex items-center gap-0.5 rounded-md bg-[#d94848]/25 px-1.5 py-0.5 font-bold text-rose-200 ring-1 ring-[#d94848]/70">
+              <span className="animate-blood-pulse flex items-center gap-0.5 rounded-md bg-[#d94c3d]/25 px-1.5 py-0.5 font-bold text-rose-200 ring-1 ring-[#d94c3d]/70">
                 <Flame className="h-2.5 w-2.5" /> {bloodMoons}
               </span>
             )}
             {attacks > 0 && (
-              <span className="flex items-center gap-0.5 rounded-md bg-[#d99b38]/20 px-1.5 py-0.5 font-bold text-amber-200 ring-1 ring-[#d99b38]/60">
+              <span className="flex items-center gap-0.5 rounded-md bg-[#d4933b]/20 px-1.5 py-0.5 font-bold text-amber-200 ring-1 ring-[#d4933b]/60">
                 <Swords className="h-2.5 w-2.5" /> {attacks}
               </span>
             )}
             {settings.hud.showWatchedCount && (
-              <span className="text-[9.5px] text-stone-400">
-                {t.hud.watched.toUpperCase()} <strong className="text-[#e4c580]">{watchCount}</strong>
+              <span className="text-[9.5px] text-zinc-400">
+                {t.hud.watched.toUpperCase()} <strong className="text-[#e6e8ea]">{watchCount}</strong>
               </span>
             )}
             {!locked && (
@@ -252,7 +252,7 @@ export const HudWindow: React.FC = () => {
                       type="button"
                       onClick={() => void resetSession()}
                       title={t.hud.resetSession}
-                      className="rounded p-0.5 text-stone-400 transition-colors hover:bg-white/10 hover:text-[#f2dfb3]"
+                      className="rounded p-0.5 text-zinc-400 transition-colors hover:bg-white/10 hover:text-[#eceef0]"
                     >
                       <RotateCcw className="h-3 w-3" />
                     </button>
@@ -260,7 +260,7 @@ export const HudWindow: React.FC = () => {
                       type="button"
                       onClick={() => void focusMainWindow('session')}
                       title={t.hud.openSession}
-                      className="rounded p-0.5 text-stone-400 transition-colors hover:bg-white/10 hover:text-[#8be9c0]"
+                      className="rounded p-0.5 text-zinc-400 transition-colors hover:bg-white/10 hover:text-[#8be9c0]"
                     >
                       <Timer className="h-3 w-3" />
                     </button>
@@ -270,7 +270,7 @@ export const HudWindow: React.FC = () => {
                   type="button"
                   onClick={() => void focusMainWindow()}
                   title={t.hud.openCommand}
-                  className="rounded p-0.5 text-stone-400 transition-colors hover:bg-white/10 hover:text-[#e4c580]"
+                  className="rounded p-0.5 text-zinc-400 transition-colors hover:bg-white/10 hover:text-[#e6e8ea]"
                 >
                   <ExternalLink className="h-3 w-3" />
                 </button>
@@ -281,11 +281,11 @@ export const HudWindow: React.FC = () => {
 
         {/* Middle Strip: Live Map & Session Chrono (Client.txt) */}
         {showSessionTimer && (
-          <div className="rounded-xl border border-white/[0.06] bg-[#12151f]/90 px-2.5 py-1.5">
+          <div className="rounded-[2px] border border-[#2a2f35] bg-[#12151f]/90 px-2.5 py-1.5">
             {!logFound ? (
-              <div className="flex items-center justify-between font-mono-num text-[10px] text-stone-500">
+              <div className="flex items-center justify-between font-mono-num text-[10px] text-zinc-500">
                 <span className="flex items-center gap-1.5">
-                  <Timer className="h-3 w-3 text-[#c8a258]/70" />
+                  <Timer className="h-3 w-3 text-[#d8dee4]/70" />
                   {t.hud.noClientLog}
                 </span>
                 <span>00:00</span>
@@ -300,7 +300,7 @@ export const HudWindow: React.FC = () => {
                     >
                       {zoneVisual.tag}
                     </span>
-                    <span className="truncate text-[11.5px] font-semibold text-stone-100">
+                    <span className="truncate text-[11.5px] font-semibold text-zinc-100">
                       {summary.currentZone || '—'}
                     </span>
                     {!summary.currentZoneIsHideout && summary.currentZonePortals > 1 && (
@@ -316,10 +316,10 @@ export const HudWindow: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="mt-1 flex items-center justify-between gap-2 font-mono-num text-[9.5px] text-stone-400">
+                <div className="mt-1 flex items-center justify-between gap-2 font-mono-num text-[9.5px] text-zinc-400">
                   <div className="flex items-center gap-2.5">
                     <span>
-                      {t.hud.maps} <strong className="text-stone-100">{summary.totalMapsRun}</strong>
+                      {t.hud.maps} <strong className="text-zinc-100">{summary.totalMapsRun}</strong>
                     </span>
                     <span>
                       {t.hud.avg}{' '}
@@ -329,7 +329,7 @@ export const HudWindow: React.FC = () => {
                           : '—'}
                       </strong>
                     </span>
-                    <span className="text-[#e4c580]">
+                    <span className="text-[#e6e8ea]">
                       {summary.mapsPerHour > 0 ? `${summary.mapsPerHour.toFixed(1)}${t.hud.perHour}` : '—'}
                     </span>
                   </div>
@@ -358,10 +358,10 @@ export const HudWindow: React.FC = () => {
               {summaries.map((fs) => (
                 <div key={fs.faction} className="flex items-center gap-1.5">
                   <FactionSigil faction={fs.faction} className="h-3 w-3" />
-                  <span className="font-display text-[9.5px] text-stone-300 uppercase">
+                  <span className="font-display text-[9.5px] text-zinc-300 uppercase">
                     {fs.faction}
                   </span>
-                  <span className="font-mono-num font-bold text-stone-100">{fs.castles}</span>
+                  <span className="font-mono-num font-bold text-zinc-100">{fs.castles}</span>
                 </div>
               ))}
             </div>

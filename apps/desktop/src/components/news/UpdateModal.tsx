@@ -101,15 +101,15 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label={isFr ? 'Mise à jour disponible' : 'Update Available'}
-        className="w-full max-w-md rounded-2xl border border-[#3db885]/35 bg-[#10131b] p-5 shadow-2xl"
+        className="w-full max-w-md rounded-[2px] border border-[#4ea87b]/35 bg-[#10131b] p-5 shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#3db885]/40 bg-[#3db885]/15 text-[#8be9c0]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-[2px] border border-[#4ea87b]/40 bg-[#4ea87b]/15 text-[#8be9c0]">
               <ArrowUpCircle className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="font-display text-sm font-bold tracking-wider text-[#f2dfb3] uppercase">
+              <h2 className="font-display text-sm font-bold tracking-wider text-[#eceef0] uppercase">
                 {isFr ? 'Mise à jour disponible' : 'Update Available'}
               </h2>
               <p className="font-mono-num text-[11px] text-[#8be9c0]">
@@ -123,7 +123,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               type="button"
               aria-label={isFr ? 'Fermer' : 'Close'}
               onClick={onClose}
-              className="rounded-lg p-1 text-stone-400 hover:bg-white/[0.06] hover:text-stone-100"
+              className="rounded-[2px] p-1 text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100"
             >
               <X className="h-4 w-4" />
             </button>
@@ -131,13 +131,13 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         </div>
 
         {releaseInfo.notes && (
-          <div className="mt-4 max-h-40 overflow-y-auto rounded-xl border border-white/[0.06] bg-[#0a0c12] p-3 font-mono-num text-[10.5px] leading-relaxed whitespace-pre-wrap text-stone-300">
+          <div className="mt-4 max-h-40 overflow-y-auto rounded-[2px] border border-[#2a2f35] bg-[#0f1113] p-3 font-mono-num text-[10.5px] leading-relaxed whitespace-pre-wrap text-zinc-300">
             {releaseInfo.notes}
           </div>
         )}
 
-        <div className="mt-3.5 flex items-center gap-2 rounded-xl border border-[#3db885]/25 bg-[#3db885]/[0.07] px-3 py-2 font-mono-num text-[10px] text-emerald-200">
-          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#3db885]" />
+        <div className="mt-3.5 flex items-center gap-2 rounded-[2px] border border-[#4ea87b]/25 bg-[#4ea87b]/[0.07] px-3 py-2 font-mono-num text-[10px] text-emerald-200">
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#4ea87b]" />
           {releaseInfo.expectedSha256 ? (
             <span className="truncate">
               SHA-256 : {releaseInfo.expectedSha256.slice(0, 16)}…{releaseInfo.expectedSha256.slice(-8)}
@@ -154,7 +154,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         {progress && installing && (
           <div className="mt-4 space-y-1.5">
             <div className="flex items-center justify-between font-mono-num text-[10.5px]">
-              <span className="text-[#f2dfb3]">
+              <span className="text-[#eceef0]">
                 {progress.stage === 'verifying'
                   ? isFr
                     ? 'Vérification cryptographique SHA-256...'
@@ -168,14 +168,14 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                       : `Downloading... ${progress.pct}%`}
               </span>
               {progress.totalBytes > 0 && (
-                <span className="text-stone-400">
+                <span className="text-zinc-400">
                   {formatMb(progress.downloadedBytes)} / {formatMb(progress.totalBytes)}
                 </span>
               )}
             </div>
             <div className="h-2 w-full overflow-hidden rounded-full bg-white/[0.08]">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#3db885] to-[#7ce8b8] transition-all duration-200"
+                className="h-full rounded-full bg-gradient-to-r from-[#4ea87b] to-[#7ce8b8] transition-all duration-200"
                 style={{ width: `${Math.max(4, progress.pct)}%` }}
               />
             </div>
@@ -183,7 +183,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         )}
 
         {error && (
-          <div className="mt-3 rounded-xl border border-rose-500/35 bg-rose-950/30 px-3 py-2 font-mono-num text-[10.5px] text-rose-200">
+          <div className="mt-3 rounded-[2px] border border-rose-500/35 bg-rose-950/30 px-3 py-2 font-mono-num text-[10.5px] text-rose-200">
             {error}
           </div>
         )}
@@ -192,7 +192,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           <button
             type="button"
             onClick={() => void openPoeUrl(releaseInfo.releaseUrl)}
-            className="flex h-8.5 items-center gap-1.5 rounded-xl border border-white/[0.1] bg-[#161923] px-3 text-[11px] font-medium text-stone-200 transition-colors hover:border-[#c8a258]/45 hover:text-[#f2dfb3]"
+            className="flex h-8.5 items-center gap-1.5 rounded-[2px] border border-white/[0.1] bg-[#22262b] px-3 text-[11px] font-medium text-zinc-200 transition-colors hover:border-[#c94a38]/45 hover:text-[#eceef0]"
           >
             <span>GitHub</span>
             <ExternalLink className="h-3 w-3 opacity-70" />
@@ -203,7 +203,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               type="button"
               disabled={installing}
               onClick={() => void handleInstall()}
-              className="flex h-8.5 items-center gap-1.5 rounded-xl border border-[#3db885]/55 bg-[#3db885]/22 px-4 text-[11px] font-semibold text-emerald-100 transition-colors hover:bg-[#3db885]/32 disabled:opacity-60"
+              className="flex h-8.5 items-center gap-1.5 rounded-[2px] border border-[#4ea87b]/55 bg-[#4ea87b]/22 px-4 text-[11px] font-semibold text-emerald-100 transition-colors hover:bg-[#4ea87b]/32 disabled:opacity-60"
             >
               {progress?.stage === 'launching' ? (
                 <CheckCircle2 className="h-3.5 w-3.5" />

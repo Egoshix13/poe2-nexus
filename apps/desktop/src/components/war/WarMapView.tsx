@@ -238,7 +238,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
   }, []);
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden bg-[#070708]">
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-[#111315]">
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <WarMapCanvas
           castles={activeCastles}
@@ -263,7 +263,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
             <select
               value={league}
               onChange={(e) => onLeagueChange(e.target.value as CoWLeague)}
-              className="nx-select h-7 px-2.5 font-medium text-[#e4c580]"
+              className="nx-select h-7 px-2.5 font-medium text-[#e6e8ea]"
             >
               {COW_LEAGUES.map((l) => (
                 <option key={l} value={l}>
@@ -273,7 +273,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
             </select>
 
             <div className="relative flex items-center">
-              <Search className="pointer-events-none absolute left-2.5 h-3 w-3 text-stone-500" />
+              <Search className="pointer-events-none absolute left-2.5 h-3 w-3 text-zinc-500" />
               <input
                 type="text"
                 value={searchQuery}
@@ -289,17 +289,17 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                   }
                 }}
                 placeholder={t.war.searchPlaceholder}
-                className="nx-input h-7 w-44 pr-12 pl-7 text-[11px] placeholder:text-stone-500"
+                className="nx-input h-7 w-44 pr-12 pl-7 text-[11px] placeholder:text-zinc-500"
               />
               {searchQuery && (
                 <div className="absolute right-1.5 flex items-center gap-1">
-                  <span className="font-mono-num text-[9px] text-[#e4c580]">
+                  <span className="font-mono-num text-[9px] text-[#e6e8ea]">
                     {searchMatches.length}
                   </span>
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
-                    className="p-0.5 text-stone-500 hover:text-stone-200"
+                    className="p-0.5 text-zinc-500 hover:text-zinc-200"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -310,7 +310,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
             <select
               value={heatmap}
               onChange={(e) => setHeatmap(e.target.value as WarHeatmapMode)}
-              className="nx-select h-7 px-2.5 text-[11px] text-stone-200"
+              className="nx-select h-7 px-2.5 text-[11px] text-zinc-200"
             >
               <option value="factions">{t.war.heatmapFactions}</option>
               <option value="commanders">{t.war.heatmapCommanders}</option>
@@ -330,12 +330,12 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
           </div>
 
           {error && (
-            <div className="pointer-events-auto flex items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-[#1a0d11]/95 px-3 py-2 text-[11px] text-rose-200 shadow-lg">
+            <div className="pointer-events-auto flex items-center justify-between gap-3 rounded-[2px] border border-rose-500/40 bg-[#1a0d11]/95 px-3 py-2 text-[11px] text-rose-200 shadow-lg">
               <span className="truncate">{error}</span>
               <button
                 type="button"
                 onClick={onRefresh}
-                className="shrink-0 rounded-lg border border-rose-400/50 px-2.5 py-0.5 font-mono-num text-[10px] uppercase hover:bg-rose-500/20"
+                className="shrink-0 rounded-[2px] border border-rose-400/50 px-2.5 py-0.5 font-mono-num text-[10px] uppercase hover:bg-rose-500/20"
               >
                 {t.app.retry}
               </button>
@@ -349,9 +349,9 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
             {factionSummaries.map((fs) => (
               <div key={fs.faction} className="flex items-center gap-1.5">
                 <FactionSigil faction={fs.faction} className="h-3.5 w-3.5" />
-                <span className="font-medium text-stone-200">{fs.faction}</span>
-                <span className="font-mono-num font-bold text-[#e4c580]">{fs.castles}</span>
-                <span className="font-mono-num text-[10px] text-stone-500">
+                <span className="font-medium text-zinc-200">{fs.faction}</span>
+                <span className="font-mono-num font-bold text-[#e6e8ea]">{fs.castles}</span>
+                <span className="font-mono-num text-[10px] text-zinc-500">
                   {Math.round(fs.share * 100)}%
                 </span>
               </div>
@@ -363,7 +363,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                   <button
                     type="button"
                     onClick={() => focusCastle(activeBloodMoons[0].index)}
-                    className="animate-blood-pulse flex items-center gap-1 rounded-full border border-rose-500/60 bg-rose-500/20 px-2.5 py-0.5 font-mono-num text-[10px] font-bold text-rose-100 uppercase"
+                    className="animate-blood-pulse flex items-center gap-1 rounded-[2px] border border-rose-500/60 bg-rose-500/20 px-2.5 py-0.5 font-mono-num text-[10px] font-bold text-rose-100 uppercase"
                   >
                     <Flame className="h-3 w-3" />
                     {t.war.bloodMoon} {activeBloodMoons.length}
@@ -373,7 +373,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                   <button
                     type="button"
                     onClick={() => focusCastle(activeAttacks[0].index)}
-                    className="flex items-center gap-1 rounded-full border border-amber-500/50 bg-amber-500/15 px-2.5 py-0.5 font-mono-num text-[10px] font-bold text-amber-100 uppercase"
+                    className="flex items-center gap-1 rounded-[2px] border border-amber-500/50 bg-amber-500/15 px-2.5 py-0.5 font-mono-num text-[10px] font-bold text-amber-100 uppercase"
                   >
                     <Swords className="h-3 w-3" />
                     {activeAttacks.length}
@@ -407,10 +407,10 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
             type="button"
             onClick={() => setShowTerritories((v) => !v)}
             title={t.war.territories}
-            className={`flex h-7 items-center gap-1 rounded-lg px-2 text-[10px] font-medium transition-colors ${
+            className={`flex h-7 items-center gap-1 rounded-[2px] px-2 text-[10px] font-medium transition-colors ${
               showTerritories
-                ? 'bg-[#c8a258]/20 text-[#f2dfb3]'
-                : 'text-stone-400 hover:bg-white/[0.06] hover:text-stone-200'
+                ? 'bg-[#c94a38]/20 text-[#eceef0]'
+                : 'text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200'
             }`}
           >
             <Layers className="h-3.5 w-3.5" />
@@ -421,10 +421,10 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
             type="button"
             onClick={() => setFrontlinesOnly((v) => !v)}
             title={t.war.frontline}
-            className={`flex h-7 items-center gap-1 rounded-lg px-2 text-[10px] font-medium transition-colors ${
+            className={`flex h-7 items-center gap-1 rounded-[2px] px-2 text-[10px] font-medium transition-colors ${
               frontlinesOnly
                 ? 'bg-rose-500/20 text-rose-200'
-                : 'text-stone-400 hover:bg-white/[0.06] hover:text-stone-200'
+                : 'text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200'
             }`}
           >
             <Swords className="h-3.5 w-3.5" />
@@ -437,7 +437,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
             type="button"
             onClick={() => setZoomSignal({ delta: 1, nonce: Date.now() + Math.random() })}
             title={t.war.zoomIn}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-stone-300 hover:bg-white/[0.08] hover:text-white"
+            className="flex h-7 w-7 items-center justify-center rounded-[2px] text-zinc-300 hover:bg-white/[0.08] hover:text-white"
           >
             <Plus className="h-3.5 w-3.5" />
           </button>
@@ -446,7 +446,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
             type="button"
             onClick={() => setZoomSignal({ delta: -1, nonce: Date.now() + Math.random() })}
             title={t.war.zoomOut}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-stone-300 hover:bg-white/[0.08] hover:text-white"
+            className="flex h-7 w-7 items-center justify-center rounded-[2px] text-zinc-300 hover:bg-white/[0.08] hover:text-white"
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
@@ -455,7 +455,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
             type="button"
             onClick={() => setResetSignal((s) => s + 1)}
             title={t.war.resetView}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-stone-300 hover:bg-white/[0.08] hover:text-[#e4c580]"
+            className="flex h-7 w-7 items-center justify-center rounded-[2px] text-zinc-300 hover:bg-white/[0.08] hover:text-[#e6e8ea]"
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
@@ -466,7 +466,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
-            className="nx-glass absolute top-3.5 right-3.5 z-20 flex items-center gap-1.5 px-3.5 py-2 text-[11px] font-medium text-[#e4c580] transition-colors hover:border-[#e4c580]/50 hover:text-[#fff2cc]"
+            className="nx-glass absolute top-3.5 right-3.5 z-20 flex items-center gap-1.5 px-3.5 py-2 text-[11px] font-medium text-[#e6e8ea] transition-colors hover:border-[#e06451]/50 hover:text-[#fff2cc]"
           >
             <PanelRightOpen className="h-3.5 w-3.5" />
             {t.war.intelButton}
@@ -476,8 +476,8 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
         {/* Floating Collapsible Right Tactical Drawer */}
         {drawerOpen && (
           <aside className="nx-glass absolute top-3.5 right-3.5 bottom-3.5 z-20 flex w-[340px] flex-col overflow-hidden">
-            <div className="flex h-11 shrink-0 items-center justify-between border-b border-white/[0.06] px-4">
-              <span className="font-display text-[11.5px] font-bold tracking-[0.12em] text-[#e4c580] uppercase">
+            <div className="flex h-11 shrink-0 items-center justify-between border-b border-[#2a2f35] px-4">
+              <span className="font-display text-[11.5px] font-bold tracking-[0.12em] text-[#e6e8ea] uppercase">
                 {selectedCastle
                   ? `${t.war.citadel} #${selectedCastle.index}`
                   : t.war.atlasIntel}
@@ -487,7 +487,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setSelectedCastleIndex(null)}
-                    className="rounded-lg p-1 text-stone-400 hover:bg-white/[0.06] hover:text-stone-200"
+                    className="rounded-[2px] p-1 text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200"
                     title="Esc"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -496,7 +496,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setDrawerOpen(false)}
-                  className="rounded-lg p-1 text-stone-400 hover:bg-white/[0.06] hover:text-[#e4c580]"
+                  className="rounded-[2px] p-1 text-zinc-400 hover:bg-white/[0.06] hover:text-[#e6e8ea]"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
@@ -504,7 +504,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
             </div>
 
             {selectedCastle && (
-              <div className="shrink-0 space-y-3 border-b border-white/[0.06] bg-white/[0.02] p-3.5 text-xs">
+              <div className="shrink-0 space-y-3 border-b border-[#2a2f35] bg-white/[0.02] p-3.5 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
@@ -516,11 +516,11 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                         {selectedCastle.faction}
                       </span>
                     </div>
-                    <div className="mt-0.5 truncate font-medium text-stone-100">
+                    <div className="mt-0.5 truncate font-medium text-zinc-100">
                       {selectedCastle.account}
                     </div>
                   </div>
-                  <div className="text-right font-mono-num text-[10px] text-stone-400">
+                  <div className="text-right font-mono-num text-[10px] text-zinc-400">
                     <div>
                       [{selectedCastle.block_x}, {selectedCastle.block_y}]
                     </div>
@@ -529,24 +529,24 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                 </div>
 
                 <div className="grid grid-cols-3 gap-2">
-                  <div className="rounded-xl bg-[#0b0d13] px-2.5 py-2">
-                    <div className="text-[9px] tracking-wider text-stone-500 uppercase">
+                  <div className="rounded-[2px] bg-[#0f1113] px-2.5 py-2">
+                    <div className="text-[9px] tracking-wider text-zinc-500 uppercase">
                       {t.war.commanders}
                     </div>
-                    <div className="font-mono-num text-sm font-semibold text-[#e4c580]">
+                    <div className="font-mono-num text-sm font-semibold text-[#e6e8ea]">
                       {formatNumber(selectedCastle.commanders)}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-[#0b0d13] px-2.5 py-2">
-                    <div className="text-[9px] tracking-wider text-stone-500 uppercase">
+                  <div className="rounded-[2px] bg-[#0f1113] px-2.5 py-2">
+                    <div className="text-[9px] tracking-wider text-zinc-500 uppercase">
                       {t.war.avgStrength}
                     </div>
-                    <div className="font-mono-num text-sm font-semibold text-[#3db885]">
+                    <div className="font-mono-num text-sm font-semibold text-[#4ea87b]">
                       {Math.round(selectedCastle.relative_strength * 100)}%
                     </div>
                   </div>
-                  <div className="rounded-xl bg-[#0b0d13] px-2.5 py-2">
-                    <div className="text-[9px] tracking-wider text-stone-500 uppercase">
+                  <div className="rounded-[2px] bg-[#0f1113] px-2.5 py-2">
+                    <div className="text-[9px] tracking-wider text-zinc-500 uppercase">
                       {t.war.risk}
                     </div>
                     <div className="font-mono-num text-sm font-semibold text-[#e05656]">
@@ -556,7 +556,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                 </div>
 
                 <div>
-                  <div className="mb-1 font-mono-num text-[9px] tracking-widest text-stone-500 uppercase">
+                  <div className="mb-1 font-mono-num text-[9px] tracking-widest text-zinc-500 uppercase">
                     {t.war.adjacent} ({selectedCastle.adjacent_castle_indices.length})
                   </div>
                   <div className="flex flex-wrap gap-1">
@@ -568,7 +568,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                           key={adjIdx}
                           type="button"
                           onClick={() => focusCastle(adjIdx)}
-                          className="flex items-center gap-1 border border-white/10 bg-[#070708] px-2 py-0.5 font-mono-num text-[10px] text-stone-200 hover:border-[#c8a258]"
+                          className="flex items-center gap-1 border border-white/10 bg-[#111315] px-2 py-0.5 font-mono-num text-[10px] text-zinc-200 hover:border-[#c94a38]"
                         >
                           <span className="h-1.5 w-1.5" style={{ backgroundColor: col }} />
                           #{adjIdx}
@@ -608,7 +608,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
             )}
 
             {/* Intel Sub-tabs */}
-            <div className="flex shrink-0 border-b border-white/[0.08] text-[10px] font-semibold tracking-widest uppercase">
+            <div className="flex shrink-0 border-b border-[#323840] text-[10px] font-semibold tracking-widest uppercase">
               {(
                 [
                   ['leaderboard', t.war.tabLeaderboard],
@@ -622,13 +622,13 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                   onClick={() => setRightTab(id)}
                   className={`relative flex-1 py-2 text-center transition-colors ${
                     rightTab === id
-                      ? 'bg-[#121110] text-[#e4c580]'
-                      : 'text-stone-500 hover:text-stone-300'
+                      ? 'bg-[#121110] text-[#e6e8ea]'
+                      : 'text-zinc-500 hover:text-zinc-300'
                   }`}
                 >
                   {label}
                   {rightTab === id && (
-                    <span className="absolute right-0 bottom-0 left-0 h-[2px] bg-[#c8a258]" />
+                    <span className="absolute right-0 bottom-0 left-0 h-[2px] bg-[#c94a38]" />
                   )}
                 </button>
               ))}
@@ -646,15 +646,15 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                       className="flex w-full items-center justify-between px-3 py-1.5 text-left transition-colors hover:bg-white/[0.04]"
                     >
                       <div className="flex min-w-0 items-center gap-2">
-                        <span className="w-5 font-mono-num text-[10px] text-stone-600">
+                        <span className="w-5 font-mono-num text-[10px] text-zinc-600">
                           {String(idx + 1).padStart(2, '0')}
                         </span>
                         <FactionSigil faction={entry.faction} className="h-3 w-3 shrink-0" />
-                        <span className="truncate text-stone-200">{entry.account}</span>
+                        <span className="truncate text-zinc-200">{entry.account}</span>
                       </div>
                       <div className="ml-2 flex shrink-0 items-center gap-2.5 font-mono-num text-[10px]">
-                        <span className="font-semibold text-[#e4c580]">{entry.castles}x</span>
-                        <span className="w-12 text-right text-stone-400">
+                        <span className="font-semibold text-[#e6e8ea]">{entry.castles}x</span>
+                        <span className="w-12 text-right text-zinc-400">
                           {formatNumber(entry.totalCommanders)}
                         </span>
                       </div>
@@ -667,7 +667,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                 <div>
                   {events.length > 0 && (
                     <>
-                      <div className="border-b border-white/[0.06] bg-[#08080a] px-3 py-1.5 font-mono-num text-[9px] font-semibold tracking-widest text-[#c8a258] uppercase">
+                      <div className="border-b border-[#2a2f35] bg-[#08080a] px-3 py-1.5 font-mono-num text-[9px] font-semibold tracking-widest text-[#d8dee4] uppercase">
                         {t.war.liveEventsHeader} ({events.length})
                       </div>
                       <div className="divide-y divide-white/[0.05]">
@@ -679,17 +679,17 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                             className="w-full px-3 py-2 text-left hover:bg-white/[0.04]"
                           >
                             <div className="flex items-center justify-between font-mono-num text-[10px]">
-                              <span className="font-semibold text-[#e4c580] uppercase">
+                              <span className="font-semibold text-[#e6e8ea] uppercase">
                                 {t.war.citadel} #{ev.castleIndex}
                               </span>
-                              <span className="text-stone-500">
+                              <span className="text-zinc-500">
                                 {formatRelativeTime(ev.timestamp, locale)}
                               </span>
                             </div>
-                            <div className="mt-0.5 text-[11px] text-stone-300">
+                            <div className="mt-0.5 text-[11px] text-zinc-300">
                               {ev.eventType === 'captured' ? (
                                 <>
-                                  <strong className="text-stone-100">
+                                  <strong className="text-zinc-100">
                                     {ev.newAccount || ev.newFaction}
                                   </strong>{' '}
                                   {t.war.capturedEvent} #{ev.castleIndex}
@@ -700,7 +700,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                                   {t.war.bloodMoonEvent} #{ev.castleIndex}
                                 </span>
                               ) : (
-                                <span className="text-[#d99b38]">
+                                <span className="text-[#d4933b]">
                                   {t.war.citadel} #{ev.castleIndex} {t.war.underAttackEvent}
                                 </span>
                               )}
@@ -712,7 +712,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                   )}
 
                   {/* Always-populated Live Recent Captures sorted by `captured` timestamp */}
-                  <div className="border-y border-white/[0.06] bg-[#08080a] px-3 py-1.5 font-mono-num text-[9px] font-semibold tracking-widest text-stone-400 uppercase">
+                  <div className="border-y border-[#2a2f35] bg-[#08080a] px-3 py-1.5 font-mono-num text-[9px] font-semibold tracking-widest text-zinc-400 uppercase">
                     {t.war.recentCapturesHeader} ({recentCaptures.length})
                   </div>
                   <div className="divide-y divide-white/[0.05]">
@@ -726,13 +726,13 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                         <div className="flex min-w-0 items-center gap-2">
                           <FactionSigil faction={c.faction} className="h-3 w-3 shrink-0" />
                           <div className="min-w-0">
-                            <div className="truncate text-stone-100">{c.account}</div>
-                            <div className="font-mono-num text-[9px] text-stone-500">
+                            <div className="truncate text-zinc-100">{c.account}</div>
+                            <div className="font-mono-num text-[9px] text-zinc-500">
                               #{c.index} · {c.faction} · {formatNumber(c.commanders)} cmd
                             </div>
                           </div>
                         </div>
-                        <span className="shrink-0 font-mono-num text-[10px] text-stone-500">
+                        <span className="shrink-0 font-mono-num text-[10px] text-zinc-500">
                           {formatRelativeTime(c.captured, locale)}
                         </span>
                       </button>
@@ -755,21 +755,21 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                             {fs.faction}
                           </span>
                         </span>
-                        <span className="font-mono-num text-xs font-bold text-[#e4c580]">
+                        <span className="font-mono-num text-xs font-bold text-[#e6e8ea]">
                           {fs.castles} ({Math.round(fs.share * 100)}%)
                         </span>
                       </div>
-                      <div className="mt-2 grid grid-cols-3 gap-2 font-mono-num text-[10px] text-stone-400">
+                      <div className="mt-2 grid grid-cols-3 gap-2 font-mono-num text-[10px] text-zinc-400">
                         <div>
-                          CMD <strong className="text-stone-200">{formatNumber(fs.commanders)}</strong>
+                          CMD <strong className="text-zinc-200">{formatNumber(fs.commanders)}</strong>
                         </div>
                         <div>
                           STR{' '}
-                          <strong className="text-stone-200">{Math.round(fs.avgStrength * 100)}%</strong>
+                          <strong className="text-zinc-200">{Math.round(fs.avgStrength * 100)}%</strong>
                         </div>
                         <div className="text-right">
                           {t.war.frontline.toUpperCase()}{' '}
-                          <strong className="text-[#d94848]">{fs.frontlineCastles}</strong>
+                          <strong className="text-[#d94c3d]">{fs.frontlineCastles}</strong>
                         </div>
                       </div>
                     </div>
@@ -777,7 +777,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
 
                   {hotspots.length > 0 && (
                     <div>
-                      <div className="bg-[#08080a] px-3 py-1.5 font-mono-num text-[9px] font-semibold tracking-widest text-[#d94848] uppercase">
+                      <div className="bg-[#08080a] px-3 py-1.5 font-mono-num text-[9px] font-semibold tracking-widest text-[#d94c3d] uppercase">
                         {t.war.frontlineHotspots}
                       </div>
                       <div className="divide-y divide-white/[0.04]">
@@ -790,10 +790,10 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                           >
                             <div className="flex min-w-0 items-center gap-2">
                               <FactionSigil faction={castle.faction} className="h-3 w-3 shrink-0" />
-                              <span className="font-mono-num text-[#e4c580]">#{castle.index}</span>
-                              <span className="truncate text-stone-300">{castle.account}</span>
+                              <span className="font-mono-num text-[#e6e8ea]">#{castle.index}</span>
+                              <span className="truncate text-zinc-300">{castle.account}</span>
                             </div>
-                            <span className="ml-2 shrink-0 font-mono-num text-[10px] text-[#d94848]">
+                            <span className="ml-2 shrink-0 font-mono-num text-[10px] text-[#d94c3d]">
                               {Math.round(vulnerability * 100)}% · {enemyNeighbors}⚔
                             </span>
                           </button>
@@ -804,7 +804,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
 
                   {factionTimeline.length >= 2 && (
                     <div className="p-3">
-                      <div className="mb-2 font-mono-num text-[10px] tracking-wider text-stone-500 uppercase">
+                      <div className="mb-2 font-mono-num text-[10px] tracking-wider text-zinc-500 uppercase">
                         {t.war.hegemonyCurve} ({factionTimeline.length})
                       </div>
                       <FactionTrendSvg timeline={factionTimeline} />
@@ -818,9 +818,9 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
       </div>
 
       {/* Bottom Subtle Status & Timelapse Strip */}
-      <footer className="flex h-[38px] shrink-0 items-center justify-between gap-4 border-t border-white/[0.06] bg-[#0e1016] px-4 text-[11px]">
+      <footer className="flex h-[38px] shrink-0 items-center justify-between gap-4 border-t border-[#2a2f35] bg-[#16191c] px-4 text-[11px]">
         <div className="flex flex-1 items-center gap-2.5">
-          <span className="font-mono-num text-[10px] font-semibold tracking-widest text-[#c8a258] uppercase">
+          <span className="font-mono-num text-[10px] font-semibold tracking-widest text-[#d8dee4] uppercase">
             {t.war.timelapse}
           </span>
           {frames.length >= 2 ? (
@@ -843,7 +843,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
               <button
                 type="button"
                 onClick={() => setPlaySpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : 1))}
-                className="nx-btn h-6 px-1.5 font-mono-num text-[10px] text-stone-300"
+                className="nx-btn h-6 px-1.5 font-mono-num text-[10px] text-zinc-300"
                 title="Playback speed"
               >
                 {playSpeed}x
@@ -860,7 +860,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                 }}
                 className="nx-range max-w-md flex-1"
               />
-              <span className="font-mono-num text-[10px] text-stone-400">
+              <span className="font-mono-num text-[10px] text-zinc-400">
                 {(frameCursor === null ? frames.length : frameCursor + 1)}/{frames.length}
               </span>
               <button
@@ -871,26 +871,26 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                 }}
                 className={`px-2 py-0.5 font-mono-num text-[10px] font-bold tracking-wider uppercase ${
                   frameCursor === null
-                    ? 'bg-[#3db885]/20 text-[#3db885] ring-1 ring-[#3db885]/50'
-                    : 'text-stone-500 hover:text-stone-200'
+                    ? 'bg-[#4ea87b]/20 text-[#4ea87b] ring-1 ring-[#4ea87b]/50'
+                    : 'text-zinc-500 hover:text-zinc-200'
                 }`}
               >
                 {t.war.liveNow}
               </button>
             </>
           ) : (
-            <span className="truncate text-[10px] text-stone-500">{t.war.noHistoryYet}</span>
+            <span className="truncate text-[10px] text-zinc-500">{t.war.noHistoryYet}</span>
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-4 font-mono-num text-[10px] text-stone-400">
+        <div className="flex shrink-0 items-center gap-4 font-mono-num text-[10px] text-zinc-400">
           <span ref={coordsWrapRef} style={{ display: 'none' }}>
-            ATLAS <strong ref={coordsValueRef} className="text-stone-200" />
+            ATLAS <strong ref={coordsValueRef} className="text-zinc-200" />
           </span>
           {activeTimestamp && (
             <span>
               {t.war.sync.toUpperCase()}{' '}
-              <strong className="text-[#e4c580]">{formatRelativeTime(activeTimestamp, locale)}</strong>
+              <strong className="text-[#e6e8ea]">{formatRelativeTime(activeTimestamp, locale)}</strong>
             </span>
           )}
         </div>
@@ -914,7 +914,7 @@ const FactionTrendSvg: React.FC<{ timeline: FactionCountPoint[] }> = ({ timeline
       .join(' ');
 
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="h-[76px] w-full bg-[#070708] p-1">
+    <svg viewBox={`0 0 ${w} ${h}`} className="h-[76px] w-full bg-[#111315] p-1">
       {(['Ezomyte', 'Maraketh', 'Karui'] as const).map((f) => (
         <path key={f} d={buildPath(f)} fill="none" stroke={FACTION_COLORS[f].primary} strokeWidth={1.75} />
       ))}

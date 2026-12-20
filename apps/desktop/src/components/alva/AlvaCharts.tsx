@@ -7,7 +7,7 @@ export const Sparkline: React.FC<{ values: number[]; positive?: boolean | null }
   positive,
 }) => {
   if (!values || values.length < 2) {
-    return <span className="font-mono-num text-[10px] text-stone-600">—</span>;
+    return <span className="font-mono-num text-[10px] text-zinc-600">—</span>;
   }
   const w = 72;
   const h = 18;
@@ -22,7 +22,7 @@ export const Sparkline: React.FC<{ values: number[]; positive?: boolean | null }
     })
     .join(' ');
 
-  const stroke = positive === true ? '#3db885' : positive === false ? '#d94848' : '#c8a258';
+  const stroke = positive === true ? '#4ea87b' : positive === false ? '#d94c3d' : '#c94a38';
 
   return (
     <svg viewBox={`0 0 ${w} ${h}`} className="h-[18px] w-[72px] overflow-visible">
@@ -99,7 +99,7 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
 
   if (!chart) {
     return (
-      <div className="flex h-36 items-center justify-center rounded-xl border border-white/[0.06] bg-[#0b0d13] font-mono-num text-[11px] text-stone-500">
+      <div className="flex h-36 items-center justify-center rounded-[2px] border border-[#2a2f35] bg-[#0f1113] font-mono-num text-[11px] text-zinc-500">
         {locale === 'fr' ? 'AUCUNE DONNÉE HORAIRE' : 'NO HOURLY DATA'}
       </div>
     );
@@ -115,19 +115,19 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
     <div className="space-y-1.5">
       <div className="flex items-center justify-between font-mono-num text-[11px]">
         <div className="flex items-center gap-2.5">
-          <span className="font-semibold text-[#e4c580]">
+          <span className="font-semibold text-[#e6e8ea]">
             {formatPrice(active.price)} {currencyLabel(refCurrency)}
           </span>
-          <span className="text-[10px] text-stone-400">
-            VOL <strong className="text-stone-200">{formatNumber(active.point.volumeDivine, 1)}D</strong>
+          <span className="text-[10px] text-zinc-400">
+            VOL <strong className="text-zinc-200">{formatNumber(active.point.volumeDivine, 1)}D</strong>
           </span>
         </div>
-        <span className="text-[10px] text-stone-500">
+        <span className="text-[10px] text-zinc-500">
           {formatHourTs(active.point.hourTs, locale)}
         </span>
       </div>
 
-      <div className="border border-white/[0.08] bg-[#070708] p-1.5">
+      <div className="border border-[#323840] bg-[#111315] p-1.5">
         <svg
           viewBox={`0 0 ${w} ${h}`}
           className="h-36 w-full"
@@ -135,8 +135,8 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
         >
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#c8a258" stopOpacity="0.22" />
-              <stop offset="100%" stopColor="#c8a258" stopOpacity="0" />
+              <stop offset="0%" stopColor="#c94a38" stopOpacity="0.22" />
+              <stop offset="100%" stopColor="#c94a38" stopOpacity="0" />
             </linearGradient>
           </defs>
 
@@ -168,7 +168,7 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
           {coords.length >= 2 && (
             <>
               <path d={areaPath} fill={`url(#${gradId})`} />
-              <path d={linePath} fill="none" stroke="#c8a258" strokeWidth={1.6} />
+              <path d={linePath} fill="none" stroke="#c94a38" strokeWidth={1.6} />
             </>
           )}
 
@@ -186,8 +186,8 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
             width={6}
             height={6}
             transform={`rotate(45 ${active.x} ${active.y})`}
-            fill="#e4c580"
-            stroke="#070708"
+            fill="#e06451"
+            stroke="#111315"
             strokeWidth={1}
           />
 

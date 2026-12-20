@@ -1468,7 +1468,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
 
       {/* Heatmap Gradient Pill (only displayed when a gradient heatmap is active) */}
       {heatmap !== 'factions' && (
-        <div className="pointer-events-none absolute top-16 left-3.5 z-10 flex items-center gap-2 rounded-full border border-white/[0.08] bg-[#101219]/94 px-3 py-1 font-mono-num text-[9.5px] tracking-wider text-stone-300 uppercase">
+        <div className="pointer-events-none absolute top-16 left-3.5 z-10 flex items-center gap-2 rounded-[2px] border border-[#323840] bg-[#1a1d21]/95 px-3 py-1 font-mono-num text-[9.5px] tracking-wider text-stone-300 uppercase">
           {heatmap === 'commanders' ? (
             <>
               <span>{t.war.legendLow}</span>
@@ -1494,17 +1494,17 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
       {hoveredCastle && (
         <div
           ref={tooltipRef}
-          className="pointer-events-none absolute top-0 left-0 z-30 w-54 rounded-xl border border-[#c8a258]/40 bg-[#10121a]/96 px-3.5 py-2.5 text-[11px] shadow-2xl will-change-transform"
+          className="pointer-events-none absolute top-0 left-0 z-30 w-54 rounded-[2px] border border-[#3b424b] bg-[#1a1d21]/96 px-3.5 py-2.5 text-[11px] shadow-2xl will-change-transform"
           style={{
             transform: `translate3d(${hoveredCastle.x}px, ${hoveredCastle.y}px, 0)`,
           }}
         >
           <div className="flex items-center justify-between gap-2 pb-1.5">
-            <span className="font-display text-xs font-bold text-[#e4c580] uppercase">
+            <span className="font-display text-xs font-bold text-[#e6e8ea] uppercase">
               {t.war.citadel} #{hoveredCastle.castle.index}
             </span>
             <span
-              className="rounded-full px-2 py-0.5 font-mono-num text-[9.5px] font-semibold uppercase"
+              className="rounded-[2px] px-1.5 py-0.5 font-mono-num text-[9.5px] font-semibold uppercase"
               style={{
                 backgroundColor: FACTION_COLORS[hoveredCastle.castle.faction].bg,
                 color: FACTION_COLORS[hoveredCastle.castle.faction].primary,

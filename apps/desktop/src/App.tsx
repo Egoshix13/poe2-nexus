@@ -99,8 +99,8 @@ const ToastWindow = lazy(() =>
 );
 
 const ViewFallback: React.FC = () => (
-  <div className="flex h-full w-full items-center justify-center bg-[#0b0c10]">
-    <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#c8a258]/25 border-t-[#e4c580]" />
+  <div className="flex h-full w-full items-center justify-center bg-[#111315]">
+    <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#c94a38]/25 border-t-[#e06451]" />
   </div>
 );
 
@@ -799,8 +799,8 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
 
   return (
     <div
-      className={`flex h-screen w-screen flex-col overflow-hidden border border-white/[0.08] ${
-        isOverlay ? 'bg-[#0b0c10]/90 shadow-2xl backdrop-blur-xl' : 'bg-[#0b0c10]'
+      className={`flex h-screen w-screen flex-col overflow-hidden border border-[#323840] ${
+        isOverlay ? 'bg-[#111315]/90 shadow-2xl backdrop-blur-xl' : 'bg-[#111315]'
       }`}
     >
       <TopBar
@@ -928,10 +928,10 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
           activeTab === 'tools' ||
           activeTab === 'build-planner' ||
           activeTab === 'loot-filters') && (
-          <div className="flex h-full w-full flex-col overflow-hidden bg-[#0b0c10]">
-            {/* Unified Tools Sub-Navigation Strip */}
-            <div className="flex shrink-0 items-center justify-between border-b border-white/[0.06] bg-[#0e1016]/85 px-4 py-2">
-              <div className="flex flex-wrap items-center gap-1 rounded-xl border border-white/[0.06] bg-[#141720] p-1">
+          <div className="flex h-full w-full flex-col overflow-hidden bg-[#111315]">
+            {/* Unified Flat Underline Tools Sub-Navigation Strip */}
+            <div className="flex h-10 shrink-0 items-center justify-between border-b border-[#2a2f35] bg-[#16191c] px-4">
+              <div className="flex h-full items-stretch gap-1">
                 {(
                   [
                     ['session', settings.locale === 'fr' ? 'Session & Maps' : 'Session & Maps'],
@@ -946,18 +946,21 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
                       key={id}
                       type="button"
                       onClick={() => setActiveTab(id)}
-                      className={`rounded-lg px-3 py-1.5 text-[11px] font-medium transition-[background-color,color,box-shadow] duration-150 ${
+                      className={`relative flex items-center px-3 text-[11px] font-medium transition-colors duration-150 ${
                         active
-                          ? 'bg-[#c8a258]/20 text-[#f6e6be] ring-1 ring-[#c8a258]/40'
-                          : 'text-stone-400 hover:bg-white/[0.05] hover:text-stone-100'
+                          ? 'text-[#eceef0]'
+                          : 'text-[#9aa1a9] hover:text-[#e6e8ea]'
                       }`}
                     >
                       {label}
+                      {active && (
+                        <span className="absolute right-1 bottom-0 left-1 h-[2px] bg-[#c94a38]" />
+                      )}
                     </button>
                   );
                 })}
               </div>
-              <span className="hidden text-[11px] text-stone-500 md:inline">
+              <span className="hidden text-[10.5px] text-[#6c737c] md:inline">
                 {settings.locale === 'fr'
                   ? 'Outils locaux PoE2 — lecture seule, zéro modification du jeu'
                   : 'Local PoE2 companion tools — read-only, zero game tampering'}
@@ -1044,13 +1047,13 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
           <div
             role="status"
             aria-live="polite"
-            className="fixed right-4 bottom-12 z-50 w-80 border border-white/15 border-l-2 border-l-[#d94848] bg-[#09090b]/96 px-3.5 py-2.5 text-xs shadow-2xl"
+            className="fixed right-4 bottom-12 z-50 w-80 border border-white/15 border-l-2 border-l-[#d94c3d] bg-[#121417]/96 px-3.5 py-2.5 text-xs shadow-2xl"
           >
-            <div className="flex items-center gap-2 font-display text-[11px] font-bold tracking-wider text-[#e4c580] uppercase">
-              <Flame className="h-3.5 w-3.5 text-[#d94848]" />
+            <div className="flex items-center gap-2 font-display text-[11px] font-bold tracking-wider text-[#e6e8ea] uppercase">
+              <Flame className="h-3.5 w-3.5 text-[#d94c3d]" />
               {browserToast.title}
             </div>
-            <p className="mt-1 text-[11px] text-stone-200">{browserToast.message}</p>
+            <p className="mt-1 text-[11px] text-zinc-200">{browserToast.message}</p>
           </div>
         )}
 

@@ -31,16 +31,16 @@ export class ErrorBoundary extends React.Component<Props, State> {
 
     const msg = `${this.state.error.name}: ${this.state.error.message}`;
     const containerClass = this.props.inline
-      ? 'flex h-full w-full items-center justify-center bg-[#0b0c10] p-6 text-xs text-stone-200'
-      : 'flex h-screen w-screen items-center justify-center bg-[#060608] p-6 text-xs text-stone-200';
+      ? 'flex h-full w-full items-center justify-center bg-[#111315] p-6 text-xs text-zinc-200'
+      : 'flex h-screen w-screen items-center justify-center bg-[#060608] p-6 text-xs text-zinc-200';
     return (
       <div className={containerClass}>
         <div className="w-full max-w-lg border border-rose-500/40 bg-[#0b0a0c] p-6 shadow-2xl">
-          <div className="flex items-center gap-2 font-display text-sm font-bold tracking-wider text-[#e4c580] uppercase">
+          <div className="flex items-center gap-2 font-display text-sm font-bold tracking-wider text-[#e6e8ea] uppercase">
             <AlertTriangle className="h-4 w-4 text-rose-400" />
             {BRAND.displayName} — Recovery Mode
           </div>
-          <p className="mt-2 text-stone-400">
+          <p className="mt-2 text-zinc-400">
             An unexpected UI error occurred. Your local SQLite data, builds, and loot filters are
             completely safe.
           </p>

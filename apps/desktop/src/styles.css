@@ -1,36 +1,4 @@
 @font-face {
-  font-family: 'Cinzel';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 600;
-  src: url("@fontsource/cinzel/files/cinzel-latin-ext-600-normal.woff2") format('woff2');
-  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
-}
-@font-face {
-  font-family: 'Cinzel';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 600;
-  src: url("@fontsource/cinzel/files/cinzel-latin-600-normal.woff2") format('woff2');
-  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
-}
-@font-face {
-  font-family: 'Cinzel';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 700;
-  src: url("@fontsource/cinzel/files/cinzel-latin-ext-700-normal.woff2") format('woff2');
-  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
-}
-@font-face {
-  font-family: 'Cinzel';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 700;
-  src: url("@fontsource/cinzel/files/cinzel-latin-700-normal.woff2") format('woff2');
-  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
-}
-@font-face {
   font-family: 'Inter';
   font-style: normal;
   font-display: swap;
@@ -131,16 +99,26 @@
 @layer base {
   :root {
     color-scheme: dark;
-    --nx-void: #0b0c10;
-    --nx-surface: #11131a;
-    --nx-elevated: #171a23;
-    --nx-hover: #1e222d;
-    --nx-border: rgba(255, 255, 255, 0.065);
-    --nx-gold: #c8a258;
-    --nx-gold-bright: #e4c580;
-    --nx-gold-dim: rgba(200, 162, 88, 0.22);
-    --nx-crimson: #e05656;
-    --nx-emerald: #3db885;
+    /* Brutalist Steel / Tactical HUD — matte gunmetal, zero gold, ember red accent */
+    --nx-void: #111315;
+    --nx-bar: #16191c;
+    --nx-surface: #1a1d21;
+    --nx-inset: #0f1113;
+    --nx-elevated: #22262b;
+    --nx-hover: #292e35;
+    --nx-border: #2a2f35;
+    --nx-border-strong: #3b424b;
+    --nx-border-accent: rgba(201, 74, 56, 0.5);
+    --nx-ember: #c94a38;
+    --nx-ember-hi: #df5b47;
+    --nx-ember-dim: rgba(201, 74, 56, 0.15);
+    --nx-ink: #e6e8ea;
+    --nx-ink-muted: #9aa1a9;
+    --nx-ink-dim: #6c737c;
+    --nx-crimson: #d94c3d;
+    --nx-emerald: #4ea87b;
+    --nx-amber: #d4933b;
+    --nx-iron: #6e9bc2;
   }
 
   * {
@@ -156,12 +134,12 @@
     overflow: hidden;
     font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
     background-color: transparent;
-    color: #e8e6e1;
+    color: var(--nx-ink);
     -webkit-font-smoothing: antialiased;
   }
 }
 
-/* Soft minimal rounded scrollbars */
+/* Industrial minimal scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -172,17 +150,19 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 9999px;
+  background: #333940;
+  border-radius: 1px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(228, 197, 128, 0.45);
+  background: var(--nx-ember);
 }
 
+/* Tight brutalist sans heading — zero Cinzel serif theater */
 .font-display {
-  font-family: 'Cinzel', Georgia, serif;
-  letter-spacing: 0.06em;
+  font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
 
 .font-mono-num {
@@ -190,127 +170,122 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Modern elevated obsidian surfaces — depth & soft rounding instead of wireframe grids */
+/* Flat machined-steel panels — solid seam borders, crisp 2px corners */
 .nx-surface {
-  background-color: #11131a;
-  border: 1px solid rgba(255, 255, 255, 0.065);
-  border-radius: 12px;
+  background-color: var(--nx-surface);
+  border: 1px solid var(--nx-border);
+  border-radius: 2px;
 }
 
 .nx-card {
-  background: linear-gradient(180deg, #141720 0%, #101219 100%);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 14px;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.04),
-    0 12px 32px rgba(0, 0, 0, 0.42);
+  background-color: var(--nx-surface);
+  border: 1px solid var(--nx-border-strong);
+  border-radius: 2px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
 }
 
 .nx-kbd {
   display: inline-flex;
   align-items: center;
-  padding: 2px 7px;
+  padding: 2px 6px;
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 9.5px;
   font-weight: 600;
-  color: #f2dfb3;
-  background: linear-gradient(180deg, #1f222d 0%, #151720 100%);
-  border: 1px solid rgba(200, 162, 88, 0.35);
-  border-radius: 6px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  color: var(--nx-ink);
+  background-color: #202429;
+  border: 1px solid #3c434d;
+  border-bottom: 2px solid #101214;
+  border-radius: 2px;
 }
 
 .nx-glass {
-  background-color: rgba(15, 17, 24, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 14px;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
+  background-color: rgba(20, 23, 27, 0.96);
+  border: 1px solid var(--nx-border-strong);
+  border-radius: 2px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.58);
 }
 
 .nx-input {
-  background-color: #0d0f15;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  color: #f0eee9;
-  border-radius: 8px;
+  background-color: var(--nx-inset);
+  border: 1px solid var(--nx-border-strong);
+  color: var(--nx-ink);
+  border-radius: 2px;
   outline: none;
-  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+  transition: border-color 120ms ease, background-color 120ms ease;
 }
 
 .nx-input:focus {
-  background-color: #10131c;
-  border-color: rgba(200, 162, 88, 0.65);
-  box-shadow: 0 0 0 3px rgba(200, 162, 88, 0.14);
+  background-color: #131619;
+  border-color: var(--nx-ember);
 }
 
 .nx-select {
-  background-color: #131620;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  color: #f0eee9;
-  border-radius: 8px;
+  background-color: var(--nx-inset);
+  border: 1px solid var(--nx-border-strong);
+  color: var(--nx-ink);
+  border-radius: 2px;
   outline: none;
-  transition: border-color 150ms ease, box-shadow 150ms ease;
+  transition: border-color 120ms ease;
 }
 
 .nx-select:focus {
-  border-color: rgba(200, 162, 88, 0.65);
-  box-shadow: 0 0 0 3px rgba(200, 162, 88, 0.14);
+  border-color: var(--nx-ember);
 }
 
 .nx-btn {
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.04);
-  color: #d6d4ce;
-  border-radius: 8px;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  border: 1px solid var(--nx-border-strong);
+  background-color: #22262b;
+  color: #d7dbe0;
+  border-radius: 2px;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
   cursor: pointer;
 }
 
 .nx-btn:hover {
-  border-color: rgba(200, 162, 88, 0.42);
-  color: #f6e7c4;
-  background: rgba(200, 162, 88, 0.1);
+  border-color: #56606c;
+  color: #ffffff;
+  background-color: #2a2f36;
 }
 
+/* Primary action button — solid matte ember steel (class name kept for zero churn) */
 .nx-btn-gold {
-  border: 1px solid rgba(228, 197, 128, 0.45);
-  background: linear-gradient(180deg, rgba(200, 162, 88, 0.24) 0%, rgba(164, 124, 52, 0.14) 100%);
-  color: #f6e5be;
-  border-radius: 8px;
-  box-shadow: inset 0 1px 0 rgba(255, 238, 194, 0.18);
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  border: 1px solid var(--nx-ember);
+  background-color: var(--nx-ember);
+  color: #ffffff;
+  border-radius: 2px;
+  font-weight: 600;
+  transition: background-color 120ms ease, border-color 120ms ease;
   cursor: pointer;
 }
 
 .nx-btn-gold:hover {
-  border-color: #e4c580;
-  background: linear-gradient(180deg, rgba(228, 197, 128, 0.34) 0%, rgba(190, 146, 66, 0.22) 100%);
-  color: #fff8e4;
-  box-shadow: 0 4px 16px rgba(200, 162, 88, 0.2);
+  border-color: var(--nx-ember-hi);
+  background-color: var(--nx-ember-hi);
+  color: #ffffff;
 }
 
 button:not(:disabled) {
   cursor: pointer;
 }
 
-/* Smooth rounded range slider */
+/* Flat machined range slider */
 input[type='range'].nx-range {
   -webkit-appearance: none;
   appearance: none;
-  height: 4px;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.12);
+  height: 3px;
+  border-radius: 0;
+  background: #333940;
   outline: none;
 }
 
 input[type='range'].nx-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 9999px;
-  background: #e4c580;
-  border: 2px solid #0b0c10;
-  box-shadow: 0 0 8px rgba(228, 197, 128, 0.45);
+  width: 11px;
+  height: 15px;
+  border-radius: 1px;
+  background: var(--nx-ember);
+  border: 1px solid #111315;
   cursor: pointer;
 }
 
@@ -324,7 +299,6 @@ input[type='range'].nx-range::-webkit-slider-thumb {
 }
 
 .animate-blood-pulse {
-  box-shadow: 0 0 10px 1px rgba(224, 86, 86, 0.28);
   will-change: opacity;
   animation: pulse-blood 1.8s ease-in-out infinite;
 }

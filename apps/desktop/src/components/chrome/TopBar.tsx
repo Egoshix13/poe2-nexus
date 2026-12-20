@@ -148,18 +148,18 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
   return (
     <header
       onMouseDown={handleDragMouseDown}
-      className="relative flex h-[50px] shrink-0 items-center justify-between gap-3 border-b border-white/[0.06] bg-[#0e1016]/98 px-3.5 select-none"
+      className="relative flex h-[46px] shrink-0 items-center justify-between gap-3 border-b border-[#2a2f35] bg-[#16191c] px-4 select-none"
     >
-      {/* Left: Brand Lockup + Clean 4-Pill Primary Navigation */}
-      <div className="flex min-w-0 items-center gap-4">
+      {/* Left: Architectural Wordmark + Flat Underline Primary Navigation */}
+      <div className="flex h-full min-w-0 items-center gap-6">
         <div className="flex shrink-0 items-center gap-2.5">
           <NexusCrest className="h-6 w-6 shrink-0" />
-          <span className="font-display text-[12.5px] font-bold tracking-[0.12em] text-[#f4e3bd] uppercase whitespace-nowrap">
+          <span className="font-display text-[12.5px] font-bold tracking-[0.06em] text-[#e6e8ea] uppercase whitespace-nowrap">
             {BRAND.displayName}
           </span>
         </div>
 
-        <nav className="flex items-center gap-1 rounded-xl border border-white/[0.06] bg-[#141720] p-1">
+        <nav className="flex h-full items-stretch gap-1" aria-label="Primary">
           {primaryNav.map((tab) => (
             <button
               key={tab.id}
@@ -167,45 +167,48 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
               aria-current={tab.active ? 'page' : undefined}
               onClick={() => onSelectTab(tab.id)}
               title={tab.hotkey ? `${tab.label} (${tab.hotkey})` : tab.label}
-              className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11.5px] font-medium whitespace-nowrap transition-[background-color,color,box-shadow] duration-150 ${
+              className={`relative flex shrink-0 items-center gap-1.5 px-3 text-[11.5px] font-medium whitespace-nowrap transition-colors duration-150 ${
                 tab.active
-                  ? 'bg-gradient-to-b from-[#c8a258]/28 to-[#c8a258]/14 text-[#f8e9c6] shadow-[inset_0_1px_0_rgba(255,240,200,0.2)] ring-1 ring-[#c8a258]/40'
-                  : 'text-stone-400 hover:bg-white/[0.05] hover:text-stone-100'
+                  ? 'text-[#eceef0]'
+                  : 'text-[#9aa1a9] hover:text-[#e6e8ea]'
               }`}
             >
-              <span className={tab.active ? 'text-[#e4c580]' : 'opacity-75'}>{tab.icon}</span>
+              <span className={tab.active ? 'text-[#e06451]' : 'opacity-70'}>{tab.icon}</span>
               <span>{tab.label}</span>
+              {tab.active && (
+                <span className="absolute right-1.5 bottom-0 left-1.5 h-[2px] bg-[#c94a38]" />
+              )}
             </button>
           ))}
         </nav>
       </div>
 
-      {/* Right: Soft Anchor Pill + Subtle Utility Icons + Frameless Window Controls */}
-      <div className="flex shrink-0 items-center gap-1.5">
-        {/* Live Anchor Currency Pill (Wide screens) */}
+      {/* Right: Quiet Rate Readout + Hairline-Separated Utility Controls */}
+      <div className="flex shrink-0 items-center gap-2">
+        {/* Live Anchor Currency Readout (Wide screens) */}
         {alvaOverview && alvaOverview.latestHourTs > 0 && (
           <div
             title={sourceMode === 'worker' ? t.app.workerMode : t.app.directMode}
-            className="hidden items-center gap-2 rounded-full border border-white/[0.06] bg-[#141720] px-3 py-1 text-[11px] xl:flex"
+            className="hidden items-center gap-2 pr-2 font-mono-num text-[11px] xl:flex"
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
-                sourceMode === 'worker' ? 'bg-[#3db885]' : 'bg-[#c8a258]'
+                sourceMode === 'worker' ? 'bg-[#4ea87b]' : 'bg-[#c94a38]'
               }`}
             />
-            <span className="flex items-center gap-1 font-mono-num text-[#e4c580]">
+            <span className="flex items-center gap-1 text-[#e6e8ea]">
               {DIV_ICON && <img src={DIV_ICON} alt="" className="h-3.5 w-3.5 object-contain" />}
               1
             </span>
-            <span className="text-stone-600">=</span>
-            <span className="flex items-center gap-1 font-mono-num text-stone-200">
+            <span className="text-[#6c737c]">=</span>
+            <span className="flex items-center gap-1 text-[#e6e8ea]">
               {EXA_ICON && <img src={EXA_ICON} alt="" className="h-3.5 w-3.5 object-contain" />}
               {alvaOverview.coreRates.exaltedPerDivine.toFixed(0)}
             </span>
           </div>
         )}
 
-        {/* Update Pill (Only visible when a newer release exists) */}
+        {/* Update Badge (Only visible when a newer release exists) */}
         {releaseInfo?.updateAvailable && (
           <button
             type="button"
@@ -214,14 +217,14 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
               else void openPoeUrl(releaseInfo.releaseUrl);
             }}
             title={`${t.settings.updateAvailable}: v${releaseInfo.latestVersion}`}
-            className="flex items-center gap-1 rounded-full border border-[#3db885]/45 bg-[#3db885]/15 px-2.5 py-1 font-mono-num text-[10px] font-semibold text-[#8be9c0] transition-colors hover:bg-[#3db885]/25"
+            className="flex items-center gap-1 rounded-[2px] border border-[#4ea87b]/45 bg-[#4ea87b]/12 px-2 py-0.5 font-mono-num text-[10px] font-semibold text-[#8ed0b1] transition-colors hover:bg-[#4ea87b]/22"
           >
-            <ArrowUpCircle className="h-3.5 w-3.5" />
+            <ArrowUpCircle className="h-3 w-3" />
             <span>v{releaseInfo.latestVersion}</span>
           </button>
         )}
 
-        {/* Discreet Golden Support Pill (Ko-fi — 100% optional, funds SmartScreen cert & Guild Bot) */}
+        {/* Quiet Optional Support Trigger */}
         <button
           type="button"
           onClick={() => void openPoeUrl(BRAND.kofiUrl)}
@@ -230,28 +233,30 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
               ? 'Soutenir PoE2 Nexus sur Ko-fi (Certificat SmartScreen & Bot Guilde 24/7)'
               : 'Support PoE2 Nexus on Ko-fi (SmartScreen Signing & 24/7 Guild Bot)'
           }
-          className="flex h-7.5 items-center gap-1.5 rounded-full border border-[#c8a258]/40 bg-[#c8a258]/12 px-2.5 text-[10.5px] font-medium text-[#f2dfb3] transition-colors hover:border-[#e4c580] hover:bg-[#c8a258]/22 hover:text-[#fff6dc]"
+          className="flex h-7 items-center gap-1.5 rounded-[2px] border border-[#4a3531] px-2.5 text-[10.5px] font-medium text-[#e6e8ea] transition-colors hover:border-[#c94a38] hover:bg-[rgba(201,74,56,0.12)]"
         >
-          <Heart className="h-3.5 w-3.5 fill-[#e4c580]/30 text-[#e4c580]" />
+          <Heart className="h-3 w-3 text-[#c94a38]" />
           <span className="hidden md:inline">{locale === 'fr' ? 'Soutenir' : 'Support'}</span>
         </button>
 
-        {/* Compact Utility Icon Group */}
-        <div className="flex items-center gap-0.5 rounded-xl border border-white/[0.06] bg-[#141720] p-1">
+        <span className="mx-0.5 h-4 w-px bg-[#2d333a]" aria-hidden="true" />
+
+        {/* Flat Utility Icon Row */}
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
             aria-label={locale === 'fr' ? 'Patch Notes & Annonces PoE2' : 'PoE2 Patch Notes & News'}
             onClick={() => onSelectTab('news')}
             title={locale === 'fr' ? 'Patch Notes & Annonces PoE2' : 'PoE2 Patch Notes & News'}
-            className={`relative flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
+            className={`relative flex h-7 w-7 items-center justify-center rounded-[2px] transition-colors ${
               activeTab === 'news'
-                ? 'bg-[#c8a258]/20 text-[#f2dfb3]'
-                : 'text-stone-400 hover:bg-white/[0.06] hover:text-stone-100'
+                ? 'bg-[rgba(201,74,56,0.16)] text-[#eceef0]'
+                : 'text-[#9aa1a9] hover:bg-[#262b31] hover:text-[#e6e8ea]'
             }`}
           >
             <Newspaper className="h-3.5 w-3.5" />
             {hasUnreadNews && (
-              <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-[#3db885] ring-2 ring-[#141720]" />
+              <span className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-[#4ea87b]" />
             )}
           </button>
 
@@ -260,15 +265,15 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
             aria-label={t.nav.alerts}
             onClick={() => onSelectTab('alerts')}
             title={t.nav.alerts}
-            className={`relative flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
+            className={`relative flex h-7 w-7 items-center justify-center rounded-[2px] transition-colors ${
               activeTab === 'alerts'
-                ? 'bg-[#c8a258]/20 text-[#f2dfb3]'
-                : 'text-stone-400 hover:bg-white/[0.06] hover:text-stone-100'
+                ? 'bg-[rgba(201,74,56,0.16)] text-[#eceef0]'
+                : 'text-[#9aa1a9] hover:bg-[#262b31] hover:text-[#e6e8ea]'
             }`}
           >
             <Bell className="h-3.5 w-3.5" />
             {alertCount > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[#c8a258] px-1 font-mono-num text-[8.5px] font-bold text-[#0b0c10]">
+              <span className="absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-[2px] bg-[#c94a38] px-1 font-mono-num text-[8.5px] font-bold text-[#111315]">
                 {alertCount > 99 ? '99+' : alertCount}
               </span>
             )}
@@ -280,7 +285,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                 type="button"
                 onClick={onOpenOverlay}
                 title={`${t.app.overlayHint} (${settings.hotkeys.toggleOverlay})`}
-                className="flex h-7 items-center gap-1 rounded-lg px-2 text-[10.5px] font-medium text-stone-400 transition-colors hover:bg-white/[0.06] hover:text-[#e4c580]"
+                className="flex h-7 items-center gap-1 rounded-[2px] px-2 text-[10.5px] font-medium text-[#9aa1a9] transition-colors hover:bg-[#262b31] hover:text-[#e6e8ea]"
               >
                 <Eye className="h-3.5 w-3.5" />
                 <span className="hidden lg:inline">{t.app.overlayHint}</span>
@@ -292,10 +297,10 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                 aria-pressed={settings.hud.enabled}
                 onClick={onToggleHud}
                 title={`${t.app.hudToggle} (${settings.hotkeys.toggleHud})`}
-                className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
+                className={`flex h-7 w-7 items-center justify-center rounded-[2px] transition-colors ${
                   settings.hud.enabled
-                    ? 'bg-[#c8a258]/20 text-[#e4c580]'
-                    : 'text-stone-400 hover:bg-white/[0.06] hover:text-stone-100'
+                    ? 'bg-[rgba(201,74,56,0.16)] text-[#e6e8ea]'
+                    : 'text-[#9aa1a9] hover:bg-[#262b31] hover:text-[#e6e8ea]'
                 }`}
               >
                 <LayoutGrid className="h-3.5 w-3.5" />
@@ -308,15 +313,15 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
             aria-label={t.nav.account}
             onClick={() => onSelectTab('oauth-profile')}
             title={t.nav.account}
-            className={`relative flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
+            className={`relative flex h-7 w-7 items-center justify-center rounded-[2px] transition-colors ${
               activeTab === 'oauth-profile'
-                ? 'bg-[#c8a258]/20 text-[#f2dfb3]'
-                : 'text-stone-400 hover:bg-white/[0.06] hover:text-stone-100'
+                ? 'bg-[rgba(201,74,56,0.16)] text-[#eceef0]'
+                : 'text-[#9aa1a9] hover:bg-[#262b31] hover:text-[#e6e8ea]'
             }`}
           >
             <User className="h-3.5 w-3.5" />
             {oauthConnected && (
-              <span className="absolute right-1 bottom-1 h-1.5 w-1.5 rounded-full bg-[#3db885]" />
+              <span className="absolute right-1 bottom-1 h-1.5 w-1.5 rounded-full bg-[#4ea87b]" />
             )}
           </button>
 
@@ -326,7 +331,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
               aria-label={locale === 'fr' ? 'Guide rapide & Raccourcis' : 'Quick-Start Guide & Hotkeys'}
               onClick={onOpenGuide}
               title={locale === 'fr' ? 'Guide rapide & Raccourcis' : 'Quick-Start Guide & Hotkeys'}
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-stone-400 transition-colors hover:bg-white/[0.06] hover:text-[#e4c580]"
+              className="flex h-7 w-7 items-center justify-center rounded-[2px] text-[#9aa1a9] transition-colors hover:bg-[#262b31] hover:text-[#e6e8ea]"
             >
               <HelpCircle className="h-3.5 w-3.5" />
             </button>
@@ -337,10 +342,10 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
             aria-label={t.nav.settings}
             onClick={() => onSelectTab('settings')}
             title={t.nav.settings}
-            className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
+            className={`flex h-7 w-7 items-center justify-center rounded-[2px] transition-colors ${
               activeTab === 'settings'
-                ? 'bg-[#c8a258]/20 text-[#f2dfb3]'
-                : 'text-stone-400 hover:bg-white/[0.06] hover:text-stone-100'
+                ? 'bg-[rgba(201,74,56,0.16)] text-[#eceef0]'
+                : 'text-[#9aa1a9] hover:bg-[#262b31] hover:text-[#e6e8ea]'
             }`}
           >
             <Settings className="h-3.5 w-3.5" />
@@ -351,7 +356,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
             aria-label={locale === 'fr' ? 'Switch to English' : 'Passer en Français'}
             onClick={onToggleLocale}
             title={locale === 'fr' ? 'Switch to English' : 'Passer en Français'}
-            className="flex h-7 items-center rounded-lg px-2 font-mono-num text-[10px] font-semibold text-[#c8a258] transition-colors hover:bg-white/[0.06] hover:text-[#f2dfb3]"
+            className="flex h-7 items-center rounded-[2px] px-2 font-mono-num text-[10px] font-semibold text-[#9aa1a9] transition-colors hover:bg-[#262b31] hover:text-[#eceef0]"
           >
             {locale.toUpperCase()}
           </button>
@@ -362,18 +367,18 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
           <button
             type="button"
             onClick={() => void hideOverlay()}
-            className="flex h-8 items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-950/50 px-3 font-mono-num text-[10px] font-semibold text-rose-200 transition-colors hover:bg-rose-900/70"
+            className="ml-1 flex h-7 items-center gap-1.5 rounded-[2px] border border-[#d94c3d]/40 bg-[#d94c3d]/12 px-2.5 font-mono-num text-[10px] font-semibold text-[#e6aba8] transition-colors hover:bg-[#d94c3d]/25"
           >
             <span>ESC</span>
             <X className="h-3.5 w-3.5" />
           </button>
         ) : (
-          <div className="ml-1 flex items-center gap-0.5">
+          <div className="ml-1 flex items-center border-l border-[#2d333a] pl-1.5">
             <button
               type="button"
               onClick={() => void minimizeCurrentWindow()}
               aria-label="Minimize"
-              className="flex h-7 w-8 items-center justify-center rounded-lg text-stone-400 transition-colors hover:bg-white/[0.07] hover:text-stone-100"
+              className="flex h-7 w-7 items-center justify-center rounded-[2px] text-[#9aa1a9] transition-colors hover:bg-[#252a30] hover:text-[#e6e8ea]"
             >
               <Minus className="h-3.5 w-3.5" />
             </button>
@@ -381,7 +386,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
               type="button"
               onClick={() => void toggleMaximizeCurrentWindow()}
               aria-label="Maximize"
-              className="flex h-7 w-8 items-center justify-center rounded-lg text-stone-400 transition-colors hover:bg-white/[0.07] hover:text-stone-100"
+              className="flex h-7 w-7 items-center justify-center rounded-[2px] text-[#9aa1a9] transition-colors hover:bg-[#252a30] hover:text-[#e6e8ea]"
             >
               <Square className="h-3 w-3" />
             </button>
@@ -389,7 +394,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
               type="button"
               onClick={() => void closeCurrentWindow()}
               aria-label="Close"
-              className="flex h-7 w-8 items-center justify-center rounded-lg text-stone-400 transition-colors hover:bg-[#c83232] hover:text-white"
+              className="flex h-7 w-7 items-center justify-center rounded-[2px] text-[#9aa1a9] transition-colors hover:bg-[#b53732] hover:text-white"
             >
               <X className="h-3.5 w-3.5" />
             </button>

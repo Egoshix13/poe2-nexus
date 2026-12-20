@@ -236,14 +236,14 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
       };
 
   return (
-    <div className="flex h-full w-full flex-col gap-3 overflow-hidden bg-[#0b0c10] p-3.5 text-xs">
+    <div className="flex h-full w-full flex-col gap-3 overflow-hidden bg-[#111315] p-3.5 text-xs">
       {/* Floating Modern Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-white/[0.06] bg-[#11131a] px-3.5 py-2 shadow-sm">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] px-3.5 py-2 shadow-sm">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="font-display text-xs font-bold tracking-[0.14em] text-[#e4c580] uppercase">
+          <h1 className="font-display text-xs font-bold tracking-[0.14em] text-[#e6e8ea] uppercase">
             {isFr ? 'Regex Studio & Antisèches' : 'Regex Studio & Cheat Sheets'}
           </h1>
-          <div className="flex items-center gap-0.5 rounded-xl border border-white/[0.06] bg-[#0b0d13] p-0.5">
+          <div className="flex items-center gap-0.5 rounded-[2px] border border-[#2a2f35] bg-[#0f1113] p-0.5">
             {(
               [
                 ['waystone', ShieldAlert, isFr ? 'Regex Waystones' : 'Waystone Regex'],
@@ -255,10 +255,10 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                 key={id}
                 type="button"
                 onClick={() => setSubTab(id)}
-                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-all ${
+                className={`flex items-center gap-1.5 rounded-[2px] px-2.5 py-1 text-[11px] font-medium transition-all ${
                   subTab === id
-                    ? 'bg-[#c8a258]/20 text-[#f6e6be] ring-1 ring-[#c8a258]/35'
-                    : 'text-stone-400 hover:bg-white/[0.05] hover:text-stone-200'
+                    ? 'bg-[#c94a38]/20 text-[#eceef0] ring-1 ring-[#c94a38]/35'
+                    : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -278,14 +278,14 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
 
       {/* Live Output Card for Waystone & Vendor Regex tabs */}
       {subTab !== 'cheatsheets' && (
-        <div className="shrink-0 rounded-2xl border border-[#c8a258]/25 bg-gradient-to-b from-[#171512] to-[#11131a] p-3.5 shadow-sm">
+        <div className="shrink-0 rounded-[2px] border border-[#c94a38]/25 bg-gradient-to-b from-[#171512] to-[#1a1d21] p-3.5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2 font-mono-num text-[10.5px]">
-              <span className="font-semibold tracking-wider text-[#e4c580] uppercase">
+              <span className="font-semibold tracking-wider text-[#e6e8ea] uppercase">
                 {isFr ? 'Regex prêt à coller dans PoE2 (Ctrl+F)' : 'PoE2 In-Game Search Regex (Ctrl+F)'}
               </span>
               <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${
+                className={`rounded-[2px] px-2 py-0.5 text-[10px] font-semibold ring-1 ${
                   activeRegex.exceedsLimit
                     ? 'bg-rose-500/15 text-rose-300 ring-rose-500/40'
                     : activeRegex.length > 200
@@ -315,7 +315,7 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                 type="button"
                 onClick={handleSavePreset}
                 disabled={!activeRegex.regex}
-                className="flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 text-[11px] font-medium text-stone-200 transition-all hover:border-[#c8a258]/40 hover:bg-white/[0.07] hover:text-[#f6e6be] disabled:opacity-40"
+                className="flex h-8 items-center gap-1.5 rounded-[2px] border border-[#323840] bg-white/[0.04] px-3 text-[11px] font-medium text-zinc-200 transition-all hover:border-[#c94a38]/40 hover:bg-white/[0.07] hover:text-[#eceef0] disabled:opacity-40"
               >
                 <BookmarkPlus className="h-3.5 w-3.5" />
                 {isFr ? 'Sauver' : 'Save'}
@@ -324,10 +324,10 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                 type="button"
                 onClick={() => void handleCopy(activeRegex.regex, 'active-main')}
                 disabled={!activeRegex.regex}
-                className="nx-btn-gold flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-[11px] font-semibold disabled:opacity-40"
+                className="nx-btn-gold flex h-8 items-center gap-1.5 rounded-[2px] px-3.5 text-[11px] font-semibold disabled:opacity-40"
               >
                 {copiedId === 'active-main' ? (
-                  <Check className="h-3.5 w-3.5 text-[#3db885]" />
+                  <Check className="h-3.5 w-3.5 text-[#4ea87b]" />
                 ) : (
                   <Copy className="h-3.5 w-3.5" />
                 )}
@@ -336,7 +336,7 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
             </div>
           </div>
 
-          <div className="mt-2.5 flex items-center gap-2 rounded-xl border border-white/[0.07] bg-[#0a0c12] px-3.5 py-2.5 font-mono-num text-[11.5px] text-[#f2dfb3] select-all">
+          <div className="mt-2.5 flex items-center gap-2 rounded-[2px] border border-[#2d333a] bg-[#0f1113] px-3.5 py-2.5 font-mono-num text-[11.5px] text-[#eceef0] select-all">
             <span className="min-w-0 flex-1 break-all">
               {activeRegex.regex ||
                 (isFr
@@ -354,7 +354,7 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                   ? 'bg-rose-500'
                   : activeRegex.length > 200
                     ? 'bg-amber-400'
-                    : 'bg-[#3db885]'
+                    : 'bg-[#4ea87b]'
               }`}
             />
           </div>
@@ -367,9 +367,9 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
           <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
             {/* Left 8 cols: Build Archetypes + Mod Exclusion Matrix */}
             <div className="space-y-3.5 lg:col-span-8">
-              <div className="rounded-2xl border border-white/[0.06] bg-[#11131a] p-4 shadow-sm">
+              <div className="rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] p-4 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono-num text-[10.5px] font-semibold tracking-wider text-[#e4c580] uppercase">
+                  <span className="font-mono-num text-[10.5px] font-semibold tracking-wider text-[#e6e8ea] uppercase">
                     {isFr
                       ? 'Profil de Build (Synchronisé avec le Radar Ctrl+E)'
                       : 'Build Danger Archetype (Synced to Ctrl+E Radar)'}
@@ -386,7 +386,7 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                         setExcludeModIds([]);
                         saveWaystoneProfile({ archetype, fatalModIds: [] });
                       }}
-                      className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[10.5px] text-stone-400 transition-colors hover:border-white/15 hover:text-stone-200"
+                      className="flex items-center gap-1 rounded-[2px] border border-[#323840] bg-white/[0.03] px-2.5 py-1 text-[10.5px] text-zinc-400 transition-colors hover:border-white/15 hover:text-zinc-200"
                     >
                       <RotateCcw className="h-3 w-3" />
                       {isFr ? 'Tout vider' : 'Clear'}
@@ -399,10 +399,10 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                       key={arch.id}
                       type="button"
                       onClick={() => handleSelectArchetype(arch.id)}
-                      className={`rounded-xl border px-3 py-1.5 text-[11px] font-medium transition-all ${
+                      className={`rounded-[2px] border px-3 py-1.5 text-[11px] font-medium transition-all ${
                         archetype === arch.id
-                          ? 'border-[#c8a258]/50 bg-[#c8a258]/20 text-[#f6e6be] shadow-sm'
-                          : 'border-white/[0.07] bg-[#0c0e14] text-stone-400 hover:border-white/15 hover:text-stone-200'
+                          ? 'border-[#c94a38]/50 bg-[#c94a38]/20 text-[#eceef0] shadow-sm'
+                          : 'border-[#2d333a] bg-[#16191c] text-zinc-400 hover:border-white/15 hover:text-zinc-200'
                       }`}
                     >
                       {isFr ? arch.labelFr : arch.labelEn}
@@ -416,13 +416,13 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                 {Object.entries(groupedWaystoneMods).map(([cat, mods]) => (
                   <div
                     key={cat}
-                    className="rounded-2xl border border-white/[0.06] bg-[#11131a] p-3.5 shadow-sm"
+                    className="rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] p-3.5 shadow-sm"
                   >
                     <div className="mb-2.5 flex items-center justify-between">
-                      <span className="font-mono-num text-[10.5px] font-semibold tracking-wider text-stone-400 uppercase">
+                      <span className="font-mono-num text-[10.5px] font-semibold tracking-wider text-zinc-400 uppercase">
                         {groupLabels[cat]}
                       </span>
-                      <span className="font-mono-num text-[10px] text-stone-500">
+                      <span className="font-mono-num text-[10px] text-zinc-500">
                         {mods.filter((m) => excludeModIds.includes(m.id)).length}/{mods.length}
                       </span>
                     </div>
@@ -432,10 +432,10 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                         return (
                           <label
                             key={m.id}
-                            className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-[11px] transition-all ${
+                            className={`flex cursor-pointer items-center justify-between gap-2 rounded-[2px] border px-2.5 py-2 text-[11px] transition-all ${
                               checked
                                 ? 'border-rose-500/40 bg-rose-500/12 text-rose-100'
-                                : 'border-white/[0.05] bg-[#0c0e14] text-stone-300 hover:border-white/12 hover:bg-white/[0.03]'
+                                : 'border-[#252a30] bg-[#16191c] text-zinc-300 hover:border-white/12 hover:bg-white/[0.03]'
                             }`}
                           >
                             <span className="flex min-w-0 items-center gap-2">
@@ -447,7 +447,7 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                               />
                               <span className="truncate">{isFr ? m.labelFr : m.labelEn}</span>
                             </span>
-                            <code className="shrink-0 rounded-md bg-black/30 px-1.5 py-0.5 font-mono-num text-[9.5px] text-stone-500">
+                            <code className="shrink-0 rounded-md bg-black/30 px-1.5 py-0.5 font-mono-num text-[9.5px] text-zinc-500">
                               !{m.regexToken}
                             </code>
                           </label>
@@ -461,13 +461,13 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
 
             {/* Right 4 cols: Juice Thresholds + Saved Presets */}
             <div className="space-y-3.5 lg:col-span-4">
-              <div className="space-y-3 rounded-2xl border border-white/[0.06] bg-[#11131a] p-4 shadow-sm">
-                <h2 className="font-mono-num text-[10.5px] font-semibold tracking-wider text-[#e4c580] uppercase">
+              <div className="space-y-3 rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] p-4 shadow-sm">
+                <h2 className="font-mono-num text-[10.5px] font-semibold tracking-wider text-[#e6e8ea] uppercase">
                   {isFr ? 'Filtres Juice & Palier Waystone' : 'Waystone Tier & Juice Thresholds'}
                 </h2>
                 <div className="grid grid-cols-2 gap-3 font-mono-num">
                   <label className="block space-y-1">
-                    <span className="text-[10px] text-stone-400">Min Tier (1–16)</span>
+                    <span className="text-[10px] text-zinc-400">Min Tier (1–16)</span>
                     <input
                       type="number"
                       min={1}
@@ -475,44 +475,44 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                       value={minTierStr}
                       onChange={(e) => setMinTierStr(e.target.value)}
                       onBlur={() => setMinTierStr(String(minTier))}
-                      className="nx-input h-8 w-full px-2.5 text-xs text-[#f2dfb3]"
+                      className="nx-input h-8 w-full px-2.5 text-xs text-[#eceef0]"
                     />
                   </label>
                   <label className="block space-y-1">
-                    <span className="text-[10px] text-stone-400">Min Drop %</span>
+                    <span className="text-[10px] text-zinc-400">Min Drop %</span>
                     <input
                       type="number"
                       min={0}
                       step={50}
                       value={minDropPct}
                       onChange={(e) => setMinDropPct(Math.max(0, Number(e.target.value) || 0))}
-                      className="nx-input h-8 w-full px-2.5 text-xs text-[#f2dfb3]"
+                      className="nx-input h-8 w-full px-2.5 text-xs text-[#eceef0]"
                     />
                   </label>
                   <label className="block space-y-1">
-                    <span className="text-[10px] text-stone-400">Min Rarity %</span>
+                    <span className="text-[10px] text-zinc-400">Min Rarity %</span>
                     <input
                       type="number"
                       min={0}
                       step={10}
                       value={minRarityPct}
                       onChange={(e) => setMinRarityPct(Math.max(0, Number(e.target.value) || 0))}
-                      className="nx-input h-8 w-full px-2.5 text-xs text-[#f2dfb3]"
+                      className="nx-input h-8 w-full px-2.5 text-xs text-[#eceef0]"
                     />
                   </label>
                   <label className="block space-y-1">
-                    <span className="text-[10px] text-stone-400">Min Pack %</span>
+                    <span className="text-[10px] text-zinc-400">Min Pack %</span>
                     <input
                       type="number"
                       min={0}
                       step={5}
                       value={minPackPct}
                       onChange={(e) => setMinPackPct(Math.max(0, Number(e.target.value) || 0))}
-                      className="nx-input h-8 w-full px-2.5 text-xs text-[#f2dfb3]"
+                      className="nx-input h-8 w-full px-2.5 text-xs text-[#eceef0]"
                     />
                   </label>
                   <label className="block space-y-1">
-                    <span className="text-[10px] text-stone-400">{isFr ? 'Rareté' : 'Rarity'}</span>
+                    <span className="text-[10px] text-zinc-400">{isFr ? 'Rareté' : 'Rarity'}</span>
                     <select
                       value={rarityFilter}
                       onChange={(e) => setRarityFilter(e.target.value as typeof rarityFilter)}
@@ -525,7 +525,7 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                     </select>
                   </label>
                   <label className="block space-y-1">
-                    <span className="text-[10px] text-stone-400">{isFr ? 'Corrompu' : 'Corrupted'}</span>
+                    <span className="text-[10px] text-zinc-400">{isFr ? 'Corrompu' : 'Corrupted'}</span>
                     <select
                       value={corruptedFilter}
                       onChange={(e) => setCorruptedFilter(e.target.value as typeof corruptedFilter)}
@@ -540,38 +540,38 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
               </div>
 
               {/* Saved Presets */}
-              <div className="space-y-2.5 rounded-2xl border border-white/[0.06] bg-[#11131a] p-4 shadow-sm">
-                <h2 className="font-mono-num text-[10.5px] font-semibold tracking-wider text-[#e4c580] uppercase">
+              <div className="space-y-2.5 rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] p-4 shadow-sm">
+                <h2 className="font-mono-num text-[10.5px] font-semibold tracking-wider text-[#e6e8ea] uppercase">
                   {isFr ? 'Mes Presets Regex' : 'Saved Regex Presets'} ({presets.length})
                 </h2>
                 <div className="space-y-2">
                   {presets.map((p) => (
                     <div
                       key={p.id}
-                      className="rounded-xl border border-white/[0.06] bg-[#0c0e14] p-2.5 font-mono-num transition-colors hover:border-white/12"
+                      className="rounded-[2px] border border-[#2a2f35] bg-[#16191c] p-2.5 font-mono-num transition-colors hover:border-white/12"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="truncate font-sans text-[11px] font-medium text-stone-200">
+                        <span className="truncate font-sans text-[11px] font-medium text-zinc-200">
                           {p.name}
                         </span>
                         <div className="flex shrink-0 items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => void handleCopy(p.regex, p.id)}
-                            className="rounded-lg border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 text-[10px] text-[#e4c580] transition-colors hover:border-[#c8a258]/50"
+                            className="rounded-[2px] border border-[#323840] bg-white/[0.04] px-2 py-0.5 text-[10px] text-[#e6e8ea] transition-colors hover:border-[#c94a38]/50"
                           >
                             {copiedId === p.id ? '✓' : isFr ? 'Copier' : 'Copy'}
                           </button>
                           <button
                             type="button"
                             onClick={() => handleDeletePreset(p.id)}
-                            className="rounded-lg p-1 text-stone-500 transition-colors hover:bg-rose-500/10 hover:text-rose-400"
+                            className="rounded-[2px] p-1 text-zinc-500 transition-colors hover:bg-rose-500/10 hover:text-rose-400"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </div>
-                      <div className="mt-1 truncate text-[10px] text-stone-500">{p.regex}</div>
+                      <div className="mt-1 truncate text-[10px] text-zinc-500">{p.regex}</div>
                     </div>
                   ))}
                 </div>
@@ -583,9 +583,9 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
         {subTab === 'vendor' && (
           <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
             <div className="space-y-3.5 lg:col-span-8">
-              <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-white/[0.06] bg-[#11131a] p-3.5 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] p-3.5 shadow-sm">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1 font-mono-num text-[10.5px] font-semibold text-[#e4c580] uppercase">
+                  <span className="mr-1 font-mono-num text-[10.5px] font-semibold text-[#e6e8ea] uppercase">
                     {isFr ? 'Templates :' : 'Presets:'}
                   </span>
                   {(
@@ -600,7 +600,7 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                       key={name}
                       type="button"
                       onClick={() => setVendorIds([...ids])}
-                      className="rounded-lg border border-white/[0.08] bg-[#0c0e14] px-2.5 py-1 text-[10.5px] text-stone-300 transition-all hover:border-[#c8a258]/45 hover:text-[#f6e6be]"
+                      className="rounded-[2px] border border-[#323840] bg-[#16191c] px-2.5 py-1 text-[10.5px] text-zinc-300 transition-all hover:border-[#c94a38]/45 hover:text-[#eceef0]"
                     >
                       {name}
                     </button>
@@ -608,14 +608,14 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                 </div>
 
                 <div className="flex items-center gap-2.5 font-mono-num text-[10.5px]">
-                  <div className="flex items-center gap-0.5 rounded-xl border border-white/[0.06] bg-[#0b0d13] p-0.5">
+                  <div className="flex items-center gap-0.5 rounded-[2px] border border-[#2a2f35] bg-[#0f1113] p-0.5">
                     <button
                       type="button"
                       onClick={() => setVendorMode('or')}
-                      className={`rounded-lg px-2.5 py-1 transition-all ${
+                      className={`rounded-[2px] px-2.5 py-1 transition-all ${
                         vendorMode === 'or'
-                          ? 'bg-[#c8a258]/20 text-[#f6e6be] ring-1 ring-[#c8a258]/35'
-                          : 'text-stone-400 hover:text-stone-200'
+                          ? 'bg-[#c94a38]/20 text-[#eceef0] ring-1 ring-[#c94a38]/35'
+                          : 'text-zinc-400 hover:text-zinc-200'
                       }`}
                     >
                       MATCH ANY (OR)
@@ -623,21 +623,21 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                     <button
                       type="button"
                       onClick={() => setVendorMode('and')}
-                      className={`rounded-lg px-2.5 py-1 transition-all ${
+                      className={`rounded-[2px] px-2.5 py-1 transition-all ${
                         vendorMode === 'and'
-                          ? 'bg-[#c8a258]/20 text-[#f6e6be] ring-1 ring-[#c8a258]/35'
-                          : 'text-stone-400 hover:text-stone-200'
+                          ? 'bg-[#c94a38]/20 text-[#eceef0] ring-1 ring-[#c94a38]/35'
+                          : 'text-zinc-400 hover:text-zinc-200'
                       }`}
                     >
                       MATCH ALL (AND)
                     </button>
                   </div>
-                  <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/[0.06] bg-[#0c0e14] px-2.5 py-1 text-stone-300">
+                  <label className="flex cursor-pointer items-center gap-1.5 rounded-[2px] border border-[#2a2f35] bg-[#16191c] px-2.5 py-1 text-zinc-300">
                     <input
                       type="checkbox"
                       checked={vendorNoCorrupt}
                       onChange={(e) => setVendorNoCorrupt(e.target.checked)}
-                      className="rounded accent-[#c8a258]"
+                      className="rounded accent-[#c94a38]"
                     />
                     !Corrupted
                   </label>
@@ -650,10 +650,10 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                   return (
                     <label
                       key={tok.id}
-                      className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-[11px] transition-all ${
+                      className={`flex cursor-pointer items-center justify-between gap-2 rounded-[2px] border px-3 py-2.5 text-[11px] transition-all ${
                         checked
-                          ? 'border-[#c8a258]/50 bg-[#c8a258]/15 text-[#f6e6be] shadow-sm'
-                          : 'border-white/[0.06] bg-[#11131a] text-stone-300 hover:border-white/15 hover:bg-white/[0.03]'
+                          ? 'border-[#c94a38]/50 bg-[#c94a38]/15 text-[#eceef0] shadow-sm'
+                          : 'border-[#2a2f35] bg-[#1a1d21] text-zinc-300 hover:border-white/15 hover:bg-white/[0.03]'
                       }`}
                     >
                       <span className="flex min-w-0 items-center gap-2">
@@ -667,11 +667,11 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                                 : [...prev, tok.id]
                             )
                           }
-                          className="h-3.5 w-3.5 shrink-0 rounded accent-[#c8a258]"
+                          className="h-3.5 w-3.5 shrink-0 rounded accent-[#c94a38]"
                         />
                         <span className="truncate">{isFr ? tok.labelFr : tok.labelEn}</span>
                       </span>
-                      <span className="shrink-0 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono-num text-[9px] text-stone-500 uppercase">
+                      <span className="shrink-0 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono-num text-[9px] text-zinc-500 uppercase">
                         {tok.group}
                       </span>
                     </label>
@@ -680,38 +680,38 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
               </div>
             </div>
 
-            <div className="space-y-2.5 rounded-2xl border border-white/[0.06] bg-[#11131a] p-4 shadow-sm lg:col-span-4">
-              <h2 className="font-mono-num text-[10.5px] font-semibold tracking-wider text-[#e4c580] uppercase">
+            <div className="space-y-2.5 rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] p-4 shadow-sm lg:col-span-4">
+              <h2 className="font-mono-num text-[10.5px] font-semibold tracking-wider text-[#e6e8ea] uppercase">
                 {isFr ? 'Mes Presets Regex' : 'Saved Regex Presets'} ({presets.length})
               </h2>
               <div className="space-y-2">
                 {presets.map((p) => (
                   <div
                     key={p.id}
-                    className="rounded-xl border border-white/[0.06] bg-[#0c0e14] p-2.5 font-mono-num transition-colors hover:border-white/12"
+                    className="rounded-[2px] border border-[#2a2f35] bg-[#16191c] p-2.5 font-mono-num transition-colors hover:border-white/12"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-sans text-[11px] font-medium text-stone-200">
+                      <span className="truncate font-sans text-[11px] font-medium text-zinc-200">
                         {p.name}
                       </span>
                       <div className="flex shrink-0 items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => void handleCopy(p.regex, p.id)}
-                          className="rounded-lg border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 text-[10px] text-[#e4c580] transition-colors hover:border-[#c8a258]/50"
+                          className="rounded-[2px] border border-[#323840] bg-white/[0.04] px-2 py-0.5 text-[10px] text-[#e6e8ea] transition-colors hover:border-[#c94a38]/50"
                         >
                           {copiedId === p.id ? '✓' : isFr ? 'Copier' : 'Copy'}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDeletePreset(p.id)}
-                          className="rounded-lg p-1 text-stone-500 transition-colors hover:bg-rose-500/10 hover:text-rose-400"
+                          className="rounded-[2px] p-1 text-zinc-500 transition-colors hover:bg-rose-500/10 hover:text-rose-400"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     </div>
-                    <div className="mt-1 truncate text-[10px] text-stone-500">{p.regex}</div>
+                    <div className="mt-1 truncate text-[10px] text-zinc-500">{p.regex}</div>
                   </div>
                 ))}
               </div>
@@ -724,14 +724,14 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
             {ENDGAME_CHEATSHEETS.map((sec) => (
               <section
                 key={sec.id}
-                className="rounded-2xl border border-white/[0.06] bg-[#11131a] p-4 shadow-sm"
+                className="rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] p-4 shadow-sm"
               >
-                <div className="border-b border-white/[0.06] pb-3">
-                  <div className="flex items-center gap-2 font-display text-xs font-bold tracking-wider text-[#e4c580] uppercase">
+                <div className="border-b border-[#2a2f35] pb-3">
+                  <div className="flex items-center gap-2 font-display text-xs font-bold tracking-wider text-[#e6e8ea] uppercase">
                     <Sparkles className="h-3.5 w-3.5" />
                     {isFr ? sec.titleFr : sec.titleEn}
                   </div>
-                  <p className="mt-1 text-[11px] text-stone-400">
+                  <p className="mt-1 text-[11px] text-zinc-400">
                     {isFr ? sec.subtitleFr : sec.subtitleEn}
                   </p>
                 </div>
@@ -739,31 +739,31 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                   {sec.entries.map((entry, idx) => (
                     <div
                       key={idx}
-                      className={`rounded-xl border border-white/[0.05] border-l-2 bg-[#0c0e14] px-3.5 py-2.5 ${
+                      className={`rounded-[2px] border border-[#252a30] border-l-2 bg-[#16191c] px-3.5 py-2.5 ${
                         entry.tag === 'DANGER'
                           ? 'border-l-rose-500'
                           : entry.tag === 'S'
-                            ? 'border-l-[#3db885]'
-                            : 'border-l-[#c8a258]'
+                            ? 'border-l-[#4ea87b]'
+                            : 'border-l-[#c94a38]'
                       }`}
                     >
                       <div className="flex items-center gap-2">
                         <span
-                          className={`rounded-full px-2 py-0.5 font-mono-num text-[9px] font-bold uppercase ${
+                          className={`rounded-[2px] px-2 py-0.5 font-mono-num text-[9px] font-bold uppercase ${
                             entry.tag === 'DANGER'
                               ? 'bg-rose-500/15 text-rose-300'
                               : entry.tag === 'S'
                                 ? 'bg-emerald-500/15 text-emerald-300'
-                                : 'bg-amber-500/15 text-[#f2dfb3]'
+                                : 'bg-amber-500/15 text-[#eceef0]'
                           }`}
                         >
                           {entry.tag === 'S' ? 'S-TIER' : entry.tag}
                         </span>
-                        <span className="font-semibold text-stone-100">
+                        <span className="font-semibold text-zinc-100">
                           {isFr ? entry.titleFr : entry.titleEn}
                         </span>
                       </div>
-                      <p className="mt-1.5 text-[11px] leading-relaxed text-stone-400">
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-400">
                         {isFr ? entry.detailFr : entry.detailEn}
                       </p>
                     </div>

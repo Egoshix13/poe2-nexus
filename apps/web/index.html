@@ -14,24 +14,22 @@
     property="og:description"
     content="5 MB Rust overlay. Zero Overwolf, zero ads. Live Ctrl+E sub-stat Trade2 price check, <1ms Waystone Hazard Radar, Conquerors War Map & Alva Exchange Arbitrage."
   />
-  <meta name="theme-color" content="#070708" />
+  <meta name="theme-color" content="#111315" />
   <link rel="icon" type="image/png" href="favicon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="horizon-glow" aria-hidden="true"></div>
-
   <!-- Top Navigation -->
   <header class="topbar">
     <div class="container topbar-inner">
       <a href="#top" class="brand-lockup">
-        <img src="favicon.png" alt="PoE2 Nexus" class="brand-icon" width="28" height="28" />
+        <img src="logo.png" alt="PoE2 Nexus" class="brand-icon" width="30" height="30" />
         <span class="brand-name">POE2 NEXUS</span>
         <span class="version-pill" id="nav-version">v1.3.0</span>
       </a>
@@ -82,13 +80,16 @@
     <section class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
-          <div class="eyebrow">
-            <span class="dot-live"></span>
-            <span data-i18n="heroEyebrow">PATH OF EXILE 2 (1.0) · CONQUERORS OF WRAECLAST · GPLv3 OPEN SOURCE</span>
+          <div class="hero-emblem-row">
+            <img src="logo.png" alt="PoE2 Nexus emblem" class="hero-emblem" width="52" height="52" />
+            <div class="eyebrow">
+              <span class="dot-live"></span>
+              <span data-i18n="heroEyebrow">PATH OF EXILE 2 (1.0) · CONQUERORS OF WRAECLAST · GPLv3 OPEN SOURCE</span>
+            </div>
           </div>
 
           <h1 data-i18n="heroTitle">
-            The <span class="gold">5 MB Native Rust</span> Command Center for Path of Exile 2
+            The <span class="gold">4.7 MB Native Rust</span> Command Center for Path of Exile 2
           </h1>
 
           <p class="hero-lead" data-i18n="heroLead">
@@ -137,7 +138,7 @@
           </div>
 
           <div class="trust-strip">
-            <div class="trust-item"><span class="ok">✓</span> <span data-i18n="trustSize">5.3 MB Native Rust (Tauri v2)</span></div>
+            <div class="trust-item"><span class="ok">✓</span> <span data-i18n="trustSize">4.7 MB Native Rust (Tauri v2)</span></div>
             <div class="trust-item"><span class="ok">✓</span> <span data-i18n="trustAds">No Overwolf · No Ads</span></div>
             <div class="trust-item"><span class="ok">✓</span> <span data-i18n="trustTos">GGG ToS Read-Only</span></div>
             <div class="trust-item"><span class="ok">✓</span> <span data-i18n="trustBilingual">Dual EN + FR (18,897 stats)</span></div>
@@ -267,7 +268,7 @@
     <section class="stats-bar">
       <div class="container stats-grid">
         <div class="stat-cell">
-          <div class="stat-val">5.3 MB</div>
+          <div class="stat-val">4.7 MB</div>
           <div class="stat-lbl" data-i18n="statInstaller">Windows NSIS Installer</div>
         </div>
         <div class="stat-cell">
@@ -333,11 +334,11 @@
         </div>
 
         <div class="feature-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected="true" class="ftab active" data-ftab="price" data-i18n="ftabPrice">01 · Price Check (Ctrl+E)</button>
-          <button type="button" role="tab" aria-selected="false" class="ftab" data-ftab="war" data-i18n="ftabWar">02 · Conquerors War Map</button>
-          <button type="button" role="tab" aria-selected="false" class="ftab" data-ftab="alva" data-i18n="ftabAlva">03 · Alva Arbitrage</button>
-          <button type="button" role="tab" aria-selected="false" class="ftab" data-ftab="regex" data-i18n="ftabRegex">04 · Regex &amp; Cheat Sheets</button>
-          <button type="button" role="tab" aria-selected="false" class="ftab" data-ftab="builds" data-i18n="ftabBuilds">05 · .build &amp; .filter</button>
+          <button type="button" role="tab" aria-selected="true" class="ftab active" data-ftab="price" data-i18n="ftabPrice">Price Check (Ctrl+E)</button>
+          <button type="button" role="tab" aria-selected="false" class="ftab" data-ftab="war" data-i18n="ftabWar">Conquerors War Map</button>
+          <button type="button" role="tab" aria-selected="false" class="ftab" data-ftab="alva" data-i18n="ftabAlva">Alva Arbitrage</button>
+          <button type="button" role="tab" aria-selected="false" class="ftab" data-ftab="regex" data-i18n="ftabRegex">Regex &amp; Cheat Sheets</button>
+          <button type="button" role="tab" aria-selected="false" class="ftab" data-ftab="builds" data-i18n="ftabBuilds">.build &amp; .filter</button>
         </div>
 
         <div class="feature-panel" id="feature-panel"></div>
@@ -363,10 +364,10 @@
             </div>
             <h3 data-i18n="rm1Title">Core Command Center &amp; Overlay</h3>
             <ul class="rm-list">
-              <li data-i18n="rm1Li1">Ctrl+E sub-stat Price Check (Dual EN+FR, Min/Max, Roll %)</li>
-              <li data-i18n="rm1Li2">&lt;1ms Waystone Hazard Radar &amp; synced 250-char Regex Builder</li>
-              <li data-i18n="rm1Li3">Conquerors War Map + Timelapse &amp; Alva Spreads / Arbitrage</li>
-              <li data-i18n="rm1Li4">Native .build Planner, .filter Advisor &amp; in-app update checker</li>
+              <li data-i18n="rm1Li1">Ctrl+E Price Check + Read-Only PoB2 Headless DPS/EHP Deltas</li>
+              <li data-i18n="rm1Li2">Level-Aware Gear Ratings, Buy-Now vs Wait &amp; Local Equipped Diff</li>
+              <li data-i18n="rm1Li3">7-Locale Trade2 (50% Soft Reserve) + @poe2-nexus/mcp (11 tools)</li>
+              <li data-i18n="rm1Li4">War Map + Timelapse, Alva Arbitrage, Session HUD, .build &amp; .filter</li>
             </ul>
           </article>
 
@@ -378,7 +379,7 @@
             <h3 data-i18n="rm2Title">Global Expansion &amp; 1-Click OAuth</h3>
             <ul class="rm-list">
               <li data-i18n="rm2Li1">Official GGG OAuth 2.1 1-click sign-in (registration submitted)</li>
-              <li data-i18n="rm2Li2">Additional PoE2 client stat parsers (DE / ES / RU / PT / KO)</li>
+              <li data-i18n="rm2Li2">Expanded regional stat aliases &amp; PoE2 1.x patch presets</li>
               <li data-i18n="rm2Li3">Official WinGet package (winget install Egoshix13.PoE2Nexus)</li>
               <li data-i18n="rm2Li4">Signed Windows installers (zero SmartScreen warning)</li>
             </ul>
@@ -457,7 +458,7 @@
             <tbody>
               <tr>
                 <td data-i18n="cmpRow1">Installer &amp; Memory Footprint</td>
-                <td class="col-nexus ok-text" data-i18n="cmpRow1Nexus">~5.3 MB native Rust (Tauri v2)</td>
+                <td class="col-nexus ok-text" data-i18n="cmpRow1Nexus">~4.7 MB native Rust (Tauri v2)</td>
                 <td class="dim-text" data-i18n="cmpRow1Other">90–150 MB Electron / Overwolf</td>
               </tr>
               <tr>

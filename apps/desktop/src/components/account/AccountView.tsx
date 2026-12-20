@@ -206,21 +206,21 @@ export const AccountView: React.FC<AccountViewProps> = ({
   };
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-[#070708] text-xs">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-[#111315] text-xs">
       {/* 38px Header */}
-      <div className="flex h-[38px] shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0a0a0c] px-3">
+      <div className="flex h-[38px] shrink-0 items-center justify-between gap-2 border-b border-[#323840] bg-[#0f1113] px-3">
         <div className="flex items-center gap-2.5">
-          <h1 className="font-display text-xs font-bold tracking-[0.14em] text-[#e4c580] uppercase">
+          <h1 className="font-display text-xs font-bold tracking-[0.14em] text-[#e6e8ea] uppercase">
             {t.account.title}
           </h1>
           <span
             className={`flex items-center gap-1.5 border px-2 py-0.5 font-mono-num text-[10px] uppercase ${
               status.connected
                 ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300'
-                : 'border-white/10 bg-white/[0.03] text-stone-400'
+                : 'border-white/10 bg-white/[0.03] text-zinc-400'
             }`}
           >
-            <span className={`h-1.5 w-1.5 ${status.connected ? 'bg-[#3db885]' : 'bg-stone-500'}`} />
+            <span className={`h-1.5 w-1.5 ${status.connected ? 'bg-[#4ea87b]' : 'bg-stone-500'}`} />
             {status.connected
               ? `${status.accountName || t.account.statusConnected}`
               : t.account.statusDisconnected}
@@ -230,7 +230,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
         <button
           type="button"
           onClick={() => void refreshAll()}
-          className="flex h-6.5 items-center gap-1.5 border border-white/12 px-2.5 text-[10px] font-semibold text-stone-300 uppercase hover:border-[#c8a258] hover:text-[#e4c580]"
+          className="flex h-6.5 items-center gap-1.5 border border-white/12 px-2.5 text-[10px] font-semibold text-zinc-300 uppercase hover:border-[#c94a38] hover:text-[#e6e8ea]"
         >
           <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
           {t.account.refreshAccount}
@@ -238,9 +238,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
       </div>
 
       {banner && (
-        <div className="flex items-center justify-between border-b border-[#c8a258]/35 bg-[#15120a] px-3 py-1.5 font-mono-num text-[11px] text-[#f2dfb3]">
+        <div className="flex items-center justify-between border-b border-[#c94a38]/35 bg-[#15120a] px-3 py-1.5 font-mono-num text-[11px] text-[#eceef0]">
           <span>{banner}</span>
-          <button type="button" onClick={() => setBanner(null)} className="text-stone-400 hover:text-white">
+          <button type="button" onClick={() => setBanner(null)} className="text-zinc-400 hover:text-white">
             ×
           </button>
         </div>
@@ -249,14 +249,14 @@ export const AccountView: React.FC<AccountViewProps> = ({
       <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-white/[0.08] overflow-y-auto lg:grid-cols-12 lg:divide-x lg:divide-y-0">
         {/* Left Column (5/12): OAuth 2.1 PKCE Vault Configuration */}
         <section className="space-y-4 p-5 lg:col-span-5">
-          <div className="flex items-center gap-2 font-mono-num text-[10px] font-semibold tracking-wider text-[#c8a258] uppercase">
+          <div className="flex items-center gap-2 font-mono-num text-[10px] font-semibold tracking-wider text-[#d8dee4] uppercase">
             <KeyRound className="h-3.5 w-3.5" />
-            01 · GGG OAuth 2.1 (PKCE S256 Loopback)
+            GGG OAuth 2.1 (PKCE S256 Loopback)
           </div>
 
-          <div className="space-y-3 border border-white/10 bg-[#0b0b0e] p-4">
+          <div className="space-y-3 border border-white/10 bg-[#0f1113] p-4">
             <label className="block space-y-1">
-              <span className="text-[11px] text-stone-400">{t.account.clientIdLabel}</span>
+              <span className="text-[11px] text-zinc-400">{t.account.clientIdLabel}</span>
               <input
                 type="text"
                 value={clientId}
@@ -267,7 +267,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
             </label>
 
             <label className="block space-y-1">
-              <span className="text-[11px] text-stone-400">{t.account.redirectPortLabel}</span>
+              <span className="text-[11px] text-zinc-400">{t.account.redirectPortLabel}</span>
               <input
                 type="number"
                 min={1024}
@@ -280,8 +280,8 @@ export const AccountView: React.FC<AccountViewProps> = ({
             </label>
 
             <div className="space-y-1">
-              <span className="text-[10px] text-stone-500">{t.account.redirectUriHelper}</span>
-              <div className="flex items-center gap-1.5 border border-white/10 bg-[#050507] px-2.5 py-1.5 font-mono-num text-[11px] text-[#e4c580]">
+              <span className="text-[10px] text-zinc-500">{t.account.redirectUriHelper}</span>
+              <div className="flex items-center gap-1.5 border border-white/10 bg-[#0d0f11] px-2.5 py-1.5 font-mono-num text-[11px] text-[#e6e8ea]">
                 <span className="min-w-0 flex-1 truncate">{redirectUri}</span>
                 <button
                   type="button"
@@ -290,9 +290,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
                     setCopiedUri(true);
                     setTimeout(() => setCopiedUri(false), 1400);
                   }}
-                  className="text-stone-400 hover:text-white"
+                  className="text-zinc-400 hover:text-white"
                 >
-                  {copiedUri ? <Check className="h-3.5 w-3.5 text-[#3db885]" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedUri ? <Check className="h-3.5 w-3.5 text-[#4ea87b]" /> : <Copy className="h-3.5 w-3.5" />}
                 </button>
               </div>
             </div>
@@ -326,9 +326,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
               <ShieldCheck className="h-4 w-4" />
               {status.encryptedStorage}
             </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-stone-400">{t.account.vaultNote}</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">{t.account.vaultNote}</p>
             {status.connected && (
-              <div className="mt-2 space-y-0.5 border-t border-emerald-500/20 pt-2 font-mono-num text-[10px] text-stone-300">
+              <div className="mt-2 space-y-0.5 border-t border-emerald-500/20 pt-2 font-mono-num text-[10px] text-zinc-300">
                 <div>Account: {status.accountName}</div>
                 {status.guild && <div>Guild: {status.guild}</div>}
                 <div>Scopes: {status.scopes.join(', ')}</div>
@@ -337,17 +337,17 @@ export const AccountView: React.FC<AccountViewProps> = ({
           </div>
 
           {/* GGG OAuth Setup Guide */}
-          <div className="border border-white/10 bg-[#0b0b0e] p-3.5">
-            <div className="font-mono-num text-[10px] font-semibold text-[#e4c580] uppercase">
+          <div className="border border-white/10 bg-[#0f1113] p-3.5">
+            <div className="font-mono-num text-[10px] font-semibold text-[#e6e8ea] uppercase">
               {t.account.oauthSetupTitle}
             </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-stone-400">
+            <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">
               {t.account.oauthSetupBody}
             </p>
             <button
               type="button"
               onClick={() => void openPoeUrl('https://www.pathofexile.com/developer/docs/authorization')}
-              className="mt-2.5 flex items-center gap-1.5 border border-[#c8a258]/40 px-2.5 py-1 font-mono-num text-[10px] text-[#e4c580] uppercase hover:bg-[#c8a258]/10"
+              className="mt-2.5 flex items-center gap-1.5 border border-[#c94a38]/40 px-2.5 py-1 font-mono-num text-[10px] text-[#e6e8ea] uppercase hover:bg-[#c94a38]/10"
             >
               <ExternalLink className="h-3 w-3" />
               {t.account.openDevDocs}
@@ -357,7 +357,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
 
         {/* Right Column (7/12): Characters, Cloud Filters & Live PoE2 1.0 Leagues */}
         <section className="flex flex-col lg:col-span-7">
-          <div className="flex h-[36px] shrink-0 items-center gap-1 border-b border-white/[0.08] bg-[#09090b] px-4">
+          <div className="flex h-[36px] shrink-0 items-center gap-1 border-b border-[#323840] bg-[#121417] px-4">
             {(
               [
                 ['characters', t.account.tabCharacters, characters.length],
@@ -371,8 +371,8 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 onClick={() => setSubTab(id)}
                 className={`px-3 py-1 font-mono-num text-[10px] font-semibold uppercase ${
                   subTab === id
-                    ? 'border-b-2 border-b-[#c8a258] text-[#f2dfb3]'
-                    : 'text-stone-400 hover:text-stone-200'
+                    ? 'border-b-2 border-b-[#c94a38] text-[#eceef0]'
+                    : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 {label} ({count})
@@ -384,9 +384,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
             {subTab === 'characters' && (
               <>
                 {characters.length === 0 ? (
-                  <div className="border border-white/10 bg-[#0b0b0e] p-5 text-stone-400">
-                    <div className="flex items-center gap-2 font-semibold text-stone-200">
-                      <Users className="h-4 w-4 text-[#c8a258]" />
+                  <div className="border border-white/10 bg-[#0f1113] p-5 text-zinc-400">
+                    <div className="flex items-center gap-2 font-semibold text-zinc-200">
+                      <Users className="h-4 w-4 text-[#d8dee4]" />
                       {t.account.tabCharacters}
                     </div>
                     <p className="mt-1.5 text-[11px] leading-relaxed">{t.account.noCharacters}</p>
@@ -396,17 +396,17 @@ export const AccountView: React.FC<AccountViewProps> = ({
                     {characters.map((ch) => (
                       <div
                         key={ch.id || ch.name}
-                        className="flex items-center justify-between gap-3 bg-[#0a0a0d] px-3.5 py-2.5"
+                        className="flex items-center justify-between gap-3 bg-[#0f1113] px-3.5 py-2.5"
                       >
                         <div>
                           <div className="flex items-center gap-2">
-                            <UserCheck className="h-3.5 w-3.5 text-[#c8a258]" />
-                            <span className="font-semibold text-stone-100">{ch.name}</span>
-                            <span className="font-mono-num text-[10px] text-[#e4c580]">
+                            <UserCheck className="h-3.5 w-3.5 text-[#d8dee4]" />
+                            <span className="font-semibold text-zinc-100">{ch.name}</span>
+                            <span className="font-mono-num text-[10px] text-[#e6e8ea]">
                               Lv {ch.level}
                             </span>
                           </div>
-                          <div className="mt-0.5 font-mono-num text-[10px] text-stone-500">
+                          <div className="mt-0.5 font-mono-num text-[10px] text-zinc-500">
                             {ch.class} · {ch.league}
                           </div>
                         </div>
@@ -427,9 +427,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
             {subTab === 'cloud-filters' && (
               <>
                 {cloudFilters.length === 0 ? (
-                  <div className="border border-white/10 bg-[#0b0b0e] p-5 text-stone-400">
-                    <div className="flex items-center gap-2 font-semibold text-stone-200">
-                      <Cloud className="h-4 w-4 text-[#c8a258]" />
+                  <div className="border border-white/10 bg-[#0f1113] p-5 text-zinc-400">
+                    <div className="flex items-center gap-2 font-semibold text-zinc-200">
+                      <Cloud className="h-4 w-4 text-[#d8dee4]" />
                       {t.account.tabCloudFilters}
                     </div>
                     <p className="mt-1.5 text-[11px]">
@@ -441,18 +441,18 @@ export const AccountView: React.FC<AccountViewProps> = ({
                     {cloudFilters.map((f) => (
                       <div
                         key={f.id}
-                        className="flex items-center justify-between gap-3 bg-[#0a0a0d] px-3.5 py-2.5"
+                        className="flex items-center justify-between gap-3 bg-[#0f1113] px-3.5 py-2.5"
                       >
                         <div>
-                          <div className="font-semibold text-stone-100">{f.filter_name}</div>
-                          <div className="font-mono-num text-[10px] text-stone-500">
+                          <div className="font-semibold text-zinc-100">{f.filter_name}</div>
+                          <div className="font-mono-num text-[10px] text-zinc-500">
                             {f.realm || 'poe2'} · {f.version || '—'} · {f.description || 'No description'}
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => void handleInstallCloudFilter(f)}
-                          className="flex items-center gap-1 border border-white/15 px-2.5 py-1 text-[10px] text-stone-200 uppercase hover:border-[#c8a258]"
+                          className="flex items-center gap-1 border border-white/15 px-2.5 py-1 text-[10px] text-zinc-200 uppercase hover:border-[#c94a38]"
                         >
                           <Download className="h-3 w-3" />
                           {t.account.downloadFilter}
@@ -470,11 +470,11 @@ export const AccountView: React.FC<AccountViewProps> = ({
                   {leagues.map((lg) => (
                     <div
                       key={lg.id}
-                      className="flex items-center justify-between bg-[#0a0a0d] px-3.5 py-2.5"
+                      className="flex items-center justify-between bg-[#0f1113] px-3.5 py-2.5"
                     >
                       <div>
-                        <div className="font-semibold text-[#f2dfb3]">{lg.text || lg.id}</div>
-                        <div className="font-mono-num text-[10px] text-stone-500">
+                        <div className="font-semibold text-[#eceef0]">{lg.text || lg.id}</div>
+                        <div className="font-mono-num text-[10px] text-zinc-500">
                           Realm: {lg.realm} · Live Official GGG Trade2 League
                         </div>
                       </div>
@@ -485,7 +485,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                             `https://www.pathofexile.com/trade2/search/poe2/${encodeURIComponent(lg.id)}`
                           )
                         }
-                        className="flex items-center gap-1 border border-white/12 px-2.5 py-1 font-mono-num text-[10px] text-stone-300 uppercase hover:border-[#c8a258] hover:text-[#e4c580]"
+                        className="flex items-center gap-1 border border-white/12 px-2.5 py-1 font-mono-num text-[10px] text-zinc-300 uppercase hover:border-[#c94a38] hover:text-[#e6e8ea]"
                       >
                         <ExternalLink className="h-3 w-3" />
                         Trade2

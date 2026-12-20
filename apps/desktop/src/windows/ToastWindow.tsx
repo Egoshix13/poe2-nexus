@@ -68,25 +68,25 @@ export const ToastWindow: React.FC = () => {
       {toasts.map((n) => (
         <div
           key={n.id}
-          className={`border border-white/10 border-l-2 bg-[#09090b]/96 px-3.5 py-2.5 text-xs shadow-2xl backdrop-blur-md ${
+          className={`border border-white/10 border-l-2 bg-[#121417]/96 px-3.5 py-2.5 text-xs shadow-2xl backdrop-blur-md ${
             n.severity === 'critical'
-              ? 'border-l-[#d94848]'
+              ? 'border-l-[#d94c3d]'
               : n.severity === 'profit'
-                ? 'border-l-[#3db885]'
-                : 'border-l-[#c8a258]'
+                ? 'border-l-[#4ea87b]'
+                : 'border-l-[#c94a38]'
           }`}
         >
-          <div className="flex items-center gap-2 font-display text-[11px] font-bold tracking-wider text-[#e4c580] uppercase">
+          <div className="flex items-center gap-2 font-display text-[11px] font-bold tracking-wider text-[#e6e8ea] uppercase">
             {n.kind === 'blood_moon' ? (
-              <Flame className="h-3.5 w-3.5 text-[#d94848]" />
+              <Flame className="h-3.5 w-3.5 text-[#d94c3d]" />
             ) : n.kind === 'price_alert' ? (
-              <TrendingUp className="h-3.5 w-3.5 text-[#3db885]" />
+              <TrendingUp className="h-3.5 w-3.5 text-[#4ea87b]" />
             ) : (
-              <ShieldAlert className="h-3.5 w-3.5 text-[#c8a258]" />
+              <ShieldAlert className="h-3.5 w-3.5 text-[#d8dee4]" />
             )}
             <span>{n.title}</span>
           </div>
-          <p className="mt-1 text-[11px] text-stone-200">{n.message}</p>
+          <p className="mt-1 text-[11px] text-zinc-200">{n.message}</p>
         </div>
       ))}
     </div>

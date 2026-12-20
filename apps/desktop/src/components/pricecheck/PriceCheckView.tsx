@@ -119,15 +119,15 @@ function rarityBorderClass(rarity: string): string {
     case 'Unique':
       return 'border-[#af6025] text-[#d98544]';
     case 'Rare':
-      return 'border-[#c8a258] text-[#f2dfb3]';
+      return 'border-[#c94a38] text-[#eceef0]';
     case 'Magic':
       return 'border-[#5a7ec8] text-[#93c5fd]';
     case 'Currency':
-      return 'border-[#c8a258]/70 text-[#e4c580]';
+      return 'border-[#c94a38]/70 text-[#e6e8ea]';
     case 'Gem':
       return 'border-[#2ea39c] text-[#5eead4]';
     default:
-      return 'border-white/20 text-stone-200';
+      return 'border-white/20 text-zinc-200';
   }
 }
 
@@ -338,21 +338,21 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
   };
 
   return (
-    <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden bg-[#0b0c10] p-3.5 text-xs">
+    <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden bg-[#111315] p-3.5 text-xs">
       {/* Floating Rounded Header Bar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.06] bg-[#11131a] px-3.5 py-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] px-3.5 py-2">
         <div className="flex items-center gap-3">
-          <h1 className="font-display text-xs font-bold tracking-[0.1em] text-[#f2dfb3] uppercase">
+          <h1 className="font-display text-xs font-bold tracking-[0.1em] text-[#eceef0] uppercase">
             {t.priceCheck.title}
           </h1>
-          <div className="flex items-center gap-0.5 rounded-xl border border-white/[0.06] bg-[#0b0d13] p-0.5">
+          <div className="flex items-center gap-0.5 rounded-[2px] border border-[#2a2f35] bg-[#0f1113] p-0.5">
             <button
               type="button"
               onClick={() => setSubTab('price')}
-              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[10.5px] font-medium transition-all ${
+              className={`flex items-center gap-1.5 rounded-[2px] px-2.5 py-1 text-[10.5px] font-medium transition-all ${
                 subTab === 'price'
-                  ? 'bg-[#c8a258]/20 text-[#f6e6be] ring-1 ring-[#c8a258]/35'
-                  : 'text-stone-400 hover:text-stone-200'
+                  ? 'bg-[#c94a38]/20 text-[#eceef0] ring-1 ring-[#c94a38]/35'
+                  : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
               <Swords className="h-3 w-3" />
@@ -361,15 +361,15 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
             <button
               type="button"
               onClick={() => setSubTab('session')}
-              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[10.5px] font-medium transition-all ${
+              className={`flex items-center gap-1.5 rounded-[2px] px-2.5 py-1 text-[10.5px] font-medium transition-all ${
                 subTab === 'session'
-                  ? 'bg-[#c8a258]/20 text-[#f6e6be] ring-1 ring-[#c8a258]/35'
-                  : 'text-stone-400 hover:text-stone-200'
+                  ? 'bg-[#c94a38]/20 text-[#eceef0] ring-1 ring-[#c94a38]/35'
+                  : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
               <Activity className="h-3 w-3" />
               {t.priceCheck.tabSession}
-              <span className="h-1.5 w-1.5 rounded-full bg-[#3db885]" />
+              <span className="h-1.5 w-1.5 rounded-full bg-[#4ea87b]" />
             </button>
           </div>
         </div>
@@ -394,9 +394,9 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                 onClick={() =>
                   void triggerQuickPriceCheck(rawClip.trim() || SAMPLE_RARE_WEAPON)
                 }
-                className="nx-btn flex h-7.5 items-center gap-1.5 px-2.5 font-mono-num text-[10px] font-medium text-[#f2dfb3]"
+                className="nx-btn flex h-7.5 items-center gap-1.5 px-2.5 font-mono-num text-[10px] font-medium text-[#eceef0]"
               >
-                <Zap className="h-3 w-3 text-[#e4c580]" />
+                <Zap className="h-3 w-3 text-[#e6e8ea]" />
                 Popup (Ctrl+E)
               </button>
               <button
@@ -416,9 +416,9 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
       {subTab === 'price' && (
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3.5 overflow-y-auto lg:grid-cols-12">
           {/* Left Column (5/12): Floating Rounded Item Input & Card */}
-          <div className="flex flex-col space-y-3 rounded-2xl border border-white/[0.06] bg-[#11131a] p-4 lg:col-span-5">
+          <div className="flex flex-col space-y-3 rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] p-4 lg:col-span-5">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-mono-num text-[10px] font-semibold tracking-wider text-[#c8a258] uppercase">
+              <span className="font-mono-num text-[10px] font-semibold tracking-wider text-[#d8dee4] uppercase">
                 Clipboard Input (Ctrl+C in PoE2)
               </span>
               <div className="flex items-center gap-1.5">
@@ -428,7 +428,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     setRawClip(SAMPLE_DIVINE);
                     setTradeResult(null);
                   }}
-                  className="border border-white/10 px-2 py-0.5 font-mono-num text-[9px] text-stone-400 hover:border-[#c8a258]/50 hover:text-[#e4c580]"
+                  className="border border-white/10 px-2 py-0.5 font-mono-num text-[9px] text-zinc-400 hover:border-[#c94a38]/50 hover:text-[#e6e8ea]"
                 >
                   {t.priceCheck.loadSampleCurrency}
                 </button>
@@ -438,7 +438,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     setRawClip(SAMPLE_RARE_WEAPON);
                     setTradeResult(null);
                   }}
-                  className="border border-white/10 px-2 py-0.5 font-mono-num text-[9px] text-stone-400 hover:border-[#c8a258]/50 hover:text-[#e4c580]"
+                  className="border border-white/10 px-2 py-0.5 font-mono-num text-[9px] text-zinc-400 hover:border-[#c94a38]/50 hover:text-[#e6e8ea]"
                 >
                   {t.priceCheck.loadSampleRare}
                 </button>
@@ -448,7 +448,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     setRawClip(SAMPLE_WAYSTONE);
                     setTradeResult(null);
                   }}
-                  className="border border-white/10 px-2 py-0.5 font-mono-num text-[9px] text-stone-400 hover:border-rose-400/50 hover:text-rose-200"
+                  className="border border-white/10 px-2 py-0.5 font-mono-num text-[9px] text-zinc-400 hover:border-rose-400/50 hover:text-rose-200"
                 >
                   T15 Waystone
                 </button>
@@ -463,42 +463,42 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
               }}
               rows={6}
               placeholder={t.priceCheck.pastePlaceholder}
-              className="nx-input w-full bg-[#050507] p-2.5 font-mono-num text-[11px] leading-relaxed text-stone-200 placeholder:text-stone-600"
+              className="nx-input w-full bg-[#0d0f11] p-2.5 font-mono-num text-[11px] leading-relaxed text-zinc-200 placeholder:text-zinc-600"
             />
 
             {/* Parsed PoE2 Item Tooltip Card */}
             {parsedItem && (
               <div
-                className={`rounded-xl border bg-[#0b0d13] p-3.5 shadow-lg ${rarityBorderClass(parsedItem.rarity)}`}
+                className={`rounded-[2px] border bg-[#0f1113] p-3.5 shadow-lg ${rarityBorderClass(parsedItem.rarity)}`}
               >
                 <div className="border-b border-white/10 pb-2 text-center">
-                  <div className="font-mono-num text-[9px] tracking-widest text-stone-500 uppercase">
+                  <div className="font-mono-num text-[9px] tracking-widest text-zinc-500 uppercase">
                     {parsedItem.itemClass} · {parsedItem.rarity}
                   </div>
                   <div className="mt-0.5 font-display text-sm font-bold">{parsedItem.name}</div>
                   {parsedItem.baseType && parsedItem.baseType !== parsedItem.name && (
-                    <div className="text-xs text-stone-300">{parsedItem.baseType}</div>
+                    <div className="text-xs text-zinc-300">{parsedItem.baseType}</div>
                   )}
                   {researchLinks && (
                     <div className="mt-2 flex items-center justify-center gap-1.5 font-mono-num text-[9.5px]">
                       <button
                         type="button"
                         onClick={() => void openPoeUrl(researchLinks.poe2dbUrl)}
-                        className="border border-white/12 px-2 py-0.5 text-stone-300 hover:border-[#c8a258] hover:text-[#e4c580]"
+                        className="border border-white/12 px-2 py-0.5 text-zinc-300 hover:border-[#c94a38] hover:text-[#e6e8ea]"
                       >
                         PoE2DB ↗
                       </button>
                       <button
                         type="button"
                         onClick={() => void openPoeUrl(researchLinks.wikiUrl)}
-                        className="border border-white/12 px-2 py-0.5 text-stone-300 hover:border-[#c8a258] hover:text-[#e4c580]"
+                        className="border border-white/12 px-2 py-0.5 text-zinc-300 hover:border-[#c94a38] hover:text-[#e6e8ea]"
                       >
                         PoE2Wiki ↗
                       </button>
                       <button
                         type="button"
                         onClick={() => void openPoeUrl(researchLinks.craftOfExileUrl)}
-                        className="border border-white/12 px-2 py-0.5 text-stone-300 hover:border-[#c8a258] hover:text-[#e4c580]"
+                        className="border border-white/12 px-2 py-0.5 text-zinc-300 hover:border-[#c94a38] hover:text-[#e6e8ea]"
                       >
                         Craft of Exile ↗
                       </button>
@@ -509,7 +509,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                 {/* Affix & Crafting Potential Strip (Ctrl+Alt+C) */}
                 {parsedItem.affixSummary?.hasAdvancedData && (
                   <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono-num text-[9.5px]">
-                    <span className="border border-white/12 bg-black/40 px-2 py-0.5 text-stone-300">
+                    <span className="border border-white/12 bg-black/40 px-2 py-0.5 text-zinc-300">
                       {parsedItem.affixSummary.prefixes}/{parsedItem.affixSummary.maxPrefixes}P ·{' '}
                       {parsedItem.affixSummary.suffixes}/{parsedItem.affixSummary.maxSuffixes}S
                     </span>
@@ -524,7 +524,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                       </span>
                     )}
                     {parsedItem.affixSummary.t1Count > 0 && (
-                      <span className="border border-[#c8a258]/60 bg-[#c8a258]/20 px-2 py-0.5 font-bold text-[#f2dfb3]">
+                      <span className="border border-[#c94a38]/60 bg-[#c94a38]/20 px-2 py-0.5 font-bold text-[#eceef0]">
                         {parsedItem.affixSummary.t1Count}× T1
                       </span>
                     )}
@@ -534,17 +534,17 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                 {/* Numeric Stat Chips */}
                 <div className="mt-2.5 flex flex-wrap gap-1.5 font-mono-num text-[10px]">
                   {parsedItem.stackSize && (
-                    <span className="border border-[#c8a258]/40 bg-[#c8a258]/10 px-2 py-0.5 text-[#f2dfb3]">
+                    <span className="border border-[#c94a38]/40 bg-[#c94a38]/10 px-2 py-0.5 text-[#eceef0]">
                       Stack: {parsedItem.stackSize.current}/{parsedItem.stackSize.max}
                     </span>
                   )}
                   {parsedItem.itemLevel !== undefined && (
-                    <span className="border border-white/10 bg-white/[0.03] px-2 py-0.5 text-stone-300">
+                    <span className="border border-white/10 bg-white/[0.03] px-2 py-0.5 text-zinc-300">
                       iLvl {parsedItem.itemLevel}
                     </span>
                   )}
                   {parsedItem.areaLevel !== undefined && (
-                    <span className="border border-[#c8a258]/40 bg-[#c8a258]/10 px-2 py-0.5 text-[#f2dfb3]">
+                    <span className="border border-[#c94a38]/40 bg-[#c94a38]/10 px-2 py-0.5 text-[#eceef0]">
                       Area {parsedItem.areaLevel}
                     </span>
                   )}
@@ -559,7 +559,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     </span>
                   )}
                   {parsedItem.sockets !== undefined && (
-                    <span className="border border-white/10 bg-white/[0.03] px-2 py-0.5 text-stone-300">
+                    <span className="border border-white/10 bg-white/[0.03] px-2 py-0.5 text-zinc-300">
                       {parsedItem.sockets} Sockets
                     </span>
                   )}
@@ -586,7 +586,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     </span>
                   )}
                   {parsedItem.defenses.armour !== undefined && (
-                    <span className="border border-white/10 px-2 py-0.5 text-stone-200">
+                    <span className="border border-white/10 px-2 py-0.5 text-zinc-200">
                       AR {parsedItem.defenses.armour}
                     </span>
                   )}
@@ -610,10 +610,10 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                 {/* Interactive Mod Checkboxes mapped to DUAL EN+FR GGG Trade2 Stats */}
                 {modFilters.length > 0 && (
                   <div className="mt-3 space-y-1 border-t border-white/10 pt-2.5 text-[11px]">
-                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1 font-mono-num text-[9px] text-stone-400 uppercase">
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1 font-mono-num text-[9px] text-zinc-400 uppercase">
                       <span>
                         {locale === 'fr' ? 'Sous-stats à inclure' : 'Sub-Stats to Include'} (
-                        <b className="text-[#e4c580]">
+                        <b className="text-[#e6e8ea]">
                           {modFilters.filter((m) => m.enabled && m.statId).length}
                         </b>
                         /{modFilters.filter((m) => m.statId).length} · {statsCount || '...'} EN+FR)
@@ -634,7 +634,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                               })
                             );
                           }}
-                          className="border border-white/12 px-1.5 py-0.5 text-[8.5px] text-stone-300 hover:border-[#c8a258] hover:text-[#e4c580]"
+                          className="border border-white/12 px-1.5 py-0.5 text-[8.5px] text-zinc-300 hover:border-[#c94a38] hover:text-[#e6e8ea]"
                         >
                           Auto
                         </button>
@@ -645,7 +645,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                               prev.map((m) => (m.statId ? { ...m, enabled: true } : m))
                             )
                           }
-                          className="border border-white/12 px-1.5 py-0.5 text-[8.5px] text-stone-300 hover:border-[#c8a258] hover:text-[#e4c580]"
+                          className="border border-white/12 px-1.5 py-0.5 text-[8.5px] text-zinc-300 hover:border-[#c94a38] hover:text-[#e6e8ea]"
                         >
                           {locale === 'fr' ? 'Tout' : 'All'}
                         </button>
@@ -654,7 +654,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                           onClick={() =>
                             setModFilters((prev) => prev.map((m) => ({ ...m, enabled: false })))
                           }
-                          className="border border-white/12 px-1.5 py-0.5 text-[8.5px] text-stone-300 hover:border-rose-400/60 hover:text-rose-200"
+                          className="border border-white/12 px-1.5 py-0.5 text-[8.5px] text-zinc-300 hover:border-rose-400/60 hover:text-rose-200"
                         >
                           {locale === 'fr' ? 'Aucun' : 'None'}
                         </button>
@@ -680,8 +680,8 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                           }}
                           className={`border px-1.5 py-0.5 text-[8.5px] ${
                             exactRollMode
-                              ? 'border-[#c8a258] bg-[#c8a258]/20 text-[#f2dfb3]'
-                              : 'border-white/12 text-stone-400 hover:text-stone-200'
+                              ? 'border-[#c94a38] bg-[#c94a38]/20 text-[#eceef0]'
+                              : 'border-white/12 text-zinc-400 hover:text-zinc-200'
                           }`}
                         >
                           {exactRollMode ? 'Exact' : '-15%'}
@@ -701,8 +701,8 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                           m.statId ? 'cursor-pointer' : 'cursor-default opacity-75'
                         } ${
                           m.enabled
-                            ? 'border-[#c8a258]/55 bg-[#c8a258]/[0.11]'
-                            : 'border-white/[0.06] bg-white/[0.015] hover:border-white/15'
+                            ? 'border-[#c94a38]/55 bg-[#c94a38]/[0.11]'
+                            : 'border-[#2a2f35] bg-white/[0.015] hover:border-white/15'
                         }`}
                       >
                         <input
@@ -715,14 +715,14 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                             next[idx] = { ...m, enabled: e.target.checked };
                             setModFilters(next);
                           }}
-                          className="h-3 w-3 shrink-0 accent-[#c8a258] disabled:opacity-30"
+                          className="h-3 w-3 shrink-0 accent-[#c94a38] disabled:opacity-30"
                         />
                         {(m.generation === 'prefix' || m.generation === 'suffix' || m.tier) && (
                           <span
                             className={`shrink-0 border px-1 font-mono-num text-[8.5px] uppercase ${
                               m.tier === 1
-                                ? 'border-[#c8a258]/70 bg-[#c8a258]/25 font-bold text-[#f2dfb3]'
-                                : 'border-white/12 bg-white/[0.04] text-stone-400'
+                                ? 'border-[#c94a38]/70 bg-[#c94a38]/25 font-bold text-[#eceef0]'
+                                : 'border-white/12 bg-white/[0.04] text-zinc-400'
                             }`}
                           >
                             {m.generation === 'prefix' || m.generation === 'suffix'
@@ -743,12 +743,12 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                             m.isPseudo
                               ? 'text-emerald-300'
                               : m.kind === 'implicit' || m.kind === 'enchant'
-                                ? 'text-[#c8a258]'
+                                ? 'text-[#d8dee4]'
                                 : m.kind === 'rune'
                                   ? 'text-cyan-300'
                                   : m.statId
                                     ? 'text-[#93c5fd]'
-                                    : 'text-stone-400'
+                                    : 'text-zinc-400'
                           }`}
                         >
                           {m.text}
@@ -786,7 +786,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                                 next[idx] = { ...m, min: val, enabled: true };
                                 setModFilters(next);
                               }}
-                              className="nx-input h-5 w-12 px-1 text-right font-mono-num text-[10px] text-[#e4c580]"
+                              className="nx-input h-5 w-12 px-1 text-right font-mono-num text-[10px] text-[#e6e8ea]"
                             />
                             <input
                               type="number"
@@ -811,7 +811,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                                 next[idx] = { ...m, max: val, enabled: true };
                                 setModFilters(next);
                               }}
-                              className="nx-input h-5 w-11 px-1 text-right font-mono-num text-[10px] text-stone-300 placeholder:text-stone-600"
+                              className="nx-input h-5 w-11 px-1 text-right font-mono-num text-[10px] text-zinc-300 placeholder:text-zinc-600"
                             />
                           </div>
                         )}
@@ -824,11 +824,11 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
           </div>
 
           {/* Right Column (7/12): Floating Rounded Valuation & Live Trade2 Card */}
-          <div className="flex flex-col space-y-4 rounded-2xl border border-white/[0.06] bg-[#11131a] p-4 lg:col-span-7">
+          <div className="flex flex-col space-y-4 rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] p-4 lg:col-span-7">
             {/* Instant Waystone Hazard Radar */}
             {waystoneEval?.isWaystone && (
               <div
-                className={`rounded-xl border p-4 font-mono-num ${
+                className={`rounded-[2px] border p-4 font-mono-num ${
                   waystoneEval.verdict === 'rippy'
                     ? 'border-rose-500/50 bg-rose-950/25'
                     : waystoneEval.verdict === 'caution'
@@ -901,51 +901,51 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
 
             {/* Instant Alva Match */}
             {alvaMatch && (
-              <div className="border border-[#c8a258]/40 bg-[#12100b] p-4">
-                <div className="flex items-center justify-between border-b border-[#c8a258]/20 pb-2">
-                  <span className="flex items-center gap-1.5 font-mono-num text-[10px] font-semibold tracking-wider text-[#e4c580] uppercase">
+              <div className="border border-[#c94a38]/40 bg-[#12100b] p-4">
+                <div className="flex items-center justify-between border-b border-[#c94a38]/20 pb-2">
+                  <span className="flex items-center gap-1.5 font-mono-num text-[10px] font-semibold tracking-wider text-[#e6e8ea] uppercase">
                     <Sparkles className="h-3.5 w-3.5" />
                     {t.priceCheck.alvaMatchTitle}
                   </span>
-                  <span className="font-mono-num text-[10px] text-stone-400">
+                  <span className="font-mono-num text-[10px] text-zinc-400">
                     {getLocalizedItemName(resolveCatalogItem(alvaMatch.item.itemId), locale)} ·{' '}
                     {alvaMatch.item.category}
                   </span>
                 </div>
 
                 <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 font-mono-num">
-                  <div className="border border-white/10 bg-[#070708] p-2.5">
-                    <div className="text-[9px] text-stone-500 uppercase">{t.priceCheck.unitPrice}</div>
-                    <div className="mt-0.5 text-sm font-bold text-[#e4c580]">
+                  <div className="border border-white/10 bg-[#111315] p-2.5">
+                    <div className="text-[9px] text-zinc-500 uppercase">{t.priceCheck.unitPrice}</div>
+                    <div className="mt-0.5 text-sm font-bold text-[#e6e8ea]">
                       {formatPrice(alvaMatch.item.priceInDivine)} Div
                     </div>
-                    <div className="text-[10px] text-stone-400">
+                    <div className="text-[10px] text-zinc-400">
                       {formatPrice(alvaMatch.item.priceInExalted)} Ex ·{' '}
                       {formatPrice(alvaMatch.item.priceInChaos)} Ch
                     </div>
                   </div>
-                  <div className="border border-[#c8a258]/30 bg-[#070708] p-2.5">
-                    <div className="text-[9px] text-[#c8a258] uppercase">
+                  <div className="border border-[#c94a38]/30 bg-[#111315] p-2.5">
+                    <div className="text-[9px] text-[#d8dee4] uppercase">
                       {t.priceCheck.stackValue} (×{alvaMatch.stackCount})
                     </div>
-                    <div className="mt-0.5 text-sm font-bold text-[#f2dfb3]">
+                    <div className="mt-0.5 text-sm font-bold text-[#eceef0]">
                       {formatPrice(alvaMatch.stackValueDivine)} Div
                     </div>
-                    <div className="text-[10px] text-stone-400">
+                    <div className="text-[10px] text-zinc-400">
                       {formatPrice(alvaMatch.stackValueExalted)} Ex
                     </div>
                   </div>
-                  <div className="border border-white/10 bg-[#070708] p-2.5">
-                    <div className="text-[9px] text-stone-500 uppercase">24h Volume</div>
-                    <div className="mt-0.5 text-sm font-bold text-stone-200">
+                  <div className="border border-white/10 bg-[#111315] p-2.5">
+                    <div className="text-[9px] text-zinc-500 uppercase">24h Volume</div>
+                    <div className="mt-0.5 text-sm font-bold text-zinc-200">
                       {formatNumber(alvaMatch.item.volume24hDivine)} Div
                     </div>
-                    <div className="text-[10px] text-stone-500">
+                    <div className="text-[10px] text-zinc-500">
                       {alvaMatch.item.pairCount} pairs
                     </div>
                   </div>
-                  <div className="border border-white/10 bg-[#070708] p-2.5">
-                    <div className="text-[9px] text-stone-500 uppercase">24h Change</div>
+                  <div className="border border-white/10 bg-[#111315] p-2.5">
+                    <div className="text-[9px] text-zinc-500 uppercase">24h Change</div>
                     <div
                       className={`mt-0.5 text-sm font-bold ${
                         (alvaMatch.item.change24hPct ?? 0) >= 0
@@ -957,7 +957,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                         ? `${alvaMatch.item.change24hPct >= 0 ? '+' : ''}${alvaMatch.item.change24hPct.toFixed(1)}%`
                         : '—'}
                     </div>
-                    <div className="text-[10px] text-stone-500">
+                    <div className="text-[10px] text-zinc-500">
                       Stock {formatNumber(alvaMatch.item.stockHigh)}
                     </div>
                   </div>
@@ -966,9 +966,9 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
             )}
 
             {/* Official Trade2 Query Section */}
-            <div className="flex min-h-0 flex-1 flex-col border border-white/10 bg-[#0a0a0c] p-4">
+            <div className="flex min-h-0 flex-1 flex-col border border-white/10 bg-[#0f1113] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-                <span className="font-mono-num text-[10px] font-semibold tracking-wider text-[#c8a258] uppercase">
+                <span className="font-mono-num text-[10px] font-semibold tracking-wider text-[#d8dee4] uppercase">
                   {t.priceCheck.trade2Title} ({league})
                 </span>
                 <div className="flex items-center gap-2">
@@ -977,7 +977,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                       className={`border px-2 py-0.5 font-mono-num text-[9.5px] ${
                         tradeResult.cached
                           ? 'border-emerald-500/45 bg-emerald-950/40 text-emerald-300'
-                          : 'border-white/10 bg-white/[0.03] text-stone-400'
+                          : 'border-white/10 bg-white/[0.03] text-zinc-400'
                       }`}
                     >
                       {tradeResult.cached
@@ -993,7 +993,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                       onClick={() =>
                         void openPoeUrl((tradeResult?.tradeUrl || tradeProgress?.tradeUrl)!)
                       }
-                      className="flex h-6.5 items-center gap-1 border border-white/15 px-2.5 text-[10px] font-semibold text-stone-200 uppercase hover:border-[#c8a258] hover:text-[#e4c580]"
+                      className="flex h-6.5 items-center gap-1 border border-white/15 px-2.5 text-[10px] font-semibold text-zinc-200 uppercase hover:border-[#c94a38] hover:text-[#e6e8ea]"
                     >
                       <ExternalLink className="h-3 w-3" />
                       {t.priceCheck.openOnTrade2}
@@ -1012,7 +1012,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
               </div>
 
               {/* Filter toggles */}
-              <div className="mt-2.5 flex flex-wrap items-center gap-3 font-mono-num text-[10px] text-stone-400">
+              <div className="mt-2.5 flex flex-wrap items-center gap-3 font-mono-num text-[10px] text-zinc-400">
                 <div className="flex items-center border border-white/10">
                   {(
                     [
@@ -1026,7 +1026,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                       type="button"
                       onClick={() => setListingMode(m)}
                       className={`px-2 py-0.5 uppercase ${
-                        listingMode === m ? 'bg-[#c8a258]/20 text-[#f2dfb3]' : 'text-stone-500'
+                        listingMode === m ? 'bg-[#c94a38]/20 text-[#eceef0]' : 'text-zinc-500'
                       }`}
                     >
                       {label}
@@ -1038,7 +1038,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     type="checkbox"
                     checked={useBaseType}
                     onChange={(e) => setUseBaseType(e.target.checked)}
-                    className="accent-[#c8a258]"
+                    className="accent-[#c94a38]"
                   />
                   Exact Base
                 </label>
@@ -1047,7 +1047,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     type="checkbox"
                     checked={includeIlvl}
                     onChange={(e) => setIncludeIlvl(e.target.checked)}
-                    className="accent-[#c8a258]"
+                    className="accent-[#c94a38]"
                   />
                   {t.priceCheck.includeIlvl}
                 </label>
@@ -1056,7 +1056,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     type="checkbox"
                     checked={includeDps}
                     onChange={(e) => setIncludeDps(e.target.checked)}
-                    className="accent-[#c8a258]"
+                    className="accent-[#c94a38]"
                   />
                   {t.priceCheck.includeDps}
                 </label>
@@ -1088,24 +1088,24 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     type="checkbox"
                     checked={includeDef}
                     onChange={(e) => setIncludeDef(e.target.checked)}
-                    className="accent-[#c8a258]"
+                    className="accent-[#c94a38]"
                   />
                   {t.priceCheck.includeDef}
                 </label>
               </div>
 
               {tradeAnalytics && (
-                <div className="mt-3 flex items-center justify-between gap-3 border border-[#c8a258]/30 bg-[#12100a] px-3 py-2 font-mono-num">
+                <div className="mt-3 flex items-center justify-between gap-3 border border-[#c94a38]/30 bg-[#171a1e] px-3 py-2 font-mono-num">
                   <div>
-                    <div className="text-[9px] text-stone-500 uppercase">
+                    <div className="text-[9px] text-zinc-500 uppercase">
                       Fair Price (Alva-Normalized Median)
                     </div>
                     <div className="flex items-baseline gap-2">
-                      <span className="text-base font-bold text-[#e4c580]">
+                      <span className="text-base font-bold text-[#e6e8ea]">
                         {tradeAnalytics.medianVal}{' '}
                         {tradeAnalytics.displayCurrency === 'divine' ? 'Div' : 'Ex'}
                       </span>
-                      <span className="text-[10px] text-stone-400">
+                      <span className="text-[10px] text-zinc-400">
                         Q25–Q75: {tradeAnalytics.q25Val} – {tradeAnalytics.q75Val}
                       </span>
                     </div>
@@ -1123,9 +1123,9 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                         <div key={i} className="flex flex-col items-center gap-0.5">
                           <div
                             style={{ height: `${Math.max(4, Math.round((b.count / maxC) * 26))}px` }}
-                            className="w-4 bg-[#c8a258]/70"
+                            className="w-4 bg-[#c94a38]/70"
                           />
-                          <span className="text-[8px] text-stone-500">{b.label}</span>
+                          <span className="text-[8px] text-zinc-500">{b.label}</span>
                         </div>
                       );
                     })}
@@ -1134,7 +1134,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
               )}
 
               {tradeLoading && (
-                <div className="mt-3 flex items-center justify-between border border-[#c8a258]/30 bg-[#12100a] px-3 py-2 font-mono-num text-[10.5px] text-[#e4c580]">
+                <div className="mt-3 flex items-center justify-between border border-[#c94a38]/30 bg-[#171a1e] px-3 py-2 font-mono-num text-[10.5px] text-[#e6e8ea]">
                   <span className="flex items-center gap-2">
                     <RefreshCw className="h-3.5 w-3.5 animate-spin" />
                     {tradeProgress?.stage === 'retrying'
@@ -1149,7 +1149,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
               )}
 
               {tradeResult?.fallbackNote && !tradeLoading && (
-                <div className="mt-2 rounded-lg border-l-2 border-l-amber-500 bg-amber-950/20 px-3 py-1.5 font-mono-num text-[10px] text-amber-300">
+                <div className="mt-2 rounded-[2px] border-l-2 border-l-amber-500 bg-amber-950/20 px-3 py-1.5 font-mono-num text-[10px] text-amber-300">
                   {tradeResult.staleFallback && locale === 'fr'
                     ? 'Serveur GGG saturé (502) — affichage des prix récents en cache.'
                     : tradeResult.fallbackNote}
@@ -1157,7 +1157,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
               )}
 
               {tradeError && (
-                <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border-l-2 border-l-rose-500 bg-rose-950/25 px-3 py-2 font-mono-num text-[11px] text-rose-200">
+                <div className="mt-3 flex items-center justify-between gap-3 rounded-[2px] border-l-2 border-l-rose-500 bg-rose-950/25 px-3 py-2 font-mono-num text-[11px] text-rose-200">
                   <div className="min-w-0">
                     {/HTTP 50[0234]|HTTP 52[0-6]|overloaded|Bad Gateway/i.test(tradeError) ? (
                       <>
@@ -1176,7 +1176,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     type="button"
                     disabled={tradeLoading}
                     onClick={() => void handleTrade2Search(true)}
-                    className="shrink-0 rounded-lg border border-[#c8a258]/50 bg-[#c8a258]/15 px-2.5 py-1 text-[10px] font-semibold text-[#f2dfb3] hover:bg-[#c8a258]/25 disabled:opacity-50"
+                    className="shrink-0 rounded-[2px] border border-[#c94a38]/50 bg-[#c94a38]/15 px-2.5 py-1 text-[10px] font-semibold text-[#eceef0] hover:bg-[#c94a38]/25 disabled:opacity-50"
                   >
                     {locale === 'fr' ? 'Réessayer' : 'Retry'}
                   </button>
@@ -1185,13 +1185,13 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
 
               {tradeResult && (
                 <div className="mt-3 flex min-h-0 flex-1 flex-col">
-                  <div className="mb-2 font-mono-num text-[10px] text-stone-400">
-                    Total matches: <b className="text-[#e4c580]">{tradeResult.total}</b> · Showing top{' '}
+                  <div className="mb-2 font-mono-num text-[10px] text-zinc-400">
+                    Total matches: <b className="text-[#e6e8ea]">{tradeResult.total}</b> · Showing top{' '}
                     {tradeResult.listings.length}
                   </div>
                   {tradeResult.listings.length === 0 ? (
                     tradeResult.fetchError && tradeResult.total > 0 ? (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-950/20 px-3.5 py-2.5 font-mono-num text-[11px] text-amber-200">
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-amber-500/35 bg-amber-950/20 px-3.5 py-2.5 font-mono-num text-[11px] text-amber-200">
                         <span>
                           {locale === 'fr'
                             ? `${tradeResult.total} annonces trouvées, mais /fetch GGG est saturé (${tradeResult.fetchError}).`
@@ -1201,7 +1201,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                           <button
                             type="button"
                             onClick={() => void handleTrade2Search(true)}
-                            className="rounded-lg border border-[#c8a258]/50 bg-[#c8a258]/15 px-2.5 py-1 text-[10px] font-semibold text-[#f2dfb3]"
+                            className="rounded-[2px] border border-[#c94a38]/50 bg-[#c94a38]/15 px-2.5 py-1 text-[10px] font-semibold text-[#eceef0]"
                           >
                             {locale === 'fr' ? 'Réessayer' : 'Retry'}
                           </button>
@@ -1209,7 +1209,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                             <button
                               type="button"
                               onClick={() => void openPoeUrl(tradeResult.tradeUrl)}
-                              className="rounded-lg border border-white/15 bg-white/[0.05] px-2.5 py-1 text-[10px] text-stone-200"
+                              className="rounded-[2px] border border-white/15 bg-white/[0.05] px-2.5 py-1 text-[10px] text-zinc-200"
                             >
                               {t.priceCheck.openOnTrade2}
                             </button>
@@ -1217,12 +1217,12 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                         </div>
                       </div>
                     ) : (
-                      <p className="text-stone-500">{t.priceCheck.noListings}</p>
+                      <p className="text-zinc-500">{t.priceCheck.noListings}</p>
                     )
                   ) : (
                     <div className="overflow-y-auto border border-white/10">
                       <table className="w-full border-collapse text-left font-mono-num text-[11px]">
-                        <thead className="bg-[#070708] text-[9px] text-stone-500 uppercase">
+                        <thead className="bg-[#111315] text-[9px] text-zinc-500 uppercase">
                           <tr className="border-b border-white/10">
                             <th className="px-2.5 py-1.5">Price</th>
                             <th className="px-2.5 py-1.5">Item</th>
@@ -1240,10 +1240,10 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                                   : 'hover:bg-white/[0.03]'
                               }
                             >
-                              <td className="px-2.5 py-1.5 font-bold text-[#e4c580]">
+                              <td className="px-2.5 py-1.5 font-bold text-[#e6e8ea]">
                                 <span className="inline-flex items-center gap-1">
                                   {l.isInstantBuyout && (
-                                    <Zap className="h-3 w-3 text-[#3db885]" />
+                                    <Zap className="h-3 w-3 text-[#4ea87b]" />
                                   )}
                                   {l.amount} {l.currency}
                                 </span>
@@ -1253,7 +1253,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                                   </span>
                                 )}
                               </td>
-                              <td className="px-2.5 py-1.5 font-sans text-stone-200">
+                              <td className="px-2.5 py-1.5 font-sans text-zinc-200">
                                 {l.itemName}
                                 {l.corrupted && (
                                   <span className="ml-1.5 text-[9px] text-rose-400 uppercase">
@@ -1261,13 +1261,13 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                                   </span>
                                 )}
                               </td>
-                              <td className="px-2.5 py-1.5 text-stone-400">{l.itemLevel ?? '—'}</td>
-                              <td className="px-2.5 py-1.5 text-stone-400">
+                              <td className="px-2.5 py-1.5 text-zinc-400">{l.itemLevel ?? '—'}</td>
+                              <td className="px-2.5 py-1.5 text-zinc-400">
                                 <div className="flex items-center justify-between gap-2">
                                   <span>
                                     {l.account}{' '}
                                     {l.indexedAt && (
-                                      <span className="text-[9px] text-stone-600">
+                                      <span className="text-[9px] text-zinc-600">
                                         · {formatRelativeTime(l.indexedAt, locale)}
                                       </span>
                                     )}
@@ -1280,7 +1280,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                                       setTimeout(() => setCopiedPlayer(null), 1200);
                                     }}
                                     title="Copy Trade2 whisper"
-                                    className="border border-white/10 px-1.5 py-0.5 text-[9px] text-stone-300 hover:border-[#c8a258] hover:text-[#e4c580]"
+                                    className="border border-white/10 px-1.5 py-0.5 text-[9px] text-zinc-300 hover:border-[#c94a38] hover:text-[#e6e8ea]"
                                   >
                                     {copiedPlayer === l.id ? '✓' : 'Whisper'}
                                   </button>
@@ -1296,18 +1296,18 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
               )}
 
               {!parsedItem && !tradeResult && !tradeError && (
-                <div className="flex flex-1 items-center justify-center text-center text-stone-500">
+                <div className="flex flex-1 items-center justify-center text-center text-zinc-500">
                   {locale === 'fr' ? (
                     <>
                       Survole un objet dans PoE2 et appuie sur{' '}
-                      <b className="mx-1 text-[#e4c580]">Ctrl+E</b> pour ouvrir le popup au curseur
+                      <b className="mx-1 text-[#e6e8ea]">Ctrl+E</b> pour ouvrir le popup au curseur
                       (estimation Alva + Trade2{' '}
                       {statsCount ? `${statsCount.toLocaleString('fr-FR')} stats` : 'EN+FR'}).
                     </>
                   ) : (
                     <>
                       Hover any item in PoE2 and press{' '}
-                      <b className="mx-1 text-[#e4c580]">Ctrl+E</b> for the compact floating cursor
+                      <b className="mx-1 text-[#e6e8ea]">Ctrl+E</b> for the compact floating cursor
                       popup (instant Alva +{' '}
                       {statsCount ? `${statsCount.toLocaleString('en-US')}-stat ` : ''}Trade2
                       valuation).
@@ -1322,7 +1322,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
 
       {/* TAB 2: CLIENT.TXT LIVE SESSION TRACKER (Unified Modern Obsidian Component) */}
       {subTab === 'session' && (
-        <div className="min-h-0 flex-1 overflow-hidden rounded-2xl border border-white/[0.06]">
+        <div className="min-h-0 flex-1 overflow-hidden rounded-[2px] border border-[#2a2f35]">
           <SessionTrackerView
             clientLogPath={clientLogPath}
             locale={locale}

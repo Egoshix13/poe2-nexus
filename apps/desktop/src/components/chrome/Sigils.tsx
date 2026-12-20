@@ -1,24 +1,16 @@
 import React from 'react';
 import { FACTION_COLORS, type FactionName } from '@poe2-nexus/shared';
+import nexusLogo from '../../assets/logo.png';
 
-export const NexusCrest: React.FC<{ className?: string }> = ({ className = 'h-5 w-5' }) => (
-  <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-    <polygon
-      points="12,1.5 22.5,12 12,22.5 1.5,12"
-      stroke="#c8a258"
-      strokeWidth="1.3"
-      fill="#100f0d"
-    />
-    <polygon
-      points="12,5 19,12 12,19 5,12"
-      stroke="#e4c580"
-      strokeOpacity="0.45"
-      strokeWidth="0.9"
-      fill="none"
-    />
-    <polygon points="12,8.2 15.8,12 12,15.8 8.2,12" fill="#d94848" />
-    <path d="M12 1.5V5M12 19V22.5M1.5 12H5M19 12H22.5" stroke="#e4c580" strokeWidth="1.2" />
-  </svg>
+export const NexusCrest: React.FC<{ className?: string }> = ({ className = 'h-6 w-6' }) => (
+  <img
+    src={nexusLogo}
+    alt="PoE2 Nexus"
+    width={32}
+    height={32}
+    draggable={false}
+    className={`select-none object-contain ${className}`}
+  />
 );
 
 export const FactionSigil: React.FC<{ faction: FactionName; className?: string }> = ({

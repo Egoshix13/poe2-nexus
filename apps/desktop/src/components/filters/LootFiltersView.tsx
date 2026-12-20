@@ -222,23 +222,23 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
   };
 
   return (
-    <div className="flex h-full w-full flex-col gap-3 overflow-hidden bg-[#0b0c10] p-3.5 text-xs">
+    <div className="flex h-full w-full flex-col gap-3 overflow-hidden bg-[#111315] p-3.5 text-xs">
       {/* Floating Modern Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-white/[0.06] bg-[#11131a] px-3.5 py-2 shadow-sm">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] px-3.5 py-2 shadow-sm">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="font-display text-xs font-bold tracking-[0.14em] text-[#e4c580] uppercase">
+          <h1 className="font-display text-xs font-bold tracking-[0.14em] text-[#e6e8ea] uppercase">
             {t.filters.title}
           </h1>
-          <div className="flex items-center gap-0.5 rounded-xl border border-white/[0.06] bg-[#0b0d13] p-0.5">
+          <div className="flex items-center gap-0.5 rounded-[2px] border border-[#2a2f35] bg-[#0f1113] p-0.5">
             {(['inspector', 'advisor', 'linter', 'editor'] as FilterSubTab[]).map((tab) => (
               <button
                 key={tab}
                 type="button"
                 onClick={() => setSubTab(tab)}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-all ${
+                className={`rounded-[2px] px-2.5 py-1 text-[11px] font-medium transition-all ${
                   subTab === tab
-                    ? 'bg-[#c8a258]/20 text-[#f6e6be] ring-1 ring-[#c8a258]/35'
-                    : 'text-stone-400 hover:bg-white/[0.05] hover:text-stone-200'
+                    ? 'bg-[#c94a38]/20 text-[#eceef0] ring-1 ring-[#c94a38]/35'
+                    : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200'
                 }`}
               >
                 {tab === 'inspector'
@@ -258,7 +258,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
             <button
               type="button"
               onClick={() => void handleCloudPush()}
-              className="flex h-7.5 items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-500/15 px-3 text-[11px] font-medium text-sky-200 transition-all hover:bg-sky-500/25"
+              className="flex h-7.5 items-center gap-1.5 rounded-[2px] border border-sky-500/35 bg-sky-500/15 px-3 text-[11px] font-medium text-sky-200 transition-all hover:bg-sky-500/25"
             >
               <CloudUpload className="h-3.5 w-3.5" />
               {t.filters.cloudSync}
@@ -272,7 +272,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
               setRawText(STARTER_FILTER);
               setSubTab('editor');
             }}
-            className="flex h-7.5 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] px-2.5 text-[11px] font-medium text-stone-200 transition-all hover:border-[#c8a258]/40 hover:bg-white/[0.07] hover:text-[#f6e6be]"
+            className="flex h-7.5 items-center gap-1.5 rounded-[2px] border border-[#323840] bg-white/[0.04] px-2.5 text-[11px] font-medium text-zinc-200 transition-all hover:border-[#c94a38]/40 hover:bg-white/[0.07] hover:text-[#eceef0]"
           >
             <Plus className="h-3.5 w-3.5" />
             {t.filters.newFilter}
@@ -280,7 +280,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
           <button
             type="button"
             onClick={() => void handleSave()}
-            className="nx-btn-gold flex h-7.5 items-center gap-1.5 rounded-lg px-3.5 text-[11px] font-semibold"
+            className="nx-btn-gold flex h-7.5 items-center gap-1.5 rounded-[2px] px-3.5 text-[11px] font-semibold"
           >
             <Save className="h-3.5 w-3.5" />
             {t.filters.saveWithBackup}
@@ -289,12 +289,12 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
       </div>
 
       {banner && (
-        <div className="flex shrink-0 items-center justify-between rounded-xl border border-[#c8a258]/30 bg-[#1a160d] px-3.5 py-2 font-mono-num text-[11px] text-[#f2dfb3]">
+        <div className="flex shrink-0 items-center justify-between rounded-[2px] border border-[#c94a38]/30 bg-[#1a160d] px-3.5 py-2 font-mono-num text-[11px] text-[#eceef0]">
           <span>{banner}</span>
           <button
             type="button"
             onClick={() => setBanner(null)}
-            className="rounded-md px-1.5 text-stone-400 hover:bg-white/5 hover:text-white"
+            className="rounded-md px-1.5 text-zinc-400 hover:bg-white/5 hover:text-white"
           >
             ×
           </button>
@@ -304,16 +304,16 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
       <div className="flex min-h-0 flex-1 gap-3 overflow-hidden">
         {/* Left Sidebar (272px): Floating Local Filters + Sounds Cards */}
         <aside className="flex w-[272px] shrink-0 flex-col gap-3 overflow-hidden">
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-white/[0.06] bg-[#11131a] shadow-sm">
-            <div className="flex items-center justify-between border-b border-white/[0.06] px-3.5 py-2.5">
-              <span className="flex items-center gap-1.5 font-mono-num text-[10.5px] font-semibold tracking-wider text-[#e4c580] uppercase">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] shadow-sm">
+            <div className="flex items-center justify-between border-b border-[#2a2f35] px-3.5 py-2.5">
+              <span className="flex items-center gap-1.5 font-mono-num text-[10.5px] font-semibold tracking-wider text-[#e6e8ea] uppercase">
                 <Filter className="h-3.5 w-3.5" />
                 {t.filters.localFilters} ({filters.length})
               </span>
               <button
                 type="button"
                 onClick={() => void loadDirectory()}
-                className="rounded-lg p-1 text-stone-400 transition-colors hover:bg-white/[0.05] hover:text-[#e4c580]"
+                className="rounded-[2px] p-1 text-zinc-400 transition-colors hover:bg-white/[0.05] hover:text-[#e6e8ea]"
                 title={t.filters.refreshDir}
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -322,7 +322,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
 
             <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2.5">
               {filters.length === 0 ? (
-                <p className="rounded-xl bg-[#0c0e14] p-3 text-[11px] leading-relaxed text-stone-500">
+                <p className="rounded-[2px] bg-[#16191c] p-3 text-[11px] leading-relaxed text-zinc-500">
                   {t.filters.noFilters}
                 </p>
               ) : (
@@ -333,15 +333,15 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                       key={f.fileName}
                       type="button"
                       onClick={() => void handleSelectFilter(f.fileName)}
-                      className={`block w-full rounded-xl border px-3 py-2.5 text-left transition-all ${
+                      className={`block w-full rounded-[2px] border px-3 py-2.5 text-left transition-all ${
                         active
-                          ? 'border-[#c8a258]/45 bg-[#c8a258]/15'
-                          : 'border-white/[0.04] bg-[#0c0e14] hover:border-white/12 hover:bg-white/[0.03]'
+                          ? 'border-[#c94a38]/45 bg-[#c94a38]/15'
+                          : 'border-white/[0.04] bg-[#16191c] hover:border-white/12 hover:bg-white/[0.03]'
                       }`}
                     >
-                      <div className="truncate font-semibold text-stone-100">{f.fileName}</div>
-                      <div className="mt-1 flex flex-wrap gap-x-2 font-mono-num text-[10px] text-stone-500">
-                        {f.strictness && <span className="text-[#e4c580]">{f.strictness}</span>}
+                      <div className="truncate font-semibold text-zinc-100">{f.fileName}</div>
+                      <div className="mt-1 flex flex-wrap gap-x-2 font-mono-num text-[10px] text-zinc-500">
+                        {f.strictness && <span className="text-[#e6e8ea]">{f.strictness}</span>}
                         <span>{f.ruleCount} rules</span>
                         <span>{(f.sizeBytes / 1024).toFixed(0)} KB</span>
                       </div>
@@ -353,19 +353,19 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
           </div>
 
           {/* Local Custom Sounds Card */}
-          <div className="shrink-0 rounded-2xl border border-white/[0.06] bg-[#11131a] p-3.5 shadow-sm">
-            <div className="mb-2 flex items-center gap-1.5 font-mono-num text-[10.5px] font-semibold text-stone-300 uppercase">
-              <Volume2 className="h-3.5 w-3.5 text-[#c8a258]" />
+          <div className="shrink-0 rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] p-3.5 shadow-sm">
+            <div className="mb-2 flex items-center gap-1.5 font-mono-num text-[10.5px] font-semibold text-zinc-300 uppercase">
+              <Volume2 className="h-3.5 w-3.5 text-[#d8dee4]" />
               {t.filters.soundsDetected} ({sounds.length})
             </div>
             {sounds.length === 0 ? (
-              <p className="text-[10.5px] text-stone-500">No local .mp3/.wav detected.</p>
+              <p className="text-[10.5px] text-zinc-500">No local .mp3/.wav detected.</p>
             ) : (
               <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
                 {sounds.map((s) => (
                   <span
                     key={s}
-                    className="rounded-lg border border-white/[0.07] bg-[#0c0e14] px-2 py-0.5 font-mono-num text-[9.5px] text-stone-300"
+                    className="rounded-[2px] border border-[#2d333a] bg-[#16191c] px-2 py-0.5 font-mono-num text-[9.5px] text-zinc-300"
                   >
                     {s}
                   </span>
@@ -376,36 +376,36 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
         </aside>
 
         {/* Right Main Workspace Card */}
-        <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-white/[0.06] bg-[#11131a] shadow-sm">
+        <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] shadow-sm">
           {/* Active Filter Metadata Ribbon */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#0e1017] px-4 py-2.5 font-mono-num text-[10.5px] text-stone-400">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#2a2f35] bg-[#14171a] px-4 py-2.5 font-mono-num text-[10.5px] text-zinc-400">
             <div className="flex flex-wrap items-center gap-2.5">
-              <span className="font-semibold text-[#f2dfb3]">{activeFileName || '—'}</span>
-              {parsed.meta.author && <span className="text-stone-500">by {parsed.meta.author}</span>}
+              <span className="font-semibold text-[#eceef0]">{activeFileName || '—'}</span>
+              {parsed.meta.author && <span className="text-zinc-500">by {parsed.meta.author}</span>}
               {parsed.meta.type && (
-                <span className="rounded-full bg-[#c8a258]/15 px-2 py-0.5 text-[10px] text-[#f2dfb3] ring-1 ring-[#c8a258]/30">
+                <span className="rounded-full bg-[#c94a38]/15 px-2 py-0.5 text-[10px] text-[#eceef0] ring-1 ring-[#c94a38]/30">
                   {parsed.meta.type}
                 </span>
               )}
-              {parsed.meta.version && <span className="text-stone-500">v{parsed.meta.version}</span>}
+              {parsed.meta.version && <span className="text-zinc-500">v{parsed.meta.version}</span>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] text-emerald-300">
                 Show {parsed.showCount}
               </span>
-              <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-[10px] text-stone-400">
+              <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-[10px] text-zinc-400">
                 Hide {parsed.hideCount}
               </span>
               <span
-                className={`rounded-full px-2 py-0.5 text-[10px] ${
-                  errorCount > 0 ? 'bg-rose-500/15 text-rose-300' : 'bg-white/[0.04] text-stone-500'
+                className={`rounded-[2px] px-2 py-0.5 text-[10px] ${
+                  errorCount > 0 ? 'bg-rose-500/15 text-rose-300' : 'bg-white/[0.04] text-zinc-500'
                 }`}
               >
                 {t.filters.errorsCount}: {errorCount}
               </span>
               <span
-                className={`rounded-full px-2 py-0.5 text-[10px] ${
-                  warnCount > 0 ? 'bg-amber-500/15 text-amber-300' : 'bg-white/[0.04] text-stone-500'
+                className={`rounded-[2px] px-2 py-0.5 text-[10px] ${
+                  warnCount > 0 ? 'bg-amber-500/15 text-amber-300' : 'bg-white/[0.04] text-zinc-500'
                 }`}
               >
                 {t.filters.warningsCount}: {warnCount}
@@ -415,9 +415,9 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
 
           {subTab === 'inspector' && (
             <div className="flex min-h-0 flex-1 flex-col">
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#101219] px-3.5 py-2">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#2a2f35] bg-[#171a1e] px-3.5 py-2">
                 <div className="relative flex items-center">
-                  <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-stone-500" />
+                  <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-zinc-500" />
                   <input
                     type="text"
                     value={search}
@@ -426,7 +426,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                     className="nx-input h-7.5 w-[280px] pr-2.5 pl-8 text-[11px]"
                   />
                 </div>
-                <div className="flex items-center gap-0.5 rounded-xl border border-white/[0.06] bg-[#0b0d13] p-0.5">
+                <div className="flex items-center gap-0.5 rounded-[2px] border border-[#2a2f35] bg-[#0f1113] p-0.5">
                   {(
                     [
                       ['all', 'All'],
@@ -439,10 +439,10 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                       key={id}
                       type="button"
                       onClick={() => setActionFilter(id)}
-                      className={`whitespace-nowrap rounded-lg px-2.5 py-1 font-mono-num text-[10.5px] font-medium transition-all ${
+                      className={`whitespace-nowrap rounded-[2px] px-2.5 py-1 font-mono-num text-[10.5px] font-medium transition-all ${
                         actionFilter === id
-                          ? 'bg-[#c8a258]/20 text-[#f6e6be] ring-1 ring-[#c8a258]/35'
-                          : 'text-stone-400 hover:bg-white/[0.04] hover:text-stone-200'
+                          ? 'bg-[#c94a38]/20 text-[#eceef0] ring-1 ring-[#c94a38]/35'
+                          : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
                       }`}
                     >
                       {label}
@@ -464,29 +464,29 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                   return (
                     <div
                       key={b.index}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.05] bg-[#0c0e14] px-3.5 py-2.5 transition-colors hover:border-white/12 hover:bg-[#10131c]"
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-[2px] border border-[#252a30] bg-[#16191c] px-3.5 py-2.5 transition-colors hover:border-white/12 hover:bg-[#10131c]"
                     >
                       <div className="min-w-[200px] flex-1">
                         <div className="flex items-center gap-2 font-mono-num text-[10.5px]">
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[9.5px] font-semibold uppercase ${
+                            className={`rounded-[2px] px-2 py-0.5 text-[9.5px] font-semibold uppercase ${
                               b.action === 'Show'
                                 ? 'bg-emerald-500/15 text-emerald-300'
-                                : 'bg-white/[0.06] text-stone-400'
+                                : 'bg-white/[0.06] text-zinc-400'
                             }`}
                           >
                             {b.action}
                           </span>
-                          <span className="text-stone-500">L{b.lineStart}</span>
-                          {b.section && <span className="truncate text-[#e4c580]">{b.section}</span>}
-                          {b.comment && <span className="truncate text-stone-500">#{b.comment}</span>}
+                          <span className="text-zinc-500">L{b.lineStart}</span>
+                          {b.section && <span className="truncate text-[#e6e8ea]">{b.section}</span>}
+                          {b.comment && <span className="truncate text-zinc-500">#{b.comment}</span>}
                         </div>
-                        <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 font-mono-num text-[10.5px] text-stone-300">
+                        <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 font-mono-num text-[10.5px] text-zinc-300">
                           {b.classes.length > 0 && (
                             <span className="text-sky-300">Class: {b.classes.slice(0, 4).join(', ')}</span>
                           )}
                           {b.baseTypes.length > 0 && (
-                            <span className="text-stone-200">
+                            <span className="text-zinc-200">
                               BaseType: {b.baseTypes.slice(0, 5).join(', ')}
                               {b.baseTypes.length > 5 ? ` (+${b.baseTypes.length - 5})` : ''}
                             </span>
@@ -498,12 +498,12 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                       {/* Authentic PoE2 Drop Label Preview */}
                       <div className="flex shrink-0 flex-wrap items-center gap-2">
                         {b.playEffect && (
-                          <span className="whitespace-nowrap rounded-lg border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 font-mono-num text-[9.5px] text-amber-200 uppercase">
+                          <span className="whitespace-nowrap rounded-[2px] border border-[#323840] bg-white/[0.03] px-2 py-0.5 font-mono-num text-[9.5px] text-amber-200 uppercase">
                             Beam: {b.playEffect}
                           </span>
                         )}
                         {(b.customSound || b.alertSound) && (
-                          <span className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 font-mono-num text-[9.5px] text-sky-200">
+                          <span className="flex items-center gap-1 whitespace-nowrap rounded-[2px] border border-[#323840] bg-white/[0.03] px-2 py-0.5 font-mono-num text-[9.5px] text-sky-200">
                             <Volume2 className="h-3 w-3 shrink-0" />
                             {b.customSound || b.alertSound}
                           </span>
@@ -528,7 +528,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setVisibleLimit((n) => n + 150)}
-                      className="nx-btn-gold rounded-lg px-4 py-1.5 text-[11px] font-semibold"
+                      className="nx-btn-gold rounded-[2px] px-4 py-1.5 text-[11px] font-semibold"
                     >
                       Show more ({filteredBlocks.length - visibleLimit} remaining)
                     </button>
@@ -540,9 +540,9 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
 
           {subTab === 'advisor' && (
             <div className="flex min-h-0 flex-1 flex-col">
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#15130f] px-4 py-2.5">
-                <span className="flex items-center gap-2 text-[11px] text-stone-300">
-                  <Sparkles className="h-3.5 w-3.5 text-[#e4c580]" />
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#2a2f35] bg-[#15130f] px-4 py-2.5">
+                <span className="flex items-center gap-2 text-[11px] text-zinc-300">
+                  <Sparkles className="h-3.5 w-3.5 text-[#e6e8ea]" />
                   {t.filters.advisorHint}
                 </span>
                 <div className="flex items-center gap-2">
@@ -553,16 +553,16 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                       setCopiedSnippet(true);
                       setTimeout(() => setCopiedSnippet(false), 1500);
                     }}
-                    className="flex h-7.5 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 text-[11px] font-medium text-stone-200 transition-all hover:border-[#c8a258]/40 hover:text-[#f6e6be]"
+                    className="flex h-7.5 items-center gap-1.5 rounded-[2px] border border-[#323840] bg-white/[0.04] px-3 text-[11px] font-medium text-zinc-200 transition-all hover:border-[#c94a38]/40 hover:text-[#eceef0]"
                   >
-                    {copiedSnippet ? <Check className="h-3.5 w-3.5 text-[#3db885]" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedSnippet ? <Check className="h-3.5 w-3.5 text-[#4ea87b]" /> : <Copy className="h-3.5 w-3.5" />}
                     {t.filters.copySnippet}
                   </button>
                   <button
                     type="button"
                     disabled={!alvaOverview || alvaAudit.length === 0}
                     onClick={() => void handleInjectAlvaOverride()}
-                    className="nx-btn-gold flex h-7.5 items-center gap-1.5 rounded-lg px-3 text-[11px] font-semibold disabled:opacity-40"
+                    className="nx-btn-gold flex h-7.5 items-center gap-1.5 rounded-[2px] px-3 text-[11px] font-semibold disabled:opacity-40"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     {t.filters.injectAlva}
@@ -571,10 +571,10 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
               </div>
 
               <div className="min-h-0 flex-1 overflow-y-auto p-3">
-                <div className="overflow-hidden rounded-xl border border-white/[0.06] bg-[#0c0e14]">
+                <div className="overflow-hidden rounded-[2px] border border-[#2a2f35] bg-[#16191c]">
                   <table className="w-full border-collapse text-left">
-                    <thead className="sticky top-0 bg-[#10121a] font-mono-num text-[10px] text-stone-400 uppercase">
-                      <tr className="border-b border-white/[0.06]">
+                    <thead className="sticky top-0 bg-[#10121a] font-mono-num text-[10px] text-zinc-400 uppercase">
+                      <tr className="border-b border-[#2a2f35]">
                         <th className="px-3.5 py-2.5">Item</th>
                         <th className="px-3.5 py-2.5">Category</th>
                         <th className="px-3.5 py-2.5 text-right">Price (Div)</th>
@@ -589,24 +589,24 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                           key={row.itemId}
                           className="border-b border-white/[0.04] transition-colors last:border-b-0 hover:bg-white/[0.03]"
                         >
-                          <td className="px-3.5 py-2 font-sans font-medium text-stone-100">{row.name}</td>
-                          <td className="px-3.5 py-2 text-stone-400">{row.category}</td>
-                          <td className="px-3.5 py-2 text-right font-semibold text-[#e4c580]">
+                          <td className="px-3.5 py-2 font-sans font-medium text-zinc-100">{row.name}</td>
+                          <td className="px-3.5 py-2 text-zinc-400">{row.category}</td>
+                          <td className="px-3.5 py-2 text-right font-semibold text-[#e6e8ea]">
                             {row.priceInDivine.toFixed(2)}
                           </td>
-                          <td className="px-3.5 py-2 text-right text-stone-400">
+                          <td className="px-3.5 py-2 text-right text-zinc-400">
                             {row.volume24hDivine.toFixed(0)} Div
                           </td>
                           <td className="px-3.5 py-2">
                             <span
-                              className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                              className={`inline-flex rounded-[2px] px-2 py-0.5 text-[10px] font-semibold uppercase ${
                                 row.status === 'highlighted'
                                   ? 'bg-emerald-500/15 text-emerald-300'
                                   : row.status === 'hidden'
                                     ? 'bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/35'
                                     : row.status === 'shown'
                                       ? 'bg-amber-500/15 text-amber-200'
-                                      : 'bg-white/[0.06] text-stone-400'
+                                      : 'bg-white/[0.06] text-zinc-400'
                               }`}
                             >
                               {row.status === 'highlighted'
@@ -618,7 +618,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                                     : t.filters.statusUnmatched}
                             </span>
                           </td>
-                          <td className="px-3.5 py-2 text-right text-stone-500">
+                          <td className="px-3.5 py-2 text-right text-zinc-500">
                             {row.matchedBlockLine ? `L${row.matchedBlockLine}` : '—'}
                           </td>
                         </tr>
@@ -633,7 +633,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
           {subTab === 'linter' && (
             <div className="min-h-0 flex-1 overflow-y-auto p-4">
               {parsed.diagnostics.length === 0 ? (
-                <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-4 text-emerald-200">
+                <div className="flex items-center gap-2.5 rounded-[2px] border border-emerald-500/25 bg-emerald-500/10 p-4 text-emerald-200">
                   <Check className="h-4 w-4 shrink-0" />
                   <span>0 errors & 0 warnings across {parsed.blocks.length} rules.</span>
                 </div>
@@ -642,14 +642,14 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                   {parsed.diagnostics.map((d, idx) => (
                     <div
                       key={idx}
-                      className={`flex items-center gap-2.5 rounded-xl border border-l-2 px-3.5 py-2.5 font-mono-num text-[11px] ${
+                      className={`flex items-center gap-2.5 rounded-[2px] border border-l-2 px-3.5 py-2.5 font-mono-num text-[11px] ${
                         d.severity === 'error'
                           ? 'border-rose-500/20 border-l-rose-500 bg-rose-500/10 text-rose-200'
                           : 'border-amber-500/20 border-l-amber-400 bg-amber-500/10 text-amber-200'
                       }`}
                     >
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                      <span className="w-12 shrink-0 text-stone-400">L{d.line}</span>
+                      <span className="w-12 shrink-0 text-zinc-400">L{d.line}</span>
                       <span>{d.message}</span>
                     </div>
                   ))}
@@ -660,15 +660,15 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
 
           {subTab === 'editor' && (
             <div className="flex min-h-0 flex-1 flex-col p-3.5">
-              <div className="mb-2 flex items-center gap-1.5 font-mono-num text-[10.5px] text-stone-400 uppercase">
-                <FileCode2 className="h-3.5 w-3.5 text-[#c8a258]" />
+              <div className="mb-2 flex items-center gap-1.5 font-mono-num text-[10.5px] text-zinc-400 uppercase">
+                <FileCode2 className="h-3.5 w-3.5 text-[#d8dee4]" />
                 Raw PoE2 .filter source ({rawText.length.toLocaleString()} bytes)
               </div>
               <textarea
                 value={rawText}
                 onChange={(e) => setRawText(e.target.value)}
                 spellCheck={false}
-                className="nx-input min-h-0 flex-1 resize-none rounded-xl bg-[#090b10] p-3.5 font-mono-num text-[11px] leading-relaxed text-stone-200"
+                className="nx-input min-h-0 flex-1 resize-none rounded-[2px] bg-[#0f1113] p-3.5 font-mono-num text-[11px] leading-relaxed text-zinc-200"
               />
             </div>
           )}
