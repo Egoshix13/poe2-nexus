@@ -2,6 +2,20 @@
 
 All notable changes to **PoE2 Nexus** are documented in this file.
 
+## [1.3.2] — 2026-12-20 — Warm Obsidian Visual Redesign, Trade2 Rate-Limit Overhaul & Full Monorepo Bug/Perf Pass
+
+### Visual Redesign (*Warm Obsidian & Burnished Brass*)
+- **Unified Desktop Design System (`styles.css`, all views & floating windows):** Replaced mismatched legacy dark themes with a cohesive warm stone & burnished brass palette (`#111110` canvas, `#161614` chrome, `#1a1a18` cards, `#131311` inset inputs, `#ece9e2` alabaster ink, `#c99c5e` brass accent distinct from `#d85c5c` danger), natural Sentence Case typography, aligned custom `<select>` controls with single hairline chevrons, and clean `TopBar` overflow guards.
+
+### Trade2 Price Checker HTTP & Rate-Limit Overhaul
+- **Dual-Policy Sliding-Window Budget & Cancellable Auto-Queue (`trade2.rs`, `ggg.rs`):** Separated `/search` and `/fetch` rate-limit buckets, stopped artificially blocking long `5m`/`6h` GGG windows, reserved smart short-window headroom (~25% free for browser), added smooth cancellable auto-queuing up to `12s` (`stage: "queued"` live countdown), tracked `/fetch` rate-limit headers, `429 Retry-After`, and retries, removed idle HTTP/2 keepalive pings that triggered Cloudflare resets, added single-flight `/data/stats` deduplication + in-memory cache, and expanded result cache (`180s` fresh / `900s` stale / `128` entries).
+- **Zero-Burst UI & Parsing Fixes (`PriceCheckPopup.tsx`, `PriceCheckView.tsx`, `price-check.ts`, `waystone-regex.ts`):** Added `500ms` filter-click debounce, `1.5s` cold-start `/stats` readiness gate (eliminating cold-start double searches), accurate `fallbackKind` (`rate_limit` / `gateway` / `base_broadened`) + offline seller badges, and fixed `(augmented)` phantom +2 sockets, FR item classes/stats, EU decimal commas, unidentified `Superior` items, Uncut Gem levels, and `Magic`/`Gem`/`Currency` query types.
+
+### Fixed & Optimized
+- **Auto-Updater (`updater.rs`):** Matched spaced `SHA256SUMS.txt` filenames (`PoE2 Nexus_...`) against GitHub dot-normalized release asset names (`PoE2.Nexus_...`) in the fallback SHA-256 parser.
+- **Desktop Canvas & UI Performance:** Fixed `PassiveTreeCanvas` React StrictMode/remount `rAF` ref leak that left the tree blank, switched `WarMapCanvas` to demand-driven rendering (`0%` idle CPU) with collision-free citadel labels, isolated 1s `SessionTrackerView` live clocks, and eliminated async race conditions across `Pob2AuditPanel`, `LootFiltersView`, `ToolsRegexView`, `BuildPlannerView`, and `NewsPatchesView`.
+- **Rust Backend, Worker D1 & MCP:** Fixed Worker D1 72h/168h truncation (`ORDER BY hour_ts DESC LIMIT 25000` + chronological per-item sort), guarded empty War Map maintenance responses, capped `adminAttemptsByIp` at 512, drained MCP stdin queue on EOF + strict numeric arg validation, serialized OAuth token refreshes, cached `Client.txt` & skilltree in memory (parsing outside SQLite lock), and sped up Rust Alva triangular arbitrage lookup to O(1).
+
 ## [1.3.1] — 2026-12-20 — Security Audit Remediation (P0/P1/P2), Auto-Updater Fix & Brutalist Steel UI Polish
 
 ### Security (P0 / P1)
