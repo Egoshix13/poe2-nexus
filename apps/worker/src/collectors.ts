@@ -6,6 +6,7 @@ import {
   buildAlvaOverview,
   computeFactionPoint,
   diffCastleSnapshots,
+  type AlvaItemPrice,
   type CastleEvent,
   type CastleRecord,
   type CastlesSnapshot,
@@ -13,6 +14,66 @@ import {
   type RawAlvaHourlyResponse,
 } from '@poe2-nexus/shared/core';
 import { notifyWarEventsDiscord } from './discord.js';
+
+/**
+ * Compact per-item tuple stored inside alva_hourly_digests.items_json:
+ * [priceDivine, priceExalted, priceChaos, volume1hDivine, volumeUnits1h, stockHigh, stockLow, pairCount]
+ */
+export type CompactAlvaItemTuple = [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
+
+/**
+ * Compact per-pair tuple stored inside alva_hourly_digests.top_pairs_json:
+ * [counterItemId, vwapCounterPerItem, volume1hDivine, stockItem, stockCounter]
+ */
+export type CompactAlvaTopPairTuple = [string, number, number, number, number];
+
+export function compactNum(n: number): number {
+  if (!Number.isFinite(n) || n === 0) return 0;
+  if (Number.isInteger(n)) return n;
+  return Number(n.toPrecision(7));
+}
+
+export function serializeDigestItems(items: AlvaItemPrice[]): {
+  itemsJson: string;
+  topPairsJson: string;
+} {
+  const itemsMap: Record<string, CompactAlvaItemTuple> = Object.create(null);
+  const topPairsMap: Record<string, CompactAlvaTopPairTuple[]> = Object.create(null);
+  for (const item of items) {
+    itemsMap[item.itemId] = [
+      compactNum(item.priceInDivine ?? 0),
+      compactNum(item.priceInExalted ?? 0),
+      compactNum(item.priceInChaos ?? 0),
+      compactNum(item.volume1hDivine),
+      compactNum(item.volumeUnits24h),
+      Math.round(item.stockHigh),
+      Math.round(item.stockLow),
+      Math.round(item.pairCount),
+    ];
+    if (item.topPairs && item.topPairs.length > 0) {
+      topPairsMap[item.itemId] = item.topPairs.map((p) => [
+        p.counterItemId,
+        compactNum(p.vwapCounterPerItem),
+        compactNum(p.volume1hDivine),
+        Math.round(p.stockItem),
+        Math.round(p.stockCounter),
+      ]);
+    }
+  }
+  return {
+    itemsJson: JSON.stringify(itemsMap),
+    topPairsJson: JSON.stringify(topPairsMap),
+  };
+}
 
 function log(level: 'info' | 'warn' | 'error', event: string, data: Record<string, unknown> = {}) {
   console.log(JSON.stringify({ ts: new Date().toISOString(), level, event, ...data }));
@@ -218,55 +279,84 @@ export async function syncAlvaHour(db: D1Database, hourTs: number): Promise<{
 
     const overview = buildAlvaOverview(league, [{ hourTs, markets: leagueMarkets }], 'worker');
     leaguesStored++;
+    totalItemsStored += overview.items.length;
 
-    // Write item rows FIRST, then digest atomically so readers never see a digest with incomplete items
-    const CHUNK = 50;
-    for (let i = 0; i < overview.items.length; i += CHUNK) {
-      const slice = overview.items.slice(i, i + CHUNK);
-      const stmts = slice.map((item) =>
-        db
-          .prepare(
-            `INSERT OR REPLACE INTO alva_item_hourly
-              (hour_ts, league, item_id, price_divine, price_exalted, price_chaos, volume_divine, volume_units, stock_high, stock_low, pair_count, top_pairs_json)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          )
-          .bind(
-            hourTs,
-            league,
-            item.itemId,
-            item.priceInDivine ?? 0,
-            item.priceInExalted ?? 0,
-            item.priceInChaos ?? 0,
-            item.volume1hDivine,
-            item.volumeUnits24h,
-            item.stockHigh,
-            item.stockLow,
-            item.pairCount,
-            item.topPairs && item.topPairs.length > 0 ? JSON.stringify(item.topPairs) : null
-          )
-      );
-      await db.batch(stmts);
-      totalItemsStored += slice.length;
+    const { itemsJson, topPairsJson } = serializeDigestItems(overview.items);
+
+    // Single-row write per (hour_ts, league) into alva_hourly_digests (~288 D1 writes/day vs ~92,000/day in alva_item_hourly)
+    try {
+      await db
+        .prepare(
+          `INSERT OR REPLACE INTO alva_hourly_digests
+            (hour_ts, league, exalted_per_divine, chaos_per_divine, exalted_per_chaos, market_count, spreads_json, triangular_json, ingested_at, items_json, top_pairs_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          hourTs,
+          league,
+          overview.coreRates.exaltedPerDivine,
+          overview.coreRates.chaosPerDivine,
+          overview.coreRates.exaltedPerChaos,
+          leagueMarkets.length,
+          JSON.stringify(overview.spreads),
+          JSON.stringify(overview.triangular),
+          nowIso,
+          itemsJson,
+          topPairsJson
+        )
+        .run();
+    } catch (err) {
+      // Graceful fallback for unmigrated self-hosted D1 databases without migration 0004
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/items_json|top_pairs_json|no such column|has no column/i.test(msg)) {
+        throw err;
+      }
+      const CHUNK = 50;
+      for (let i = 0; i < overview.items.length; i += CHUNK) {
+        const slice = overview.items.slice(i, i + CHUNK);
+        const stmts = slice.map((item) =>
+          db
+            .prepare(
+              `INSERT OR REPLACE INTO alva_item_hourly
+                (hour_ts, league, item_id, price_divine, price_exalted, price_chaos, volume_divine, volume_units, stock_high, stock_low, pair_count, top_pairs_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            )
+            .bind(
+              hourTs,
+              league,
+              item.itemId,
+              item.priceInDivine ?? 0,
+              item.priceInExalted ?? 0,
+              item.priceInChaos ?? 0,
+              item.volume1hDivine,
+              item.volumeUnits24h,
+              item.stockHigh,
+              item.stockLow,
+              item.pairCount,
+              item.topPairs && item.topPairs.length > 0 ? JSON.stringify(item.topPairs) : null
+            )
+        );
+        await db.batch(stmts);
+      }
+      await db
+        .prepare(
+          `INSERT OR REPLACE INTO alva_hourly_digests
+            (hour_ts, league, exalted_per_divine, chaos_per_divine, exalted_per_chaos, market_count, spreads_json, triangular_json, ingested_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          hourTs,
+          league,
+          overview.coreRates.exaltedPerDivine,
+          overview.coreRates.chaosPerDivine,
+          overview.coreRates.exaltedPerChaos,
+          leagueMarkets.length,
+          JSON.stringify(overview.spreads),
+          JSON.stringify(overview.triangular),
+          nowIso
+        )
+        .run();
     }
-
-    await db
-      .prepare(
-        `INSERT OR REPLACE INTO alva_hourly_digests
-          (hour_ts, league, exalted_per_divine, chaos_per_divine, exalted_per_chaos, market_count, spreads_json, triangular_json, ingested_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .bind(
-        hourTs,
-        league,
-        overview.coreRates.exaltedPerDivine,
-        overview.coreRates.chaosPerDivine,
-        overview.coreRates.exaltedPerChaos,
-        leagueMarkets.length,
-        JSON.stringify(overview.spreads),
-        JSON.stringify(overview.triangular),
-        nowIso
-      )
-      .run();
   }
 
   // Only advance cursor when at least one tracked league actually had data stored

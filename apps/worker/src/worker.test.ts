@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { serializeDigestItems } from './collectors.js';
 import { buildWarEventsDiscordPayload, isValidDiscordWebhookUrl } from './discord.js';
 import worker, { buildCanonicalCacheKey } from './index.js';
 
@@ -417,6 +418,7 @@ describe('poe2-nexus worker routes & security hardening', () => {
     expect(res.status).toBe(200);
     const snapQuery = queries.find((q) => q.sql.includes('castle_snapshots'));
     expect(snapQuery).toBeDefined();
+    expect(snapQuery!.sql).toContain('WHERE c.id IN (');
     expect(snapQuery!.sql).toContain("CAST(CAST(strftime('%s', captured_at) AS INTEGER) / ? AS INTEGER)");
     expect(snapQuery!.sql).not.toContain('LIMIT 288');
     // 720h = 2,592,000s / 95 buckets = 27285s bucket width
@@ -552,5 +554,170 @@ describe('poe2-nexus worker routes & security hardening', () => {
     );
     expect(kAlva.url).not.toContain('bust=');
     expect(kAlva.url).toContain('itemId=');
+  });
+
+  it('serves /api/alva/overview and /api/alva/history from compact digest items_json without touching alva_item_hourly', async () => {
+    const latestTs = 1797789600;
+    const itemDiv = 'Metadata/Items/Currency/CurrencyModValues';
+    const itemEx = 'Metadata/Items/Currency/CurrencyAddModToRare';
+
+    const { itemsJson: latestItemsJson, topPairsJson: latestTopPairsJson } = serializeDigestItems([
+      {
+        itemId: itemDiv,
+        name: 'Divine Orb',
+        category: 'Currency',
+        priceInDivine: 1,
+        priceInExalted: 350,
+        priceInChaos: 25,
+        volume24hDivine: 800,
+        volume1hDivine: 800,
+        volumeUnits24h: 800,
+        stockHigh: 500,
+        stockLow: 120,
+        change24hPct: null,
+        change7dPct: null,
+        pairCount: 22,
+        sparkline: [1],
+        topPairs: [
+          {
+            counterItemId: itemEx,
+            vwapCounterPerItem: 350,
+            volume1hDivine: 600,
+            stockItem: 500,
+            stockCounter: 20000,
+          },
+        ],
+      },
+      {
+        itemId: itemEx,
+        name: 'Exalted Orb',
+        category: 'Currency',
+        priceInDivine: 0.004,
+        priceInExalted: 1,
+        priceInChaos: 0.1,
+        volume24hDivine: 400,
+        volume1hDivine: 400,
+        volumeUnits24h: 100000,
+        stockHigh: 20000,
+        stockLow: 4000,
+        change24hPct: null,
+        change7dPct: null,
+        pairCount: 40,
+        sparkline: [0.004],
+      },
+    ]);
+
+    const prevItemsJson = JSON.stringify({
+      [itemDiv]: [1, 340, 25, 500, 500, 450, 100, 20],
+      [itemEx]: [0.002, 1, 0.05, 250, 125000, 18000, 3500, 38],
+    });
+    const baseline7dItemsJson = JSON.stringify({
+      [itemDiv]: [1, 200, 20, 300, 300, 300, 50, 15],
+      [itemEx]: [0.005, 1, 0.1, 200, 40000, 10000, 2000, 30],
+    });
+
+    const executedSql: string[] = [];
+    const digestDb = {
+      prepare: (sql: string) => ({
+        bind: () => ({
+          first: async () => {
+            executedSql.push(sql);
+            if (sql.includes('COUNT(*) AS cnt')) return { cnt: 72 };
+            if (sql.includes('ORDER BY hour_ts ASC') && sql.includes('LIMIT 1')) {
+              return { hour_ts: latestTs - 120 * 3600, items_json: baseline7dItemsJson };
+            }
+            if (sql.includes('alva_hourly_digests')) {
+              return {
+                hour_ts: latestTs,
+                exalted_per_divine: 350,
+                chaos_per_divine: 25,
+                exalted_per_chaos: 14,
+                spreads_json: '[]',
+                triangular_json: '[]',
+                items_json: latestItemsJson,
+                top_pairs_json: latestTopPairsJson,
+              };
+            }
+            return null;
+          },
+          all: async () => {
+            executedSql.push(sql);
+            if (sql.includes('json_extract')) {
+              return {
+                results: [
+                  {
+                    hour_ts: latestTs - 3600,
+                    item_tuple: JSON.stringify([0.002, 1, 0.05, 250, 125000, 18000, 3500, 38]),
+                    has_digest: 1,
+                  },
+                  {
+                    hour_ts: latestTs,
+                    item_tuple: JSON.stringify([0.004, 1, 0.1, 400, 100000, 20000, 4000, 40]),
+                    has_digest: 1,
+                  },
+                ],
+              };
+            }
+            if (sql.includes('ORDER BY hour_ts DESC') && sql.includes('LIMIT 25')) {
+              return {
+                results: [
+                  { hour_ts: latestTs, items_json: latestItemsJson },
+                  { hour_ts: latestTs - 3600, items_json: prevItemsJson },
+                ],
+              };
+            }
+            return { results: [] };
+          },
+          run: async () => ({ success: true }),
+        }),
+      }),
+      batch: async () => [],
+    } as unknown as D1Database;
+
+    const ovRes = await worker.fetch(
+      new Request('https://worker.test/api/alva/overview?league=Conquerors%20of%20Wraeclast&hours=72'),
+      { DB: digestDb, ALLOWED_ORIGIN: '*' },
+      createMockCtx()
+    );
+    expect(ovRes.status).toBe(200);
+    const ovBody = (await ovRes.json()) as {
+      hoursIncluded: number;
+      items: Array<{
+        itemId: string;
+        volume24hDivine: number;
+        volume1hDivine: number;
+        change24hPct: number | null;
+        change7dPct: number | null;
+        sparkline: number[];
+        topPairs?: Array<{ counterItemId: string; vwapCounterPerItem: number }>;
+      }>;
+    };
+    expect(ovBody.hoursIncluded).toBe(72);
+    const divItem = ovBody.items.find((i) => i.itemId === itemDiv);
+    const exItem = ovBody.items.find((i) => i.itemId === itemEx);
+    expect(divItem?.volume24hDivine).toBe(1300);
+    expect(divItem?.volume1hDivine).toBe(800);
+    expect(divItem?.topPairs?.[0]).toMatchObject({ counterItemId: itemEx, vwapCounterPerItem: 350 });
+    expect(exItem?.change24hPct).toBeCloseTo(100, 4); // 0.002 -> 0.004
+    expect(exItem?.change7dPct).toBeCloseTo(-20, 4); // 0.005 -> 0.004
+    expect(exItem?.sparkline).toEqual([0.002, 0.004]);
+
+    const histRes = await worker.fetch(
+      new Request(
+        `https://worker.test/api/alva/history?league=Conquerors%20of%20Wraeclast&itemId=${encodeURIComponent(itemEx)}&hours=168`
+      ),
+      { DB: digestDb, ALLOWED_ORIGIN: '*' },
+      createMockCtx()
+    );
+    expect(histRes.status).toBe(200);
+    const histBody = (await histRes.json()) as {
+      points: Array<{ hourTs: number; priceInDivine: number; volumeDivine: number }>;
+    };
+    expect(histBody.points).toHaveLength(2);
+    expect(histBody.points[0].priceInDivine).toBe(0.002);
+    expect(histBody.points[1].priceInDivine).toBe(0.004);
+
+    // Must NEVER touch alva_item_hourly on migrated digests
+    expect(executedSql.some((s) => s.includes('alva_item_hourly'))).toBe(false);
   });
 });

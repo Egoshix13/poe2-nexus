@@ -416,12 +416,12 @@ export default {
     if (controller.cron === '*/5 * * * *') {
       ctx.waitUntil(syncAllCastles(env.DB, env.DISCORD_WEBHOOK_URL));
     } else if (controller.cron === '5 * * * *') {
-      ctx.waitUntil(
-        Promise.allSettled([
-          syncRecentAlvaHours(env.DB, 3),
-          pruneOldRecords(env.DB, 90),
-        ])
-      );
+      // Run D1 retention prune once daily at 03:05 UTC instead of scanning tables 24x/day
+      const tasks: Promise<unknown>[] = [syncRecentAlvaHours(env.DB, 3)];
+      if (new Date().getUTCHours() === 3) {
+        tasks.push(pruneOldRecords(env.DB, 90));
+      }
+      ctx.waitUntil(Promise.allSettled(tasks));
     } else {
       ctx.waitUntil(
         Promise.allSettled([
