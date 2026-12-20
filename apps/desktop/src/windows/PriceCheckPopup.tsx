@@ -676,6 +676,17 @@ export const PriceCheckPopup: React.FC = () => {
             if (enriched.ok && enriched.slots.length > 0) {
               setPob2Result(enriched);
               setPob2SelectedSlot(enriched.slots[0]?.slot ?? null);
+              // If Rust auto-selected a PoB2 build on first Ctrl+E, hydrate active build state immediately
+              if (!pob2BuildRef.current) {
+                void getActivePob2Build()
+                  .then((res) => {
+                    if (mountedRef.current && res?.build) {
+                      setPob2ActiveBuild(res.build);
+                      setPob2StatWeights(res.statWeights ?? null);
+                    }
+                  })
+                  .catch(() => {});
+              }
             } else if (pob2BuildRef.current?.items?.length) {
               const fb = compareClipboardItemDeterministic(nextParsed, pob2BuildRef.current.items);
               setPob2Result({
@@ -1411,6 +1422,13 @@ export const PriceCheckPopup: React.FC = () => {
                           <div className="flex flex-wrap items-center justify-between gap-1.5">
                             <div className="flex flex-wrap items-center gap-1">
                               <span
+                                title={
+                                  pob2ActiveBuild
+                                    ? isFr
+                                      ? `Build actif : ${pob2ActiveBuild.name} (Lv ${pob2ActiveBuild.level}) — modifiable dans Build Planner → PoB2 Audit`
+                                      : `Active build: ${pob2ActiveBuild.name} (Lv ${pob2ActiveBuild.level}) — switch in Build Planner → PoB2 Audit`
+                                    : undefined
+                                }
                                 className={`rounded border px-1.5 py-0.5 text-[9.5px] font-semibold ${
                                   activeSlot.verdict === 'upgrade'
                                     ? 'border-[#4eae80]/40 bg-[#4eae80]/15 text-[#7fd1a8]'
@@ -1422,6 +1440,14 @@ export const PriceCheckPopup: React.FC = () => {
                                 {pob2Result.source === 'pob2_headless' ? 'PoB2' : 'Est.'}
                                 {wsTag ? ` · ${wsTag}` : ''}
                               </span>
+                              {(pob2Result.buildName || pob2ActiveBuild?.name) && (
+                                <span
+                                  title={pob2Result.buildName || pob2ActiveBuild?.name}
+                                  className="max-w-[105px] truncate rounded border border-[rgba(245,240,230,0.08)] bg-[#1a1a18] px-1.5 py-0.5 font-sans text-[9.5px] text-[#938e85]"
+                                >
+                                  {pob2Result.buildName || pob2ActiveBuild?.name}
+                                </span>
+                              )}
                               {pob2Result.slots.length > 1 ? (
                                 pob2Result.slots.map((sl) => (
                                   <button

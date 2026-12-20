@@ -1060,7 +1060,7 @@ pub async fn compare_item_with_pob2(
         match pob2::auto_detect_pob2_install(&install_ov) {
             None => (None, Some("Path of Building 2 installation not detected.".to_string())),
             Some(install_dir) => match pob2::get_active_pob2_build(&conn, &builds_ov)? {
-                None => (None, Some("No active PoB2 build selected (Build Planner → PoB2 Audit).".to_string())),
+                None => (None, Some("No PoB2 XML build found (save a build in PoB2 or check Build Planner → PoB2 Audit).".to_string())),
                 Some((build, changes)) => {
                     let xml = pob2::read_safe_pob2_xml(std::path::Path::new(&build.path))?;
                     (Some((install_dir, xml, build.name, build.level, changes)), None)

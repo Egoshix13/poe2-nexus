@@ -102,6 +102,32 @@ impl Drop for TempDirGuard {
     }
 }
 
+/// Strips Windows verbatim drive prefix (`\\?\C:\...` -> `C:\...`) while NEVER touching UNC
+/// paths (`\\?\UNC\...`) or device paths (`\\.\...`), keeping network shares strictly blocked.
+fn strip_win_drive_verbatim(raw: &str) -> &str {
+    let bytes = raw.as_bytes();
+    if bytes.len() >= 7
+        && &bytes[0..4] == br"\\?\"
+        && bytes[4].is_ascii_alphabetic()
+        && bytes[5] == b':'
+        && (bytes[6] == b'\\' || bytes[6] == b'/')
+    {
+        &raw[4..]
+    } else {
+        raw
+    }
+}
+
+fn clean_canonical_path(p: PathBuf) -> PathBuf {
+    let s = p.to_string_lossy();
+    let stripped = strip_win_drive_verbatim(&s);
+    if stripped.len() != s.len() {
+        PathBuf::from(stripped)
+    } else {
+        p
+    }
+}
+
 fn has_unc_or_device_prefix(raw: &str) -> bool {
     let trimmed = raw.trim();
     trimmed.starts_with(r"\\")
@@ -236,7 +262,7 @@ pub fn validate_pob2_install_dir(dir: &Path) -> Option<PathBuf> {
         return None;
     }
     if launch.is_file() && modules.is_dir() && dll.is_file() {
-        Some(canon)
+        Some(clean_canonical_path(canon))
     } else {
         None
     }
@@ -288,7 +314,7 @@ pub fn auto_detect_pob2_builds_dir(override_dir: &str) -> Option<PathBuf> {
         }
         let canon = std::fs::canonicalize(&p).ok()?;
         if canon.is_dir() && !is_disallowed_pob2_dir(&canon) {
-            return Some(canon);
+            return Some(clean_canonical_path(canon));
         }
         return None;
     }
@@ -305,12 +331,12 @@ pub fn auto_detect_pob2_builds_dir(override_dir: &str) -> Option<PathBuf> {
         let builds = docs.join("Builds");
         if builds.is_dir() && !is_symlink_or_reparse(&builds) {
             if let Ok(canon) = std::fs::canonicalize(&builds) {
-                return Some(canon);
+                return Some(clean_canonical_path(canon));
             }
         }
         if docs.is_dir() && !is_symlink_or_reparse(&docs) {
             if let Ok(canon) = std::fs::canonicalize(&docs) {
-                return Some(canon);
+                return Some(clean_canonical_path(canon));
             }
         }
     }
@@ -318,7 +344,7 @@ pub fn auto_detect_pob2_builds_dir(override_dir: &str) -> Option<PathBuf> {
 }
 
 fn validate_build_xml_path(raw_path: &str, builds_override: &str) -> Result<PathBuf, String> {
-    let trimmed = raw_path.trim();
+    let trimmed = strip_win_drive_verbatim(raw_path.trim());
     if trimmed.is_empty()
         || trimmed.chars().any(|c| c.is_control())
         || has_unc_or_device_prefix(trimmed)
@@ -350,7 +376,7 @@ fn validate_build_xml_path(raw_path: &str, builds_override: &str) -> Result<Path
     if !meta.is_file() || meta.len() > MAX_POB2_XML_BYTES {
         return Err("PoB2 build XML exceeds 2 MB safety limit".to_string());
     }
-    Ok(canon_file)
+    Ok(clean_canonical_path(canon_file))
 }
 
 fn unescape_xml(raw: &str) -> String {
@@ -1037,9 +1063,10 @@ pub fn detect_pob2_info(
 ) -> Pob2InstallInfo {
     let install = auto_detect_pob2_install(install_override);
     let builds = auto_detect_pob2_builds_dir(builds_override);
-    let active_raw = db::get_kv(conn, KV_ACTIVE_BUILD).ok().flatten();
-    let active = active_raw
-        .filter(|p| validate_build_xml_path(p, builds_override).is_ok());
+    let active = resolve_or_auto_select_active_build_path(conn, builds_override)
+        .ok()
+        .flatten()
+        .map(|p| p.to_string_lossy().to_string());
     let changes_count = if active.is_some() {
         load_local_changes(conn).len()
     } else {
@@ -1149,16 +1176,94 @@ pub fn set_active_pob2_build(
     Ok(parsed)
 }
 
+/// Reads PoB2's sibling `Settings.xml` (read-only, <= 64 KB, anti-symlink) strictly for
+/// `<Mode mode="BUILD"><Arg string="..."/></Mode>` so we can auto-pick the build the player last had open.
+fn try_last_opened_build_from_pob2_settings(builds_override: &str) -> Option<PathBuf> {
+    let builds_dir = auto_detect_pob2_builds_dir(builds_override)?;
+    let settings_path = builds_dir.parent()?.join("Settings.xml");
+    if !settings_path.is_file() || is_symlink_or_reparse(&settings_path) {
+        return None;
+    }
+    let meta = std::fs::metadata(&settings_path).ok()?;
+    if meta.len() > 64 * 1024 {
+        return None;
+    }
+    let raw = std::fs::read_to_string(&settings_path).ok()?;
+    let mode_idx = raw.find("<Mode ")?;
+    let mode_slice = &raw[mode_idx..];
+    let mode_end = mode_slice.find("</Mode>")?;
+    let mode_block = &mode_slice[..mode_end];
+    if !mode_block.contains("mode=\"BUILD\"") {
+        return None;
+    }
+    let mut cursor = mode_block;
+    while let Some(pos) = cursor.find("string=\"") {
+        let rest = &cursor[pos + 8..];
+        let Some(end_q) = rest.find('"') else { break };
+        let val = rest[..end_q].trim();
+        cursor = &rest[end_q + 1..];
+        if val.is_empty() || val.eq_ignore_ascii_case("Imported build") {
+            continue;
+        }
+        // Candidate can be an absolute .xml path or a relative path/name inside `builds_dir`
+        if let Ok(valid) = validate_build_xml_path(val, builds_override) {
+            return Some(valid);
+        }
+        let with_ext = if val.to_ascii_lowercase().ends_with(".xml") {
+            val.to_string()
+        } else {
+            format!("{val}.xml")
+        };
+        let joined = builds_dir.join(&with_ext);
+        if let Ok(valid) = validate_build_xml_path(&joined.to_string_lossy(), builds_override) {
+            return Some(valid);
+        }
+    }
+    None
+}
+
+/// Resolves the active PoB2 build path. If none is configured yet (or the old XML was deleted),
+/// automatically selects PoB2's last-opened build from `Settings.xml` or the most recently modified
+/// valid build in `Builds/` and persists it so `Ctrl+E` works out-of-the-box with zero manual setup.
+fn resolve_or_auto_select_active_build_path(
+    conn: &Connection,
+    builds_override: &str,
+) -> Result<Option<PathBuf>, String> {
+    if let Some(saved) = db::get_kv(conn, KV_ACTIVE_BUILD)? {
+        if !saved.trim().is_empty() {
+            if let Ok(valid) = validate_build_xml_path(&saved, builds_override) {
+                return Ok(Some(valid));
+            }
+        }
+    }
+
+    let auto_candidate = try_last_opened_build_from_pob2_settings(builds_override).or_else(|| {
+        list_pob2_builds(builds_override)
+            .ok()
+            .and_then(|mut list| if list.is_empty() { None } else { Some(list.remove(0).path) })
+            .and_then(|p| validate_build_xml_path(&p, builds_override).ok())
+    });
+
+    if let Some(valid_path) = auto_candidate {
+        // Verify XML parses cleanly before persisting as the auto-selected active build
+        if let Ok(xml) = read_safe_pob2_xml(&valid_path) {
+            if parse_pob2_xml_summary(&xml, &valid_path).is_ok() {
+                let _ = db::set_kv(conn, KV_ACTIVE_BUILD, &valid_path.to_string_lossy());
+                let _ = save_local_changes(conn, &[]);
+                return Ok(Some(valid_path));
+            }
+        }
+    }
+
+    Ok(None)
+}
+
 pub fn get_active_pob2_build(
     conn: &Connection,
     builds_override: &str,
 ) -> Result<Option<(Pob2ParsedBuild, Vec<Pob2LocalEquipChange>)>, String> {
-    let Some(saved) = db::get_kv(conn, KV_ACTIVE_BUILD)? else {
+    let Some(valid_path) = resolve_or_auto_select_active_build_path(conn, builds_override)? else {
         return Ok(None);
-    };
-    let valid_path = match validate_build_xml_path(&saved, builds_override) {
-        Ok(p) => p,
-        Err(_) => return Ok(None),
     };
     let xml = read_safe_pob2_xml(&valid_path)?;
     let mut parsed = parse_pob2_xml_summary(&xml, &valid_path)?;
@@ -1799,5 +1904,60 @@ Implicits: 0
         // Saving local changes clears cached stat weights
         save_local_changes(&conn, &[]).unwrap();
         assert!(load_cached_stat_weights(&conn, "C:\\Builds\\spark.xml", 0).is_none());
+    }
+
+    #[test]
+    fn auto_selects_pob2_build_from_settings_or_most_recent_xml() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE kv_store (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);",
+        )
+        .unwrap();
+
+        let root = std::env::temp_dir().join(format!(
+            "poe2_nexus_autosel_{}",
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let builds_dir = root.join("Builds");
+        std::fs::create_dir_all(&builds_dir).unwrap();
+
+        let xml_a = r#"<?xml version="1.0" encoding="UTF-8"?><PathOfBuilding2><Build className="Ranger" ascendClassName="Deadeye" level="84"/><Items><ItemSet id="1"/></Items></PathOfBuilding2>"#;
+        let xml_b = r#"<?xml version="1.0" encoding="UTF-8"?><PathOfBuilding2><Build className="Duelist" ascendClassName="Master at Arms" level="88"/><Items><ItemSet id="1"/></Items></PathOfBuilding2>"#;
+
+        let path_a = builds_dir.join("Alpha.xml");
+        let path_b = builds_dir.join("Beta.xml");
+        std::fs::write(&path_a, xml_a).unwrap();
+        std::thread::sleep(Duration::from_millis(25));
+        std::fs::write(&path_b, xml_b).unwrap();
+
+        let ov = builds_dir.to_string_lossy().to_string();
+
+        // 1. No Settings.xml and no saved build -> auto-picks most recently modified build (Beta)
+        let first = get_active_pob2_build(&conn, &ov).unwrap().unwrap();
+        assert_eq!(first.0.name, "Beta");
+        assert_eq!(first.0.level, 88);
+
+        // 2. Explicit user selection (Alpha) is always respected over auto-pick
+        set_active_pob2_build(&conn, &path_a.to_string_lossy(), &ov).unwrap();
+        let explicit = get_active_pob2_build(&conn, &ov).unwrap().unwrap();
+        assert_eq!(explicit.0.name, "Alpha");
+
+        // 3. If saved build is cleared and Settings.xml names Alpha, auto-pick prefers Settings.xml
+        db::set_kv(&conn, KV_ACTIVE_BUILD, "").unwrap();
+        let settings_xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><PathOfBuilding2><Mode mode="BUILD"><Arg boolean="false"/><Arg string="{}"/></Mode></PathOfBuilding2>"#,
+            path_a.to_string_lossy()
+        );
+        std::fs::write(root.join("Settings.xml"), settings_xml).unwrap();
+        let from_settings = get_active_pob2_build(&conn, &ov).unwrap().unwrap();
+        assert_eq!(from_settings.0.name, "Alpha");
+        assert!(!from_settings.0.path.starts_with(r"\\?\"));
+
+        // 4. Legacy Windows verbatim drive prefix (\\?\C:\...) recovers cleanly while UNC stays blocked
+        let verbatim_b = format!(r"\\?\{}", path_b.to_string_lossy());
+        assert!(validate_build_xml_path(&verbatim_b, &ov).is_ok());
+        assert!(validate_build_xml_path(r"\\?\UNC\attacker\share\Beta.xml", &ov).is_err());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
