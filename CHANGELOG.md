@@ -2,6 +2,27 @@
 
 All notable changes to **PoE2 Nexus** are documented in this file.
 
+## [1.5.0] — 2026-12-20 — Multi-Locale PoB2 Translator, 1-Click `pobb.in` Import, Live Alva Craft Advisor, Dump Tab `Div/h` & PoB2 Upgrade Sniper
+
+### Added
+- **Deterministic Multi-Locale → EN PoB2 Item Translator (`price-check.ts`, `PriceCheckPopup.tsx`, `commands.rs`):**
+  - Translates `FR / DE / ES / RU / PT` PoE2 clipboard items into valid English PoB2 item text in **0 ms with zero LLM** using the already-loaded multi-locale GGG Trade2 stat dictionary, including multi-line mods (2–4 lines), EU decimals/thousands (`0,125` / `1 250`), fixed rolls `10(10)`, Unicode `Requires:` boundaries (`Força` → `Str`, Cyrillic), and catalyst quality headers.
+  - Enforces strict 1:1 numeric verification on both TypeScript and Rust sides (`verifyTranslatedItemNumbers` / `verify_translated_numbers`), guards against lossy Lv 1 synthetic bases on non-EN armour/attack weapons (automatically falling back to accurate Q20 deterministic comparison), and unlocks 1-click local `Equip` for verified non-EN items.
+- **1-Click PoB2 Build Importer (`pob2.rs`, `Pob2AuditPanel.tsx`):**
+  - Imports builds directly from `https://pobb.in/<id>`, `https://pobb.in/u/<user>/<id>`, or raw PoB2 Base64+zlib export codes into a confined `%APPDATA%/dev.poe2nexus.app/pob2_imports/` library without ever touching PoB2's own `Builds/` XMLs.
+  - Hardened with strict HTTPS `pobb.in` allowlist (no redirects), 2 MB bounded zlib decompression inside `spawn_blocking` (anti-zip-bomb), XXE/DOCTYPE rejection, Windows reserved device-name sanitization (`CON`/`PRN`/`AUX`/`NUL`/`COM1..9`/`LPT1..9`), atomic `create_new` collision handling, and live cross-window sync.
+- **Live Alva Craft Advisor & Slam Cost Calculator (`build-audit.ts`, `PriceCheckPopup.tsx`):**
+  - Computes real-time Alva Exchange crafting costs right inside `Ctrl+E` (`Exalt Slam`, `Sinistral / Dextral Exalt`, `Omen of Greater Exaltation`, `Omen of Whittling + Chaos`, `Regal + Exalt`) crossed against your active PoB2 build weights and Trade2 market median for instant **Craft vs Buy** guidance.
+- **Auto-Loot Dump Tab `Div/h` Snapshot (`oauth.rs`, `session-engine.ts`, `sessionLedger.ts`, `SessionTrackerView.tsx`):**
+  - Added official read-only GGG OAuth `account:stashes` scope with per-endpoint smooth `1.8s` rate spacing, HTTP `429 Retry-After` tracking, Folder-only tab flattening, and 60s tab-list caching.
+  - Captures baseline & diff snapshots for any stash tab (including Quad tabs and Uncut Skill Gems by level), values positive fungible loot deltas via live Alva Exchange rates, filters white non-Alva equipment, namespaces baselines (`dump:<tab>:<epoch>:`) so resets never erase prior session profit, and feeds live `Div/h` across Session & Mini-HUD.
+- **PoB2-Scored Trade2 Upgrade Sniper (`trade2.rs`, `sniperStore.ts`, `Pob2AuditPanel.tsx`):**
+  - Pin up to 3 build-scoped slots in **PoB2 Audit** using live Weighted Sum queries (`statgroup.0` DESC), synthesize full English PoB2 item text (`Item Class`, `Sockets`, `Grants Skill`, multi-line tagged mods) directly from Trade2 `/fetch` listings, score the top 3 candidates via PoB2 headless (or deterministic fallback) with `score / Divine`, copy whispers in 1 click (100% ToS-safe, zero macros), and optionally run a conservative 5-minute `Auto 5m` scan with desktop toast alerts on fresh upgrades.
+
+### Hardening & Bug-Hunting Sweep (35 Fixes)
+- Isolated `trade2_req_seqs` per channel (`:sniper` vs `pricecheck`) so Sniper scans never cancel `Ctrl+E` popups; raised PoB2 concurrency slot timeout to `18s`; replaced global `nexus://pob2-build-updated` broadcast with targeted `emit_to` (`main`, `overlay`, `pricecheck`) without leaking filesystem paths; added targeted `nexus://oauth-status-updated` sync.
+- Fixed EU 3-decimal `0,125` collapsing bug in both Rust & TS number verifiers; preserved GGG `statgroup.0` DESC ranking in Sniper without price-ASC re-sorting or bargain fixer-dropping; fixed cold-start & Settings locale-change stats races in `PriceCheckPopup`; synced Dump Tab baselines across clear/reset/windows (`subscribeDumpTabBaseline`); added 4 new comprehensive test suites (**72/72 tests passing**, 0 `clippy -D warnings`, 0 unused TS locals/params, 0 prod `npm audit` vulnerabilities).
+
 ## [1.4.1] — 2026-12-20 — PoB2 Auto-Select & Full-Stack Stability, Bug Sweep & Dead-Code Cleanup
 
 ### Added & Improved
