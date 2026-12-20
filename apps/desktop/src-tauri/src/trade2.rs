@@ -4,15 +4,17 @@ use reqwest::{header::HeaderMap, Client, Url};
 use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
-    Mutex,
+    Mutex, OnceLock,
 };
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 static CAPTURE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+static STATS_IN_FLIGHT: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+static STATS_MEM_CACHE: OnceLock<Mutex<HashMap<String, (i64, Value)>>> = OnceLock::new();
 
 const TRADE2_LEAGUES_URL: &str = "https://www.pathofexile.com/api/trade2/data/leagues";
 const TRADE2_STATS_EN_URL: &str = "https://www.pathofexile.com/api/trade2/data/stats";
@@ -27,16 +29,16 @@ const TRADE2_HOST_DE: &str = "https://de.pathofexile.com";
 const TRADE2_HOST_ES: &str = "https://es.pathofexile.com";
 const TRADE2_HOST_RU: &str = "https://ru.pathofexile.com";
 const TRADE2_HOST_PT: &str = "https://br.pathofexile.com";
-const TRADE2_MAX_NEW_SEARCHES_PER_MIN_HALF: usize = 4;
 const MAX_TRADE2_BYTES: usize = 2 * 1024 * 1024;
 const MAX_STATS_BYTES: usize = 6 * 1024 * 1024;
 const MAX_CLIPBOARD_BYTES: usize = 64 * 1024;
 const CAPTURE_SENTINEL: &str = "__POE2NEXUS_CAPTURE__";
-const TRADE2_CACHE_TTL_SECS: u64 = 45;
-const TRADE2_CACHE_STALE_SECS: u64 = 600;
-const TRADE2_CACHE_MAX_ENTRIES: usize = 96;
-const TRADE2_SEARCH_MAX_RETRIES: u8 = 2;
-const TRADE2_FETCH_MAX_RETRIES: u8 = 2;
+const TRADE2_CACHE_TTL_SECS: u64 = 180;
+const TRADE2_CACHE_STALE_SECS: u64 = 900;
+const TRADE2_CACHE_MAX_ENTRIES: usize = 128;
+const TRADE2_SEARCH_MAX_RETRIES: u8 = 1;
+const TRADE2_FETCH_MAX_RETRIES: u8 = 1;
+const TRADE2_MAX_AUTO_QUEUE_WAIT_MS: u64 = 12_000;
 
 /// True for transient GGG / Cloudflare gateway failures where automatic retry usually succeeds.
 pub fn is_transient_gateway_status(status: u16) -> bool {
@@ -160,41 +162,180 @@ pub fn extract_ggg_error(bytes: &[u8]) -> Option<(i64, String)> {
     }
 }
 
-/// Tracks GGG Trade2 IP rate-limit windows and reserves ≥ 50% of every limit
-/// (plus a soft 4 new searches/min ceiling) so the player's own browser searches stay smooth.
-pub struct Trade2RateBudget {
-    recent_searches: VecDeque<Instant>,
-    last_rules: Vec<(i64, i64, i64, Instant)>, // (max, window_sec, used_hits, observed_at)
-    blocked_until: Option<Instant>,
+/// Distinct GGG Trade2 rate-limit policies (`trade-search-request-limit` vs `trade-fetch-request-limit`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RatePolicy {
+    Search,
+    Fetch,
 }
 
-impl Trade2RateBudget {
-    pub fn new() -> Self {
+impl RatePolicy {
+    fn as_str(self) -> &'static str {
+        match self {
+            RatePolicy::Search => "search",
+            RatePolicy::Fetch => "fetch",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ParsedRateRule {
+    pub rule_name: String,
+    pub max_hits: u32,
+    pub window_secs: u64,
+    #[allow(dead_code)]
+    pub penalty_secs: u64,
+    pub used_hits: u32,
+    pub active_penalty_secs: u64,
+}
+
+#[derive(Debug, Clone)]
+struct SlidingWindowRule {
+    rule_name: String,
+    max_hits: u32,
+    window_secs: u64,
+    own_hits: VecDeque<Instant>,
+    external_hits: u32,
+    observed_at: Option<Instant>,
+}
+
+impl SlidingWindowRule {
+    fn new(rule_name: &str, max_hits: u32, window_secs: u64) -> Self {
         Self {
-            recent_searches: VecDeque::new(),
-            last_rules: Vec::new(),
-            blocked_until: None,
+            rule_name: rule_name.to_string(),
+            max_hits: max_hits.max(1),
+            window_secs: window_secs.max(1),
+            own_hits: VecDeque::new(),
+            external_hits: 0,
+            observed_at: None,
         }
     }
 
-    pub fn prune(&mut self) {
-        let now = Instant::now();
-        while let Some(front) = self.recent_searches.front() {
-            if now.duration_since(*front) >= Duration::from_secs(60) {
-                self.recent_searches.pop_front();
+    fn prune(&mut self, now: Instant) {
+        let win = Duration::from_secs(self.window_secs).saturating_add(Duration::from_millis(500));
+        while let Some(front) = self.own_hits.front() {
+            if now.saturating_duration_since(*front) >= win {
+                self.own_hits.pop_front();
             } else {
                 break;
             }
         }
-        self.last_rules
-            .retain(|(_, win, _, ts)| now.duration_since(*ts) < Duration::from_secs((*win).max(1) as u64));
+        if let Some(obs) = self.observed_at {
+            if now.saturating_duration_since(obs) >= win {
+                self.external_hits = 0;
+                self.observed_at = None;
+            }
+        }
+    }
+
+    /// Compute the effective cap for this GGG rule window.
+    /// - Never triggers a crippling 5-minute or 6-hour lockout on long windows (`30:300`, `600:21600`).
+    /// - When `reserve_headroom` is enabled, reserves smart browser headroom (~20-25% on short/medium
+    ///   windows, and 2-5 slots on long windows) while keeping PoE2 Nexus responsive like EE2/Sidekick.
+    /// - When `reserve_headroom` is disabled, still keeps 1 safety slot below GGG's hard ban threshold
+    ///   so we prevent triggering 60s..1800s HTTP 429 bans.
+    fn effective_cap(&self, reserve_headroom: bool) -> u32 {
+        if !reserve_headroom {
+            return if self.max_hits >= 3 {
+                self.max_hits - 1
+            } else {
+                self.max_hits.max(1)
+            };
+        }
+        let reserve = if self.window_secs <= 15 {
+            // Burst window (e.g. 5:10 search -> 4/10s; 12:4 fetch -> 9/4s)
+            (self.max_hits / 4).max(1)
+        } else if self.window_secs <= 120 {
+            // Per-minute window (e.g. 15:60 search -> 12/60s, keeping 3/min free for browser)
+            (self.max_hits / 4).max(2)
+        } else {
+            // Long sliding windows (e.g. 30:300 -> 27/5m; 600:21600 -> 595/6h)
+            (self.max_hits / 10).clamp(2, 5)
+        };
+        self.max_hits.saturating_sub(reserve).max(1)
+    }
+
+    /// Returns required wait in milliseconds before sending another request under this window.
+    fn required_wait_ms(&mut self, now: Instant, reserve_headroom: bool) -> u64 {
+        self.prune(now);
+        let cap = self.effective_cap(reserve_headroom) as usize;
+        let own = self.own_hits.len();
+        let ext = self.external_hits as usize;
+        let total = own + ext;
+        if total < cap {
+            return 0;
+        }
+
+        let win_with_pad =
+            Duration::from_secs(self.window_secs).saturating_add(Duration::from_millis(350));
+
+        // 1) If our own sliding timestamps alone fill the cap, wait precisely until the needed oldest hit expires
+        if own >= cap {
+            let expire_idx = own - cap;
+            if let Some(ts) = self.own_hits.get(expire_idx) {
+                let elapsed = now.saturating_duration_since(*ts);
+                let wait = win_with_pad.saturating_sub(elapsed).as_millis() as u64;
+                if wait > 0 {
+                    return wait;
+                }
+            }
+        }
+
+        // 2) Otherwise external hits (e.g. player's browser tab) pushed total >= cap.
+        // For short/medium windows, wait for the earliest of own oldest hit or observed window expiry.
+        // For long windows (> 60s), we don't know the exact age of browser hits, so use a gentle
+        // short backoff instead of falsely locking out the user for 5 minutes or 6 hours!
+        let mut candidate_ms = if let Some(obs) = self.observed_at {
+            let elapsed = now.saturating_duration_since(obs);
+            win_with_pad.saturating_sub(elapsed).as_millis() as u64
+        } else {
+            1500
+        };
+        if let Some(first_own) = self.own_hits.front() {
+            let own_wait = win_with_pad
+                .saturating_sub(now.saturating_duration_since(*first_own))
+                .as_millis() as u64;
+            if own_wait > 0 {
+                candidate_ms = candidate_ms.min(own_wait);
+            }
+        }
+
+        if self.window_secs > 60 {
+            let hard_cap = self.max_hits.saturating_sub(1).max(1) as usize;
+            let cap_ms = if total >= hard_cap { 10_000 } else { 4_000 };
+            candidate_ms = candidate_ms.min(cap_ms);
+        }
+
+        candidate_ms.max(250)
+    }
+}
+
+struct PolicyBucket {
+    rules: Vec<SlidingWindowRule>,
+    blocked_until: Option<Instant>,
+}
+
+impl PolicyBucket {
+    fn new(defaults: &[(u32, u64)]) -> Self {
+        Self {
+            rules: defaults
+                .iter()
+                .map(|&(max_h, win_s)| SlidingWindowRule::new("ip", max_h, win_s))
+                .collect(),
+            blocked_until: None,
+        }
+    }
+
+    fn prune(&mut self, now: Instant) {
+        for r in &mut self.rules {
+            r.prune(now);
+        }
         if self.blocked_until.map(|u| now >= u).unwrap_or(false) {
             self.blocked_until = None;
         }
     }
 
-    /// Records a server-mandated cooldown (e.g. HTTP 429 Retry-After or state penalty seconds).
-    pub fn record_block_secs(&mut self, secs: u64) {
+    fn record_block_secs(&mut self, secs: u64) {
         let clamped = secs.clamp(1, 3600);
         let until = Instant::now() + Duration::from_secs(clamped);
         self.blocked_until = Some(match self.blocked_until {
@@ -203,66 +344,186 @@ impl Trade2RateBudget {
         });
     }
 
-    /// Returns `Err(cooldown_secs)` if sending another `/search` would exceed the 50% soft reserve.
-    pub fn check_budget(&mut self, respect_half: bool) -> Result<(), u64> {
-        self.prune();
+    /// Returns `Ok(())` if a request can be sent right now, or `Err((wait_ms, hard_server_block))`.
+    fn check_wait_ms(&mut self, reserve_headroom: bool) -> Result<(), (u64, bool)> {
         let now = Instant::now();
-        // Always respect explicit server 429 / penalty cooldowns even if user disabled 50% reserve
+        self.prune(now);
         if let Some(until) = self.blocked_until {
             if until > now {
-                return Err(until.saturating_duration_since(now).as_secs().max(1));
+                let wait_ms = until.saturating_duration_since(now).as_millis() as u64;
+                return Err((wait_ms.max(250), true));
             }
         }
-        if !respect_half {
-            return Ok(());
-        }
-        if self.recent_searches.len() >= TRADE2_MAX_NEW_SEARCHES_PER_MIN_HALF {
-            if let Some(oldest) = self.recent_searches.front() {
-                let wait = Duration::from_secs(60)
-                    .saturating_sub(now.duration_since(*oldest))
-                    .as_secs()
-                    .max(1);
-                return Err(wait);
+        let mut max_wait_ms = 0u64;
+        for r in &mut self.rules {
+            let w = r.required_wait_ms(now, reserve_headroom);
+            if w > max_wait_ms {
+                max_wait_ms = w;
             }
         }
-        for (max_hits, win_sec, used_hits, ts) in &self.last_rules {
-            let half_cap = ((*max_hits) / 2).max(1);
-            if *used_hits >= half_cap {
-                let wait = Duration::from_secs((*win_sec).max(1) as u64)
-                    .saturating_sub(now.duration_since(*ts))
-                    .as_secs()
-                    .max(1);
-                return Err(wait);
-            }
+        if max_wait_ms > 0 {
+            Err((max_wait_ms, false))
+        } else {
+            Ok(())
         }
+    }
+
+    fn record_sent(&mut self) {
+        let now = Instant::now();
+        self.prune(now);
+        for r in &mut self.rules {
+            r.own_hits.push_back(now);
+        }
+    }
+
+    fn update_from_parsed(&mut self, parsed: &[ParsedRateRule]) {
+        if parsed.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        self.prune(now);
+
+        // Preserve any tracked own_hits when syncing live GGG server rules
+        let fallback_own: VecDeque<Instant> = self
+            .rules
+            .iter()
+            .max_by_key(|r| r.own_hits.len())
+            .map(|r| r.own_hits.clone())
+            .unwrap_or_default();
+
+        let mut next_rules = Vec::with_capacity(parsed.len());
+        for p in parsed {
+            if p.active_penalty_secs > 0 {
+                self.record_block_secs(p.active_penalty_secs);
+            }
+            let mut existing_own = self
+                .rules
+                .iter()
+                .find(|r| r.rule_name == p.rule_name && r.window_secs == p.window_secs)
+                .map(|r| r.own_hits.clone())
+                .unwrap_or_else(|| fallback_own.clone());
+
+            let win = Duration::from_secs(p.window_secs.max(1))
+                .saturating_add(Duration::from_millis(500));
+            while let Some(front) = existing_own.front() {
+                if now.saturating_duration_since(*front) >= win {
+                    existing_own.pop_front();
+                } else {
+                    break;
+                }
+            }
+            // If server reports fewer active hits than our local timestamps, trim oldest local hits
+            while existing_own.len() > p.used_hits as usize {
+                existing_own.pop_front();
+            }
+            let external_hits = p.used_hits.saturating_sub(existing_own.len() as u32);
+            next_rules.push(SlidingWindowRule {
+                rule_name: p.rule_name.clone(),
+                max_hits: p.max_hits.max(1),
+                window_secs: p.window_secs.max(1),
+                own_hits: existing_own,
+                external_hits,
+                observed_at: Some(now),
+            });
+        }
+        self.rules = next_rules;
+    }
+}
+
+/// Dual-policy sliding-window rate limiter matching GGG's independent
+/// `trade-search-request-limit` and `trade-fetch-request-limit` policies.
+/// Tracks exact per-request timestamps so short waits queue smoothly in seconds
+/// instead of falsely locking out the player for 5 minutes or 6 hours.
+pub struct Trade2RateBudget {
+    search: PolicyBucket,
+    fetch: PolicyBucket,
+}
+
+impl Trade2RateBudget {
+    pub fn new() -> Self {
+        Self {
+            // Conservative cold-start defaults overwritten immediately by GGG's live headers
+            search: PolicyBucket::new(&[(5, 10), (15, 60)]),
+            fetch: PolicyBucket::new(&[(12, 4), (16, 12)]),
+        }
+    }
+
+    fn bucket_mut(&mut self, policy: RatePolicy) -> &mut PolicyBucket {
+        match policy {
+            RatePolicy::Search => &mut self.search,
+            RatePolicy::Fetch => &mut self.fetch,
+        }
+    }
+
+    /// Records a server-mandated cooldown (e.g. HTTP 429 Retry-After or state penalty seconds).
+    pub fn record_policy_block_secs(&mut self, policy: RatePolicy, secs: u64) {
+        self.bucket_mut(policy).record_block_secs(secs);
+    }
+
+    pub fn record_block_secs(&mut self, secs: u64) {
+        self.record_policy_block_secs(RatePolicy::Search, secs);
+    }
+
+    /// Checks whether a request under `policy` can proceed immediately, returning `Err((wait_ms, hard_block))` otherwise.
+    pub fn check_policy_wait_ms(
+        &mut self,
+        policy: RatePolicy,
+        reserve_headroom: bool,
+    ) -> Result<(), (u64, bool)> {
+        self.bucket_mut(policy).check_wait_ms(reserve_headroom)
+    }
+
+    /// Atomically checks AND reserves a request slot under `policy` if immediately available.
+    pub fn try_reserve_slot(
+        &mut self,
+        policy: RatePolicy,
+        reserve_headroom: bool,
+    ) -> Result<(), (u64, bool)> {
+        let bucket = self.bucket_mut(policy);
+        bucket.check_wait_ms(reserve_headroom)?;
+        bucket.record_sent();
         Ok(())
     }
 
+    pub fn check_budget(&mut self, respect_half: bool) -> Result<(), u64> {
+        self.check_policy_wait_ms(RatePolicy::Search, respect_half)
+            .map_err(|(ms, _)| ((ms + 999) / 1000).max(1))
+    }
+
     pub fn record_search_sent(&mut self) {
-        self.prune();
-        self.recent_searches.push_back(Instant::now());
-        // Optimistically account for in-flight hit so concurrent calls respect burst window
-        for (_, _, used_hits, _) in &mut self.last_rules {
-            *used_hits = used_hits.saturating_add(1);
+        self.search.record_sent();
+    }
+
+    pub fn update_from_headers(&mut self, policy: RatePolicy, headers: &HeaderMap) {
+        let rules = parse_all_rate_limit_rules(headers);
+        if !rules.is_empty() {
+            self.bucket_mut(policy).update_from_parsed(&rules);
         }
     }
 
     pub fn update_from_snapshot(&mut self, snap: &RateLimitSnapshot) {
-        let now = Instant::now();
         let mut parsed = Vec::new();
         for (r_part, s_part) in snap.rule.split(',').zip(snap.state.split(',')) {
-            let r_nums: Vec<i64> = r_part.split(':').filter_map(|x| x.trim().parse().ok()).collect();
-            let s_nums: Vec<i64> = s_part.split(':').filter_map(|x| x.trim().parse().ok()).collect();
+            let r_nums: Vec<i64> = r_part
+                .split(':')
+                .filter_map(|x| x.trim().parse().ok())
+                .collect();
+            let s_nums: Vec<i64> = s_part
+                .split(':')
+                .filter_map(|x| x.trim().parse().ok())
+                .collect();
             if r_nums.len() >= 2 && !s_nums.is_empty() {
-                parsed.push((r_nums[0], r_nums[1], s_nums[0].max(0), now));
-                if s_nums.len() >= 3 && s_nums[2] > 0 {
-                    self.record_block_secs(s_nums[2] as u64);
-                }
+                parsed.push(ParsedRateRule {
+                    rule_name: "ip".to_string(),
+                    max_hits: r_nums[0].max(1) as u32,
+                    window_secs: r_nums[1].max(1) as u64,
+                    penalty_secs: r_nums.get(2).copied().unwrap_or(60).max(0) as u64,
+                    used_hits: s_nums[0].max(0) as u32,
+                    active_penalty_secs: s_nums.get(2).copied().unwrap_or(0).max(0) as u64,
+                });
             }
         }
-        if !parsed.is_empty() {
-            self.last_rules = parsed;
-        }
+        self.search.update_from_parsed(&parsed);
     }
 }
 
@@ -579,7 +840,7 @@ pub fn read_clipboard_text() -> Result<String, String> {
     #[cfg(target_os = "windows")]
     {
         use windows_sys::Win32::System::DataExchange::{
-            GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
+            CountClipboardFormats, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
         };
         use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 
@@ -587,6 +848,10 @@ pub fn read_clipboard_text() -> Result<String, String> {
 
         unsafe {
             if IsClipboardFormatAvailable(CF_UNICODETEXT) == 0 {
+                // Distinguish truly empty clipboard from non-text (screenshots, files) so Ctrl+E never wipes images!
+                if CountClipboardFormats() > 0 {
+                    return Err("Clipboard contains non-text data".to_string());
+                }
                 return Ok(String::new());
             }
             let mut opened = false;
@@ -864,6 +1129,56 @@ pub fn compact_trade2_stats(raw_bytes: &[u8]) -> Result<Vec<CompactTrade2Stat>, 
     Ok(out)
 }
 
+struct StatsInFlightGuard(String);
+
+impl Drop for StatsInFlightGuard {
+    fn drop(&mut self) {
+        let map = STATS_IN_FLIGHT.get_or_init(|| Mutex::new(HashSet::new()));
+        let mut set = map.lock().unwrap_or_else(|e| e.into_inner());
+        set.remove(&self.0);
+    }
+}
+
+fn read_cached_trade2_stats(db_mutex: &Mutex<Connection>, cache_key: &str) -> (Option<Value>, bool) {
+    // 1) Fast <1ms in-memory cache (avoids holding SQLite mutex or re-parsing 1.5 MB JSON across windows!)
+    let mem = STATS_MEM_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = mem.lock() {
+        if let Some((fetched_ts, val)) = guard.get(cache_key) {
+            let fresh = Utc::now().timestamp() - *fetched_ts < 86400;
+            return (Some(val.clone()), fresh);
+        }
+    }
+
+    // 2) Read raw string from SQLite and immediately drop DB lock BEFORE multi-MB JSON parse
+    let raw_opt = if let Ok(conn) = db_mutex.lock() {
+        db::get_kv(&conn, cache_key).ok().flatten()
+    } else {
+        None
+    };
+
+    if let Some(cached) = raw_opt {
+        if let Ok(val) = serde_json::from_str::<Value>(&cached) {
+            let has_entries = val
+                .get("entries")
+                .and_then(|v| v.as_array())
+                .map(|a| !a.is_empty())
+                .unwrap_or(false);
+            if has_entries {
+                let fetched_ts = val
+                    .get("fetchedAtTs")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
+                let fresh = Utc::now().timestamp() - fetched_ts < 86400;
+                if let Ok(mut guard) = mem.lock() {
+                    guard.insert(cache_key.to_string(), (fetched_ts, val.clone()));
+                }
+                return (Some(val), fresh);
+            }
+        }
+    }
+    (None, false)
+}
+
 pub async fn load_or_fetch_trade2_stats(
     client: &Client,
     db_mutex: &Mutex<Connection>,
@@ -873,27 +1188,47 @@ pub async fn load_or_fetch_trade2_stats(
     let (lang, _) = trade2_host_for_locale(Some(locale));
     let cache_key = format!("trade2_stats_{lang}_v1");
 
-    let mut stale_cached_val: Option<Value> = None;
-    if let Ok(conn) = db_mutex.lock() {
-        if let Ok(Some(cached)) = db::get_kv(&conn, &cache_key) {
-            if let Ok(val) = serde_json::from_str::<Value>(&cached) {
-                let has_entries = val
-                    .get("entries")
-                    .and_then(|v| v.as_array())
-                    .map(|a| !a.is_empty())
-                    .unwrap_or(false);
-                if has_entries {
-                    let fresh = val
-                        .get("fetchedAtTs")
-                        .and_then(|v| v.as_i64())
-                        .map(|ts| Utc::now().timestamp() - ts < 86400)
-                        .unwrap_or(false);
-                    if !force_refresh && fresh {
-                        return Ok(val);
-                    }
-                    stale_cached_val = Some(val);
+    let (mut stale_cached_val, is_fresh) = read_cached_trade2_stats(db_mutex, &cache_key);
+    if !force_refresh && is_fresh {
+        if let Some(val) = stale_cached_val {
+            return Ok(val);
+        }
+    }
+
+    // Single-flight deduplication per locale: prevents startup warm-up, PriceCheckPopup, and PriceCheckView
+    // from firing up to 6 concurrent 3 MB stats downloads to pathofexile.com on cold start / cache expiry!
+    let in_flight_set = STATS_IN_FLIGHT.get_or_init(|| Mutex::new(HashSet::new()));
+    let mut waited_for_peer = false;
+    let guard = loop {
+        let acquired = {
+            let mut set = in_flight_set.lock().unwrap_or_else(|e| e.into_inner());
+            set.insert(lang.to_string())
+        };
+        if acquired {
+            break StatsInFlightGuard(lang.to_string());
+        }
+        waited_for_peer = true;
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        // Re-check cache after peer finishes
+        if !force_refresh {
+            let (peer_val, peer_fresh) = read_cached_trade2_stats(db_mutex, &cache_key);
+            if peer_fresh {
+                if let Some(val) = peer_val {
+                    return Ok(val);
                 }
             }
+        }
+    };
+    if waited_for_peer && !force_refresh {
+        let (peer_val, peer_fresh) = read_cached_trade2_stats(db_mutex, &cache_key);
+        if peer_fresh {
+            if let Some(val) = peer_val {
+                drop(guard);
+                return Ok(val);
+            }
+        }
+        if peer_val.is_some() {
+            stale_cached_val = peer_val;
         }
     }
 
@@ -989,12 +1324,18 @@ pub async fn load_or_fetch_trade2_stats(
         ));
     }
 
+    let fetched_ts = Utc::now().timestamp();
     let payload = serde_json::json!({
         "locale": lang,
-        "fetchedAtTs": Utc::now().timestamp(),
+        "fetchedAtTs": fetched_ts,
         "count": compacted.len(),
         "entries": compacted
     });
+
+    let mem = STATS_MEM_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(mut guard) = mem.lock() {
+        guard.insert(cache_key.clone(), (fetched_ts, payload.clone()));
+    }
 
     if let Ok(raw) = serde_json::to_string(&payload) {
         if let Ok(conn) = db_mutex.lock() {
@@ -1009,40 +1350,90 @@ pub async fn load_or_fetch_trade2_stats(
 // GGG Trade2 Rate Limit Header Parser + Live Search/Fetch
 // ============================================================
 
+/// Parse all active GGG rate-limit rule buckets listed in `X-Rate-Limit-Rules` (defaulting to `Ip`).
+/// Supports `Ip`, `Account`, `Client`, etc., returning each `(max_hits, window_secs, penalty_secs, used_hits, active_penalty)`.
+pub fn parse_all_rate_limit_rules(headers: &HeaderMap) -> Vec<ParsedRateRule> {
+    let rule_names: Vec<String> = headers
+        .get("x-rate-limit-rules")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| {
+            s.split(',')
+                .map(|p| p.trim().to_ascii_lowercase())
+                .filter(|p| !p.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| vec!["ip".to_string()]);
+
+    let mut out = Vec::new();
+    for rule_name in rule_names {
+        let limit_hdr = format!("x-rate-limit-{rule_name}");
+        let state_hdr = format!("x-rate-limit-{rule_name}-state");
+        let Some(rule_str) = headers.get(&limit_hdr).and_then(|v| v.to_str().ok()) else {
+            continue;
+        };
+        let Some(state_str) = headers.get(&state_hdr).and_then(|v| v.to_str().ok()) else {
+            continue;
+        };
+        for (r_part, s_part) in rule_str.split(',').zip(state_str.split(',')) {
+            let r_nums: Vec<i64> = r_part
+                .split(':')
+                .filter_map(|x| x.trim().parse().ok())
+                .collect();
+            let s_nums: Vec<i64> = s_part
+                .split(':')
+                .filter_map(|x| x.trim().parse().ok())
+                .collect();
+            if r_nums.len() >= 2 && !s_nums.is_empty() {
+                out.push(ParsedRateRule {
+                    rule_name: rule_name.clone(),
+                    max_hits: r_nums[0].max(1) as u32,
+                    window_secs: r_nums[1].max(1) as u64,
+                    penalty_secs: r_nums.get(2).copied().unwrap_or(60).max(0) as u64,
+                    used_hits: s_nums[0].max(0) as u32,
+                    active_penalty_secs: s_nums.get(2).copied().unwrap_or(0).max(0) as u64,
+                });
+            }
+        }
+    }
+    out
+}
+
 /// Parse GGG `X-Rate-Limit-Ip: 5:10:60,15:60:300` & `X-Rate-Limit-Ip-State: 1:10:0,2:60:0`
+/// (and any additional rules listed in `X-Rate-Limit-Rules`) into the tightest remaining snapshot.
 pub fn parse_rate_limit_headers(headers: &HeaderMap) -> Option<RateLimitSnapshot> {
-    let rule = headers
-        .get("x-rate-limit-ip")
-        .and_then(|v| v.to_str().ok())?
-        .to_string();
-    let state = headers
-        .get("x-rate-limit-ip-state")
-        .and_then(|v| v.to_str().ok())?
-        .to_string();
+    let parsed = parse_all_rate_limit_rules(headers);
+    if parsed.is_empty() {
+        return None;
+    }
 
     let mut min_remaining = i64::MAX;
     let mut active_max = 0i64;
     let mut active_window = 0i64;
+    let mut active_rule_name = String::from("ip");
 
-    for (r_part, s_part) in rule.split(',').zip(state.split(',')) {
-        let r_nums: Vec<i64> = r_part.split(':').filter_map(|x| x.trim().parse().ok()).collect();
-        let s_nums: Vec<i64> = s_part.split(':').filter_map(|x| x.trim().parse().ok()).collect();
-        if r_nums.len() >= 2 && !s_nums.is_empty() {
-            let max_hits = r_nums[0];
-            let window = r_nums[1];
-            let used_hits = s_nums[0];
-            let rem = max_hits.saturating_sub(used_hits).max(0);
-            if rem < min_remaining {
-                min_remaining = rem;
-                active_max = max_hits;
-                active_window = window;
-            }
+    for r in &parsed {
+        let rem = (r.max_hits as i64).saturating_sub(r.used_hits as i64).max(0);
+        if rem < min_remaining {
+            min_remaining = rem;
+            active_max = r.max_hits as i64;
+            active_window = r.window_secs as i64;
+            active_rule_name = r.rule_name.clone();
         }
     }
 
-    if min_remaining == i64::MAX {
-        return None;
-    }
+    let rule = headers
+        .get(format!("x-rate-limit-{active_rule_name}"))
+        .or_else(|| headers.get("x-rate-limit-ip"))
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let state = headers
+        .get(format!("x-rate-limit-{active_rule_name}-state"))
+        .or_else(|| headers.get("x-rate-limit-ip-state"))
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
 
     Some(RateLimitSnapshot {
         rule,
@@ -1058,8 +1449,10 @@ pub async fn fetch_trade2_leagues(client: &Client, worker_url: &str) -> Result<V
         let url = format!("{base}/api/leagues");
         if let Ok(resp) = client.get(&url).send().await {
             if resp.status().is_success() {
-                if let Ok(val) = resp.json::<Value>().await {
-                    return Ok(val);
+                if let Ok(bytes) = ggg::read_bounded_bytes(resp, MAX_TRADE2_BYTES).await {
+                    if let Ok(val) = serde_json::from_slice::<Value>(&bytes) {
+                        return Ok(val);
+                    }
                 }
             }
         }
@@ -1073,9 +1466,8 @@ pub async fn fetch_trade2_leagues(client: &Client, worker_url: &str) -> Result<V
     if !resp.status().is_success() {
         return Err(format!("Trade2 leagues HTTP {}", resp.status().as_u16()));
     }
-    let body: Value = resp
-        .json()
-        .await
+    let body_bytes = ggg::read_bounded_bytes(resp, MAX_TRADE2_BYTES).await?;
+    let body: Value = serde_json::from_slice(&body_bytes)
         .map_err(|e| format!("Invalid Trade2 leagues JSON: {e}"))?;
     let raw_list = body
         .get("result")
@@ -1107,6 +1499,7 @@ async fn execute_trade2_search_post(
     client: &Client,
     search_url: &str,
     body_str: String,
+    rate_budget: &Mutex<Trade2RateBudget>,
 ) -> Result<(u16, Option<RateLimitSnapshot>, Option<String>, Vec<u8>), String> {
     let resp = client
         .post(search_url)
@@ -1119,21 +1512,76 @@ async fn execute_trade2_search_post(
 
     let status = resp.status().as_u16();
     let rate_limit = parse_rate_limit_headers(resp.headers());
+    {
+        let mut budget = rate_budget.lock().unwrap_or_else(|e| e.into_inner());
+        budget.update_from_headers(RatePolicy::Search, resp.headers());
+    }
     let retry_after = resp
         .headers()
         .get("retry-after")
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
 
-    let bytes = resp
-        .bytes()
+    let bytes = ggg::read_bounded_bytes(resp, MAX_TRADE2_BYTES)
         .await
         .map_err(|e| format!("Trade2 search read error: {e}"))?;
-    if bytes.len() > MAX_TRADE2_BYTES {
-        return Err("Trade2 search response exceeded safety limit".to_string());
-    }
 
-    Ok((status, rate_limit, retry_after, bytes.to_vec()))
+    Ok((status, rate_limit, retry_after, bytes))
+}
+
+/// Smoothly wait for a rate-limit slot (up to `TRADE2_MAX_AUTO_QUEUE_WAIT_MS` = 12s) with live
+/// `"stage": "queued"` progress updates and instant cancellation whenever a newer request supersedes this one.
+/// Returns `Ok(true)` when the slot has been reserved, `Ok(false)` when superseded, or `Err((wait_secs, hard_server_block))`
+/// when the cooldown exceeds auto-queue threshold.
+#[allow(clippy::too_many_arguments)]
+async fn wait_for_policy_slot(
+    app: &AppHandle,
+    rate_budget: &Mutex<Trade2RateBudget>,
+    req_seq: &AtomicU64,
+    my_seq: u64,
+    req_id: Option<&str>,
+    valid_league: &str,
+    policy: RatePolicy,
+    reserve_headroom: bool,
+) -> Result<bool, (u64, bool)> {
+    let mut last_emitted_secs: Option<u64> = None;
+    let queue_deadline = Instant::now() + Duration::from_millis(TRADE2_MAX_AUTO_QUEUE_WAIT_MS + 1500);
+
+    loop {
+        if req_seq.load(Ordering::SeqCst) != my_seq {
+            return Ok(false);
+        }
+
+        let check = {
+            let mut budget = rate_budget.lock().unwrap_or_else(|e| e.into_inner());
+            budget.try_reserve_slot(policy, reserve_headroom)
+        };
+
+        match check {
+            Ok(()) => return Ok(true),
+            Err((wait_ms, hard_block)) => {
+                let wait_secs = ((wait_ms + 999) / 1000).max(1);
+                if wait_ms > TRADE2_MAX_AUTO_QUEUE_WAIT_MS || Instant::now() >= queue_deadline {
+                    return Err((wait_secs, hard_block));
+                }
+                if last_emitted_secs != Some(wait_secs) {
+                    last_emitted_secs = Some(wait_secs);
+                    let _ = app.emit(
+                        "nexus://trade2-search-progress",
+                        serde_json::json!({
+                            "reqId": req_id,
+                            "stage": "queued",
+                            "league": valid_league,
+                            "waitSecs": wait_secs,
+                            "queuePolicy": policy.as_str(),
+                        }),
+                    );
+                }
+                let sleep_ms = wait_ms.min(250).max(40);
+                tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
+            }
+        }
+    }
 }
 
 struct ResilientSearchOutcome {
@@ -1150,6 +1598,7 @@ struct ResilientSearchOutcome {
 async fn execute_trade2_search_with_retry(
     app: &AppHandle,
     client: &Client,
+    rate_budget: &Mutex<Trade2RateBudget>,
     req_seq: &AtomicU64,
     my_seq: u64,
     req_id: Option<&str>,
@@ -1157,13 +1606,15 @@ async fn execute_trade2_search_with_retry(
     primary_host: &'static str,
     allow_alt_host: bool,
     body_str: &str,
+    reserve_headroom: bool,
+    first_slot_reserved: bool,
 ) -> Result<ResilientSearchOutcome, String> {
     let alt_host = if primary_host == TRADE2_HOST_EN {
         TRADE2_HOST_FR
     } else {
         TRADE2_HOST_EN
     };
-    let backoff_ms: [u64; 2] = [450, 1050];
+    let backoff_ms: [u64; 1] = [750];
     let mut last_net_err: Option<String> = None;
 
     for attempt in 0..=TRADE2_SEARCH_MAX_RETRIES {
@@ -1179,8 +1630,42 @@ async fn execute_trade2_search_with_retry(
             });
         }
 
-        // On final retry of a locale-agnostic query (no localized base/unique name), fail over to alternate regional host
-        let chosen_host = if attempt == TRADE2_SEARCH_MAX_RETRIES && allow_alt_host {
+        // Account for every retry/fallback HTTP request through the sliding-window limiter so retries never trip 429!
+        if attempt > 0 || !first_slot_reserved {
+            match wait_for_policy_slot(
+                app,
+                rate_budget,
+                req_seq,
+                my_seq,
+                req_id,
+                valid_league,
+                RatePolicy::Search,
+                reserve_headroom,
+            )
+            .await
+            {
+                Ok(true) => {}
+                Ok(false) => {
+                    return Ok(ResilientSearchOutcome {
+                        status: 0,
+                        rate_limit: None,
+                        retry_after: None,
+                        bytes: Vec::new(),
+                        active_host: primary_host,
+                        retries_used: attempt,
+                        superseded: true,
+                    });
+                }
+                Err((wait_secs, _)) => {
+                    return Err(format!(
+                        "GGG Trade2 rate limit reached — retry after {wait_secs}s"
+                    ));
+                }
+            }
+        }
+
+        // On retry of a locale-agnostic query (no localized base/unique name), fail over to alternate regional host
+        let chosen_host = if attempt > 0 && allow_alt_host {
             alt_host
         } else {
             primary_host
@@ -1190,7 +1675,7 @@ async fn execute_trade2_search_with_retry(
             urlencoding::encode(valid_league)
         );
 
-        match execute_trade2_search_post(client, &search_url, body_str.to_string()).await {
+        match execute_trade2_search_post(client, &search_url, body_str.to_string(), rate_budget).await {
             Ok((status, rate_limit, retry_after, bytes)) => {
                 if is_transient_gateway_status(status) && attempt < TRADE2_SEARCH_MAX_RETRIES {
                     let next_attempt = attempt + 1;
@@ -1269,7 +1754,7 @@ pub async fn query_trade2_price_check(
     let (host_lang, host_base) = trade2_host_for_locale(search_locale);
     let cache_key = format!("{host_lang}::{valid_league}::{body_str}");
 
-    // 1) Serve instant <1ms result from 45s TTL LRU cache (also protects GGG rate limit!)
+    // 1) Serve instant <1ms result from 180s TTL LRU cache (zero GGG rate-limit usage!)
     if !force_refresh {
         if let Ok(mut guard) = cache.lock() {
             if let Some(mut hit) = guard.get(&cache_key) {
@@ -1283,39 +1768,73 @@ pub async fn query_trade2_price_check(
         }
     }
 
-    // 1b) Enforce 50% soft GGG rate-limit reserve (fail-closed on lock poison via recovery)
+    let my_seq = req_seq.fetch_add(1, Ordering::SeqCst) + 1;
+    let t_start = Instant::now();
+
+    // 1b) Acquire sliding-window /search slot (smoothly auto-queues waits <= 12s; falls back cleanly if > 12s!)
+    match wait_for_policy_slot(
+        app,
+        rate_budget,
+        req_seq,
+        my_seq,
+        req_id,
+        valid_league,
+        RatePolicy::Search,
+        respect_half_rate_limit,
+    )
+    .await
     {
-        let mut budget = rate_budget.lock().unwrap_or_else(|e| e.into_inner());
-        if let Err(wait_secs) = budget.check_budget(respect_half_rate_limit) {
+        Ok(true) => {}
+        Ok(false) => {
+            return Ok(serde_json::json!({
+                "league": valid_league,
+                "queryId": "",
+                "tradeUrl": "",
+                "total": 0,
+                "listings": [],
+                "searchMs": t_start.elapsed().as_millis() as u64,
+                "fetchMs": 0,
+                "elapsedMs": t_start.elapsed().as_millis() as u64,
+                "cached": false,
+                "superseded": true,
+                "retriesUsed": 0
+            }));
+        }
+        Err((wait_secs, hard_block)) => {
             if let Ok(mut guard) = cache.lock() {
                 if let Some(mut stale) = guard.get_stale(&cache_key) {
                     if let Some(obj) = stale.as_object_mut() {
                         obj.insert("cached".to_string(), Value::Bool(true));
                         obj.insert("staleFallback".to_string(), Value::Bool(true));
+                        obj.insert("fallbackKind".to_string(), Value::String("rate_limit".to_string()));
                         obj.insert(
                             "fallbackNote".to_string(),
                             Value::String(format!(
-                                "50% browser rate budget reached — showing recent cached prices (retry in {wait_secs}s)"
+                                "Trade2 rate-limit cooldown ({wait_secs}s) — showing recent cached prices"
                             )),
                         );
                     }
                     return Ok(stale);
                 }
             }
-            return Err(format!(
-                "Trade2 50% browser rate budget reserved — try again in {wait_secs}s"
-            ));
+            return if hard_block {
+                Err(format!(
+                    "GGG Trade2 rate limit active — retry in {wait_secs}s"
+                ))
+            } else {
+                Err(format!(
+                    "Trade2 browser rate headroom active — try again in {wait_secs}s"
+                ))
+            };
         }
-        budget.record_search_sent();
     }
 
-    let my_seq = req_seq.fetch_add(1, Ordering::SeqCst) + 1;
-    let t_start = Instant::now();
     let allow_alt_host = is_locale_agnostic_query(&query_payload);
 
     let outcome = match execute_trade2_search_with_retry(
         app,
         client,
+        rate_budget,
         req_seq,
         my_seq,
         req_id,
@@ -1323,6 +1842,8 @@ pub async fn query_trade2_price_check(
         host_base,
         allow_alt_host,
         &body_str,
+        respect_half_rate_limit,
+        true,
     )
     .await
     {
@@ -1333,6 +1854,7 @@ pub async fn query_trade2_price_check(
                     if let Some(obj) = stale.as_object_mut() {
                         obj.insert("cached".to_string(), Value::Bool(true));
                         obj.insert("staleFallback".to_string(), Value::Bool(true));
+                        obj.insert("fallbackKind".to_string(), Value::String("gateway".to_string()));
                         obj.insert(
                             "fallbackNote".to_string(),
                             Value::String(
@@ -1370,22 +1892,22 @@ pub async fn query_trade2_price_check(
     let mut active_host = outcome.active_host;
     let mut total_retries = outcome.retries_used;
     let mut fallback_note: Option<String> = None;
+    let mut fallback_kind: Option<&'static str> = None;
 
-    if let Some(ref rl) = rate_limit {
-        if let Ok(mut budget) = rate_budget.lock() {
-            budget.update_from_snapshot(rl);
-        }
-    }
-
-    // Auto-fallback when GGG returns code 2 ("Unknown item base type") and item class category is present
+    // Auto-fallback ONLY when GGG specifically rejects an unknown item base type (not generic code 2 stat/query errors!)
     if status == 400 {
-        if let Some((code, msg)) = extract_ggg_error(&bytes) {
-            if code == 2 || msg.to_ascii_lowercase().contains("unknown item base type") {
+        if let Some((_code, msg)) = extract_ggg_error(&bytes) {
+            let msg_low = msg.to_ascii_lowercase();
+            let is_unknown_base_err = msg_low.contains("unknown item base type")
+                || msg_low.contains("unknown base type")
+                || msg_low.contains("invalid item type");
+            if is_unknown_base_err {
                 if let Some(broadened) = strip_unknown_base_type(&query_payload) {
                     if let Ok(broad_str) = serde_json::to_string(&broadened) {
                         if let Ok(res2) = execute_trade2_search_with_retry(
                             app,
                             client,
+                            rate_budget,
                             req_seq,
                             my_seq,
                             req_id,
@@ -1393,23 +1915,35 @@ pub async fn query_trade2_price_check(
                             active_host,
                             is_locale_agnostic_query(&broadened),
                             &broad_str,
+                            respect_half_rate_limit,
+                            false,
                         )
                         .await
                         {
-                            if !res2.superseded {
-                                status = res2.status;
-                                if let Some(ref rl2) = res2.rate_limit {
-                                    let mut budget = rate_budget.lock().unwrap_or_else(|e| e.into_inner());
-                                    budget.update_from_snapshot(rl2);
-                                }
-                                rate_limit = res2.rate_limit.or(rate_limit);
-                                retry_after = res2.retry_after;
-                                bytes = res2.bytes;
-                                active_host = res2.active_host;
-                                total_retries = total_retries.saturating_add(res2.retries_used);
-                                fallback_note =
-                                    Some("Base type auto-broadened to item class".to_string());
+                            if res2.superseded {
+                                return Ok(serde_json::json!({
+                                    "league": valid_league,
+                                    "queryId": "",
+                                    "tradeUrl": "",
+                                    "total": 0,
+                                    "listings": [],
+                                    "searchMs": t_start.elapsed().as_millis() as u64,
+                                    "fetchMs": 0,
+                                    "elapsedMs": t_start.elapsed().as_millis() as u64,
+                                    "cached": false,
+                                    "superseded": true,
+                                    "retriesUsed": total_retries.saturating_add(res2.retries_used)
+                                }));
                             }
+                            status = res2.status;
+                            rate_limit = res2.rate_limit.or(rate_limit);
+                            retry_after = res2.retry_after;
+                            bytes = res2.bytes;
+                            active_host = res2.active_host;
+                            total_retries = total_retries.saturating_add(res2.retries_used);
+                            fallback_kind = Some("base_broadened");
+                            fallback_note =
+                                Some("Base type auto-broadened to item class".to_string());
                         }
                     }
                 }
@@ -1419,11 +1953,12 @@ pub async fn query_trade2_price_check(
 
     if status == 429 {
         let retry = retry_after.unwrap_or_else(|| "60".to_string());
-        if let Ok(secs) = retry.trim().parse::<u64>() {
+        let secs = retry.trim().parse::<u64>().unwrap_or(60);
+        {
             let mut budget = rate_budget.lock().unwrap_or_else(|e| e.into_inner());
-            budget.record_block_secs(secs);
+            budget.record_policy_block_secs(RatePolicy::Search, secs);
         }
-        return Err(format!("GGG Trade2 rate limit reached — retry after {retry}s"));
+        return Err(format!("GGG Trade2 rate limit reached — retry after {secs}s"));
     }
     if !(200..300).contains(&status) {
         if is_transient_gateway_status(status) {
@@ -1432,6 +1967,7 @@ pub async fn query_trade2_price_check(
                     if let Some(obj) = stale.as_object_mut() {
                         obj.insert("cached".to_string(), Value::Bool(true));
                         obj.insert("staleFallback".to_string(), Value::Bool(true));
+                        obj.insert("fallbackKind".to_string(), Value::String("gateway".to_string()));
                         obj.insert(
                             "fallbackNote".to_string(),
                             Value::String(format!(
@@ -1496,6 +2032,7 @@ pub async fn query_trade2_price_check(
             "elapsedMs": search_ms,
             "cached": false,
             "superseded": true,
+            "fallbackKind": fallback_kind,
             "fallbackNote": fallback_note,
             "retriesUsed": total_retries
         }));
@@ -1514,6 +2051,7 @@ pub async fn query_trade2_price_check(
             "elapsedMs": search_ms,
             "cached": false,
             "superseded": false,
+            "fallbackKind": fallback_kind,
             "fallbackNote": fallback_note,
             "retriesUsed": total_retries
         });
@@ -1547,7 +2085,7 @@ pub async fn query_trade2_price_check(
         urlencoding::encode(query_id)
     );
 
-    let fetch_backoff_ms: [u64; 2] = [380, 900];
+    let fetch_backoff_ms: [u64; 1] = [650];
     let mut fetch_json: Option<Value> = None;
     let mut fetch_err_msg: Option<String> = None;
 
@@ -1565,9 +2103,50 @@ pub async fn query_trade2_price_check(
                 "elapsedMs": t_start.elapsed().as_millis() as u64,
                 "cached": false,
                 "superseded": true,
+                "fallbackKind": fallback_kind,
                 "fallbackNote": fallback_note,
                 "retriesUsed": total_retries
             }));
+        }
+
+        // Track independent GGG `trade-fetch-request-limit` policy before calling /fetch
+        match wait_for_policy_slot(
+            app,
+            rate_budget,
+            req_seq,
+            my_seq,
+            req_id,
+            valid_league,
+            RatePolicy::Fetch,
+            respect_half_rate_limit,
+        )
+        .await
+        {
+            Ok(true) => {}
+            Ok(false) => {
+                return Ok(serde_json::json!({
+                    "league": valid_league,
+                    "queryId": query_id,
+                    "tradeUrl": trade_url,
+                    "total": total,
+                    "listings": [],
+                    "rateLimit": rate_limit,
+                    "searchMs": search_ms,
+                    "fetchMs": t_fetch.elapsed().as_millis() as u64,
+                    "elapsedMs": t_start.elapsed().as_millis() as u64,
+                    "cached": false,
+                    "superseded": true,
+                    "fallbackKind": fallback_kind,
+                    "fallbackNote": fallback_note,
+                    "retriesUsed": total_retries
+                }));
+            }
+            Err((wait_secs, _)) => {
+                fetch_err_msg = Some(format!(
+                    "GGG Trade2 /fetch rate limit active — retry after {wait_secs}s"
+                ));
+                break;
+            }
         }
 
         match client
@@ -1578,23 +2157,40 @@ pub async fn query_trade2_price_check(
         {
             Ok(resp) => {
                 let f_status = resp.status().as_u16();
+                {
+                    let mut budget = rate_budget.lock().unwrap_or_else(|e| e.into_inner());
+                    budget.update_from_headers(RatePolicy::Fetch, resp.headers());
+                }
                 if f_status == 429 {
                     let retry = resp
                         .headers()
                         .get("retry-after")
                         .and_then(|v| v.to_str().ok())
                         .unwrap_or("30");
+                    let secs = retry.trim().parse::<u64>().unwrap_or(30);
+                    {
+                        let mut budget = rate_budget.lock().unwrap_or_else(|e| e.into_inner());
+                        budget.record_policy_block_secs(RatePolicy::Fetch, secs);
+                    }
                     return Err(format!(
-                        "GGG Trade2 fetch rate limit reached ({total} matches found) — retry after {retry}s"
+                        "GGG Trade2 fetch rate limit reached ({total} matches found) — retry after {secs}s"
                     ));
                 }
                 if resp.status().is_success() {
-                    if let Ok(parsed_json) = resp.json::<Value>().await {
-                        fetch_json = Some(parsed_json);
-                        fetch_err_msg = None;
-                        break;
+                    match ggg::read_bounded_bytes(resp, MAX_TRADE2_BYTES).await {
+                        Ok(f_bytes) => {
+                            if let Ok(parsed_json) = serde_json::from_slice::<Value>(&f_bytes) {
+                                fetch_json = Some(parsed_json);
+                                fetch_err_msg = None;
+                                break;
+                            }
+                            fetch_err_msg =
+                                Some("GGG Trade2 /fetch returned invalid JSON".to_string());
+                        }
+                        Err(e) => {
+                            fetch_err_msg = Some(format!("GGG Trade2 /fetch read error: {e}"));
+                        }
                     }
-                    fetch_err_msg = Some("GGG Trade2 /fetch returned invalid JSON".to_string());
                 } else {
                     fetch_err_msg = Some(format!("GGG Trade2 /fetch HTTP {f_status}"));
                     if is_transient_gateway_status(f_status) && f_attempt < TRADE2_FETCH_MAX_RETRIES
@@ -1654,6 +2250,7 @@ pub async fn query_trade2_price_check(
             "elapsedMs": elapsed_ms,
             "cached": false,
             "superseded": false,
+            "fallbackKind": fallback_kind,
             "fallbackNote": fallback_note,
             "fetchError": fetch_err_msg,
             "retriesUsed": total_retries
@@ -1682,13 +2279,16 @@ pub async fn query_trade2_price_check(
                         .and_then(|n| n.as_str())
                         .unwrap_or("Unknown")
                         .to_string();
-                    let online_status = account_obj
-                        .and_then(|a| a.get("online"))
+                    let online_val = account_obj.and_then(|a| a.get("online"));
+                    let is_online_obj = online_val.map(|o| !o.is_null()).unwrap_or(false);
+                    let online_status = online_val
                         .and_then(|o| o.get("status"))
                         .and_then(|s| s.as_str())
                         .unwrap_or("");
                     let seller_status = if is_instant {
                         "securable"
+                    } else if !is_online_obj {
+                        "offline"
                     } else if online_status.eq_ignore_ascii_case("afk") {
                         "afk"
                     } else {
@@ -1746,6 +2346,7 @@ pub async fn query_trade2_price_check(
         "elapsedMs": elapsed_ms,
         "cached": false,
         "superseded": false,
+        "fallbackKind": fallback_kind,
         "fallbackNote": fallback_note,
         "retriesUsed": total_retries
     });
@@ -1941,25 +2542,69 @@ mod tests {
     }
 
     #[test]
-    fn enforces_half_rate_limit_budget_and_multilocale_hosts() {
+    fn enforces_sliding_window_rate_limit_budget_and_multilocale_hosts() {
+        // Default search burst window is 5:10 -> smart headroom reserves 1 slot (allows 4/10s),
+        // while disabled headroom also keeps 1 safety slot below hard ban (4/10s) to avoid 60s 429s.
         let mut budget = Trade2RateBudget::new();
-        assert!(budget.check_budget(true).is_ok());
         for _ in 0..4 {
-            budget.record_search_sent();
+            assert!(budget.try_reserve_slot(RatePolicy::Search, true).is_ok());
         }
-        // 5th search within 60s must be blocked when respect_half=true, allowed when false
-        assert!(budget.check_budget(true).is_err());
-        assert!(budget.check_budget(false).is_ok());
+        // 5th rapid search inside 10s must queue instead of slamming GGG's 5:10:60 ban!
+        let err = budget.check_policy_wait_ms(RatePolicy::Search, true).unwrap_err();
+        assert!(!err.1, "soft sliding wait should not be flagged as hard server ban");
+        assert!(err.0 <= 11_000, "10s burst wait should be <= 11s, got {}ms", err.0);
 
-        let mut b2 = Trade2RateBudget::new();
-        b2.update_from_snapshot(&RateLimitSnapshot {
-            rule: "10:10:60,20:60:300".to_string(),
-            state: "5:10:0,2:60:0".to_string(),
-            remaining: 5,
-            max: 10,
+        // Fetch policy is completely independent from Search policy!
+        assert!(budget.check_policy_wait_ms(RatePolicy::Fetch, true).is_ok());
+
+        // Real GGG PoE2 1.0 headers: 5:10:60,15:60:300,30:300:1800,600:21600:3600
+        // Previously, 15 hits in 5m or 300 hits in 6h locked out PoE2 Nexus for 300s or 21,600s!
+        let mut live = Trade2RateBudget::new();
+        live.update_from_snapshot(&RateLimitSnapshot {
+            rule: "5:10:60,15:60:300,30:300:1800,600:21600:3600".to_string(),
+            state: "1:10:0,5:60:0,16:300:0,320:21600:0".to_string(),
+            remaining: 4,
+            max: 5,
             window_sec: 10,
         });
-        assert!(b2.check_budget(true).is_err());
+        assert!(
+            live.check_budget(true).is_ok(),
+            "16/30 in 5m and 320/600 in 6h must NOT lock out searches!"
+        );
+
+        // Even when long 6h window hits near-cap via external browser traffic, never lock out for 6 hours!
+        live.update_from_snapshot(&RateLimitSnapshot {
+            rule: "5:10:60,15:60:300,30:300:1800,600:21600:3600".to_string(),
+            state: "1:10:0,2:60:0,2:300:0,596:21600:0".to_string(),
+            remaining: 4,
+            max: 5,
+            window_sec: 10,
+        });
+        let long_wait = live.check_policy_wait_ms(RatePolicy::Search, true).unwrap_err();
+        assert!(
+            long_wait.0 <= 10_000,
+            "long-window external hits must use short backoff <= 10s, got {}ms",
+            long_wait.0
+        );
+
+        // Explicit server 429 penalty is always enforced as a hard block even when reserve_headroom=false
+        live.record_policy_block_secs(RatePolicy::Search, 45);
+        let hard = live.check_policy_wait_ms(RatePolicy::Search, false).unwrap_err();
+        assert!(hard.1);
+        assert!(hard.0 >= 40_000);
+        // Fetch policy stays unaffected by Search 429
+        assert!(live.check_policy_wait_ms(RatePolicy::Fetch, true).is_ok());
+
+        // Multi-rule header parsing (`X-Rate-Limit-Rules: Ip,Account`)
+        let mut multi_hdrs = HeaderMap::new();
+        multi_hdrs.insert("x-rate-limit-rules", HeaderValue::from_static("Ip,Account"));
+        multi_hdrs.insert("x-rate-limit-ip", HeaderValue::from_static("5:10:60,15:60:300"));
+        multi_hdrs.insert("x-rate-limit-ip-state", HeaderValue::from_static("2:10:0,4:60:0"));
+        multi_hdrs.insert("x-rate-limit-account", HeaderValue::from_static("10:10:60"));
+        multi_hdrs.insert("x-rate-limit-account-state", HeaderValue::from_static("9:10:0"));
+        let snap = parse_rate_limit_headers(&multi_hdrs).expect("multi-rule should parse");
+        assert_eq!(snap.remaining, 1);
+        assert_eq!(snap.max, 10);
 
         assert_eq!(trade2_host_for_locale(Some("de")), ("de", "https://de.pathofexile.com"));
         assert_eq!(trade2_host_for_locale(Some("es")), ("es", "https://es.pathofexile.com"));

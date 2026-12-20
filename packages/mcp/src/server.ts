@@ -273,7 +273,7 @@ async function fetchJsonBounded(url: string, parentSignal?: AbortSignal): Promis
   } finally {
     reader.releaseLock();
   }
-  const raw = Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
+  const raw = Buffer.concat(chunks, total).toString('utf8');
   return { ok: true, status: res.status, data: JSON.parse(raw) };
 }
 
@@ -290,7 +290,7 @@ function readOptionalString(args: Record<string, unknown>, key: string, maxLen: 
   return val;
 }
 
-function readFiniteNumber(val: unknown, fallback: number, min: number, max: number): number | null {
+function readFiniteNumber(val: unknown, fallback: number | null, min: number, max: number): number | null {
   if (val === undefined) return fallback;
   if (typeof val !== 'number' || !Number.isFinite(val) || val < min || val > max) return null;
   return val;
@@ -385,7 +385,7 @@ export async function callMcpTool(
       const itemName = readOptionalString(rawArgs, 'name', 120, 'Item');
       const baseType = readOptionalString(rawArgs, 'baseType', 120, '');
       const mods = readStringArray(rawArgs.mods, MAX_ARRAY_ITEMS, MAX_MOD_LINE_LEN);
-      const lv = readFiniteNumber(rawArgs.characterLevel, NaN, 1, 100);
+      const lv = readFiniteNumber(rawArgs.characterLevel, null, 1, 100);
       if (!slot || rarity === null || itemName === null || baseType === null || !mods || lv === null) {
         return asTextResult({ ok: false, error: 'Invalid arguments for poe2_rate_item (slot, mods[], characterLevel 1..100 required)' }, true);
       }
@@ -407,7 +407,7 @@ export async function callMcpTool(
       const itemName = readOptionalString(rawArgs, 'name', 120, 'Equipped Item');
       const baseType = readOptionalString(rawArgs, 'baseType', 120, '');
       const mods = readStringArray(rawArgs.mods, MAX_ARRAY_ITEMS, MAX_MOD_LINE_LEN);
-      const lv = readFiniteNumber(rawArgs.characterLevel, NaN, 1, 100);
+      const lv = readFiniteNumber(rawArgs.characterLevel, null, 1, 100);
       const budget = readFiniteNumber(rawArgs.budgetDivine, 2, 0, 10000);
       const league = validateLeagueName(rawArgs.league, null, ALVA_LEAGUES[0]);
       const stats = sanitizeStatsSnapshot(rawArgs.stats);
@@ -457,7 +457,7 @@ export async function callMcpTool(
     case 'poe2_trade2_url': {
       const slot = readRequiredString(rawArgs, 'slot', 64);
       const baseType = readOptionalString(rawArgs, 'baseType', 120, '');
-      const lv = readFiniteNumber(rawArgs.characterLevel, NaN, 1, 100);
+      const lv = readFiniteNumber(rawArgs.characterLevel, null, 1, 100);
       const budget = readFiniteNumber(rawArgs.budgetDivine, 2, 0, 10000);
       const league = validateLeagueName(rawArgs.league, null, ALVA_LEAGUES[0]);
       const stats = sanitizeStatsSnapshot(rawArgs.stats);

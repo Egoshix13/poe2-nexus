@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   getDictionary,
   type AppSettings,
@@ -24,6 +24,7 @@ import {
   Users,
 } from 'lucide-react';
 import {
+  copyClipboardText,
   disconnectOAuth,
   fetchPoeCharacterDetail,
   fetchPoeCharacters,
@@ -66,6 +67,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
   );
   const redirectPort = Math.max(1024, Math.min(65535, Number(redirectPortStr) || 48291));
   const [connecting, setConnecting] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [exportingChar, setExportingChar] = useState<string | null>(null);
+  const [installingFilterId, setInstallingFilterId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
   const [copiedUri, setCopiedUri] = useState(false);
@@ -74,18 +78,32 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const [cloudFilters, setCloudFilters] = useState<PoeCloudItemFilter[]>([]);
   const [leagues, setLeagues] = useState<PoeTradeLeague[]>([]);
 
+  const mountedRef = useRef(true);
+  const refreshSeqRef = useRef(0);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     setClientId(settings.oauthClientId);
     setRedirectPortStr(String(settings.oauthRedirectPort || 48291));
   }, [settings.oauthClientId, settings.oauthRedirectPort]);
 
   const refreshAll = useCallback(async () => {
+    const seq = ++refreshSeqRef.current;
     setLoading(true);
     try {
       const [st, lg] = await Promise.all([
         getOAuthStatus(),
         fetchTrade2Leagues(settings.workerUrl),
       ]);
+      if (!mountedRef.current || seq !== refreshSeqRef.current) return;
       setStatus(st);
       onOAuthStatusChanged(st);
       setLeagues(lg);
@@ -94,6 +112,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
           fetchPoeCharacters().catch(() => []),
           fetchPoeCloudFilters().catch(() => []),
         ]);
+        if (!mountedRef.current || seq !== refreshSeqRef.current) return;
         setCharacters(chars);
         setCloudFilters(flts);
       } else {
@@ -101,9 +120,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
         setCloudFilters([]);
       }
     } catch (err) {
-      setBanner(String(err));
+      if (mountedRef.current && seq === refreshSeqRef.current) setBanner(String(err));
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seq === refreshSeqRef.current) setLoading(false);
     }
   }, [settings.workerUrl, onOAuthStatusChanged]);
 
@@ -119,6 +138,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
       setBanner('Enter your registered GGG OAuth 2.1 Public Client ID first.');
       return;
     }
+    if (connecting) return;
     setConnecting(true);
     setBanner(null);
     try {
@@ -128,20 +148,24 @@ export const AccountView: React.FC<AccountViewProps> = ({
         oauthRedirectPort: redirectPort,
       });
       const st = await startOAuthLogin(trimmed, redirectPort);
+      if (!mountedRef.current) return;
       setStatus(st);
       onOAuthStatusChanged(st);
       setBanner(`Connected as ${st.accountName || 'Path of Exile Account'} (DPAPI vault active).`);
       await refreshAll();
     } catch (err) {
-      setBanner(String(err));
+      if (mountedRef.current) setBanner(String(err));
     } finally {
-      setConnecting(false);
+      if (mountedRef.current) setConnecting(false);
     }
   };
 
   const handleDisconnect = async () => {
+    if (disconnecting) return;
+    setDisconnecting(true);
     try {
       await disconnectOAuth();
+      if (!mountedRef.current) return;
       const next: OAuthStatus = {
         connected: false,
         scopes: [],
@@ -153,13 +177,18 @@ export const AccountView: React.FC<AccountViewProps> = ({
       setCloudFilters([]);
       setBanner('Disconnected and wiped encrypted OAuth vault.');
     } catch (err) {
-      setBanner(String(err));
+      if (mountedRef.current) setBanner(String(err));
+    } finally {
+      if (mountedRef.current) setDisconnecting(false);
     }
   };
 
   const handleExportChar = async (char: PoeCharacterSummary) => {
+    if (exportingChar) return;
+    setExportingChar(char.name);
     try {
       const detail = await fetchPoeCharacterDetail(char.name);
+      if (!mountedRef.current) return;
       const characterObj = (detail.character || detail) as Record<string, unknown>;
       const passivesRaw = (characterObj.passives || {}) as Record<string, unknown>;
       const hashes = Array.isArray(passivesRaw.hashes)
@@ -176,7 +205,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
       };
       onExportCharacterToBuild(build);
     } catch (err) {
-      setBanner(`Character export error: ${String(err)}`);
+      if (mountedRef.current) setBanner(`Character export error: ${String(err)}`);
+    } finally {
+      if (mountedRef.current) setExportingChar(null);
     }
   };
 
@@ -185,6 +216,8 @@ export const AccountView: React.FC<AccountViewProps> = ({
       setBanner(`Filter "${f.filter_name}" has no raw filter body in list response.`);
       return;
     }
+    if (installingFilterId) return;
+    setInstallingFilterId(f.id);
     try {
       const cleaned = f.filter_name
         .trim()
@@ -195,32 +228,40 @@ export const AccountView: React.FC<AccountViewProps> = ({
         .slice(0, 80);
       const safeName = `${cleaned || 'poe2_cloud_filter'}.filter`;
       await saveLocalFilter(settings.poe2DocsPath, safeName, f.filter);
-      setBanner(
-        locale === 'fr'
-          ? `Filtre cloud « ${safeName} » installé dans ton dossier PoE2 local.`
-          : `Installed cloud filter "${safeName}" into your local PoE2 folder.`
-      );
+      if (mountedRef.current) {
+        setBanner(
+          locale === 'fr'
+            ? `Filtre cloud « ${safeName} » installé dans ton dossier PoE2 local.`
+            : `Installed cloud filter "${safeName}" into your local PoE2 folder.`
+        );
+      }
     } catch (err) {
-      setBanner(String(err));
+      if (mountedRef.current) setBanner(String(err));
+    } finally {
+      if (mountedRef.current) setInstallingFilterId(null);
     }
   };
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-[#111315] text-xs">
-      {/* 38px Header */}
-      <div className="flex h-[38px] shrink-0 items-center justify-between gap-2 border-b border-[#323840] bg-[#0f1113] px-3">
-        <div className="flex items-center gap-2.5">
-          <h1 className="font-display text-xs font-bold tracking-[0.14em] text-[#e6e8ea] uppercase">
+    <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden bg-[#111110] p-4 text-xs text-[#ece9e2]">
+      {/* Header Bar */}
+      <div className="flex shrink-0 items-center justify-between gap-2 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] px-4 py-2.5">
+        <div className="flex items-center gap-3">
+          <h1 className="font-display text-[14px] font-semibold text-[#ece9e2]">
             {t.account.title}
           </h1>
           <span
-            className={`flex items-center gap-1.5 border px-2 py-0.5 font-mono-num text-[10px] uppercase ${
+            className={`flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-[11px] font-medium ${
               status.connected
-                ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300'
-                : 'border-white/10 bg-white/[0.03] text-zinc-400'
+                ? 'border-[#4eae80]/40 bg-[#4eae80]/14 text-[#7fd1a8]'
+                : 'border-[rgba(245,240,230,0.09)] bg-[rgba(245,240,230,0.03)] text-[#938e85]'
             }`}
           >
-            <span className={`h-1.5 w-1.5 ${status.connected ? 'bg-[#4ea87b]' : 'bg-stone-500'}`} />
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                status.connected ? 'bg-[#4eae80]' : 'bg-[#747068]'
+              }`}
+            />
             {status.connected
               ? `${status.accountName || t.account.statusConnected}`
               : t.account.statusDisconnected}
@@ -230,33 +271,38 @@ export const AccountView: React.FC<AccountViewProps> = ({
         <button
           type="button"
           onClick={() => void refreshAll()}
-          className="flex h-6.5 items-center gap-1.5 border border-white/12 px-2.5 text-[10px] font-semibold text-zinc-300 uppercase hover:border-[#c94a38] hover:text-[#e6e8ea]"
+          disabled={loading}
+          className="nx-btn flex h-8 items-center gap-1.5 px-3 text-[11.5px]"
         >
-          <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
           {t.account.refreshAccount}
         </button>
       </div>
 
       {banner && (
-        <div className="flex items-center justify-between border-b border-[#c94a38]/35 bg-[#15120a] px-3 py-1.5 font-mono-num text-[11px] text-[#eceef0]">
+        <div className="flex shrink-0 items-center justify-between rounded-lg border border-[#c99c5e]/35 bg-[#1a1a18] px-4 py-2 text-[11.5px] text-[#eed49f]">
           <span>{banner}</span>
-          <button type="button" onClick={() => setBanner(null)} className="text-zinc-400 hover:text-white">
+          <button
+            type="button"
+            onClick={() => setBanner(null)}
+            className="rounded-md px-1.5 text-[#938e85] hover:text-[#ece9e2]"
+          >
             ×
           </button>
         </div>
       )}
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-white/[0.08] overflow-y-auto lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3.5 overflow-y-auto lg:grid-cols-12">
         {/* Left Column (5/12): OAuth 2.1 PKCE Vault Configuration */}
-        <section className="space-y-4 p-5 lg:col-span-5">
-          <div className="flex items-center gap-2 font-mono-num text-[10px] font-semibold tracking-wider text-[#d8dee4] uppercase">
-            <KeyRound className="h-3.5 w-3.5" />
-            GGG OAuth 2.1 (PKCE S256 Loopback)
-          </div>
+        <section className="flex flex-col gap-3.5 lg:col-span-5">
+          <div className="space-y-3 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-4">
+            <div className="flex items-center gap-2 font-display text-[13px] font-semibold text-[#ece9e2]">
+              <KeyRound className="h-3.5 w-3.5 text-[#c99c5e]" />
+              GGG OAuth 2.1 (PKCE S256)
+            </div>
 
-          <div className="space-y-3 border border-white/10 bg-[#0f1113] p-4">
             <label className="block space-y-1">
-              <span className="text-[11px] text-zinc-400">{t.account.clientIdLabel}</span>
+              <span className="text-[11px] text-[#938e85]">{t.account.clientIdLabel}</span>
               <input
                 type="text"
                 value={clientId}
@@ -267,7 +313,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
             </label>
 
             <label className="block space-y-1">
-              <span className="text-[11px] text-zinc-400">{t.account.redirectPortLabel}</span>
+              <span className="text-[11px] text-[#938e85]">{t.account.redirectPortLabel}</span>
               <input
                 type="number"
                 min={1024}
@@ -280,19 +326,28 @@ export const AccountView: React.FC<AccountViewProps> = ({
             </label>
 
             <div className="space-y-1">
-              <span className="text-[10px] text-zinc-500">{t.account.redirectUriHelper}</span>
-              <div className="flex items-center gap-1.5 border border-white/10 bg-[#0d0f11] px-2.5 py-1.5 font-mono-num text-[11px] text-[#e6e8ea]">
+              <span className="text-[11px] text-[#747068]">{t.account.redirectUriHelper}</span>
+              <div className="flex items-center gap-1.5 rounded-md border border-[rgba(245,240,230,0.09)] bg-[#131311] px-2.5 py-1.5 font-mono-num text-[11px] text-[#eed49f]">
                 <span className="min-w-0 flex-1 truncate">{redirectUri}</span>
                 <button
                   type="button"
+                  aria-label="Copy redirect URI"
                   onClick={() => {
-                    void navigator.clipboard?.writeText(redirectUri);
+                    void copyClipboardText(redirectUri).catch(() => {});
                     setCopiedUri(true);
-                    setTimeout(() => setCopiedUri(false), 1400);
+                    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+                    copyTimerRef.current = window.setTimeout(() => {
+                      setCopiedUri(false);
+                      copyTimerRef.current = null;
+                    }, 1400);
                   }}
-                  className="text-zinc-400 hover:text-white"
+                  className="text-[#938e85] hover:text-[#ece9e2]"
                 >
-                  {copiedUri ? <Check className="h-3.5 w-3.5 text-[#4ea87b]" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedUri ? (
+                    <Check className="h-3.5 w-3.5 text-[#4eae80]" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
                 </button>
               </div>
             </div>
@@ -302,7 +357,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 type="button"
                 disabled={connecting}
                 onClick={() => void handleConnect()}
-                className="nx-btn-gold flex h-8 flex-1 items-center justify-center gap-1.5 px-3 text-[10px] font-semibold tracking-wider uppercase disabled:opacity-50"
+                className="nx-btn-primary flex h-8 flex-1 items-center justify-center gap-1.5 px-3 text-[11.5px]"
               >
                 <LogIn className="h-3.5 w-3.5" />
                 {connecting ? t.account.connecting : t.account.connectBtn}
@@ -310,8 +365,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
               {status.connected && (
                 <button
                   type="button"
+                  disabled={disconnecting}
                   onClick={() => void handleDisconnect()}
-                  className="flex h-8 items-center gap-1.5 border border-rose-500/40 bg-rose-950/30 px-3 text-[10px] font-semibold text-rose-200 uppercase hover:bg-rose-900/40"
+                  className="flex h-8 items-center gap-1.5 rounded-md border border-[#d85c5c]/45 bg-[#d85c5c]/14 px-3 text-[11.5px] font-medium text-[#f2b3b3] transition-colors hover:bg-[#d85c5c]/22 disabled:opacity-45"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                   {t.account.disconnectBtn}
@@ -321,14 +377,16 @@ export const AccountView: React.FC<AccountViewProps> = ({
           </div>
 
           {/* Windows DPAPI Vault Info */}
-          <div className="border border-emerald-500/25 bg-emerald-950/15 p-3.5">
-            <div className="flex items-center gap-2 font-mono-num text-[10px] font-semibold text-emerald-300 uppercase">
-              <ShieldCheck className="h-4 w-4" />
+          <div className="rounded-lg border border-[#4eae80]/30 bg-[#4eae80]/[0.07] p-4">
+            <div className="flex items-center gap-2 text-[12px] font-semibold text-[#7fd1a8]">
+              <ShieldCheck className="h-4 w-4 shrink-0" />
               {status.encryptedStorage}
             </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">{t.account.vaultNote}</p>
+            <p className="mt-1.5 text-[11.5px] leading-relaxed text-[#b5b0a6]">
+              {t.account.vaultNote}
+            </p>
             {status.connected && (
-              <div className="mt-2 space-y-0.5 border-t border-emerald-500/20 pt-2 font-mono-num text-[10px] text-zinc-300">
+              <div className="mt-2.5 space-y-0.5 border-t border-[#4eae80]/20 pt-2 font-mono-num text-[10.5px] text-[#ece9e2]">
                 <div>Account: {status.accountName}</div>
                 {status.guild && <div>Guild: {status.guild}</div>}
                 <div>Scopes: {status.scopes.join(', ')}</div>
@@ -337,83 +395,88 @@ export const AccountView: React.FC<AccountViewProps> = ({
           </div>
 
           {/* GGG OAuth Setup Guide */}
-          <div className="border border-white/10 bg-[#0f1113] p-3.5">
-            <div className="font-mono-num text-[10px] font-semibold text-[#e6e8ea] uppercase">
+          <div className="rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-4">
+            <div className="font-display text-[12.5px] font-semibold text-[#ece9e2]">
               {t.account.oauthSetupTitle}
             </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">
+            <p className="mt-1 text-[11.5px] leading-relaxed text-[#938e85]">
               {t.account.oauthSetupBody}
             </p>
             <button
               type="button"
-              onClick={() => void openPoeUrl('https://www.pathofexile.com/developer/docs/authorization')}
-              className="mt-2.5 flex items-center gap-1.5 border border-[#c94a38]/40 px-2.5 py-1 font-mono-num text-[10px] text-[#e6e8ea] uppercase hover:bg-[#c94a38]/10"
+              onClick={() =>
+                void openPoeUrl('https://www.pathofexile.com/developer/docs/authorization').catch(
+                  () => {}
+                )
+              }
+              className="nx-btn mt-3 flex items-center gap-1.5 px-3 py-1.5 text-[11px]"
             >
-              <ExternalLink className="h-3 w-3" />
+              <ExternalLink className="h-3.5 w-3.5" />
               {t.account.openDevDocs}
             </button>
           </div>
         </section>
 
         {/* Right Column (7/12): Characters, Cloud Filters & Live PoE2 1.0 Leagues */}
-        <section className="flex flex-col lg:col-span-7">
-          <div className="flex h-[36px] shrink-0 items-center gap-1 border-b border-[#323840] bg-[#121417] px-4">
-            {(
-              [
-                ['characters', t.account.tabCharacters, characters.length],
-                ['cloud-filters', t.account.tabCloudFilters, cloudFilters.length],
-                ['leagues', t.account.tabLeagues, leagues.length],
-              ] as const
-            ).map(([id, label, count]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setSubTab(id)}
-                className={`px-3 py-1 font-mono-num text-[10px] font-semibold uppercase ${
-                  subTab === id
-                    ? 'border-b-2 border-b-[#c94a38] text-[#eceef0]'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                {label} ({count})
-              </button>
-            ))}
+        <section className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] lg:col-span-7">
+          <div className="flex shrink-0 items-center justify-between border-b border-[rgba(245,240,230,0.08)] bg-[#161614] px-4 py-2">
+            <div className="nx-segment">
+              {(
+                [
+                  ['characters', t.account.tabCharacters, characters.length],
+                  ['cloud-filters', t.account.tabCloudFilters, cloudFilters.length],
+                  ['leagues', t.account.tabLeagues, leagues.length],
+                ] as const
+              ).map(([id, label, count]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setSubTab(id)}
+                  className={`nx-segment-btn ${subTab === id ? 'nx-segment-btn-active' : ''}`}
+                >
+                  {label} <span className="font-mono-num opacity-65">({count})</span>
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
             {subTab === 'characters' && (
               <>
                 {characters.length === 0 ? (
-                  <div className="border border-white/10 bg-[#0f1113] p-5 text-zinc-400">
-                    <div className="flex items-center gap-2 font-semibold text-zinc-200">
-                      <Users className="h-4 w-4 text-[#d8dee4]" />
+                  <div className="rounded-lg border border-[rgba(245,240,230,0.07)] bg-[#131311] p-5 text-[#938e85]">
+                    <div className="flex items-center gap-2 font-medium text-[#ece9e2]">
+                      <Users className="h-4 w-4 text-[#c99c5e]" />
                       {t.account.tabCharacters}
                     </div>
-                    <p className="mt-1.5 text-[11px] leading-relaxed">{t.account.noCharacters}</p>
+                    <p className="mt-1.5 text-[11.5px] leading-relaxed">
+                      {t.account.noCharacters}
+                    </p>
                   </div>
                 ) : (
-                  <div className="divide-y divide-white/[0.06] border border-white/10">
+                  <div className="divide-y divide-[rgba(245,240,230,0.06)] overflow-hidden rounded-lg border border-[rgba(245,240,230,0.08)]">
                     {characters.map((ch) => (
                       <div
                         key={ch.id || ch.name}
-                        className="flex items-center justify-between gap-3 bg-[#0f1113] px-3.5 py-2.5"
+                        className="flex items-center justify-between gap-3 bg-[#131311] px-4 py-3"
                       >
                         <div>
                           <div className="flex items-center gap-2">
-                            <UserCheck className="h-3.5 w-3.5 text-[#d8dee4]" />
-                            <span className="font-semibold text-zinc-100">{ch.name}</span>
-                            <span className="font-mono-num text-[10px] text-[#e6e8ea]">
+                            <UserCheck className="h-3.5 w-3.5 text-[#c99c5e]" />
+                            <span className="font-semibold text-[#ece9e2]">{ch.name}</span>
+                            <span className="font-mono-num text-[11px] text-[#eed49f]">
                               Lv {ch.level}
                             </span>
                           </div>
-                          <div className="mt-0.5 font-mono-num text-[10px] text-zinc-500">
+                          <div className="mt-0.5 text-[11px] text-[#747068]">
                             {ch.class} · {ch.league}
                           </div>
                         </div>
                         <button
                           type="button"
+                          disabled={exportingChar === ch.name}
                           onClick={() => void handleExportChar(ch)}
-                          className="nx-btn-gold px-2.5 py-1 text-[10px] font-semibold uppercase"
+                          className="nx-btn-primary px-3 py-1.5 text-[11px]"
                         >
                           {t.account.exportToBuild}
                         </button>
@@ -427,34 +490,37 @@ export const AccountView: React.FC<AccountViewProps> = ({
             {subTab === 'cloud-filters' && (
               <>
                 {cloudFilters.length === 0 ? (
-                  <div className="border border-white/10 bg-[#0f1113] p-5 text-zinc-400">
-                    <div className="flex items-center gap-2 font-semibold text-zinc-200">
-                      <Cloud className="h-4 w-4 text-[#d8dee4]" />
+                  <div className="rounded-lg border border-[rgba(245,240,230,0.07)] bg-[#131311] p-5 text-[#938e85]">
+                    <div className="flex items-center gap-2 font-medium text-[#ece9e2]">
+                      <Cloud className="h-4 w-4 text-[#c99c5e]" />
                       {t.account.tabCloudFilters}
                     </div>
-                    <p className="mt-1.5 text-[11px]">
-                      Connect via OAuth 2.1 (`account:item_filter`) to sync filters with your Path of Exile 2 account.
+                    <p className="mt-1.5 text-[11.5px]">
+                      Connect via OAuth 2.1 (`account:item_filter`) to sync filters with your Path
+                      of Exile 2 account.
                     </p>
                   </div>
                 ) : (
-                  <div className="divide-y divide-white/[0.06] border border-white/10">
+                  <div className="divide-y divide-[rgba(245,240,230,0.06)] overflow-hidden rounded-lg border border-[rgba(245,240,230,0.08)]">
                     {cloudFilters.map((f) => (
                       <div
                         key={f.id}
-                        className="flex items-center justify-between gap-3 bg-[#0f1113] px-3.5 py-2.5"
+                        className="flex items-center justify-between gap-3 bg-[#131311] px-4 py-3"
                       >
                         <div>
-                          <div className="font-semibold text-zinc-100">{f.filter_name}</div>
-                          <div className="font-mono-num text-[10px] text-zinc-500">
-                            {f.realm || 'poe2'} · {f.version || '—'} · {f.description || 'No description'}
+                          <div className="font-semibold text-[#ece9e2]">{f.filter_name}</div>
+                          <div className="font-mono-num text-[10.5px] text-[#747068]">
+                            {f.realm || 'poe2'} · {f.version || '—'} ·{' '}
+                            {f.description || 'No description'}
                           </div>
                         </div>
                         <button
                           type="button"
+                          disabled={installingFilterId === f.id}
                           onClick={() => void handleInstallCloudFilter(f)}
-                          className="flex items-center gap-1 border border-white/15 px-2.5 py-1 text-[10px] text-zinc-200 uppercase hover:border-[#c94a38]"
+                          className="nx-btn flex items-center gap-1.5 px-3 py-1.5 text-[11px]"
                         >
-                          <Download className="h-3 w-3" />
+                          <Download className="h-3.5 w-3.5" />
                           {t.account.downloadFilter}
                         </button>
                       </div>
@@ -465,34 +531,32 @@ export const AccountView: React.FC<AccountViewProps> = ({
             )}
 
             {subTab === 'leagues' && (
-              <div className="space-y-3">
-                <div className="divide-y divide-white/[0.06] border border-white/10">
-                  {leagues.map((lg) => (
-                    <div
-                      key={lg.id}
-                      className="flex items-center justify-between bg-[#0f1113] px-3.5 py-2.5"
-                    >
-                      <div>
-                        <div className="font-semibold text-[#eceef0]">{lg.text || lg.id}</div>
-                        <div className="font-mono-num text-[10px] text-zinc-500">
-                          Realm: {lg.realm} · Live Official GGG Trade2 League
-                        </div>
+              <div className="divide-y divide-[rgba(245,240,230,0.06)] overflow-hidden rounded-lg border border-[rgba(245,240,230,0.08)]">
+                {leagues.map((lg) => (
+                  <div
+                    key={lg.id}
+                    className="flex items-center justify-between bg-[#131311] px-4 py-3"
+                  >
+                    <div>
+                      <div className="font-semibold text-[#ece9e2]">{lg.text || lg.id}</div>
+                      <div className="font-mono-num text-[10.5px] text-[#747068]">
+                        Realm: {lg.realm} · Live Official GGG Trade2 League
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void openPoeUrl(
-                            `https://www.pathofexile.com/trade2/search/poe2/${encodeURIComponent(lg.id)}`
-                          )
-                        }
-                        className="flex items-center gap-1 border border-white/12 px-2.5 py-1 font-mono-num text-[10px] text-zinc-300 uppercase hover:border-[#c94a38] hover:text-[#e6e8ea]"
-                      >
-                        <ExternalLink className="h-3 w-3" />
-                        Trade2
-                      </button>
                     </div>
-                  ))}
-                </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void openPoeUrl(
+                          `https://www.pathofexile.com/trade2/search/poe2/${encodeURIComponent(lg.id)}`
+                        ).catch(() => {})
+                      }
+                      className="nx-btn flex items-center gap-1.5 px-3 py-1 text-[11px]"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                      Trade2
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
           </div>

@@ -292,15 +292,28 @@ pub fn auto_detect_pob2_builds_dir(override_dir: &str) -> Option<PathBuf> {
         return None;
     }
     let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
-    let docs = PathBuf::from(home).join("Documents").join("Path of Building (PoE2)");
-    let builds = docs.join("Builds");
-    if builds.is_dir() && !is_symlink_or_reparse(&builds) {
-        std::fs::canonicalize(&builds).ok()
-    } else if docs.is_dir() && !is_symlink_or_reparse(&docs) {
-        std::fs::canonicalize(&docs).ok()
-    } else {
-        None
+    let home_path = PathBuf::from(home);
+    let doc_roots = [
+        home_path.join("Documents").join("Path of Building (PoE2)"),
+        home_path
+            .join("OneDrive")
+            .join("Documents")
+            .join("Path of Building (PoE2)"),
+    ];
+    for docs in doc_roots {
+        let builds = docs.join("Builds");
+        if builds.is_dir() && !is_symlink_or_reparse(&builds) {
+            if let Ok(canon) = std::fs::canonicalize(&builds) {
+                return Some(canon);
+            }
+        }
+        if docs.is_dir() && !is_symlink_or_reparse(&docs) {
+            if let Ok(canon) = std::fs::canonicalize(&docs) {
+                return Some(canon);
+            }
+        }
     }
+    None
 }
 
 fn validate_build_xml_path(raw_path: &str, builds_override: &str) -> Result<PathBuf, String> {
@@ -453,11 +466,19 @@ fn parse_item_raw_block(raw_xml_body: &str) -> (String, String, String, Option<i
                 section_idx += 1;
                 continue;
             }
-            if let Some(rest) = line.strip_prefix("Rarity:") {
+            if let Some(rest) = line
+                .strip_prefix("Rarity:")
+                .or_else(|| line.strip_prefix("Rareté:"))
+                .or_else(|| line.strip_prefix("Rareté :"))
+            {
                 rarity = rest.trim().to_string();
                 continue;
             }
-            if let Some(rest) = line.strip_prefix("Item Level:") {
+            if let Some(rest) = line
+                .strip_prefix("Item Level:")
+                .or_else(|| line.strip_prefix("Niveau de l'objet:"))
+                .or_else(|| line.strip_prefix("Niveau de l'objet :"))
+            {
                 item_level = rest.trim().parse().ok();
                 continue;
             }
@@ -465,7 +486,11 @@ fn parse_item_raw_block(raw_xml_body: &str) -> (String, String, String, Option<i
                 req_level = rest.trim().parse().ok();
                 continue;
             }
-            if let Some(rest) = line.strip_prefix("Level:") {
+            if let Some(rest) = line
+                .strip_prefix("Level:")
+                .or_else(|| line.strip_prefix("Niveau:"))
+                .or_else(|| line.strip_prefix("Niveau :"))
+            {
                 if req_level.is_none() {
                     req_level = rest.split_whitespace().next().and_then(|s| s.parse().ok());
                 }
@@ -477,17 +502,37 @@ fn parse_item_raw_block(raw_xml_body: &str) -> (String, String, String, Option<i
                 }
                 continue;
             }
+            let lower = line.to_ascii_lowercase();
+            let is_grants_skill = lower.starts_with("grants skill:")
+                || lower.starts_with("octroie l'aptitude")
+                || lower.starts_with("confère l'aptitude");
             if line.starts_with('{')
-                || line.contains(':')
+                || (line.contains(':') && !is_grants_skill)
                 || matches!(
                     line.as_str(),
-                    "Corrupted" | "Unidentified" | "Mirrored" | "Requirements" | "Sockets"
+                    "Corrupted"
+                        | "Corrompu"
+                        | "Corrompue"
+                        | "Unidentified"
+                        | "Non identifié"
+                        | "Non identifiée"
+                        | "Mirrored"
+                        | "Reflété"
+                        | "Reflétée"
+                        | "Requirements"
+                        | "Sockets"
                 )
             {
                 continue;
             }
-            let lower = line.to_ascii_lowercase();
-            if lower.contains("(implicit)") || lower.contains("(enchant)") || lower.contains("(rune)") {
+            if lower.contains("(implicit)")
+                || lower.contains("(implicite)")
+                || lower.contains("(enchant)")
+                || lower.contains("(enchantement)")
+                || lower.contains("(rune)")
+                || lower.contains("(augment)")
+                || lower.contains("(augmenté)")
+            {
                 implicits.push(line.clone());
             } else {
                 mods.push(line.clone());
@@ -1015,14 +1060,6 @@ pub fn list_pob2_builds(builds_override: &str) -> Result<Vec<Pob2BuildSummary>, 
 
     let mut out = Vec::new();
     for p in xml_paths {
-        let Ok(xml) = read_safe_pob2_xml(&p) else { continue };
-        let Ok(parsed) = parse_pob2_xml_summary(&xml, &p) else { continue };
-        let meta = std::fs::metadata(&p).ok();
-        let size_bytes = meta.as_ref().map(|m| m.len()).unwrap_or(0);
-        let modified_at = meta
-            .and_then(|m| m.modified().ok())
-            .map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339())
-            .unwrap_or_default();
         let file_name = p
             .file_name()
             .and_then(|s| s.to_str())
@@ -1031,6 +1068,14 @@ pub fn list_pob2_builds(builds_override: &str) -> Result<Vec<Pob2BuildSummary>, 
         if file_name.eq_ignore_ascii_case("settings.xml") {
             continue;
         }
+        let Ok(xml) = read_safe_pob2_xml(&p) else { continue };
+        let Ok(parsed) = parse_pob2_xml_summary(&xml, &p) else { continue };
+        let meta = std::fs::metadata(&p).ok();
+        let size_bytes = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+        let modified_at = meta
+            .and_then(|m| m.modified().ok())
+            .map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339())
+            .unwrap_or_default();
         out.push(Pob2BuildSummary {
             file_name,
             path: parsed.path,

@@ -3,6 +3,9 @@ use serde::Serialize;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+
+static CACHED_CLIENT_LOG: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
 
 const MAX_BUILD_BYTES: usize = 512 * 1024; // 512 KB
 const MAX_FILTER_BYTES: usize = 4 * 1024 * 1024; // 4 MB
@@ -295,7 +298,17 @@ pub fn auto_detect_client_log(override_path: &str) -> Option<PathBuf> {
         return None;
     }
 
-    let mut candidates: Vec<PathBuf> = vec![
+    // Fast-path cached auto-detected path (avoids re-reading Steam libraryfolders.vdf every 2s!)
+    let cache = CACHED_CLIENT_LOG.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cache.lock() {
+        if let Some(ref cached_path) = *guard {
+            if cached_path.is_file() {
+                return Some(cached_path.clone());
+            }
+        }
+    }
+
+    let default_candidates: [PathBuf; 5] = [
         PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\logs\Client.txt"),
         PathBuf::from(r"C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2\logs\Client.txt"),
         PathBuf::from(r"C:\Program Files\Grinding Gear Games\Path of Exile 2\logs\Client.txt"),
@@ -303,14 +316,21 @@ pub fn auto_detect_client_log(override_path: &str) -> Option<PathBuf> {
         PathBuf::from(r"E:\SteamLibrary\steamapps\common\Path of Exile 2\logs\Client.txt"),
     ];
 
-    let vdf_path = PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\libraryfolders.vdf");
-    if let Ok(vdf) = fs::read_to_string(&vdf_path) {
-        for lib in parse_steam_library_paths(&vdf) {
-            candidates.push(lib.join(r"steamapps\common\Path of Exile 2\logs\Client.txt"));
+    let found = default_candidates.into_iter().find(|p| p.is_file()).or_else(|| {
+        let vdf_path = PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\libraryfolders.vdf");
+        let vdf = fs::read_to_string(&vdf_path).ok()?;
+        parse_steam_library_paths(&vdf)
+            .into_iter()
+            .map(|lib| lib.join(r"steamapps\common\Path of Exile 2\logs\Client.txt"))
+            .find(|p| p.is_file())
+    });
+
+    if let Some(ref path) = found {
+        if let Ok(mut guard) = cache.lock() {
+            *guard = Some(path.clone());
         }
     }
-
-    candidates.into_iter().find(|p| p.is_file())
+    found
 }
 
 pub fn detect_poe2_paths(docs_override: &str, log_override: &str) -> Result<DetectedPoe2Paths, String> {
@@ -486,8 +506,10 @@ pub fn list_local_filters(docs_override: &str) -> Result<Vec<LocalFilterSummary>
             });
             if is_rule {
                 rule_count += 1;
-            } else if let Some(comment) = t.strip_prefix('#') {
-                let c = comment.trim_start();
+            } else if (version.is_none() || strictness.is_none() || author.is_none())
+                && t.starts_with('#')
+            {
+                let c = t[1..].trim_start();
                 let upper = c.to_ascii_uppercase();
                 if version.is_none() && upper.starts_with("VERSION:") {
                     version = Some(c["VERSION:".len()..].trim().to_string());

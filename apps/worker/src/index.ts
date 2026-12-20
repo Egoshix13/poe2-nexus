@@ -39,6 +39,11 @@ function checkAdminRateLimit(ip: string): boolean {
     for (const [k, list] of adminAttemptsByIp.entries()) {
       if (list.every((t) => now - t >= ADMIN_RATE_WINDOW_MS)) adminAttemptsByIp.delete(k);
     }
+    while (adminAttemptsByIp.size > 512) {
+      const oldestKey = adminAttemptsByIp.keys().next().value;
+      if (oldestKey === undefined) break;
+      adminAttemptsByIp.delete(oldestKey);
+    }
   }
   return true;
 }

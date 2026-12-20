@@ -40,12 +40,9 @@ pub fn build_http_client() -> Client {
         .user_agent(USER_AGENT)
         .redirect(Policy::none())
         .tcp_nodelay(true)
-        .pool_idle_timeout(std::time::Duration::from_secs(90))
+        .pool_idle_timeout(std::time::Duration::from_secs(60))
         .pool_max_idle_per_host(8)
         .http2_adaptive_window(true)
-        .http2_keep_alive_interval(Some(std::time::Duration::from_secs(20)))
-        .http2_keep_alive_timeout(std::time::Duration::from_secs(10))
-        .http2_keep_alive_while_idle(true)
         .connect_timeout(std::time::Duration::from_secs(8))
         .timeout(std::time::Duration::from_secs(22))
         .build()
@@ -208,7 +205,7 @@ pub fn validate_worker_url(raw: &str) -> Result<Option<String>, String> {
     Ok(Some(parsed.as_str().trim_end_matches('/').to_string()))
 }
 
-async fn read_bounded_bytes(mut resp: reqwest::Response, max_bytes: usize) -> Result<Vec<u8>, String> {
+pub(crate) async fn read_bounded_bytes(mut resp: reqwest::Response, max_bytes: usize) -> Result<Vec<u8>, String> {
     if let Some(len) = resp.content_length() {
         if len > max_bytes as u64 {
             return Err(format!("Response exceeds limit ({max_bytes} bytes)"));
@@ -473,7 +470,7 @@ pub async fn fetch_alva_item_history(
             let has_points = val
                 .get("points")
                 .and_then(|p| p.as_array())
-                .map(|a| a.len() >= 2)
+                .map(|a| !a.is_empty())
                 .unwrap_or(false);
             if has_points {
                 return Ok(val);

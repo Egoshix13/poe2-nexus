@@ -195,17 +195,12 @@ pub fn hide_pricecheck_window(app: &AppHandle) {
     }
 }
 
-/// Show compact 456x580 Quick Price Check popup right beside cursor, clamped inside active monitor.
+/// Show compact 456x580 Quick Price Check popup right beside cursor, clamped inside active monitor (DPI-aware).
 pub fn show_pricecheck_popup_at(app: &AppHandle, cursor: Option<(i32, i32)>, clip_text: String) {
     if let Some(win) = app.get_webview_window("pricecheck") {
-        let pop_w = win.outer_size().map(|s| s.width as i32).unwrap_or(456);
-        let pop_h = win.outer_size().map(|s| s.height as i32).unwrap_or(580);
-
         let (cx, cy) = cursor.unwrap_or((640, 360));
-        let mut target_x = cx + 22;
-        let mut target_y = cy - 48;
 
-        // Clamp within the monitor containing cursor (or primary monitor)
+        // Locate the monitor containing the cursor (or fallback to primary monitor) so DPI offsets scale accurately
         let monitors = win.available_monitors().unwrap_or_default();
         let chosen = monitors
             .into_iter()
@@ -216,17 +211,37 @@ pub fn show_pricecheck_popup_at(app: &AppHandle, cursor: Option<(i32, i32)>, cli
             })
             .or_else(|| win.primary_monitor().ok().flatten());
 
+        let scale = chosen
+            .as_ref()
+            .map(|m| m.scale_factor().max(1.0))
+            .unwrap_or(1.0);
+        let pop_w = win
+            .outer_size()
+            .map(|s| s.width as i32)
+            .unwrap_or_else(|_| (456.0 * scale).round() as i32);
+        let pop_h = win
+            .outer_size()
+            .map(|s| s.height as i32)
+            .unwrap_or_else(|_| (580.0 * scale).round() as i32);
+        let off_x = (22.0 * scale).round() as i32;
+        let off_y = (48.0 * scale).round() as i32;
+        let margin = (12.0 * scale).round() as i32;
+        let taskbar_margin = (48.0 * scale).round() as i32;
+
+        let mut target_x = cx + off_x;
+        let mut target_y = cy - off_y;
+
         if let Some(mon) = chosen {
             let p = mon.position();
             let s = mon.size();
-            let max_x = p.x + (s.width as i32) - pop_w - 12;
-            let max_y = p.y + (s.height as i32) - pop_h - 44;
+            let max_x = p.x + (s.width as i32) - pop_w - margin;
+            let max_y = p.y + (s.height as i32) - pop_h - taskbar_margin;
             if target_x > max_x {
                 // Flip to left side of cursor if near right screen edge
-                target_x = (cx - pop_w - 22).max(p.x + 12);
+                target_x = (cx - pop_w - off_x).max(p.x + margin);
             }
-            target_x = target_x.clamp(p.x + 12, max_x.max(p.x + 12));
-            target_y = target_y.clamp(p.y + 12, max_y.max(p.y + 12));
+            target_x = target_x.clamp(p.x + margin, max_x.max(p.x + margin));
+            target_y = target_y.clamp(p.y + margin, max_y.max(p.y + margin));
         }
 
         // Emit payload BEFORE showing window so JS starts parsing & firing Trade2 IPC

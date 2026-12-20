@@ -17,6 +17,8 @@ export interface UseSessionTrackerOptions {
   clientLogPath: string;
   enabled?: boolean;
   pollIntervalMs?: number;
+  /** Set to false when a child clock component handles the 1s tick to avoid re-rendering heavy views every second. */
+  enableTick?: boolean;
 }
 
 export interface UseSessionTrackerResult {
@@ -40,6 +42,7 @@ export function useSessionTracker({
   clientLogPath,
   enabled = true,
   pollIntervalMs = 2000,
+  enableTick = true,
 }: UseSessionTrackerOptions): UseSessionTrackerResult {
   const [logFound, setLogFound] = useState(false);
   const [logPathUsed, setLogPathUsed] = useState('');
@@ -54,11 +57,20 @@ export function useSessionTracker({
     scope: 'current',
   });
 
+  const mountedRef = useRef(true);
   const knownSizeRef = useRef<number | null>(null);
   const knownModRef = useRef<string | null>(null);
   const inFlightRef = useRef(false);
+  const pollSeqRef = useRef(0);
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // Load persisted session reset / scope preferences & listen for cross-window updates
   useEffect(() => {
@@ -76,10 +88,12 @@ export function useSessionTracker({
         resetAtIso: typeof next.resetAtIso === 'string' ? next.resetAtIso : null,
         scope: next.scope === 'all' ? 'all' : 'current',
       });
-    }).then((fn) => {
-      if (!active) fn();
-      else unsub = fn;
-    });
+    })
+      .then((fn) => {
+        if (!active) fn();
+        else unsub = fn;
+      })
+      .catch(() => {});
 
     return () => {
       active = false;
@@ -87,23 +101,28 @@ export function useSessionTracker({
     };
   }, []);
 
-  // Reset metadata cache whenever user changes custom Client.txt path
+  // Reset metadata cache & invalidate any in-flight poll whenever user changes custom Client.txt path
   useEffect(() => {
+    pollSeqRef.current += 1;
     knownSizeRef.current = null;
     knownModRef.current = null;
   }, [clientLogPath]);
 
   const pollLog = useCallback(
     async (force: boolean) => {
-      if (!enabled || inFlightRef.current) return;
+      if (!enabled) return;
+      // Never drop a forced reload (e.g. path change / manual refresh); only coalesce routine background polls
+      if (!force && inFlightRef.current) return;
+      const seq = ++pollSeqRef.current;
       inFlightRef.current = true;
-      if (force) setLoading(true);
+      if (force && mountedRef.current) setLoading(true);
       try {
         const res = await readClientLogTailIfChanged(
           clientLogPath,
           force ? null : knownSizeRef.current,
           force ? null : knownModRef.current
         );
+        if (!mountedRef.current || seq !== pollSeqRef.current) return;
         setLogFound(res.found);
         setLogPathUsed(res.path);
         setLogSizeBytes(res.sizeBytes);
@@ -122,8 +141,10 @@ export function useSessionTracker({
       } catch {
         // Keep last valid state on transient file lock
       } finally {
-        inFlightRef.current = false;
-        if (force) setLoading(false);
+        if (seq === pollSeqRef.current) {
+          inFlightRef.current = false;
+          if (force && mountedRef.current) setLoading(false);
+        }
       }
     },
     [clientLogPath, enabled]
@@ -144,7 +165,7 @@ export function useSessionTracker({
     }, Math.max(1000, pollIntervalMs));
     const onVis = () => {
       if (!document.hidden) {
-        setTickNowMs(Date.now());
+        if (enableTick) setTickNowMs(Date.now());
         void pollLog(false);
       }
     };
@@ -153,17 +174,17 @@ export function useSessionTracker({
       window.clearInterval(id);
       document.removeEventListener('visibilitychange', onVis);
     };
-  }, [enabled, autoPoll, pollIntervalMs, pollLog]);
+  }, [enabled, autoPoll, pollIntervalMs, enableTick, pollLog]);
 
   // Smooth 1-second local clock tick (never re-parses the full log text, pauses when window hidden!)
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !enableTick) return;
     const id = window.setInterval(() => {
       if (document.hidden) return;
       setTickNowMs(Date.now());
     }, 1000);
     return () => window.clearInterval(id);
-  }, [enabled]);
+  }, [enabled, enableTick]);
 
   const summary = useMemo(
     () =>

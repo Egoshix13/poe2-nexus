@@ -13,10 +13,11 @@ export function formatNumber(val: number, decimals = 0, locale?: Locale): string
 
 export function formatPrice(val: number | null | undefined): string {
   if (val === null || val === undefined || !Number.isFinite(val)) return '—';
-  if (val >= 1000) return formatNumber(val, 0);
-  if (val >= 10) return val.toFixed(1);
-  if (val >= 1) return val.toFixed(2);
-  if (val >= 0.01) return val.toFixed(3);
+  const abs = Math.abs(val);
+  if (abs >= 1000) return formatNumber(val, 0);
+  if (abs >= 10) return val.toFixed(1);
+  if (abs >= 1) return val.toFixed(2);
+  if (abs >= 0.01) return val.toFixed(3);
   return val.toFixed(4);
 }
 
@@ -46,7 +47,7 @@ export function formatRelativeTime(iso: string, locale: Locale): string {
 }
 
 export function formatHourTs(hourTs: number, locale: Locale): string {
-  if (!hourTs) return '—';
+  if (!hourTs || !Number.isFinite(hourTs)) return '—';
   return new Date(hourTs * 1000).toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US', {
     month: 'short',
     day: 'numeric',

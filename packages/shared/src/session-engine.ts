@@ -156,10 +156,14 @@ const IGNORED_SCENES = new Set([
   'character select',
   'sélection de personnage',
   'login',
+  'connexion',
   'title',
   'passive skill tree',
+  'arbre des talents passifs',
   'world map',
+  'carte du monde',
   'loading',
+  'chargement',
 ]);
 
 function parseLogTimestamp(ts: string): Date {
@@ -208,6 +212,24 @@ export function classifyZoneKind(zoneName: string, areaId?: string, areaLevel?: 
     return 'hideout';
   }
 
+  // Must run BEFORE `map` / `/endgame/` so EndgameHub / Ziggurat Refuge is classified as town,
+  // while maps like `MapGhostTown` still fall through to `'map'`!
+  if (
+    a.includes('endgamehub') ||
+    (!a.startsWith('map') &&
+      (a.includes('town') ||
+        z.includes('encampment') ||
+        z.includes('campement') ||
+        z.includes('refuge') ||
+        z.includes('caravan') ||
+        z.includes('caravane') ||
+        z.includes('ziggurat') ||
+        z.includes('ziggourat') ||
+        z.includes('last bastion')))
+  ) {
+    return 'town';
+  }
+
   if (
     /uberboss|pinnacle|arbiter|citadel|trialmaster|kinginthemists|xesht|olroth|kosis|bloodlord|boss_/i.test(
       a
@@ -223,21 +245,6 @@ export function classifyZoneKind(zoneName: string, areaId?: string, areaLevel?: 
     (areaLevel !== undefined && areaLevel >= 65 && !/^(?:(?:c_)?g\d|act)/i.test(a))
   ) {
     return 'map';
-  }
-
-  if (
-    a.includes('town') ||
-    a.includes('endgamehub') ||
-    z.includes('encampment') ||
-    z.includes('campement') ||
-    z.includes('refuge') ||
-    z.includes('caravan') ||
-    z.includes('caravane') ||
-    z.includes('ziggurat') ||
-    z.includes('ziggourat') ||
-    z.includes('last bastion')
-  ) {
-    return 'town';
   }
 
   return 'campaign';
@@ -450,6 +457,7 @@ export function parseClientLogLines(
         prev.sessionIdx === currentSessionIdx
       ) {
         prev.zoneName = zoneName;
+        prev.fromGenArea = false;
         prev.kind = classifyZoneKind(zoneName, prev.areaId, prev.areaLevel);
         prev.waystoneTier = computeWaystoneTier(prev.kind, prev.areaLevel);
         prev.isHideoutOrTown = prev.kind === 'hideout' || prev.kind === 'town';

@@ -26,9 +26,9 @@ import {
   FolderOpen,
   Plus,
   RefreshCw,
+  Route,
   Save,
   Search,
-  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -90,26 +90,44 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
   const [importOpen, setImportOpen] = useState(false);
   const [importRaw, setImportRaw] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [deletingFile, setDeletingFile] = useState<string | null>(null);
+
+  const mountedRef = useRef(true);
+  const refreshSeqRef = useRef(0);
+  const treeSeqRef = useRef(0);
+  const openSeqRef = useRef(0);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const refreshBuilds = useCallback(async () => {
+    const seq = ++refreshSeqRef.current;
     try {
       const list = await listLocalBuilds(poe2DocsPath);
-      setLocalBuilds(list);
+      if (mountedRef.current && seq === refreshSeqRef.current) setLocalBuilds(list);
     } catch {
-      setLocalBuilds([]);
+      if (mountedRef.current && seq === refreshSeqRef.current) setLocalBuilds([]);
     }
   }, [poe2DocsPath]);
 
   const loadSkillTree = useCallback(async (force = false) => {
+    const seq = ++treeSeqRef.current;
     setTreeLoading(true);
     setTreeError(null);
     try {
       const data = await fetchPoe2SkillTree(force);
-      setTree(data);
+      if (mountedRef.current && seq === treeSeqRef.current) setTree(data);
     } catch (err) {
-      setTreeError(String(err));
+      if (mountedRef.current && seq === treeSeqRef.current) setTreeError(String(err));
     } finally {
-      setTreeLoading(false);
+      if (mountedRef.current && seq === treeSeqRef.current) setTreeLoading(false);
     }
   }, []);
 
@@ -128,10 +146,8 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
     setSupportDrafts({});
   }, []);
 
-  // Ensure skillRowKeys stays aligned if skills length changes from any path
   const getSkillRowKey = (idx: number) => skillRowKeys[idx] ?? `idx-${idx}`;
 
-  // Accept character tree export from AccountView
   useEffect(() => {
     if (!externalBuildToImport) return;
     resetSkillsDraftState(externalBuildToImport.skills?.length ?? 0);
@@ -146,16 +162,26 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
     onConsumedExternalBuild?.();
   }, [externalBuildToImport, onConsumedExternalBuild, locale, resetSkillsDraftState]);
 
-  // Translate numeric GGG OAuth skill hashes (e.g. "52") into official PoE2 PassiveSkills node IDs once tree loads
+  const { nodeById, nodeBySkill } = useMemo(() => {
+    const byId = new Map<string, CompactTreeNode>();
+    const bySkill = new Map<string, CompactTreeNode>();
+    if (tree) {
+      for (const n of tree.nodes) {
+        byId.set(n.id, n);
+        bySkill.set(n.skill, n);
+      }
+    }
+    return { nodeById: byId, nodeBySkill: bySkill };
+  }, [tree]);
+
+  // Translate numeric GGG OAuth skill hashes into official PoE2 PassiveSkills node IDs using memoized maps
   useEffect(() => {
-    if (!tree || !build.passives?.length) return;
-    const byId = new Map(tree.nodes.map((n) => [n.id, n]));
-    const bySkill = new Map(tree.nodes.map((n) => [n.skill, n]));
+    if (nodeById.size === 0 || !build.passives?.length) return;
     let changed = false;
     const translated = build.passives.map((entry) => {
       const rawId = typeof entry === 'string' ? entry : entry.id;
-      if (byId.has(rawId)) return entry;
-      const resolved = bySkill.get(rawId);
+      if (nodeById.has(rawId)) return entry;
+      const resolved = nodeBySkill.get(rawId);
       if (!resolved) return entry;
       changed = true;
       return typeof entry === 'string' ? resolved.id : { ...entry, id: resolved.id };
@@ -163,14 +189,11 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
     if (changed) {
       setBuild((prev) => ({ ...prev, passives: translated }));
     }
-  }, [tree, build.passives]);
+  }, [nodeById, nodeBySkill, build.passives]);
 
   const parseSupportsForSkill = (sk: BuildSkillObject, draft: string) => {
     const existingById = new Map(
-      (sk.support_skills || []).map((sup) => [
-        typeof sup === 'string' ? sup : sup.id,
-        sup,
-      ])
+      (sk.support_skills || []).map((sup) => [typeof sup === 'string' ? sup : sup.id, sup])
     );
     return draft
       .split(',')
@@ -193,25 +216,16 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
     return { selectedClass: classes[0], selectedAscendancy: classes[0]?.ascendancies[0] };
   }, [classes, build.ascendancy]);
 
-  const normalizedPassives = useMemo(() => normalizeBuildPassives(build.passives), [build.passives]);
+  const normalizedPassives = useMemo(
+    () => normalizeBuildPassives(build.passives),
+    [build.passives]
+  );
 
   const allocatedMap = useMemo(() => {
     const m = new Map<string, (typeof normalizedPassives)[number]>();
     for (const p of normalizedPassives) m.set(p.id, p);
     return m;
   }, [normalizedPassives]);
-
-  const { nodeById, nodeBySkill } = useMemo(() => {
-    const byId = new Map<string, CompactTreeNode>();
-    const bySkill = new Map<string, CompactTreeNode>();
-    if (tree) {
-      for (const n of tree.nodes) {
-        byId.set(n.id, n);
-        bySkill.set(n.skill, n);
-      }
-    }
-    return { nodeById: byId, nodeBySkill: bySkill };
-  }, [tree]);
 
   const summary = useMemo(
     () => summarizeBuildPassives(normalizedPassives, nodeById),
@@ -220,9 +234,19 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
 
   const serializedJson = useMemo(() => serializeBuildFile(build), [build]);
 
+  const normalizedSkills: BuildSkillObject[] = useMemo(
+    () =>
+      (build.skills || []).map((s) =>
+        typeof s === 'string' ? { id: s, support_skills: [] } : { support_skills: [], ...s }
+      ),
+    [build.skills]
+  );
+
   const handleOpenBuild = async (fileName: string) => {
+    const seq = ++openSeqRef.current;
     try {
       const raw = await readLocalBuild(poe2DocsPath, fileName);
+      if (!mountedRef.current || seq !== openSeqRef.current) return;
       const { build: parsed, errors } = parseBuildFileJson(raw);
       if (parsed) {
         resetSkillsDraftState(parsed.skills?.length ?? 0);
@@ -233,11 +257,13 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
         setStatusBanner(errors.join('; '));
       }
     } catch (err) {
-      setStatusBanner(String(err));
+      if (mountedRef.current && seq === openSeqRef.current) setStatusBanner(String(err));
     }
   };
 
   const handleSaveBuild = async () => {
+    if (saving) return;
+    setSaving(true);
     try {
       let buildToSave = build;
       let jsonToSave = serializedJson;
@@ -255,17 +281,23 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       }
       const fileName = activeFileName || sanitizeBuildFilename(buildToSave.name);
       const savedPath = await saveLocalBuild(poe2DocsPath, fileName, jsonToSave);
+      if (!mountedRef.current) return;
       setActiveFileName(fileName);
       setStatusBanner(`${t.builds.savedSuccess} (${savedPath})`);
       await refreshBuilds();
     } catch (err) {
-      setStatusBanner(`Save failed: ${String(err)}`);
+      if (mountedRef.current) setStatusBanner(`Save failed: ${String(err)}`);
+    } finally {
+      if (mountedRef.current) setSaving(false);
     }
   };
 
   const handleDeleteBuild = async (fileName: string) => {
+    if (deletingFile) return;
+    setDeletingFile(fileName);
     try {
       await deleteLocalBuild(poe2DocsPath, fileName);
+      if (!mountedRef.current) return;
       if (activeFileName === fileName) {
         setActiveFileName(null);
         resetSkillsDraftState(0);
@@ -273,7 +305,9 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       }
       await refreshBuilds();
     } catch (err) {
-      setStatusBanner(String(err));
+      if (mountedRef.current) setStatusBanner(String(err));
+    } finally {
+      if (mountedRef.current) setDeletingFile(null);
     }
   };
 
@@ -283,14 +317,12 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       const nextMap = new Map(allocatedMap);
 
       if (existing) {
-        // If clicking an already allocated node with the same brush, deallocate it; else switch weapon set
         if (existing.weaponSet === weaponSetBrush) {
           nextMap.delete(node.id);
         } else {
           nextMap.set(node.id, { ...existing, weaponSet: weaponSetBrush });
         }
       } else if (autoPathMode && tree) {
-        // Shortest BFS path from allocated skills (or class start) to clicked target
         const sourceSkills = new Set<string>();
         for (const p of normalizedPassives) {
           const n = nodeById.get(p.id);
@@ -329,7 +361,16 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       );
       setBuild((prev) => ({ ...prev, passives: nextPassives }));
     },
-    [allocatedMap, weaponSetBrush, autoPathMode, tree, normalizedPassives, nodeById, nodeBySkill, selectedClass]
+    [
+      allocatedMap,
+      weaponSetBrush,
+      autoPathMode,
+      tree,
+      normalizedPassives,
+      nodeById,
+      nodeBySkill,
+      selectedClass,
+    ]
   );
 
   const handleImportSubmit = () => {
@@ -347,47 +388,34 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
     setStatusBanner(`Imported "${parsed.name}" — ready to save into PoE2 BuildPlanner/.`);
   };
 
-  const normalizedSkills: BuildSkillObject[] = useMemo(
-    () =>
-      (build.skills || []).map((s) =>
-        typeof s === 'string' ? { id: s, support_skills: [] } : { support_skills: [], ...s }
-      ),
-    [build.skills]
-  );
-
-  const updateSkills = (next: BuildSkillObject[]) => setBuild((prev) => ({ ...prev, skills: next }));
+  const updateSkills = (next: BuildSkillObject[]) =>
+    setBuild((prev) => ({ ...prev, skills: next }));
 
   const updateSlots = (next: BuildInventorySlot[]) =>
     setBuild((prev) => ({ ...prev, inventory_slots: next }));
 
   return (
-    <div className="flex h-full w-full flex-col gap-3 overflow-hidden bg-[#111315] p-3.5 text-xs">
-      {/* Floating Modern Command Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] px-3.5 py-2 shadow-sm">
+    <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden bg-[#111110] p-4 text-xs text-[#ece9e2]">
+      {/* Command Toolbar */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="font-display text-xs font-bold tracking-[0.14em] text-[#e6e8ea] uppercase">
+          <h1 className="font-display text-[14px] font-semibold text-[#ece9e2]">
             {t.builds.title}
           </h1>
-          <div className="flex items-center gap-0.5 rounded-[2px] border border-[#2a2f35] bg-[#0f1113] p-0.5">
+          <div className="nx-segment">
             {(['meta', 'pob2', 'tree', 'skills', 'gear', 'summary'] as BuildSubTab[]).map((tab) => (
               <button
                 key={tab}
                 type="button"
                 onClick={() => setSubTab(tab)}
-                className={`rounded-[2px] px-2.5 py-1 text-[11px] font-medium transition-all ${
-                  subTab === tab
-                    ? 'bg-[#c94a38]/20 text-[#eceef0] ring-1 ring-[#c94a38]/35'
-                    : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200'
-                }`}
+                className={`nx-segment-btn ${subTab === tab ? 'nx-segment-btn-active' : ''}`}
               >
                 {tab === 'meta'
                   ? locale === 'fr'
-                    ? 'Méta 1.0 Vérifiés'
-                    : 'Verified Meta 1.0'
+                    ? 'Méta 1.0'
+                    : 'Meta 1.0'
                   : tab === 'pob2'
-                    ? locale === 'fr'
-                      ? 'PoB2 Audit'
-                      : 'PoB2 Audit'
+                    ? 'PoB2 Audit'
                     : tab === 'tree'
                       ? t.builds.tabTree
                       : tab === 'skills'
@@ -410,7 +438,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
               setActiveFileName(null);
               setStatusBanner(null);
             }}
-            className="flex h-7.5 items-center gap-1.5 rounded-[2px] border border-[#323840] bg-white/[0.04] px-2.5 text-[11px] font-medium text-zinc-200 transition-all hover:border-[#c94a38]/40 hover:bg-white/[0.07] hover:text-[#eceef0]"
+            className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-[11.5px]"
           >
             <Plus className="h-3.5 w-3.5" />
             {t.builds.newBuild}
@@ -418,7 +446,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
           <button
             type="button"
             onClick={() => setImportOpen((v) => !v)}
-            className="flex h-7.5 items-center gap-1.5 rounded-[2px] border border-[#323840] bg-white/[0.04] px-2.5 text-[11px] font-medium text-zinc-200 transition-all hover:border-[#c94a38]/40 hover:bg-white/[0.07] hover:text-[#eceef0]"
+            className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-[11.5px]"
           >
             <Upload className="h-3.5 w-3.5" />
             {t.builds.importJson}
@@ -428,17 +456,26 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
             onClick={() => {
               void copyClipboardText(serializedJson).catch(() => {});
               setCopiedJson(true);
-              setTimeout(() => setCopiedJson(false), 1500);
+              if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+              copyTimerRef.current = window.setTimeout(() => {
+                setCopiedJson(false);
+                copyTimerRef.current = null;
+              }, 1500);
             }}
-            className="flex h-7.5 items-center gap-1.5 rounded-[2px] border border-[#323840] bg-white/[0.04] px-2.5 text-[11px] font-medium text-zinc-200 transition-all hover:border-[#c94a38]/40 hover:bg-white/[0.07] hover:text-[#eceef0]"
+            className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-[11.5px]"
           >
-            {copiedJson ? <Check className="h-3.5 w-3.5 text-[#4ea87b]" /> : <Copy className="h-3.5 w-3.5" />}
+            {copiedJson ? (
+              <Check className="h-3.5 w-3.5 text-[#4eae80]" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
             {t.builds.exportJson}
           </button>
           <button
             type="button"
+            disabled={saving}
             onClick={() => void handleSaveBuild()}
-            className="nx-btn-gold flex h-7.5 items-center gap-1.5 rounded-[2px] px-3.5 text-[11px] font-semibold"
+            className="nx-btn-primary flex h-8 items-center gap-1.5 px-3.5 text-[11.5px]"
           >
             <Save className="h-3.5 w-3.5" />
             {t.builds.saveToGame}
@@ -447,12 +484,12 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       </div>
 
       {statusBanner && (
-        <div className="flex shrink-0 items-center justify-between rounded-[2px] border border-[#c94a38]/30 bg-[#1a1d21] px-3.5 py-2 font-mono-num text-[11px] text-[#eceef0]">
+        <div className="flex shrink-0 items-center justify-between rounded-lg border border-[#c99c5e]/35 bg-[#1a1a18] px-3.5 py-2 text-[11.5px] text-[#eed49f]">
           <span>{statusBanner}</span>
           <button
             type="button"
             onClick={() => setStatusBanner(null)}
-            className="rounded-md px-1.5 text-zinc-400 hover:bg-white/5 hover:text-zinc-100"
+            className="rounded-md px-1.5 text-[#938e85] hover:bg-[rgba(245,240,230,0.06)] hover:text-[#ece9e2]"
           >
             ×
           </button>
@@ -460,15 +497,15 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       )}
 
       {importOpen && (
-        <div className="shrink-0 rounded-[2px] border border-[#c94a38]/30 bg-[#1a1d21] p-3.5 shadow-sm">
+        <div className="shrink-0 rounded-lg border border-[#c99c5e]/35 bg-[#1a1a18] p-4">
           <div className="mb-2 flex items-center justify-between">
-            <span className="font-mono-num text-[10.5px] font-semibold tracking-wider text-[#e6e8ea] uppercase">
+            <span className="font-display text-[12.5px] font-semibold text-[#ece9e2]">
               {t.builds.importJson} (GGG PoE2 v1 JSON)
             </span>
             <button
               type="button"
               onClick={() => setImportOpen(false)}
-              className="rounded-md px-1.5 text-zinc-400 hover:bg-white/5 hover:text-zinc-100"
+              className="rounded-md px-1.5 text-[#938e85] hover:bg-[rgba(245,240,230,0.06)] hover:text-[#ece9e2]"
             >
               ×
             </button>
@@ -480,45 +517,42 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
             placeholder='{"name":"My PoE2 Build","ascendancy":"Master at Arms","passives":["..."]}'
             className="nx-input w-full p-2.5 font-mono-num text-[11px]"
           />
-          {importError && <p className="mt-1.5 text-[11px] text-rose-400">{importError}</p>}
-          <div className="mt-2.5 flex justify-end gap-2">
+          {importError && <p className="mt-1.5 text-[11px] text-[#f0a5a5]">{importError}</p>}
+          <div className="mt-2.5 flex justify-end">
             <button
               type="button"
               onClick={handleImportSubmit}
-              className="nx-btn-gold rounded-[2px] px-3.5 py-1.5 text-[11px] font-semibold"
+              className="nx-btn-primary px-3.5 py-1.5 text-[11.5px]"
             >
-              Load Build
+              {locale === 'fr' ? 'Charger le build' : 'Load build'}
             </button>
           </div>
         </div>
       )}
 
-      {/* Main Split: Floating Left Sidebar | Floating Right Workspace */}
+      {/* Main Split */}
       {subTab === 'pob2' ? (
         <Pob2AuditPanel locale={locale} />
       ) : (
-      <div className="flex min-h-0 flex-1 gap-3 overflow-hidden">
-        {/* Left Sidebar (276px): Metadata Card + Installed .build Library Card */}
-        <aside className="flex w-[276px] shrink-0 flex-col gap-3 overflow-hidden">
-          <div className="space-y-2.5 rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] p-3.5 shadow-sm">
-            <label className="block space-y-1">
-              <span className="text-[10px] font-medium text-zinc-400 uppercase">{t.builds.nameLabel}</span>
-              <input
-                type="text"
-                value={build.name}
-                onChange={(e) => setBuild((b) => ({ ...b, name: e.target.value }))}
-                className="nx-input h-8 w-full px-2.5 text-xs text-zinc-100"
-              />
-            </label>
-            <div className="grid grid-cols-2 gap-2">
+        <div className="flex min-h-0 flex-1 gap-3.5 overflow-hidden">
+          {/* Left Sidebar (292px) */}
+          <aside className="flex w-[292px] shrink-0 flex-col gap-3.5 overflow-hidden">
+            <div className="space-y-2.5 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-3.5">
               <label className="block space-y-1">
-                <span className="text-[10px] font-medium text-zinc-400 uppercase">
-                  {t.builds.ascendancyLabel}
-                </span>
+                <span className="text-[11px] text-[#938e85]">{t.builds.nameLabel}</span>
+                <input
+                  type="text"
+                  value={build.name}
+                  onChange={(e) => setBuild((b) => ({ ...b, name: e.target.value }))}
+                  className="nx-input h-8 w-full px-2.5 text-xs"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[11px] text-[#938e85]">{t.builds.ascendancyLabel}</span>
                 <select
                   value={build.ascendancy || ''}
                   onChange={(e) => setBuild((b) => ({ ...b, ascendancy: e.target.value }))}
-                  className="nx-select h-8 w-full px-2 text-[11px]"
+                  className="nx-select h-8 w-full px-2.5 text-[11.5px]"
                 >
                   {classes.map((c) =>
                     c.ascendancies.map((a) => (
@@ -530,543 +564,571 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                 </select>
               </label>
               <label className="block space-y-1">
-                <span className="text-[10px] font-medium text-zinc-400 uppercase">{t.builds.authorLabel}</span>
+                <span className="text-[11px] text-[#938e85]">{t.builds.authorLabel}</span>
                 <input
                   type="text"
                   value={build.author || ''}
                   onChange={(e) => setBuild((b) => ({ ...b, author: e.target.value }))}
-                  className="nx-input h-8 w-full px-2.5 text-[11px]"
+                  className="nx-input h-8 w-full px-2.5 text-[11.5px]"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[11px] text-[#938e85]">{t.builds.descLabel}</span>
+                <textarea
+                  rows={2}
+                  value={build.description || ''}
+                  onChange={(e) => setBuild((b) => ({ ...b, description: e.target.value }))}
+                  className="nx-input w-full p-2 text-[11.5px]"
                 />
               </label>
             </div>
-            <label className="block space-y-1">
-              <span className="text-[10px] font-medium text-zinc-400 uppercase">{t.builds.descLabel}</span>
-              <textarea
-                rows={2}
-                value={build.description || ''}
-                onChange={(e) => setBuild((b) => ({ ...b, description: e.target.value }))}
-                className="nx-input w-full p-2 text-[11px]"
-              />
-            </label>
-          </div>
 
-          {/* Local BuildPlanner/ Library */}
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] shadow-sm">
-            <div className="flex items-center justify-between border-b border-[#2a2f35] px-3.5 py-2.5">
-              <span className="flex items-center gap-1.5 font-mono-num text-[10.5px] font-semibold tracking-wider text-[#e6e8ea] uppercase">
-                <FolderOpen className="h-3.5 w-3.5" />
-                {t.builds.localBuilds} ({localBuilds.length})
-              </span>
-              <button
-                type="button"
-                onClick={() => void refreshBuilds()}
-                className="rounded-[2px] p-1 text-zinc-400 transition-colors hover:bg-white/[0.05] hover:text-[#e6e8ea]"
-                title="Rescan BuildPlanner/"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2.5">
-              {localBuilds.length === 0 ? (
-                <p className="rounded-[2px] bg-[#16191c] p-3 text-[11px] leading-relaxed text-zinc-500">
-                  {t.builds.noLocalBuilds}
-                </p>
-              ) : (
-                localBuilds.map((item) => {
-                  const active = activeFileName === item.fileName;
-                  return (
-                    <div
-                      key={item.fileName}
-                      className={`group flex items-start justify-between gap-2 rounded-[2px] border px-3 py-2.5 transition-all ${
-                        active
-                          ? 'border-[#c94a38]/45 bg-[#c94a38]/15'
-                          : 'border-white/[0.04] bg-[#16191c] hover:border-white/12 hover:bg-white/[0.03]'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => void handleOpenBuild(item.fileName)}
-                        className="min-w-0 flex-1 text-left"
-                      >
-                        <div className="truncate font-semibold text-zinc-100">{item.name}</div>
-                        <div className="mt-1 flex flex-wrap gap-x-2 font-mono-num text-[10px] text-zinc-500">
-                          {item.ascendancy && <span className="text-[#e6e8ea]">{item.ascendancy}</span>}
-                          <span>{item.passiveCount} pts</span>
-                          <span>{item.skillCount} gems</span>
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteBuild(item.fileName)}
-                        className="rounded-[2px] p-1 text-zinc-500 opacity-50 transition-all hover:bg-rose-500/15 hover:text-rose-400 group-hover:opacity-100"
-                        title={t.builds.deleteBuild}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        </aside>
-
-        {/* Right Workspace Card */}
-        <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] shadow-sm">
-          {subTab === 'meta' && (
-            <MetaBuildsPanel
-              locale={locale}
-              onLoadTemplate={(template) => {
-                resetSkillsDraftState(template.skills?.length ?? 0);
-                setBuild(template);
-                setActiveFileName(null);
-                setSubTab('tree');
-                setStatusBanner(
-                  locale === 'fr'
-                    ? `Modèle « ${template.name} » chargé — tu peux annoter ton arbre ou importer le .build officiel de l’auteur.`
-                    : `Loaded template "${template.name}" — customize your tree or drop the author's official .build file.`
-                );
-              }}
-              onInstallImportedBuild={async (imported, srcName) => {
-                const safeFn = sanitizeBuildFilename(imported.name || srcName);
-                const json = serializeBuildFile(imported);
-                const savedPath = await saveLocalBuild(poe2DocsPath, safeFn, json);
-                resetSkillsDraftState(imported.skills?.length ?? 0);
-                setBuild(imported);
-                setActiveFileName(safeFn);
-                setSubTab('tree');
-                setStatusBanner(
-                  locale === 'fr'
-                    ? `« ${imported.name} » installé dans BuildPlanner/ (${savedPath})`
-                    : `Installed "${imported.name}" into BuildPlanner/ (${savedPath})`
-                );
-                await refreshBuilds();
-              }}
-            />
-          )}
-
-          {subTab === 'tree' && (
-            <>
-              {/* Tree Toolbar */}
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#2a2f35] bg-[#14171a] px-3.5 py-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative flex items-center">
-                    <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-zinc-500" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder={t.builds.searchTreePlaceholder}
-                      className="nx-input h-7.5 w-[240px] pr-2.5 pl-8 text-[11px]"
-                    />
-                  </div>
-
-                  {/* Weapon Set Brush */}
-                  <div className="flex items-center gap-0.5 rounded-[2px] border border-[#2a2f35] bg-[#0f1113] p-0.5">
-                    {([0, 1, 2] as const).map((ws) => (
-                      <button
-                        key={ws}
-                        type="button"
-                        onClick={() => setWeaponSetBrush(ws)}
-                        className={`rounded-[2px] px-2.5 py-1 font-mono-num text-[10px] font-medium uppercase transition-all ${
-                          weaponSetBrush === ws
-                            ? ws === 1
-                              ? 'bg-[#c94343]/30 text-rose-200 ring-1 ring-rose-500/40'
-                              : ws === 2
-                                ? 'bg-[#3b82c4]/30 text-sky-200 ring-1 ring-sky-500/40'
-                                : 'bg-[#c94a38]/20 text-[#eceef0] ring-1 ring-[#c94a38]/35'
-                            : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
-                        }`}
-                      >
-                        {ws === 0
-                          ? t.builds.weaponSetMain
-                          : ws === 1
-                            ? t.builds.weaponSet1
-                            : t.builds.weaponSet2}
-                      </button>
-                    ))}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setAutoPathMode((v) => !v)}
-                    className={`flex h-7.5 items-center gap-1.5 rounded-[2px] border px-2.5 font-mono-num text-[10.5px] font-medium transition-all ${
-                      autoPathMode
-                        ? 'border-[#4ea87b]/45 bg-[#4ea87b]/15 text-emerald-200'
-                        : 'border-[#323840] bg-white/[0.03] text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    <Sparkles className="h-3 w-3" />
-                    {t.builds.pathMode}
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setBuild((b) => ({ ...b, passives: [] }))}
-                    className="rounded-[2px] px-2 py-1 font-mono-num text-[10.5px] text-zinc-400 transition-colors hover:bg-rose-500/10 hover:text-rose-300"
-                  >
-                    {t.builds.clearPassives}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void loadSkillTree(true)}
-                    disabled={treeLoading}
-                    className="flex h-7.5 items-center gap-1.5 rounded-[2px] border border-[#323840] bg-white/[0.04] px-2.5 font-mono-num text-[10.5px] text-zinc-300 transition-all hover:border-[#c94a38]/40 hover:text-[#eceef0]"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    {t.builds.syncTree}
-                  </button>
-                </div>
-              </div>
-
-              {/* Interactive Canvas */}
-              <div className="relative min-h-0 flex-1 bg-[#0f1113]">
-                {tree ? (
-                  <PassiveTreeCanvas
-                    tree={tree}
-                    allocatedMap={allocatedMap}
-                    searchQuery={searchQuery}
-                    selectedAscendancyId={selectedAscendancy?.id}
-                    focusClassIndex={selectedClass?.index}
-                    onClickNode={handleClickTreeNode}
-                  />
-                ) : (
-                  <div className="flex h-full flex-col items-center justify-center gap-3 text-zinc-400">
-                    {treeLoading ? (
-                      <>
-                        <RefreshCw className="h-5 w-5 animate-spin text-[#d8dee4]" />
-                        <span className="font-mono-num text-xs">{t.builds.treeLoading}</span>
-                      </>
-                    ) : (
-                      <>
-                        <p className="text-rose-300">{treeError || 'Passive tree not loaded.'}</p>
-                        <button
-                          type="button"
-                          onClick={() => void loadSkillTree(true)}
-                          className="nx-btn-gold rounded-[2px] px-3.5 py-1.5 text-[11px] font-semibold"
-                        >
-                          {t.builds.syncTree}
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )}
-
-                {/* Bottom Compact Floating KPI Pill */}
-                <div className="pointer-events-none absolute bottom-3 left-3 flex flex-wrap items-center gap-3 rounded-[2px] border border-[#323840] bg-[#14171a]/90 px-3.5 py-2 font-mono-num text-[10.5px] shadow-xl backdrop-blur-md">
-                  <span className="text-[#eceef0]">
-                    {t.builds.allocated}: <b>{summary.totalAllocated}</b>
-                  </span>
-                  <span className="text-zinc-400">
-                    {t.builds.weaponSetMain}: {summary.mainSetPoints}
-                  </span>
-                  <span className="text-rose-300">Set I: {summary.weaponSet1Points}</span>
-                  <span className="text-sky-300">Set II: {summary.weaponSet2Points}</span>
-                  <span className="text-zinc-400">
-                    {t.builds.keystones}: {summary.keystones.length}
-                  </span>
-                  <span className="text-zinc-400">
-                    {t.builds.notables}: {summary.notables.length}
-                  </span>
-                  <span className="text-cyan-300">
-                    {t.builds.jewels}: {summary.jewelSockets}
-                  </span>
-                  {tree && (
-                    <span className="text-zinc-500">
-                      {t.builds.treeReady} · {tree.nodes.length} nodes
-                    </span>
-                  )}
-                </div>
-              </div>
-            </>
-          )}
-
-          {subTab === 'skills' && (
-            <div className="min-h-0 flex-1 overflow-y-auto p-4">
-              <div className="mb-3.5 flex items-center justify-between">
-                <h2 className="font-mono-num text-[11px] font-semibold tracking-wider text-[#e6e8ea] uppercase">
-                  {t.builds.tabSkills} ({normalizedSkills.length})
-                </h2>
+            {/* Local BuildPlanner/ Library */}
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18]">
+              <div className="flex items-center justify-between border-b border-[rgba(245,240,230,0.08)] px-3.5 py-2.5">
+                <span className="flex items-center gap-1.5 text-[12px] font-medium text-[#ece9e2]">
+                  <FolderOpen className="h-3.5 w-3.5 text-[#c99c5e]" />
+                  {t.builds.localBuilds} ({localBuilds.length})
+                </span>
                 <button
                   type="button"
-                  onClick={() => {
-                    setSkillRowKeys((prev) => {
-                      const aligned =
-                        prev.length === normalizedSkills.length
-                          ? prev
-                          : normalizedSkills.map((_, i) => prev[i] ?? makeSkillRowKey());
-                      return [...aligned, makeSkillRowKey()];
-                    });
-                    updateSkills([
-                      ...normalizedSkills,
-                      { id: '', additional_text: '', support_skills: [] },
-                    ]);
-                  }}
-                  className="nx-btn-gold flex items-center gap-1.5 rounded-[2px] px-3 py-1.5 text-[11px] font-semibold"
+                  onClick={() => void refreshBuilds()}
+                  className="rounded-md p-1 text-[#938e85] transition-colors hover:bg-[rgba(245,240,230,0.06)] hover:text-[#ece9e2]"
+                  title="Rescan BuildPlanner/"
+                  aria-label="Rescan local builds"
                 >
-                  <Plus className="h-3.5 w-3.5" />
-                  {t.builds.addSkill}
+                  <RefreshCw className="h-3.5 w-3.5" />
                 </button>
               </div>
-              {normalizedSkills.length === 0 ? (
-                <div className="rounded-[2px] border border-dashed border-[#323840] bg-[#16191c] p-6 text-center text-zinc-400">
-                  {locale === 'fr'
-                    ? 'Aucune gemme configurée. Clique sur « Ajouter » pour lier tes compétences actives et soutiens.'
-                    : 'No skill gems configured yet. Click Add to link your active skills and support gems.'}
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {normalizedSkills.map((sk, idx) => {
-                    const rowKey = getSkillRowKey(idx);
+
+              <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2.5">
+                {localBuilds.length === 0 ? (
+                  <p className="rounded-md bg-[#131311] p-3 text-[11.5px] leading-relaxed text-[#747068]">
+                    {t.builds.noLocalBuilds}
+                  </p>
+                ) : (
+                  localBuilds.map((item) => {
+                    const active = activeFileName === item.fileName;
                     return (
-                    <div
-                      key={rowKey}
-                      className="rounded-[2px] border border-[#2a2f35] bg-[#16191c] p-3.5"
-                    >
-                      <div className="grid grid-cols-12 gap-2">
-                        <input
-                          type="text"
-                          value={sk.id}
-                          placeholder="Active Skill Gem ID / Name (e.g. Lightning Spear)"
-                          onChange={(e) => {
-                            const copy = [...normalizedSkills];
-                            copy[idx] = { ...sk, id: e.target.value };
-                            updateSkills(copy);
-                          }}
-                          className="nx-input col-span-5 h-8 px-2.5 text-xs"
-                        />
-                        <input
-                          type="text"
-                          value={sk.additional_text || ''}
-                          placeholder="Notes (e.g. Lv 18, 20% Quality)"
-                          onChange={(e) => {
-                            const copy = [...normalizedSkills];
-                            copy[idx] = { ...sk, additional_text: e.target.value };
-                            updateSkills(copy);
-                          }}
-                          className="nx-input col-span-6 h-8 px-2.5 text-xs"
-                        />
+                      <div
+                        key={item.fileName}
+                        className={`group flex items-start justify-between gap-2 rounded-md border px-3 py-2 transition-colors ${
+                          active
+                            ? 'border-[#c99c5e]/45 bg-[#c99c5e]/12'
+                            : 'border-[rgba(245,240,230,0.06)] bg-[#131311] hover:border-[rgba(245,240,230,0.14)]'
+                        }`}
+                      >
                         <button
                           type="button"
-                          onClick={() => {
-                            setSkillRowKeys((prev) => prev.filter((_, i) => i !== idx));
-                            setSupportDrafts((prev) => {
-                              if (!(rowKey in prev)) return prev;
-                              const next = { ...prev };
-                              delete next[rowKey];
-                              return next;
-                            });
-                            updateSkills(normalizedSkills.filter((_, i) => i !== idx));
-                          }}
-                          className="col-span-1 flex items-center justify-center rounded-[2px] border border-[#323840] bg-white/[0.03] text-zinc-400 transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-400"
+                          onClick={() => void handleOpenBuild(item.fileName)}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <div className="truncate font-medium text-[#ece9e2]">{item.name}</div>
+                          <div className="mt-1 flex flex-wrap gap-x-2 font-mono-num text-[10px] text-[#747068]">
+                            {item.ascendancy && (
+                              <span className="font-sans text-[#c99c5e]">{item.ascendancy}</span>
+                            )}
+                            <span>{item.passiveCount} pts</span>
+                            <span>{item.skillCount} gems</span>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingFile === item.fileName}
+                          onClick={() => void handleDeleteBuild(item.fileName)}
+                          className="rounded-md p-1 text-[#747068] opacity-60 transition-colors hover:bg-[#d85c5c]/14 hover:text-[#f0a5a5] group-hover:opacity-100 disabled:opacity-30"
+                          title={t.builds.deleteBuild}
+                          aria-label={t.builds.deleteBuild}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
-                      <div className="mt-2">
-                        <input
-                          type="text"
-                          value={
-                            supportDrafts[rowKey] ??
-                            (sk.support_skills || [])
-                              .map((sup) => (typeof sup === 'string' ? sup : sup.id))
-                              .join(', ')
-                          }
-                          placeholder={
-                            locale === 'fr'
-                              ? 'Soutiens liés (séparés par virgule : Concentrated Effect, Martial Tempo...)'
-                              : 'Linked Supports (comma separated: Concentrated Effect, Martial Tempo...)'
-                          }
-                          onChange={(e) => {
-                            setSupportDrafts((prev) => ({ ...prev, [rowKey]: e.target.value }));
-                          }}
-                          onBlur={(e) => {
-                            const supports = parseSupportsForSkill(sk, e.target.value);
-                            const copy = [...normalizedSkills];
-                            copy[idx] = { ...sk, support_skills: supports };
-                            updateSkills(copy);
-                            setSupportDrafts((prev) => {
-                              const next = { ...prev };
-                              delete next[rowKey];
-                              return next;
-                            });
-                          }}
-                          className="nx-input h-8 w-full px-2.5 font-mono-num text-[11px] text-sky-200"
-                        />
-                      </div>
-                    </div>
                     );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-
-          {subTab === 'gear' && (
-            <div className="min-h-0 flex-1 overflow-y-auto p-4">
-              <div className="mb-3.5 flex items-center justify-between">
-                <h2 className="font-mono-num text-[11px] font-semibold tracking-wider text-[#e6e8ea] uppercase">
-                  {t.builds.tabGear} ({(build.inventory_slots || []).length})
-                </h2>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateSlots([
-                      ...(build.inventory_slots || []),
-                      { slot: POE2_INVENTORY_SLOTS[0], item_name: '', notes: '' },
-                    ])
-                  }
-                  className="nx-btn-gold flex items-center gap-1.5 rounded-[2px] px-3 py-1.5 text-[11px] font-semibold"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  {t.builds.addSlot}
-                </button>
+                  })
+                )}
               </div>
-              {(build.inventory_slots || []).length === 0 ? (
-                <div className="rounded-[2px] border border-dashed border-[#323840] bg-[#16191c] p-6 text-center text-zinc-400">
-                  {locale === 'fr'
-                    ? 'Aucun emplacement d’équipement défini. Ajoute tes pièces clés et priorités de craft.'
-                    : 'No gear slots defined yet. Add your target bases, uniques, and stat priorities.'}
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {(build.inventory_slots || []).map((slot, idx) => (
-                    <div
-                      key={idx}
-                      className="grid grid-cols-12 gap-2 rounded-[2px] border border-[#2a2f35] bg-[#16191c] p-3"
-                    >
-                      <select
-                        value={slot.slot}
-                        onChange={(e) => {
-                          const copy = [...(build.inventory_slots || [])];
-                          copy[idx] = { ...slot, slot: e.target.value };
-                          updateSlots(copy);
-                        }}
-                        className="nx-select col-span-3 h-8 px-2.5 text-[11px]"
-                      >
-                        {POE2_INVENTORY_SLOTS.map((sl) => (
-                          <option key={sl} value={sl}>
-                            {sl}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="text"
-                        value={slot.item_name || ''}
-                        placeholder="Base / Unique Item"
-                        onChange={(e) => {
-                          const copy = [...(build.inventory_slots || [])];
-                          copy[idx] = { ...slot, item_name: e.target.value };
-                          updateSlots(copy);
-                        }}
-                        className="nx-input col-span-3 h-8 px-2.5 text-[11px]"
-                      />
-                      <input
-                        type="text"
-                        value={slot.notes || ''}
-                        placeholder="Stat priorities & crafting target..."
-                        onChange={(e) => {
-                          const copy = [...(build.inventory_slots || [])];
-                          copy[idx] = { ...slot, notes: e.target.value };
-                          updateSlots(copy);
-                        }}
-                        className="nx-input col-span-5 h-8 px-2.5 text-[11px]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateSlots((build.inventory_slots || []).filter((_, i) => i !== idx))
-                        }
-                        className="col-span-1 flex items-center justify-center rounded-[2px] border border-[#323840] bg-white/[0.03] text-zinc-400 transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-400"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
-          )}
+          </aside>
 
-          {subTab === 'summary' && (
-            <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto p-4 lg:grid-cols-2">
-              <div className="space-y-4">
-                <h2 className="font-mono-num text-[10.5px] font-semibold tracking-wider text-[#e6e8ea] uppercase">
-                  Aggregated Passive Tree Bonuses
-                </h2>
-                <div className="grid grid-cols-3 gap-2.5 font-mono-num">
-                  <div className="rounded-[2px] border border-rose-500/25 bg-rose-500/10 p-3 text-center">
-                    <div className="text-[9.5px] font-semibold text-rose-300 uppercase">Strength</div>
-                    <div className="mt-0.5 text-lg font-bold text-zinc-100">+{summary.attributes.str}</div>
-                  </div>
-                  <div className="rounded-[2px] border border-emerald-500/25 bg-emerald-500/10 p-3 text-center">
-                    <div className="text-[9.5px] font-semibold text-emerald-300 uppercase">Dexterity</div>
-                    <div className="mt-0.5 text-lg font-bold text-zinc-100">+{summary.attributes.dex}</div>
-                  </div>
-                  <div className="rounded-[2px] border border-sky-500/25 bg-sky-500/10 p-3 text-center">
-                    <div className="text-[9.5px] font-semibold text-sky-300 uppercase">Intelligence</div>
-                    <div className="mt-0.5 text-lg font-bold text-zinc-100">+{summary.attributes.int}</div>
-                  </div>
-                </div>
+          {/* Right Workspace */}
+          <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18]">
+            {subTab === 'meta' && (
+              <MetaBuildsPanel
+                locale={locale}
+                onLoadTemplate={(template) => {
+                  resetSkillsDraftState(template.skills?.length ?? 0);
+                  setBuild(template);
+                  setActiveFileName(null);
+                  setSubTab('tree');
+                  setStatusBanner(
+                    locale === 'fr'
+                      ? `Modèle « ${template.name} » chargé — tu peux annoter ton arbre ou importer le .build officiel de l’auteur.`
+                      : `Loaded template "${template.name}" — customize your tree or drop the author's official .build file.`
+                  );
+                }}
+                onInstallImportedBuild={async (imported, srcName) => {
+                  const safeFn = sanitizeBuildFilename(imported.name || srcName);
+                  const json = serializeBuildFile(imported);
+                  const savedPath = await saveLocalBuild(poe2DocsPath, safeFn, json);
+                  resetSkillsDraftState(imported.skills?.length ?? 0);
+                  setBuild(imported);
+                  setActiveFileName(safeFn);
+                  setSubTab('tree');
+                  setStatusBanner(
+                    locale === 'fr'
+                      ? `« ${imported.name} » installé dans BuildPlanner/ (${savedPath})`
+                      : `Installed "${imported.name}" into BuildPlanner/ (${savedPath})`
+                  );
+                  await refreshBuilds();
+                }}
+              />
+            )}
 
-                {summary.keystones.length > 0 && (
-                  <div>
-                    <div className="mb-1.5 text-[10px] font-medium text-zinc-400 uppercase">Keystones</div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {summary.keystones.map((k) => (
-                        <span
-                          key={k}
-                          className="rounded-[2px] border border-[#c94a38]/40 bg-[#c94a38]/15 px-2.5 py-0.5 text-[11px] font-medium text-[#eceef0]"
+            {subTab === 'tree' && (
+              <>
+                {/* Tree Toolbar */}
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[rgba(245,240,230,0.08)] bg-[#161614] px-3.5 py-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative flex items-center">
+                      <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#747068]" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder={t.builds.searchTreePlaceholder}
+                        className="nx-input h-8 w-[280px] pr-2.5 pl-8 text-[11.5px]"
+                      />
+                    </div>
+
+                    <div className="nx-segment">
+                      {([0, 1, 2] as const).map((ws) => (
+                        <button
+                          key={ws}
+                          type="button"
+                          onClick={() => setWeaponSetBrush(ws)}
+                          className={`rounded-[5px] px-2.5 py-1 text-[10.5px] font-medium transition-colors ${
+                            weaponSetBrush === ws
+                              ? ws === 1
+                                ? 'bg-[#d85c5c]/22 text-[#f2b3b3]'
+                                : ws === 2
+                                  ? 'bg-[#6b9bc3]/22 text-[#9bc4e6]'
+                                  : 'bg-[#c99c5e]/20 text-[#eed49f]'
+                              : 'text-[#938e85] hover:text-[#ece9e2]'
+                          }`}
                         >
-                          {k}
-                        </span>
+                          {ws === 0
+                            ? t.builds.weaponSetMain
+                            : ws === 1
+                              ? t.builds.weaponSet1
+                              : t.builds.weaponSet2}
+                        </button>
                       ))}
                     </div>
-                  </div>
-                )}
 
-                <div>
-                  <div className="mb-1.5 text-[10px] font-medium text-zinc-400 uppercase">Top Modifiers</div>
-                  <div className="space-y-1 rounded-[2px] border border-[#2a2f35] bg-[#16191c] p-2">
-                    {summary.aggregatedStats.length === 0 ? (
-                      <div className="p-2 text-zinc-500">
-                        Allocate passives on the tree to aggregate stats.
-                      </div>
-                    ) : (
-                      summary.aggregatedStats.map((st, idx) => (
-                        <div
-                          key={idx}
-                          className="flex justify-between rounded-[2px] px-2.5 py-1.5 text-[11px] hover:bg-white/[0.03]"
-                        >
-                          <span className="text-zinc-300">{st.label}</span>
-                          <span className="font-mono-num font-semibold text-[#e6e8ea]">
-                            {st.isPercent ? `${st.value > 0 ? '+' : ''}${st.value}%` : `+${st.value}`}
-                          </span>
-                        </div>
-                      ))
+                    <button
+                      type="button"
+                      onClick={() => setAutoPathMode((v) => !v)}
+                      className={`flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-medium transition-colors ${
+                        autoPathMode
+                          ? 'border-[#4eae80]/40 bg-[#4eae80]/14 text-[#7fd1a8]'
+                          : 'nx-btn'
+                      }`}
+                    >
+                      <Route className="h-3.5 w-3.5" />
+                      {t.builds.pathMode}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setBuild((b) => ({ ...b, passives: [] }))}
+                      className="rounded-md px-2.5 py-1 text-[11px] text-[#938e85] transition-colors hover:bg-[#d85c5c]/12 hover:text-[#f0a5a5]"
+                    >
+                      {t.builds.clearPassives}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void loadSkillTree(true)}
+                      disabled={treeLoading}
+                      className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-[11px]"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      {t.builds.syncTree}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Interactive Canvas */}
+                <div className="relative min-h-0 flex-1 bg-[#111110]">
+                  {tree ? (
+                    <PassiveTreeCanvas
+                      tree={tree}
+                      allocatedMap={allocatedMap}
+                      searchQuery={searchQuery}
+                      selectedAscendancyId={selectedAscendancy?.id}
+                      focusClassIndex={selectedClass?.index}
+                      onClickNode={handleClickTreeNode}
+                    />
+                  ) : (
+                    <div className="flex h-full flex-col items-center justify-center gap-3 text-[#938e85]">
+                      {treeLoading ? (
+                        <>
+                          <RefreshCw className="h-5 w-5 animate-spin text-[#c99c5e]" />
+                          <span className="text-xs">{t.builds.treeLoading}</span>
+                        </>
+                      ) : (
+                        <>
+                          <p className="text-[#f0a5a5]">
+                            {treeError || 'Passive tree not loaded.'}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => void loadSkillTree(true)}
+                            className="nx-btn-primary px-3.5 py-1.5 text-[11.5px]"
+                          >
+                            {t.builds.syncTree}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Bottom Floating KPI Pill */}
+                  <div className="nx-glass pointer-events-none absolute bottom-3 left-3 flex flex-wrap items-center gap-3 px-3.5 py-2 font-mono-num text-[11px]">
+                    <span className="text-[#eed49f]">
+                      {t.builds.allocated}: <b>{summary.totalAllocated}</b>
+                    </span>
+                    <span className="text-[#938e85]">
+                      {t.builds.weaponSetMain}: {summary.mainSetPoints}
+                    </span>
+                    <span className="text-[#f0a5a5]">Set I: {summary.weaponSet1Points}</span>
+                    <span className="text-[#9bc4e6]">Set II: {summary.weaponSet2Points}</span>
+                    <span className="text-[#938e85]">
+                      {t.builds.keystones}: {summary.keystones.length}
+                    </span>
+                    <span className="text-[#938e85]">
+                      {t.builds.notables}: {summary.notables.length}
+                    </span>
+                    <span className="text-[#9bc4e6]">
+                      {t.builds.jewels}: {summary.jewelSockets}
+                    </span>
+                    {tree && (
+                      <span className="text-[#747068]">{tree.nodes.length} nodes</span>
                     )}
                   </div>
                 </div>
-              </div>
+              </>
+            )}
 
-              <div className="flex min-h-[280px] flex-col">
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 font-mono-num text-[10.5px] font-semibold tracking-wider text-[#e6e8ea] uppercase">
-                    <FileCode2 className="h-3.5 w-3.5" />
-                    Official PoE2 .build Output ({sanitizeBuildFilename(build.name)})
-                  </span>
+            {subTab === 'skills' && (
+              <div className="min-h-0 flex-1 overflow-y-auto p-4">
+                <div className="mb-3.5 flex items-center justify-between">
+                  <h2 className="font-display text-[13.5px] font-semibold text-[#ece9e2]">
+                    {t.builds.tabSkills} ({normalizedSkills.length})
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSkillRowKeys((prev) => {
+                        const aligned =
+                          prev.length === normalizedSkills.length
+                            ? prev
+                            : normalizedSkills.map((_, i) => prev[i] ?? makeSkillRowKey());
+                        return [...aligned, makeSkillRowKey()];
+                      });
+                      updateSkills([
+                        ...normalizedSkills,
+                        { id: '', additional_text: '', support_skills: [] },
+                      ]);
+                    }}
+                    className="nx-btn-primary flex items-center gap-1.5 px-3 py-1.5 text-[11.5px]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {t.builds.addSkill}
+                  </button>
                 </div>
-                <pre className="min-h-0 flex-1 overflow-auto rounded-[2px] border border-[#2a2f35] bg-[#0f1113] p-3.5 font-mono-num text-[11px] leading-relaxed text-zinc-300">
-                  {serializedJson}
-                </pre>
+                {normalizedSkills.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-[rgba(245,240,230,0.12)] bg-[#131311] p-6 text-center text-[#938e85]">
+                    {locale === 'fr'
+                      ? 'Aucune gemme configurée. Clique sur « Ajouter » pour lier tes compétences actives et soutiens.'
+                      : 'No skill gems configured yet. Click Add to link your active skills and support gems.'}
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {normalizedSkills.map((sk, idx) => {
+                      const rowKey = getSkillRowKey(idx);
+                      return (
+                        <div
+                          key={rowKey}
+                          className="rounded-lg border border-[rgba(245,240,230,0.08)] bg-[#131311] p-3.5"
+                        >
+                          <div className="grid grid-cols-12 gap-2">
+                            <input
+                              type="text"
+                              value={sk.id}
+                              placeholder="Active Skill Gem ID / Name (e.g. Lightning Spear)"
+                              onChange={(e) => {
+                                const copy = [...normalizedSkills];
+                                copy[idx] = { ...sk, id: e.target.value };
+                                updateSkills(copy);
+                              }}
+                              className="nx-input col-span-5 h-8 px-2.5 text-xs"
+                            />
+                            <input
+                              type="text"
+                              value={sk.additional_text || ''}
+                              placeholder="Notes (e.g. Lv 18, 20% Quality)"
+                              onChange={(e) => {
+                                const copy = [...normalizedSkills];
+                                copy[idx] = { ...sk, additional_text: e.target.value };
+                                updateSkills(copy);
+                              }}
+                              className="nx-input col-span-6 h-8 px-2.5 text-xs"
+                            />
+                            <button
+                              type="button"
+                              aria-label="Remove skill"
+                              onClick={() => {
+                                setSkillRowKeys((prev) => prev.filter((_, i) => i !== idx));
+                                setSupportDrafts((prev) => {
+                                  if (!(rowKey in prev)) return prev;
+                                  const next = { ...prev };
+                                  delete next[rowKey];
+                                  return next;
+                                });
+                                updateSkills(normalizedSkills.filter((_, i) => i !== idx));
+                              }}
+                              className="col-span-1 flex items-center justify-center rounded-md border border-[rgba(245,240,230,0.09)] text-[#938e85] transition-colors hover:border-[#d85c5c]/45 hover:bg-[#d85c5c]/12 hover:text-[#f0a5a5]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                          <div className="mt-2">
+                            <input
+                              type="text"
+                              value={
+                                supportDrafts[rowKey] ??
+                                (sk.support_skills || [])
+                                  .map((sup) => (typeof sup === 'string' ? sup : sup.id))
+                                  .join(', ')
+                              }
+                              placeholder={
+                                locale === 'fr'
+                                  ? 'Soutiens liés (séparés par virgule : Concentrated Effect, Martial Tempo…)'
+                                  : 'Linked supports (comma separated: Concentrated Effect, Martial Tempo…)'
+                              }
+                              onChange={(e) => {
+                                setSupportDrafts((prev) => ({
+                                  ...prev,
+                                  [rowKey]: e.target.value,
+                                }));
+                              }}
+                              onBlur={(e) => {
+                                const supports = parseSupportsForSkill(sk, e.target.value);
+                                const copy = [...normalizedSkills];
+                                copy[idx] = { ...sk, support_skills: supports };
+                                updateSkills(copy);
+                                setSupportDrafts((prev) => {
+                                  const next = { ...prev };
+                                  delete next[rowKey];
+                                  return next;
+                                });
+                              }}
+                              className="nx-input h-8 w-full px-2.5 font-mono-num text-[11px] text-[#9bc4e6]"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            </div>
-          )}
-        </section>
-      </div>
+            )}
+
+            {subTab === 'gear' && (
+              <div className="min-h-0 flex-1 overflow-y-auto p-4">
+                <div className="mb-3.5 flex items-center justify-between">
+                  <h2 className="font-display text-[13.5px] font-semibold text-[#ece9e2]">
+                    {t.builds.tabGear} ({(build.inventory_slots || []).length})
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateSlots([
+                        ...(build.inventory_slots || []),
+                        { slot: POE2_INVENTORY_SLOTS[0], item_name: '', notes: '' },
+                      ])
+                    }
+                    className="nx-btn-primary flex items-center gap-1.5 px-3 py-1.5 text-[11.5px]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {t.builds.addSlot}
+                  </button>
+                </div>
+                {(build.inventory_slots || []).length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-[rgba(245,240,230,0.12)] bg-[#131311] p-6 text-center text-[#938e85]">
+                    {locale === 'fr'
+                      ? 'Aucun emplacement d’équipement défini. Ajoute tes pièces clés et priorités de craft.'
+                      : 'No gear slots defined yet. Add your target bases, uniques, and stat priorities.'}
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {(build.inventory_slots || []).map((slot, idx) => (
+                      <div
+                        key={idx}
+                        className="grid grid-cols-12 gap-2 rounded-lg border border-[rgba(245,240,230,0.08)] bg-[#131311] p-3"
+                      >
+                        <select
+                          value={slot.slot}
+                          onChange={(e) => {
+                            const copy = [...(build.inventory_slots || [])];
+                            copy[idx] = { ...slot, slot: e.target.value };
+                            updateSlots(copy);
+                          }}
+                          className="nx-select col-span-3 h-8 px-2.5 text-[11.5px]"
+                        >
+                          {POE2_INVENTORY_SLOTS.map((sl) => (
+                            <option key={sl} value={sl}>
+                              {sl}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          value={slot.item_name || ''}
+                          placeholder="Base / Unique Item"
+                          onChange={(e) => {
+                            const copy = [...(build.inventory_slots || [])];
+                            copy[idx] = { ...slot, item_name: e.target.value };
+                            updateSlots(copy);
+                          }}
+                          className="nx-input col-span-3 h-8 px-2.5 text-[11.5px]"
+                        />
+                        <input
+                          type="text"
+                          value={slot.notes || ''}
+                          placeholder="Stat priorities & crafting target…"
+                          onChange={(e) => {
+                            const copy = [...(build.inventory_slots || [])];
+                            copy[idx] = { ...slot, notes: e.target.value };
+                            updateSlots(copy);
+                          }}
+                          className="nx-input col-span-5 h-8 px-2.5 text-[11.5px]"
+                        />
+                        <button
+                          type="button"
+                          aria-label="Remove slot"
+                          onClick={() =>
+                            updateSlots((build.inventory_slots || []).filter((_, i) => i !== idx))
+                          }
+                          className="col-span-1 flex items-center justify-center rounded-md border border-[rgba(245,240,230,0.09)] text-[#938e85] transition-colors hover:border-[#d85c5c]/45 hover:bg-[#d85c5c]/12 hover:text-[#f0a5a5]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {subTab === 'summary' && (
+              <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto p-4 lg:grid-cols-2">
+                <div className="space-y-4">
+                  <h2 className="font-display text-[13.5px] font-semibold text-[#ece9e2]">
+                    {locale === 'fr'
+                      ? 'Bonus cumulés de l’arbre passif'
+                      : 'Aggregated passive tree bonuses'}
+                  </h2>
+                  <div className="grid grid-cols-3 gap-2.5 font-mono-num">
+                    <div className="rounded-lg border border-[#d85c5c]/30 bg-[#d85c5c]/10 p-3 text-center">
+                      <div className="font-sans text-[10.5px] font-medium text-[#f0a5a5]">
+                        Strength
+                      </div>
+                      <div className="mt-0.5 text-lg font-semibold text-[#ece9e2]">
+                        +{summary.attributes.str}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-[#4eae80]/30 bg-[#4eae80]/10 p-3 text-center">
+                      <div className="font-sans text-[10.5px] font-medium text-[#7fd1a8]">
+                        Dexterity
+                      </div>
+                      <div className="mt-0.5 text-lg font-semibold text-[#ece9e2]">
+                        +{summary.attributes.dex}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-[#6b9bc3]/30 bg-[#6b9bc3]/10 p-3 text-center">
+                      <div className="font-sans text-[10.5px] font-medium text-[#9bc4e6]">
+                        Intelligence
+                      </div>
+                      <div className="mt-0.5 text-lg font-semibold text-[#ece9e2]">
+                        +{summary.attributes.int}
+                      </div>
+                    </div>
+                  </div>
+
+                  {summary.keystones.length > 0 && (
+                    <div>
+                      <div className="mb-1.5 text-[11px] font-medium text-[#938e85]">Keystones</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {summary.keystones.map((k) => (
+                          <span
+                            key={k}
+                            className="rounded-md border border-[#c99c5e]/40 bg-[#c99c5e]/14 px-2.5 py-0.5 text-[11.5px] font-medium text-[#eed49f]"
+                          >
+                            {k}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <div className="mb-1.5 text-[11px] font-medium text-[#938e85]">
+                      {locale === 'fr' ? 'Modificateurs principaux' : 'Top modifiers'}
+                    </div>
+                    <div className="space-y-1 rounded-lg border border-[rgba(245,240,230,0.08)] bg-[#131311] p-2">
+                      {summary.aggregatedStats.length === 0 ? (
+                        <div className="p-2 text-[#747068]">
+                          {locale === 'fr'
+                            ? 'Alloue des passifs sur l’arbre pour agréger les stats.'
+                            : 'Allocate passives on the tree to aggregate stats.'}
+                        </div>
+                      ) : (
+                        summary.aggregatedStats.map((st, idx) => (
+                          <div
+                            key={idx}
+                            className="flex justify-between rounded-md px-2.5 py-1.5 text-[11.5px] hover:bg-[rgba(245,240,230,0.03)]"
+                          >
+                            <span className="text-[#b5b0a6]">{st.label}</span>
+                            <span className="font-mono-num font-semibold text-[#ece9e2]">
+                              {st.isPercent
+                                ? `${st.value > 0 ? '+' : ''}${st.value}%`
+                                : `+${st.value}`}
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex min-h-[280px] flex-col">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 text-[12px] font-medium text-[#ece9e2]">
+                      <FileCode2 className="h-3.5 w-3.5 text-[#c99c5e]" />
+                      Official PoE2 .build ({sanitizeBuildFilename(build.name)})
+                    </span>
+                  </div>
+                  <pre className="min-h-0 flex-1 overflow-auto rounded-lg border border-[rgba(245,240,230,0.08)] bg-[#131311] p-3.5 font-mono-num text-[11px] leading-relaxed text-[#b5b0a6]">
+                    {serializedJson}
+                  </pre>
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
       )}
     </div>
   );

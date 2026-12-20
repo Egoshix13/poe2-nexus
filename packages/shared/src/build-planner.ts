@@ -523,6 +523,40 @@ export function serializeBuildFile(build: Poe2BuildFile): string {
   return `${JSON.stringify(out, null, 2)}\n`;
 }
 
+const TREE_GRAPH_CACHE = new WeakMap<
+  readonly CompactTreeNode[],
+  { adjacency: Map<string, string[]>; startSkills: Set<string> }
+>();
+
+function getCachedTreeGraph(nodes: readonly CompactTreeNode[]) {
+  let cached = TREE_GRAPH_CACHE.get(nodes);
+  if (cached) return cached;
+
+  const adjacency = new Map<string, string[]>();
+  const startSkills = new Set<string>();
+  const ensure = (k: string) => {
+    let arr = adjacency.get(k);
+    if (!arr) {
+      arr = [];
+      adjacency.set(k, arr);
+    }
+    return arr;
+  };
+  for (const n of nodes) {
+    if (n.kind === 'classStart' || n.kind === 'ascStart') {
+      startSkills.add(n.skill);
+    }
+    const list = ensure(n.skill);
+    for (const to of n.out) {
+      list.push(to);
+      ensure(to).push(n.skill);
+    }
+  }
+  cached = { adjacency, startSkills };
+  TREE_GRAPH_CACHE.set(nodes, cached);
+  return cached;
+}
+
 /**
  * Compute shortest unweighted BFS path across the official PoE2 passive tree graph
  * from any node in `sourceSkills` to `targetSkill`.
@@ -533,30 +567,7 @@ export function findShortestTreePath(
   targetSkill: string
 ): string[] {
   if (sourceSkills.has(targetSkill)) return [targetSkill];
-  const adjacency = new Map<string, string[]>();
-  const ensure = (k: string) => {
-    let arr = adjacency.get(k);
-    if (!arr) {
-      arr = [];
-      adjacency.set(k, arr);
-    }
-    return arr;
-  };
-  const blockedStarts = new Set<string>();
-  for (const n of nodes) {
-    if (
-      (n.kind === 'classStart' || n.kind === 'ascStart') &&
-      !sourceSkills.has(n.skill) &&
-      n.skill !== targetSkill
-    ) {
-      blockedStarts.add(n.skill);
-    }
-    const list = ensure(n.skill);
-    for (const to of n.out) {
-      list.push(to);
-      ensure(to).push(n.skill);
-    }
-  }
+  const { adjacency, startSkills } = getCachedTreeGraph(nodes);
 
   const visited = new Set<string>();
   const parent = new Map<string, string | null>();
@@ -583,7 +594,9 @@ export function findShortestTreePath(
       return path.reverse();
     }
     for (const next of adjacency.get(cur) || []) {
-      if (!visited.has(next) && !blockedStarts.has(next)) {
+      const isBlockedStart =
+        startSkills.has(next) && !sourceSkills.has(next) && next !== targetSkill;
+      if (!visited.has(next) && !isBlockedStart) {
         visited.add(next);
         parent.set(next, cur);
         queue.push(next);
@@ -653,9 +666,13 @@ export function summarizeBuildPassives(
           if (!node.dex) attributes.dex += val;
           if (!node.int) attributes.int += val;
         } else {
-          if (labelLow === 'strength' && !node.str) attributes.str += val;
-          if (labelLow === 'dexterity' && !node.dex) attributes.dex += val;
-          if (labelLow === 'intelligence' && !node.int) attributes.int += val;
+          // Handle both single ("strength") and dual-attribute notables ("strength and dexterity", etc.)
+          const attrParts = labelLow.split(/\s+and\s+|\s*,\s*/);
+          if (attrParts.every((p) => p === 'strength' || p === 'dexterity' || p === 'intelligence')) {
+            if (attrParts.includes('strength') && !node.str) attributes.str += val;
+            if (attrParts.includes('dexterity') && !node.dex) attributes.dex += val;
+            if (attrParts.includes('intelligence') && !node.int) attributes.int += val;
+          }
         }
         const key = `+:${labelLow}`;
         const cur = statTotals.get(key);

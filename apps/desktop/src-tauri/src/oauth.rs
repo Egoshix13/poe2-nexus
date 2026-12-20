@@ -1,4 +1,4 @@
-use crate::{db, trade2};
+use crate::{db, ggg, trade2};
 use base64::{engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD}, Engine as _};
 use chrono::{Duration, Utc};
 use reqwest::Client;
@@ -6,9 +6,22 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::sync::Mutex;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex,
+};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+
+static OAUTH_REFRESH_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+
+struct OAuthRefreshGuard;
+
+impl Drop for OAuthRefreshGuard {
+    fn drop(&mut self) {
+        OAUTH_REFRESH_IN_FLIGHT.store(false, Ordering::SeqCst);
+    }
+}
 
 const OAUTH_AUTHORIZE_URL: &str = "https://www.pathofexile.com/oauth/authorize";
 const OAUTH_TOKEN_URL: &str = "https://www.pathofexile.com/oauth/token";
@@ -187,15 +200,7 @@ fn is_vault_expired(expires_at: &str, leeway_secs: i64) -> bool {
 }
 
 async fn read_bounded_oauth_json(resp: reqwest::Response, max_bytes: usize) -> Result<Value, String> {
-    if let Some(len) = resp.content_length() {
-        if len > max_bytes as u64 {
-            return Err("OAuth/GGG API response exceeded size limit".to_string());
-        }
-    }
-    let bytes = resp.bytes().await.map_err(|e| format!("Response read error: {e}"))?;
-    if bytes.len() > max_bytes {
-        return Err("OAuth/GGG API response exceeded size limit".to_string());
-    }
+    let bytes = ggg::read_bounded_bytes(resp, max_bytes).await?;
     serde_json::from_slice(&bytes).map_err(|e| format!("Invalid JSON response: {e}"))
 }
 
@@ -384,10 +389,7 @@ pub async fn start_oauth_login(
     if !token_resp.status().is_success() {
         return Err(format!("GGG OAuth token HTTP {}", token_resp.status().as_u16()));
     }
-    let token_json: Value = token_resp
-        .json()
-        .await
-        .map_err(|e| format!("Invalid token JSON: {e}"))?;
+    let token_json: Value = read_bounded_oauth_json(token_resp, 64 * 1024).await?;
 
     let access_token = token_json
         .get("access_token")
@@ -467,9 +469,36 @@ async fn get_valid_access_token(
     client: &Client,
     db_mutex: &Mutex<Connection>,
 ) -> Result<String, String> {
-    let mut vault = load_vault(db_mutex)?
+    let vault = load_vault(db_mutex)?
         .ok_or_else(|| "Not connected to Path of Exile OAuth".to_string())?;
 
+    if !is_vault_expired(&vault.expires_at, 60) {
+        return Ok(vault.access_token);
+    }
+
+    // Serialize concurrent refresh attempts so OAuth 2.1 refresh-token rotation never collides
+    let mut waited_ms = 0u64;
+    let _refresh_guard = loop {
+        if OAUTH_REFRESH_IN_FLIGHT
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+        {
+            break OAuthRefreshGuard;
+        }
+        if waited_ms >= 15_000 {
+            return Err("Timed out waiting for concurrent OAuth token refresh".to_string());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        waited_ms += 80;
+        if let Some(fresh) = load_vault(db_mutex)? {
+            if !is_vault_expired(&fresh.expires_at, 60) {
+                return Ok(fresh.access_token);
+            }
+        }
+    };
+
+    let mut vault = load_vault(db_mutex)?
+        .ok_or_else(|| "Not connected to Path of Exile OAuth".to_string())?;
     if !is_vault_expired(&vault.expires_at, 60) {
         return Ok(vault.access_token);
     }
@@ -589,9 +618,7 @@ pub async fn push_poe_cloud_filter(
     if !resp.status().is_success() {
         return Err(format!("GGG Cloud Filter HTTP {}", resp.status().as_u16()));
     }
-    resp.json::<Value>()
-        .await
-        .map_err(|e| format!("Invalid GGG filter sync response: {e}"))
+    read_bounded_oauth_json(resp, 256 * 1024).await
 }
 
 #[cfg(test)]

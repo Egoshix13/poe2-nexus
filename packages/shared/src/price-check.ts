@@ -113,7 +113,7 @@ export interface Trade2ListingSummary {
   isInstantBuyout?: boolean;
   fee?: number;
   whisper?: string;
-  sellerStatus?: 'online' | 'afk' | 'securable';
+  sellerStatus?: 'online' | 'afk' | 'securable' | 'offline';
   normalizedExalted?: number;
   normalizedDivine?: number;
   suspectedFixer?: boolean;
@@ -132,6 +132,7 @@ export interface Trade2PriceCheckResult {
   cached?: boolean;
   staleFallback?: boolean;
   superseded?: boolean;
+  fallbackKind?: 'rate_limit' | 'gateway' | 'base_broadened' | null;
   fallbackNote?: string | null;
   fetchError?: string | null;
   retriesUsed?: number;
@@ -139,7 +140,7 @@ export interface Trade2PriceCheckResult {
 
 export interface Trade2SearchProgressEvent {
   reqId?: string | null;
-  stage?: 'searching' | 'retrying' | 'fetching';
+  stage?: 'searching' | 'queued' | 'retrying' | 'fetching';
   league: string;
   queryId?: string;
   tradeUrl?: string;
@@ -147,6 +148,8 @@ export interface Trade2SearchProgressEvent {
   searchMs?: number;
   rateLimit?: Trade2RateLimitInfo;
   fallbackNote?: string | null;
+  waitSecs?: number;
+  queuePolicy?: 'search' | 'fetch';
   retryingAttempt?: number;
   retryingMax?: number;
   retryingStatus?: number;
@@ -274,6 +277,7 @@ const ITEM_CLASS_TO_TRADE2_CATEGORY: Record<string, string> = {
   'life flasks': 'flask.life',
   'mana flasks': 'flask.mana',
   'waystones': 'map.waystone',
+  'map fragments': 'map.fragment',
   'tablets': 'map.tablet',
   'expedition logbooks': 'map.logbook',
   'breachstones': 'map.breachstone',
@@ -281,11 +285,14 @@ const ITEM_CLASS_TO_TRADE2_CATEGORY: Record<string, string> = {
   'djinn barya': 'map.barya',
   'inscribed ultimatums': 'map.ultimatum',
   'pinnacle keys': 'map.bosskey',
+  'divination cards': 'card',
   'relics': 'sanctum.relic',
   'skill gems': 'gem.activegem',
   'support gems': 'gem.supportgem',
   'meta gems': 'gem.metagem',
   'omens': 'currency.omen',
+  'augments': 'currency.socketable',
+  'socketable': 'currency.socketable',
   'runes': 'currency.rune',
   'soul cores': 'currency.soulcore',
   'idols': 'currency.idol',
@@ -309,13 +316,17 @@ const ITEM_CLASS_TO_TRADE2_CATEGORY: Record<string, string> = {
   'griffes': 'weapon.claw',
   'dagues': 'weapon.dagger',
   'fléaux': 'weapon.flail',
+  "fléaux d'armes": 'weapon.flail',
   'haches à une main': 'weapon.oneaxe',
   'masses à une main': 'weapon.onemace',
+  'massues à une main': 'weapon.onemace',
   'épées à une main': 'weapon.onesword',
   'haches à deux mains': 'weapon.twoaxe',
   'masses à deux mains': 'weapon.twomace',
+  'massues à deux mains': 'weapon.twomace',
   'épées à deux mains': 'weapon.twosword',
   'bâtons de guerre': 'weapon.warstaff',
+  'bâtons de combat': 'weapon.warstaff',
   'lances': 'weapon.spear',
   'bâtons': 'weapon.staff',
   'baguettes': 'weapon.wand',
@@ -326,16 +337,23 @@ const ITEM_CLASS_TO_TRADE2_CATEGORY: Record<string, string> = {
   'flacons de vie': 'flask.life',
   'flacons de mana': 'flask.mana',
   'pierres de voie': 'map.waystone',
+  'pierres de téléportation': 'map.waystone',
+  'fragments de carte': 'map.fragment',
   'tablettes': 'map.tablet',
   "journaux d'expédition": 'map.logbook',
+  'journaux de bord': 'map.logbook',
   'pierres de brèche': 'map.breachstone',
   "pièces d'épreuve": 'map.barya',
   'ultimatums gravés': 'map.ultimatum',
+  "clés d'ultimatum": 'map.ultimatum',
   'clés de sommet': 'map.bosskey',
+  'clés de la finalité': 'map.bosskey',
+  'cartes divinatoires': 'card',
   'reliques': 'sanctum.relic',
   "gemmes d'aptitude": 'gem.activegem',
   'gemmes de soutien': 'gem.supportgem',
   'gemmes de méta': 'gem.metagem',
+  'gemmes méta': 'gem.metagem',
   'présages': 'currency.omen',
   "noyaux d'âme": 'currency.soulcore',
   'idoles': 'currency.idol',
@@ -391,9 +409,18 @@ const RARITY_MAP: Record<string, ItemRarity> = {
   젬: 'Gem',
 };
 
+function normalizeNumericText(raw: string): string {
+  // Collapse comma/space thousands separators (e.g. "1,250" or "1 250" -> "1250") before handling EU decimal commas ("1,45" -> "1.45")
+  return raw
+    .replace(/(\d)[,\u00A0 ](\d{3})(?!\d)/g, '$1$2')
+    .replace(/(\d)[,\u00A0 ](\d{3})(?!\d)/g, '$1$2')
+    .replace(/(\d),(\d)/g, '$1.$2');
+}
+
 function parseDamageAvg(raw: string): number {
   let sum = 0;
-  const matches = raw.matchAll(/(\d+)\s*-\s*(\d+)/g);
+  const clean = normalizeNumericText(raw);
+  const matches = clean.matchAll(/(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)/g);
   for (const m of matches) {
     sum += (Number(m[1]) + Number(m[2])) / 2;
   }
@@ -401,7 +428,8 @@ function parseDamageAvg(raw: string): number {
 }
 
 function parseFirstNumber(raw: string): number | undefined {
-  const m = /([0-9]+(?:\.[0-9]+)?)/.exec(raw.replace(/,/g, ''));
+  const clean = normalizeNumericText(raw);
+  const m = /([0-9]+(?:\.[0-9]+)?)/.exec(clean);
   return m ? Number(m[1]) : undefined;
 }
 
@@ -747,12 +775,18 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
 
       const sockRest = stripLeadingPrefix(line, ['Sockets:', 'Châsses:']);
       if (sockRest !== null) {
-        sockets = (sockRest.match(/[SRGBWA]/gi) || []).length;
+        // Strip "(augmented)" / "(augmenté)" before counting standalone socket tokens (avoids counting 'a'/'g'!)
+        const cleanSockets = sockRest.replace(/\([^)]*\)/g, '');
+        sockets = (cleanSockets.match(/\b[SRGBWA]\b/gi) || []).length;
         consumedAsMeta = true;
         continue;
       }
 
-      const tierRest = stripLeadingPrefix(line, ['Waystone Tier:', 'Palier de pierre de voie:']);
+      const tierRest = stripLeadingPrefix(line, [
+        'Waystone Tier:',
+        'Palier de pierre de voie:',
+        'Palier de pierre de téléportation:',
+      ]);
       if (tierRest !== null) {
         waystoneTier = parseFirstNumber(tierRest);
         consumedAsMeta = true;
@@ -760,7 +794,12 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
       }
 
       const lvlRest = stripLeadingPrefix(line, ['Level:', 'Niveau:']);
-      if (lvlRest !== null && rarity === 'Gem') {
+      if (
+        lvlRest !== null &&
+        (rarity === 'Gem' ||
+          /uncut|gemme.*brute/i.test(name) ||
+          /uncut|gemme.*brute/i.test(baseType))
+      ) {
         gemLevel = parseFirstNumber(lvlRest);
         consumedAsMeta = true;
         continue;
@@ -905,7 +944,7 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
       };
 
       // Always capture Grants Skill lines even when preceded by Spirit/Damage metadata in the same section!
-      if (/^(?:Grants Skill|Conf[èe]re l['’]aptitude)\s*:/i.test(line)) {
+      if (/^(?:Grants Skill|Conf[èe]re l['’]aptitude|Octroie l['’]aptitude)\s*:/i.test(line)) {
         pushModLine(line.replace(/\s*\((?:implicit|implicite)\)$/i, '').trim(), 'explicit', true);
         continue;
       }
@@ -934,7 +973,7 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
           Boolean(pendingAdv) ||
           sectionHasTaggedMod ||
           /[0-9%+]/.test(line) ||
-          /Grants Skill|Cannot be|Cannot |Always|Immune|Your |Enemies |Attacks |Spells |Area has |Players are |Monsters |Culling Strike|Coup de grâce|Allocates |Alloue |Bonded:|Adds |Ajoute |Confère |Les joueurs |Les monstres |Ne peut pas |Toujours /i.test(
+          /Grants Skill|Cannot be|Cannot |Always|Immune|Your |Enemies |Attacks |Spells |Area has |Players are |Monsters |Culling Strike|Coup de grâce|Allocates |Alloue |Bonded:|Adds |Ajoute |Confère |Octroie |Les joueurs |Les monstres |Ne peut pas |Toujours /i.test(
             line
           ) ||
           // Keep wrapped continuation lines of multi-line PoE2 stats (129 stats in GGG Trade2 contain \n!)
@@ -980,6 +1019,14 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
   }
 
   if (!name) return null;
+
+  // Strip Superior quality prefix/suffix from Normal or Unidentified items (e.g. Unidentified Superior Waxed Jacket -> Waxed Jacket)
+  if ((rarity === 'Normal' || unidentified) && baseType) {
+    baseType = baseType
+      .replace(/^Superior\s+/i, '')
+      .replace(/\s+de qualité supérieure$/i, '')
+      .trim();
+  }
 
   const itemClassKey = itemClass.toLowerCase();
   const tradeCategory = Object.prototype.hasOwnProperty.call(
@@ -1086,7 +1133,7 @@ export function normalizeStatTemplate(text: string): string {
     .replace(/[\u00A0\u202F]/g, ' ')
     .replace(/[’‘]/g, "'")
     .replace(/\s*\(local(?:e)?\)\s*/g, ' ')
-    .replace(/\s*\(augmented\)\s*/g, ' ')
+    .replace(/\s*\(augment(?:ed|ée?)\)\s*/g, ' ')
     .replace(/[+-]?\d+(?:\.\d+)?/g, '#')
     .replace(/[+-]#/g, '#')
     .replace(/\s+/g, ' ')
@@ -1544,7 +1591,7 @@ export function scoreModForAutoSelect(
   const isNonPlayerTarget = isNonPlayerTargetText(low);
 
   // Granted Skill lines on Sceptres/Staves/Wands (EE2 checks >= 19)
-  if (/^(?:grants skill|conf[èe]re l'aptitude)\s*:/i.test(mod.text)) {
+  if (/^(?:grants skill|conf[èe]re l'aptitude|octroie l'aptitude)\s*:/i.test(mod.text)) {
     const lvl = mod.rollValue ?? 0;
     const isStrongSkill = lvl >= 19;
     return {
@@ -1647,7 +1694,7 @@ export function scoreModForAutoSelect(
     } else if (/\bmaximum mana\b|mana maximal/.test(low) && !isNonPlayerTarget) {
       base = 75;
       tag = 'Mana';
-    } else if (/\bto intelligence\b|[àa] l'intelligence/.test(low)) {
+    } else if (/\bto intelligence\b|[àa] l'intelligence|d'intelligence/.test(low)) {
       base = 55;
       tag = 'Int';
     }
@@ -1715,7 +1762,12 @@ export function scoreModForAutoSelect(
     } else if (/\bmaximum life\b|vie maximale/.test(low) && !isNonPlayerTarget) {
       base = 85;
       tag = 'Life';
-    } else if (/\bmaximum energy shield\b|bouclier d'[ée]nergie maximal/.test(low) && !isNonPlayerTarget) {
+    } else if (
+      (/\b(?:maximum|increased) energy shield\b|bouclier d'[ée]nergie maximal|d'augmentation du bouclier d'[ée]nergie/.test(
+        low
+      )) &&
+      !isNonPlayerTarget
+    ) {
       base = 82;
       tag = 'Energy Shield';
     } else if (/\bcast speed\b|vitesse d'incantation/.test(low) && !isNonPlayerTarget) {
@@ -1767,7 +1819,11 @@ export function scoreModForAutoSelect(
     } else if (/\bmaximum mana\b|mana maximal/.test(low) && !isNonPlayerTarget) {
       base = 60;
       tag = 'Mana';
-    } else if (/\bto (?:strength|dexterity|intelligence)\b|[àa] la (?:force|dext[ée]rit[ée]|intelligence)/.test(low)) {
+    } else if (
+      /\bto (?:strength|dexterity|intelligence)\b|[àa] la (?:force|dext[ée]rit[ée])|[àa] l'intelligence|(?:^|[^a-zà-ÿ])(?:de force|de dext[ée]rit[ée]|d'intelligence)(?=$|[^a-zà-ÿ])/.test(
+        low
+      )
+    ) {
       base = 55;
       tag = 'Attribute';
     } else if (/\bincreased physical damage\b|d'augmentation des d[ée]g[âa]ts physiques/.test(low) && !isNonPlayerTarget) {
@@ -1846,7 +1902,7 @@ function resolveStatEntryForText(
 ): { matched: Trade2StatEntry | null; negated: boolean; tmpl: string } {
   const tmpl = normalizeStatTemplate(text);
   const preferLocal = shouldPreferLocalForStat(tradeCategory, tmpl);
-  const isSkillLine = /^(?:grants skill|conf[èe]re l['’]aptitude)\s*:/i.test(text);
+  const isSkillLine = /^(?:grants skill|conf[èe]re l['’]aptitude|octroie l['’]aptitude)\s*:/i.test(text);
   const preferredGroup = isSkillLine
     ? 'skill'
     : tradeCategory === 'sanctum.relic' && modKind === 'explicit'
@@ -2084,9 +2140,22 @@ export function matchAlvaPriceCheck(
   overview: AlvaOverviewPayload | null
 ): AlvaPriceCheckMatch | null {
   if (!overview || overview.items.length === 0) return null;
+  // Rare/Magic/Unique equipment is priced on Trade2, never as a fungible Alva currency!
+  if (parsed.rarity === 'Rare' || parsed.rarity === 'Magic' || parsed.rarity === 'Unique') {
+    return null;
+  }
 
   const stackCount = Math.max(1, parsed.stackSize?.current ?? 1);
-  const targets = [parsed.name, parsed.baseType].filter(Boolean);
+  const baseTargets = [parsed.name, parsed.baseType].filter(Boolean);
+  const targets = [...baseTargets];
+  if (parsed.gemLevel && parsed.gemLevel >= 1) {
+    for (const t of baseTargets) {
+      if (!/\((?:Level|Niveau)\s+\d+\)/i.test(t)) {
+        targets.push(`${t} (Level ${parsed.gemLevel})`);
+        targets.push(`${t} (Niveau ${parsed.gemLevel})`);
+      }
+    }
+  }
   const targetLower = targets.map((t) => t.toLowerCase());
   const targetNorm = targets.map(normalizeLookupName);
 
@@ -2104,20 +2173,19 @@ export function matchAlvaPriceCheck(
 
   for (const item of overview.items) {
     const meta = resolveCatalogItem(item.itemId);
-    const en = (item.name || meta.name).toLowerCase();
-    const fr = (item.nameFr || meta.nameFr || '').toLowerCase();
-    if (en && targetLower.includes(en)) return buildResult(item, 'exact_en');
-    if (fr && targetLower.includes(fr)) return buildResult(item, 'exact_fr');
+    const enNames = [item.name, meta.name].filter(Boolean).map((s) => s.toLowerCase());
+    const frNames = [item.nameFr, meta.nameFr].filter((s): s is string => Boolean(s)).map((s) => s.toLowerCase());
+    if (enNames.some((n) => targetLower.includes(n))) return buildResult(item, 'exact_en');
+    if (frNames.some((n) => targetLower.includes(n))) return buildResult(item, 'exact_fr');
   }
 
   for (const item of overview.items) {
     const meta = resolveCatalogItem(item.itemId);
-    const enNorm = normalizeLookupName(item.name || meta.name);
-    const frNorm = normalizeLookupName(item.nameFr || meta.nameFr || '');
-    if (
-      (enNorm && targetNorm.includes(enNorm)) ||
-      (frNorm && targetNorm.includes(frNorm))
-    ) {
+    const allNorm = [item.name, meta.name, item.nameFr, meta.nameFr]
+      .filter((s): s is string => Boolean(s))
+      .map(normalizeLookupName)
+      .filter(Boolean);
+    if (allNorm.some((n) => targetNorm.includes(n))) {
       return buildResult(item, 'normalized');
     }
   }
@@ -2263,9 +2331,12 @@ export function buildAdvancedTrade2Payload(
     if (opts.useBaseType && parsed.baseType && parsed.baseType !== parsed.name) {
       query.type = parsed.baseType;
     }
-  } else if (parsed.rarity === 'Magic' && opts.useCategory && parsed.tradeCategory) {
+  } else if (parsed.rarity === 'Magic') {
     // Identified Magic items bundle prefix/suffix names into their single title line (e.g. "Sparking Heavy Crossbow of the Fox"),
-    // which GGG rejects with HTTP 400 Unknown item base type — rely on type_filters.category instead!
+    // which GGG rejects with HTTP 400 Unknown item base type — never send raw Magic title as query.type!
+  } else if ((parsed.rarity === 'Gem' || parsed.rarity === 'Currency') && parsed.baseType) {
+    // Gems & non-Alva Currency (Omens, Runes, Soul Cores) must always filter by exact item type!
+    query.type = parsed.baseType;
   } else if (opts.useBaseType && parsed.baseType) {
     query.type = parsed.baseType;
   }
@@ -2395,6 +2466,11 @@ export function buildAdvancedTrade2Payload(
       } else {
         if (m.min !== undefined && Number.isFinite(m.min)) value.min = m.min;
         if (m.max !== undefined && Number.isFinite(m.max)) value.max = m.max;
+      }
+      if (value.min !== undefined && value.max !== undefined && value.min > value.max) {
+        const tmp = value.min;
+        value.min = value.max;
+        value.max = tmp;
       }
       return {
         id: m.statId as string,

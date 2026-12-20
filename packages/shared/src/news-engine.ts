@@ -194,11 +194,10 @@ export function parseSteamNewsBlocks(rawContents: string): NewsBlock[] {
     .replace(/\{STEAM_CLAN_IMAGE\}[^\s\[]*/gi, '');
 
   const blocks: NewsBlock[] = [];
-  const blockRe =
-    /\[h[1-6][^\]]{0,60}\]([\s\S]{0,400}?)\[\/h[1-6]\]|\[(?:list|olist)[^\]]{0,60}\]([\s\S]{0,8000}?)\[\/(?:list|olist)\]|\[quote[^\]]{0,60}\]([\s\S]{0,4000}?)\[\/quote\]|\[p[^\]]{0,60}\]([\s\S]{0,4000}?)\[\/p\]/gi;
+  const lowerSrc = src.toLowerCase();
+  const openTagRe = /\[(h[1-6]|list|olist|quote|p)(?:[\s=][^\]]{0,60})?\]/gi;
 
   let cursor = 0;
-  let match: RegExpExecArray | null;
   let matchedAny = false;
 
   const pushPlainChunk = (chunk: string) => {
@@ -211,32 +210,47 @@ export function parseSteamNewsBlocks(rawContents: string): NewsBlock[] {
     }
   };
 
-  while (blocks.length < 120 && (match = blockRe.exec(src)) !== null) {
-    matchedAny = true;
-    if (match.index > cursor) {
-      pushPlainChunk(src.slice(cursor, match.index));
+  while (blocks.length < 120) {
+    openTagRe.lastIndex = cursor;
+    const m = openTagRe.exec(src);
+    if (!m) break;
+
+    const tagName = m[1].toLowerCase();
+    const closeToken = `[/${tagName}]`;
+    const innerStart = m.index + m[0].length;
+    const closeIdx = lowerSrc.indexOf(closeToken, innerStart);
+    if (closeIdx === -1) {
+      cursor = innerStart;
+      continue;
     }
-    if (match[1] !== undefined) {
-      const heading = stripResidualTags(decodeHtmlEntities(match[1])).trim();
+
+    matchedAny = true;
+    if (m.index > cursor) {
+      pushPlainChunk(src.slice(cursor, m.index));
+    }
+
+    const inner = src.slice(innerStart, closeIdx);
+    if (tagName.startsWith('h')) {
+      const heading = stripResidualTags(decodeHtmlEntities(inner)).trim();
       if (heading) blocks.push({ kind: 'heading', text: heading });
-    } else if (match[2] !== undefined) {
-      const items = match[2]
+    } else if (tagName === 'list' || tagName === 'olist') {
+      const items = inner
         .split(/\[\*\]/i)
         .map((it) => it.trim())
         .filter((it) => stripResidualTags(it).trim().length > 0)
         .map((it) => parseNewsInlineSpans(it))
         .filter((sp) => sp.length > 0);
       if (items.length > 0) blocks.push({ kind: 'list', items });
-    } else if (match[3] !== undefined) {
-      const spans = parseNewsInlineSpans(match[3].trim());
+    } else if (tagName === 'quote') {
+      const spans = parseNewsInlineSpans(inner.trim());
       if (spans.length > 0) blocks.push({ kind: 'quote', spans });
-    } else if (match[4] !== undefined) {
-      const inner = match[4].trim();
-      if (stripResidualTags(inner).trim().length > 0) {
-        blocks.push({ kind: 'paragraph', spans: parseNewsInlineSpans(inner) });
+    } else if (tagName === 'p') {
+      const trimmedInner = inner.trim();
+      if (stripResidualTags(trimmedInner).trim().length > 0) {
+        blocks.push({ kind: 'paragraph', spans: parseNewsInlineSpans(trimmedInner) });
       }
     }
-    cursor = match.index + match[0].length;
+    cursor = closeIdx + closeToken.length;
   }
 
   if (!matchedAny) {

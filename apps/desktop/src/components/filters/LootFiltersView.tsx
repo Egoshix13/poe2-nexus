@@ -1,4 +1,4 @@
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BRAND,
   analyzeFilterAgainstAlva,
@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   Check,
   CloudUpload,
+  Coins,
   Copy,
   FileCode2,
   Filter,
@@ -22,10 +23,10 @@ import {
   RefreshCw,
   Save,
   Search,
-  Sparkles,
   Volume2,
 } from 'lucide-react';
 import {
+  copyClipboardText,
   isTauriRuntime,
   listLocalFilterSounds,
   listLocalFilters,
@@ -84,6 +85,8 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
   const [activeFileName, setActiveFileName] = useState<string | null>(null);
   const [rawText, setRawText] = useState('');
   const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [pushingCloud, setPushingCloud] = useState(false);
 
   const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState<'all' | 'Show' | 'Hide' | 'sounds'>('all');
@@ -91,23 +94,38 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
   const [banner, setBanner] = useState<string | null>(null);
   const [copiedSnippet, setCopiedSnippet] = useState(false);
 
-  const activeFileRef = React.useRef<string | null>(null);
+  const mountedRef = useRef(true);
+  const dirSeqRef = useRef(0);
+  const selectSeqRef = useRef(0);
+  const copiedTimerRef = useRef<number | null>(null);
+  const activeFileRef = useRef<string | null>(null);
   activeFileRef.current = activeFileName;
-  const rawTextRef = React.useRef('');
+  const rawTextRef = useRef('');
   rawTextRef.current = rawText;
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
+
   const loadDirectory = useCallback(async () => {
+    const seq = ++dirSeqRef.current;
     setLoading(true);
     try {
       const [list, snds] = await Promise.all([
         listLocalFilters(poe2DocsPath),
         listLocalFilterSounds(poe2DocsPath),
       ]);
+      if (!mountedRef.current || seq !== dirSeqRef.current) return;
       setFilters(list);
       setSounds(snds);
       if (!activeFileRef.current && list.length > 0) {
         const first = list[0].fileName;
         const content = await readLocalFilter(poe2DocsPath, first);
+        if (!mountedRef.current || seq !== dirSeqRef.current) return;
         setActiveFileName(first);
         setRawText(content);
       } else if (list.length === 0 && !rawTextRef.current) {
@@ -115,9 +133,9 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
         setRawText(STARTER_FILTER);
       }
     } catch (err) {
-      setBanner(String(err));
+      if (mountedRef.current && seq === dirSeqRef.current) setBanner(String(err));
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seq === dirSeqRef.current) setLoading(false);
     }
   }, [poe2DocsPath]);
 
@@ -130,17 +148,19 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
   }, [loadDirectory]);
 
   const handleSelectFilter = async (fileName: string) => {
+    const seq = ++selectSeqRef.current;
     setLoading(true);
     try {
       const content = await readLocalFilter(poe2DocsPath, fileName);
+      if (!mountedRef.current || seq !== selectSeqRef.current) return;
       setActiveFileName(fileName);
       setRawText(content);
       setVisibleLimit(120);
       setBanner(null);
     } catch (err) {
-      setBanner(String(err));
+      if (mountedRef.current && seq === selectSeqRef.current) setBanner(String(err));
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seq === selectSeqRef.current) setLoading(false);
     }
   };
 
@@ -175,18 +195,29 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
   }, [parsed, alvaOverview]);
 
   const overrideSnippet = useMemo(
-    () => generateAlvaOverrideSnippet(alvaAudit, alvaOverview?.league || 'Conquerors of Wraeclast'),
+    () =>
+      generateAlvaOverrideSnippet(alvaAudit, alvaOverview?.league || 'Conquerors of Wraeclast'),
     [alvaAudit, alvaOverview]
   );
 
-  const errorCount = parsed.diagnostics.filter((d) => d.severity === 'error').length;
-  const warnCount = parsed.diagnostics.filter((d) => d.severity === 'warning').length;
+  const { errorCount, warnCount } = useMemo(() => {
+    let errors = 0;
+    let warns = 0;
+    for (const d of parsed.diagnostics) {
+      if (d.severity === 'error') errors++;
+      else warns++;
+    }
+    return { errorCount: errors, warnCount: warns };
+  }, [parsed.diagnostics]);
 
-  const handleSave = async (textOverride?: string) => {
+  const handleSave = async (textOverride?: string): Promise<boolean> => {
+    if (saving) return false;
+    setSaving(true);
     const file = activeFileName || 'PoE2_Nexus_Custom.filter';
     const contentToSave = textOverride ?? rawText;
     try {
       const res = await saveLocalFilter(poe2DocsPath, file, contentToSave);
+      if (!mountedRef.current) return false;
       setActiveFileName(file);
       activeFileRef.current = file;
       setBanner(
@@ -195,51 +226,58 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
           : `Saved ${file} (${(res.bytes / 1024).toFixed(1)} KB)`
       );
       await loadDirectory();
+      return true;
     } catch (err) {
-      setBanner(`Save failed: ${String(err)}`);
+      if (mountedRef.current) setBanner(`Save failed: ${String(err)}`);
+      return false;
+    } finally {
+      if (mountedRef.current) setSaving(false);
     }
   };
 
   const handleInjectAlvaOverride = async () => {
-    if (!alvaOverview || alvaAudit.length === 0 || !overrideSnippet.trim()) return;
+    if (!alvaOverview || alvaAudit.length === 0 || !overrideSnippet.trim() || saving) return;
     const updated = replaceAlvaOverrideBlock(rawText, overrideSnippet);
-    setRawText(updated);
-    await handleSave(updated);
+    const saved = await handleSave(updated);
+    if (saved && mountedRef.current) {
+      setRawText(updated);
+    }
   };
 
   const handleCloudPush = async () => {
-    if (!activeFileName) return;
+    if (!activeFileName || pushingCloud) return;
+    setPushingCloud(true);
     try {
       await pushPoeCloudFilter(
         activeFileName.replace(/\.filter$/i, ''),
         `Synced from PoE2 Nexus v${BRAND.version}`,
         rawText
       );
-      setBanner(`Pushed "${activeFileName}" to your Path of Exile 2 account cloud filters.`);
+      if (mountedRef.current) {
+        setBanner(`Pushed "${activeFileName}" to your Path of Exile 2 account cloud filters.`);
+      }
     } catch (err) {
-      setBanner(`Cloud sync error: ${String(err)}`);
+      if (mountedRef.current) setBanner(`Cloud sync error: ${String(err)}`);
+    } finally {
+      if (mountedRef.current) setPushingCloud(false);
     }
   };
 
   return (
-    <div className="flex h-full w-full flex-col gap-3 overflow-hidden bg-[#111315] p-3.5 text-xs">
-      {/* Floating Modern Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] px-3.5 py-2 shadow-sm">
+    <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden bg-[#111110] p-4 text-xs text-[#ece9e2]">
+      {/* Toolbar */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="font-display text-xs font-bold tracking-[0.14em] text-[#e6e8ea] uppercase">
+          <h1 className="font-display text-[14px] font-semibold text-[#ece9e2]">
             {t.filters.title}
           </h1>
-          <div className="flex items-center gap-0.5 rounded-[2px] border border-[#2a2f35] bg-[#0f1113] p-0.5">
+          <div className="nx-segment">
             {(['inspector', 'advisor', 'linter', 'editor'] as FilterSubTab[]).map((tab) => (
               <button
                 key={tab}
                 type="button"
                 onClick={() => setSubTab(tab)}
-                className={`rounded-[2px] px-2.5 py-1 text-[11px] font-medium transition-all ${
-                  subTab === tab
-                    ? 'bg-[#c94a38]/20 text-[#eceef0] ring-1 ring-[#c94a38]/35'
-                    : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200'
-                }`}
+                className={`nx-segment-btn ${subTab === tab ? 'nx-segment-btn-active' : ''}`}
               >
                 {tab === 'inspector'
                   ? `${t.filters.tabInspector} (${parsed.blocks.length})`
@@ -257,8 +295,9 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
           {oauthConnected && (
             <button
               type="button"
+              disabled={pushingCloud}
               onClick={() => void handleCloudPush()}
-              className="flex h-7.5 items-center gap-1.5 rounded-[2px] border border-sky-500/35 bg-sky-500/15 px-3 text-[11px] font-medium text-sky-200 transition-all hover:bg-sky-500/25"
+              className="flex h-8 items-center gap-1.5 rounded-md border border-[#6b9bc3]/40 bg-[#6b9bc3]/14 px-3 text-[11.5px] font-medium text-[#9bc4e6] transition-colors hover:bg-[#6b9bc3]/22 disabled:opacity-45"
             >
               <CloudUpload className="h-3.5 w-3.5" />
               {t.filters.cloudSync}
@@ -272,15 +311,16 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
               setRawText(STARTER_FILTER);
               setSubTab('editor');
             }}
-            className="flex h-7.5 items-center gap-1.5 rounded-[2px] border border-[#323840] bg-white/[0.04] px-2.5 text-[11px] font-medium text-zinc-200 transition-all hover:border-[#c94a38]/40 hover:bg-white/[0.07] hover:text-[#eceef0]"
+            className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-[11.5px]"
           >
             <Plus className="h-3.5 w-3.5" />
             {t.filters.newFilter}
           </button>
           <button
             type="button"
+            disabled={saving}
             onClick={() => void handleSave()}
-            className="nx-btn-gold flex h-7.5 items-center gap-1.5 rounded-[2px] px-3.5 text-[11px] font-semibold"
+            className="nx-btn-primary flex h-8 items-center gap-1.5 px-3.5 text-[11.5px]"
           >
             <Save className="h-3.5 w-3.5" />
             {t.filters.saveWithBackup}
@@ -289,32 +329,33 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
       </div>
 
       {banner && (
-        <div className="flex shrink-0 items-center justify-between rounded-[2px] border border-[#c94a38]/30 bg-[#1a1d21] px-3.5 py-2 font-mono-num text-[11px] text-[#eceef0]">
+        <div className="flex shrink-0 items-center justify-between rounded-lg border border-[#c99c5e]/35 bg-[#1a1a18] px-3.5 py-2 text-[11.5px] text-[#eed49f]">
           <span>{banner}</span>
           <button
             type="button"
             onClick={() => setBanner(null)}
-            className="rounded-md px-1.5 text-zinc-400 hover:bg-white/5 hover:text-white"
+            className="rounded-md px-1.5 text-[#938e85] hover:bg-[rgba(245,240,230,0.06)] hover:text-[#ece9e2]"
           >
             ×
           </button>
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 gap-3 overflow-hidden">
-        {/* Left Sidebar (272px): Floating Local Filters + Sounds Cards */}
-        <aside className="flex w-[272px] shrink-0 flex-col gap-3 overflow-hidden">
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] shadow-sm">
-            <div className="flex items-center justify-between border-b border-[#2a2f35] px-3.5 py-2.5">
-              <span className="flex items-center gap-1.5 font-mono-num text-[10.5px] font-semibold tracking-wider text-[#e6e8ea] uppercase">
-                <Filter className="h-3.5 w-3.5" />
+      <div className="flex min-h-0 flex-1 gap-3.5 overflow-hidden">
+        {/* Left Sidebar (272px) */}
+        <aside className="flex w-[272px] shrink-0 flex-col gap-3.5 overflow-hidden">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18]">
+            <div className="flex items-center justify-between border-b border-[rgba(245,240,230,0.08)] px-3.5 py-2.5">
+              <span className="flex items-center gap-1.5 text-[12px] font-medium text-[#ece9e2]">
+                <Filter className="h-3.5 w-3.5 text-[#c99c5e]" />
                 {t.filters.localFilters} ({filters.length})
               </span>
               <button
                 type="button"
                 onClick={() => void loadDirectory()}
-                className="rounded-[2px] p-1 text-zinc-400 transition-colors hover:bg-white/[0.05] hover:text-[#e6e8ea]"
+                className="rounded-md p-1 text-[#938e85] transition-colors hover:bg-[rgba(245,240,230,0.06)] hover:text-[#ece9e2]"
                 title={t.filters.refreshDir}
+                aria-label={t.filters.refreshDir}
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               </button>
@@ -322,7 +363,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
 
             <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2.5">
               {filters.length === 0 ? (
-                <p className="rounded-[2px] bg-[#16191c] p-3 text-[11px] leading-relaxed text-zinc-500">
+                <p className="rounded-md bg-[#131311] p-3 text-[11.5px] leading-relaxed text-[#747068]">
                   {t.filters.noFilters}
                 </p>
               ) : (
@@ -333,15 +374,17 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                       key={f.fileName}
                       type="button"
                       onClick={() => void handleSelectFilter(f.fileName)}
-                      className={`block w-full rounded-[2px] border px-3 py-2.5 text-left transition-all ${
+                      className={`block w-full rounded-md border px-3 py-2 text-left transition-colors ${
                         active
-                          ? 'border-[#c94a38]/45 bg-[#c94a38]/15'
-                          : 'border-white/[0.04] bg-[#16191c] hover:border-white/12 hover:bg-white/[0.03]'
+                          ? 'border-[#c99c5e]/45 bg-[#c99c5e]/12'
+                          : 'border-[rgba(245,240,230,0.06)] bg-[#131311] hover:border-[rgba(245,240,230,0.14)]'
                       }`}
                     >
-                      <div className="truncate font-semibold text-zinc-100">{f.fileName}</div>
-                      <div className="mt-1 flex flex-wrap gap-x-2 font-mono-num text-[10px] text-zinc-500">
-                        {f.strictness && <span className="text-[#e6e8ea]">{f.strictness}</span>}
+                      <div className="truncate font-medium text-[#ece9e2]">{f.fileName}</div>
+                      <div className="mt-1 flex flex-wrap gap-x-2 font-mono-num text-[10px] text-[#747068]">
+                        {f.strictness && (
+                          <span className="font-sans text-[#c99c5e]">{f.strictness}</span>
+                        )}
                         <span>{f.ruleCount} rules</span>
                         <span>{(f.sizeBytes / 1024).toFixed(0)} KB</span>
                       </div>
@@ -352,20 +395,19 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
             </div>
           </div>
 
-          {/* Local Custom Sounds Card */}
-          <div className="shrink-0 rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] p-3.5 shadow-sm">
-            <div className="mb-2 flex items-center gap-1.5 font-mono-num text-[10.5px] font-semibold text-zinc-300 uppercase">
-              <Volume2 className="h-3.5 w-3.5 text-[#d8dee4]" />
+          <div className="shrink-0 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-3.5">
+            <div className="mb-2 flex items-center gap-1.5 text-[11.5px] font-medium text-[#b5b0a6]">
+              <Volume2 className="h-3.5 w-3.5 text-[#c99c5e]" />
               {t.filters.soundsDetected} ({sounds.length})
             </div>
             {sounds.length === 0 ? (
-              <p className="text-[10.5px] text-zinc-500">No local .mp3/.wav detected.</p>
+              <p className="text-[11px] text-[#747068]">No local .mp3/.wav detected.</p>
             ) : (
               <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
                 {sounds.map((s) => (
                   <span
                     key={s}
-                    className="rounded-[2px] border border-[#2d333a] bg-[#16191c] px-2 py-0.5 font-mono-num text-[9.5px] text-zinc-300"
+                    className="rounded border border-[rgba(245,240,230,0.08)] bg-[#131311] px-2 py-0.5 font-mono-num text-[10px] text-[#b5b0a6]"
                   >
                     {s}
                   </span>
@@ -375,37 +417,45 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
           </div>
         </aside>
 
-        {/* Right Main Workspace Card */}
-        <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] shadow-sm">
+        {/* Right Main Workspace */}
+        <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18]">
           {/* Active Filter Metadata Ribbon */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#2a2f35] bg-[#14171a] px-4 py-2.5 font-mono-num text-[10.5px] text-zinc-400">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[rgba(245,240,230,0.08)] bg-[#161614] px-4 py-2.5 font-mono-num text-[11px] text-[#938e85]">
             <div className="flex flex-wrap items-center gap-2.5">
-              <span className="font-semibold text-[#eceef0]">{activeFileName || '—'}</span>
-              {parsed.meta.author && <span className="text-zinc-500">by {parsed.meta.author}</span>}
+              <span className="font-sans font-semibold text-[#ece9e2]">
+                {activeFileName || '—'}
+              </span>
+              {parsed.meta.author && (
+                <span className="font-sans text-[#747068]">by {parsed.meta.author}</span>
+              )}
               {parsed.meta.type && (
-                <span className="rounded-full bg-[#c94a38]/15 px-2 py-0.5 text-[10px] text-[#eceef0] ring-1 ring-[#c94a38]/30">
+                <span className="rounded-md border border-[#c99c5e]/35 bg-[#c99c5e]/12 px-2 py-0.5 text-[10px] text-[#eed49f]">
                   {parsed.meta.type}
                 </span>
               )}
-              {parsed.meta.version && <span className="text-zinc-500">v{parsed.meta.version}</span>}
+              {parsed.meta.version && <span className="text-[#747068]">v{parsed.meta.version}</span>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] text-emerald-300">
+              <span className="rounded-md bg-[#4eae80]/14 px-2 py-0.5 text-[10.5px] text-[#7fd1a8]">
                 Show {parsed.showCount}
               </span>
-              <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-[10px] text-zinc-400">
+              <span className="rounded-md bg-[rgba(245,240,230,0.06)] px-2 py-0.5 text-[10.5px] text-[#938e85]">
                 Hide {parsed.hideCount}
               </span>
               <span
-                className={`rounded-[2px] px-2 py-0.5 text-[10px] ${
-                  errorCount > 0 ? 'bg-rose-500/15 text-rose-300' : 'bg-white/[0.04] text-zinc-500'
+                className={`rounded-md px-2 py-0.5 text-[10.5px] ${
+                  errorCount > 0
+                    ? 'bg-[#d85c5c]/16 text-[#f0a5a5]'
+                    : 'bg-[rgba(245,240,230,0.04)] text-[#747068]'
                 }`}
               >
                 {t.filters.errorsCount}: {errorCount}
               </span>
               <span
-                className={`rounded-[2px] px-2 py-0.5 text-[10px] ${
-                  warnCount > 0 ? 'bg-amber-500/15 text-amber-300' : 'bg-white/[0.04] text-zinc-500'
+                className={`rounded-md px-2 py-0.5 text-[10.5px] ${
+                  warnCount > 0
+                    ? 'bg-[#d69a47]/16 text-[#ecc280]'
+                    : 'bg-[rgba(245,240,230,0.04)] text-[#747068]'
                 }`}
               >
                 {t.filters.warningsCount}: {warnCount}
@@ -415,18 +465,18 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
 
           {subTab === 'inspector' && (
             <div className="flex min-h-0 flex-1 flex-col">
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#2a2f35] bg-[#171a1e] px-3.5 py-2">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[rgba(245,240,230,0.08)] bg-[#181816] px-4 py-2">
                 <div className="relative flex items-center">
-                  <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-zinc-500" />
+                  <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#747068]" />
                   <input
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder={t.filters.searchPlaceholder}
-                    className="nx-input h-7.5 w-[280px] pr-2.5 pl-8 text-[11px]"
+                    className="nx-input h-8 w-[320px] pr-2.5 pl-8 text-[11.5px]"
                   />
                 </div>
-                <div className="flex items-center gap-0.5 rounded-[2px] border border-[#2a2f35] bg-[#0f1113] p-0.5">
+                <div className="nx-segment">
                   {(
                     [
                       ['all', 'All'],
@@ -439,10 +489,10 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                       key={id}
                       type="button"
                       onClick={() => setActionFilter(id)}
-                      className={`whitespace-nowrap rounded-[2px] px-2.5 py-1 font-mono-num text-[10.5px] font-medium transition-all ${
+                      className={`whitespace-nowrap rounded-[5px] px-2.5 py-1 text-[10.5px] font-medium transition-colors ${
                         actionFilter === id
-                          ? 'bg-[#c94a38]/20 text-[#eceef0] ring-1 ring-[#c94a38]/35'
-                          : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
+                          ? 'bg-[#252521] text-[#ece9e2]'
+                          : 'text-[#938e85] hover:text-[#ece9e2]'
                       }`}
                     >
                       {label}
@@ -451,59 +501,66 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                 </div>
               </div>
 
-              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3.5">
                 {filteredBlocks.slice(0, visibleLimit).map((b) => {
                   const previewLabel =
-                    b.baseTypes[0] || b.classes[0] || b.comment || b.section || `${b.action} Rule`;
-                  const bg = rgbaToCss(b.backgroundColor, 'rgba(12, 12, 14, 0.92)');
+                    b.baseTypes[0] ||
+                    b.classes[0] ||
+                    b.comment ||
+                    b.section ||
+                    `${b.action} Rule`;
+                  const bg = rgbaToCss(b.backgroundColor, 'rgba(17, 17, 16, 0.94)');
                   const fg = rgbaToCss(
                     b.textColor,
-                    b.action === 'Hide' ? 'rgba(120,113,108,0.8)' : 'rgba(235,220,185,1)'
+                    b.action === 'Hide' ? 'rgba(147,142,133,0.8)' : 'rgba(238,212,159,1)'
                   );
-                  const bd = rgbaToCss(b.borderColor, 'rgba(200, 162, 88, 0.45)');
+                  const bd = rgbaToCss(b.borderColor, 'rgba(201, 156, 94, 0.45)');
                   return (
                     <div
                       key={b.index}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-[2px] border border-[#252a30] bg-[#16191c] px-3.5 py-2.5 transition-colors hover:border-white/12 hover:bg-[#10131c]"
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[rgba(245,240,230,0.07)] bg-[#131311] px-3.5 py-2.5 transition-colors hover:border-[rgba(245,240,230,0.15)]"
                     >
                       <div className="min-w-[200px] flex-1">
                         <div className="flex items-center gap-2 font-mono-num text-[10.5px]">
                           <span
-                            className={`rounded-[2px] px-2 py-0.5 text-[9.5px] font-semibold uppercase ${
+                            className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
                               b.action === 'Show'
-                                ? 'bg-emerald-500/15 text-emerald-300'
-                                : 'bg-white/[0.06] text-zinc-400'
+                                ? 'bg-[#4eae80]/15 text-[#7fd1a8]'
+                                : 'bg-[rgba(245,240,230,0.06)] text-[#938e85]'
                             }`}
                           >
                             {b.action}
                           </span>
-                          <span className="text-zinc-500">L{b.lineStart}</span>
-                          {b.section && <span className="truncate text-[#e6e8ea]">{b.section}</span>}
-                          {b.comment && <span className="truncate text-zinc-500">#{b.comment}</span>}
+                          <span className="text-[#747068]">L{b.lineStart}</span>
+                          {b.section && <span className="truncate text-[#ece9e2]">{b.section}</span>}
+                          {b.comment && (
+                            <span className="truncate text-[#747068]">#{b.comment}</span>
+                          )}
                         </div>
-                        <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 font-mono-num text-[10.5px] text-zinc-300">
+                        <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 font-mono-num text-[11px] text-[#b5b0a6]">
                           {b.classes.length > 0 && (
-                            <span className="text-sky-300">Class: {b.classes.slice(0, 4).join(', ')}</span>
+                            <span className="text-[#9bc4e6]">
+                              Class: {b.classes.slice(0, 4).join(', ')}
+                            </span>
                           )}
                           {b.baseTypes.length > 0 && (
-                            <span className="text-zinc-200">
+                            <span className="text-[#ece9e2]">
                               BaseType: {b.baseTypes.slice(0, 5).join(', ')}
                               {b.baseTypes.length > 5 ? ` (+${b.baseTypes.length - 5})` : ''}
                             </span>
                           )}
-                          {b.rarity && <span className="text-amber-200">Rarity {b.rarity}</span>}
+                          {b.rarity && <span className="text-[#ecc280]">Rarity {b.rarity}</span>}
                         </div>
                       </div>
 
-                      {/* Authentic PoE2 Drop Label Preview */}
                       <div className="flex shrink-0 flex-wrap items-center gap-2">
                         {b.playEffect && (
-                          <span className="whitespace-nowrap rounded-[2px] border border-[#323840] bg-white/[0.03] px-2 py-0.5 font-mono-num text-[9.5px] text-amber-200 uppercase">
+                          <span className="whitespace-nowrap rounded-md border border-[rgba(245,240,230,0.1)] bg-[#1a1a18] px-2 py-0.5 font-mono-num text-[10px] text-[#ecc280]">
                             Beam: {b.playEffect}
                           </span>
                         )}
                         {(b.customSound || b.alertSound) && (
-                          <span className="flex items-center gap-1 whitespace-nowrap rounded-[2px] border border-[#323840] bg-white/[0.03] px-2 py-0.5 font-mono-num text-[9.5px] text-sky-200">
+                          <span className="flex items-center gap-1 whitespace-nowrap rounded-md border border-[rgba(245,240,230,0.1)] bg-[#1a1a18] px-2 py-0.5 font-mono-num text-[10px] text-[#9bc4e6]">
                             <Volume2 className="h-3 w-3 shrink-0" />
                             {b.customSound || b.alertSound}
                           </span>
@@ -528,7 +585,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setVisibleLimit((n) => n + 150)}
-                      className="nx-btn-gold rounded-[2px] px-4 py-1.5 text-[11px] font-semibold"
+                      className="nx-btn-primary px-4 py-1.5 text-[11.5px]"
                     >
                       Show more ({filteredBlocks.length - visibleLimit} remaining)
                     </button>
@@ -540,73 +597,85 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
 
           {subTab === 'advisor' && (
             <div className="flex min-h-0 flex-1 flex-col">
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#2a2f35] bg-[#14171a] px-4 py-2.5">
-                <span className="flex items-center gap-2 text-[11px] text-zinc-300">
-                  <Sparkles className="h-3.5 w-3.5 text-[#e6e8ea]" />
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[rgba(245,240,230,0.08)] bg-[#181816] px-4 py-2.5">
+                <span className="flex items-center gap-2 text-[11.5px] text-[#b5b0a6]">
+                  <Coins className="h-3.5 w-3.5 text-[#c99c5e]" />
                   {t.filters.advisorHint}
                 </span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
-                      void navigator.clipboard?.writeText(overrideSnippet);
+                      void copyClipboardText(overrideSnippet).catch(() => {});
                       setCopiedSnippet(true);
-                      setTimeout(() => setCopiedSnippet(false), 1500);
+                      if (copiedTimerRef.current !== null) {
+                        window.clearTimeout(copiedTimerRef.current);
+                      }
+                      copiedTimerRef.current = window.setTimeout(() => {
+                        setCopiedSnippet(false);
+                        copiedTimerRef.current = null;
+                      }, 1500);
                     }}
-                    className="flex h-7.5 items-center gap-1.5 rounded-[2px] border border-[#323840] bg-white/[0.04] px-3 text-[11px] font-medium text-zinc-200 transition-all hover:border-[#c94a38]/40 hover:text-[#eceef0]"
+                    className="nx-btn flex h-8 items-center gap-1.5 px-3 text-[11.5px]"
                   >
-                    {copiedSnippet ? <Check className="h-3.5 w-3.5 text-[#4ea87b]" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedSnippet ? (
+                      <Check className="h-3.5 w-3.5 text-[#4eae80]" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
                     {t.filters.copySnippet}
                   </button>
                   <button
                     type="button"
-                    disabled={!alvaOverview || alvaAudit.length === 0}
+                    disabled={!alvaOverview || alvaAudit.length === 0 || saving}
                     onClick={() => void handleInjectAlvaOverride()}
-                    className="nx-btn-gold flex h-7.5 items-center gap-1.5 rounded-[2px] px-3 text-[11px] font-semibold disabled:opacity-40"
+                    className="nx-btn-primary flex h-8 items-center gap-1.5 px-3 text-[11.5px]"
                   >
-                    <Sparkles className="h-3.5 w-3.5" />
+                    <Coins className="h-3.5 w-3.5" />
                     {t.filters.injectAlva}
                   </button>
                 </div>
               </div>
 
-              <div className="min-h-0 flex-1 overflow-y-auto p-3">
-                <div className="overflow-hidden rounded-[2px] border border-[#2a2f35] bg-[#16191c]">
+              <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
+                <div className="overflow-hidden rounded-lg border border-[rgba(245,240,230,0.08)] bg-[#131311]">
                   <table className="w-full border-collapse text-left">
-                    <thead className="sticky top-0 bg-[#10121a] font-mono-num text-[10px] text-zinc-400 uppercase">
-                      <tr className="border-b border-[#2a2f35]">
-                        <th className="px-3.5 py-2.5">Item</th>
-                        <th className="px-3.5 py-2.5">Category</th>
-                        <th className="px-3.5 py-2.5 text-right">Price (Div)</th>
-                        <th className="px-3.5 py-2.5 text-right">24h Vol</th>
-                        <th className="px-3.5 py-2.5">Filter Status</th>
-                        <th className="px-3.5 py-2.5 text-right">Rule Line</th>
+                    <thead className="sticky top-0 bg-[#1f1f1c] text-[10.5px] text-[#938e85]">
+                      <tr className="border-b border-[rgba(245,240,230,0.08)]">
+                        <th className="px-3.5 py-2.5 font-medium">Item</th>
+                        <th className="px-3.5 py-2.5 font-medium">Category</th>
+                        <th className="px-3.5 py-2.5 text-right font-medium">Price (Div)</th>
+                        <th className="px-3.5 py-2.5 text-right font-medium">24h Vol</th>
+                        <th className="px-3.5 py-2.5 font-medium">Filter Status</th>
+                        <th className="px-3.5 py-2.5 text-right font-medium">Rule Line</th>
                       </tr>
                     </thead>
                     <tbody className="font-mono-num text-[11px]">
                       {alvaAudit.map((row) => (
                         <tr
                           key={row.itemId}
-                          className="border-b border-white/[0.04] transition-colors last:border-b-0 hover:bg-white/[0.03]"
+                          className="border-b border-[rgba(245,240,230,0.05)] transition-colors last:border-b-0 hover:bg-[rgba(245,240,230,0.03)]"
                         >
-                          <td className="px-3.5 py-2 font-sans font-medium text-zinc-100">{row.name}</td>
-                          <td className="px-3.5 py-2 text-zinc-400">{row.category}</td>
-                          <td className="px-3.5 py-2 text-right font-semibold text-[#e6e8ea]">
+                          <td className="px-3.5 py-2 font-sans font-medium text-[#ece9e2]">
+                            {row.name}
+                          </td>
+                          <td className="px-3.5 py-2 font-sans text-[#938e85]">{row.category}</td>
+                          <td className="px-3.5 py-2 text-right font-semibold text-[#eed49f]">
                             {row.priceInDivine.toFixed(2)}
                           </td>
-                          <td className="px-3.5 py-2 text-right text-zinc-400">
+                          <td className="px-3.5 py-2 text-right text-[#938e85]">
                             {row.volume24hDivine.toFixed(0)} Div
                           </td>
                           <td className="px-3.5 py-2">
                             <span
-                              className={`inline-flex rounded-[2px] px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                              className={`inline-flex rounded px-2 py-0.5 font-sans text-[10.5px] font-medium ${
                                 row.status === 'highlighted'
-                                  ? 'bg-emerald-500/15 text-emerald-300'
+                                  ? 'bg-[#4eae80]/15 text-[#7fd1a8]'
                                   : row.status === 'hidden'
-                                    ? 'bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/35'
+                                    ? 'border border-[#d85c5c]/40 bg-[#d85c5c]/15 text-[#f0a5a5]'
                                     : row.status === 'shown'
-                                      ? 'bg-amber-500/15 text-amber-200'
-                                      : 'bg-white/[0.06] text-zinc-400'
+                                      ? 'bg-[#d69a47]/15 text-[#ecc280]'
+                                      : 'bg-[rgba(245,240,230,0.06)] text-[#938e85]'
                               }`}
                             >
                               {row.status === 'highlighted'
@@ -618,7 +687,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                                     : t.filters.statusUnmatched}
                             </span>
                           </td>
-                          <td className="px-3.5 py-2 text-right text-zinc-500">
+                          <td className="px-3.5 py-2 text-right text-[#747068]">
                             {row.matchedBlockLine ? `L${row.matchedBlockLine}` : '—'}
                           </td>
                         </tr>
@@ -633,7 +702,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
           {subTab === 'linter' && (
             <div className="min-h-0 flex-1 overflow-y-auto p-4">
               {parsed.diagnostics.length === 0 ? (
-                <div className="flex items-center gap-2.5 rounded-[2px] border border-emerald-500/25 bg-emerald-500/10 p-4 text-emerald-200">
+                <div className="flex items-center gap-2.5 rounded-lg border border-[#4eae80]/30 bg-[#4eae80]/10 p-4 text-[#7fd1a8]">
                   <Check className="h-4 w-4 shrink-0" />
                   <span>0 errors & 0 warnings across {parsed.blocks.length} rules.</span>
                 </div>
@@ -642,14 +711,14 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                   {parsed.diagnostics.map((d, idx) => (
                     <div
                       key={idx}
-                      className={`flex items-center gap-2.5 rounded-[2px] border border-l-2 px-3.5 py-2.5 font-mono-num text-[11px] ${
+                      className={`flex items-center gap-2.5 rounded-md border border-l-2 px-3.5 py-2.5 font-mono-num text-[11px] ${
                         d.severity === 'error'
-                          ? 'border-rose-500/20 border-l-rose-500 bg-rose-500/10 text-rose-200'
-                          : 'border-amber-500/20 border-l-amber-400 bg-amber-500/10 text-amber-200'
+                          ? 'border-[#d85c5c]/25 border-l-[#d85c5c] bg-[#d85c5c]/10 text-[#f2b3b3]'
+                          : 'border-[#d69a47]/25 border-l-[#d69a47] bg-[#d69a47]/10 text-[#ecc280]'
                       }`}
                     >
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                      <span className="w-12 shrink-0 text-zinc-400">L{d.line}</span>
+                      <span className="w-12 shrink-0 text-[#938e85]">L{d.line}</span>
                       <span>{d.message}</span>
                     </div>
                   ))}
@@ -659,16 +728,16 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
           )}
 
           {subTab === 'editor' && (
-            <div className="flex min-h-0 flex-1 flex-col p-3.5">
-              <div className="mb-2 flex items-center gap-1.5 font-mono-num text-[10.5px] text-zinc-400 uppercase">
-                <FileCode2 className="h-3.5 w-3.5 text-[#d8dee4]" />
+            <div className="flex min-h-0 flex-1 flex-col p-4">
+              <div className="mb-2 flex items-center gap-1.5 text-[11.5px] text-[#938e85]">
+                <FileCode2 className="h-3.5 w-3.5 text-[#c99c5e]" />
                 Raw PoE2 .filter source ({rawText.length.toLocaleString()} bytes)
               </div>
               <textarea
                 value={rawText}
                 onChange={(e) => setRawText(e.target.value)}
                 spellCheck={false}
-                className="nx-input min-h-0 flex-1 resize-none rounded-[2px] bg-[#0f1113] p-3.5 font-mono-num text-[11px] leading-relaxed text-zinc-200"
+                className="nx-input min-h-0 flex-1 resize-none p-3.5 font-mono-num text-[11.5px] leading-relaxed"
               />
             </div>
           )}

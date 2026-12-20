@@ -99,26 +99,46 @@
 @layer base {
   :root {
     color-scheme: dark;
-    /* Brutalist Steel / Tactical HUD — matte gunmetal, zero gold, ember red accent */
-    --nx-void: #111315;
-    --nx-bar: #16191c;
-    --nx-surface: #1a1d21;
-    --nx-inset: #0f1113;
-    --nx-elevated: #22262b;
-    --nx-hover: #292e35;
-    --nx-border: #2a2f35;
-    --nx-border-strong: #3b424b;
-    --nx-border-accent: rgba(201, 74, 56, 0.5);
-    --nx-ember: #c94a38;
-    --nx-ember-hi: #df5b47;
-    --nx-ember-dim: rgba(201, 74, 56, 0.15);
-    --nx-ink: #e6e8ea;
-    --nx-ink-muted: #a6adb6;
-    --nx-ink-dim: #8b939d;
-    --nx-crimson: #d94c3d;
-    --nx-emerald: #4ea87b;
-    --nx-amber: #d4933b;
-    --nx-iron: #6e9bc2;
+    /* Warm Obsidian & Burnished Brass — quiet, tactile, crafted dark desktop surface */
+    --nx-bg: #111110;
+    --nx-void: #111110;
+    --nx-bar: #161614;
+    --nx-surface: #1a1a18;
+    --nx-surface-alt: #1f1f1c;
+    --nx-inset: #131311;
+    --nx-elevated: #232320;
+    --nx-hover: #2b2a26;
+
+    --nx-border-subtle: rgba(245, 240, 230, 0.05);
+    --nx-border: rgba(245, 240, 230, 0.085);
+    --nx-border-strong: rgba(245, 240, 230, 0.145);
+    --nx-border-accent: rgba(201, 156, 94, 0.38);
+
+    /* Restrained warm sand/brass primary accent (distinct from crimson danger!) */
+    --nx-accent: #c99c5e;
+    --nx-accent-hi: #d8ae73;
+    --nx-accent-soft: rgba(201, 156, 94, 0.13);
+    --nx-accent-ink: #151310;
+    /* Legacy token aliases kept synced */
+    --nx-ember: #c99c5e;
+    --nx-ember-hi: #d8ae73;
+    --nx-ember-dim: rgba(201, 156, 94, 0.13);
+
+    /* Warm alabaster ink hierarchy */
+    --nx-ink: #ece9e2;
+    --nx-ink-secondary: #b5b0a6;
+    --nx-ink-muted: #938e85;
+    --nx-ink-dim: #747068;
+
+    /* Semantic signals — strictly scoped to meaning */
+    --nx-emerald: #4eae80;
+    --nx-emerald-soft: rgba(78, 174, 128, 0.14);
+    --nx-amber: #d69a47;
+    --nx-amber-soft: rgba(214, 154, 71, 0.14);
+    --nx-crimson: #d85c5c;
+    --nx-crimson-soft: rgba(216, 92, 92, 0.14);
+    --nx-iron: #6b9bc3;
+    --nx-iron-soft: rgba(107, 155, 195, 0.14);
   }
 
   * {
@@ -132,14 +152,15 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
-    font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+    font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
     background-color: transparent;
     color: var(--nx-ink);
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
 }
 
-/* Industrial minimal scrollbars */
+/* Quiet minimal scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -150,38 +171,53 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #333940;
-  border-radius: 1px;
+  background: rgba(245, 240, 230, 0.14);
+  border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--nx-ember);
+  background: rgba(245, 240, 230, 0.28);
 }
 
-/* Tight brutalist sans heading — zero Cinzel serif theater */
+/* Clean natural headings — zero forced all-caps tracking noise */
 .font-display {
-  font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 
+/* Tabular mono strictly for numeric readouts, timers, coordinates, regex & code */
 .font-mono-num {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   font-variant-numeric: tabular-nums;
 }
 
-/* Flat machined-steel panels — solid seam borders, crisp 2px corners */
+/* Tactile stone surfaces */
 .nx-surface {
   background-color: var(--nx-surface);
   border: 1px solid var(--nx-border);
-  border-radius: 2px;
+  border-radius: 8px;
+}
+
+.nx-panel {
+  background-color: var(--nx-surface);
+  border: 1px solid var(--nx-border);
+  border-radius: 8px;
 }
 
 .nx-card {
   background-color: var(--nx-surface);
   border: 1px solid var(--nx-border-strong);
-  border-radius: 2px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+  border-radius: 10px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.56);
+}
+
+.nx-glass {
+  background-color: rgba(22, 22, 20, 0.92);
+  border: 1px solid var(--nx-border-strong);
+  border-radius: 10px;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(12px);
 }
 
 .nx-kbd {
@@ -189,104 +225,191 @@
   align-items: center;
   padding: 2px 6px;
   font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 9.5px;
-  font-weight: 600;
-  color: var(--nx-ink);
-  background-color: #202429;
-  border: 1px solid #3c434d;
-  border-bottom: 2px solid #101214;
-  border-radius: 2px;
-}
-
-.nx-glass {
-  background-color: rgba(20, 23, 27, 0.96);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--nx-ink-secondary);
+  background-color: var(--nx-elevated);
   border: 1px solid var(--nx-border-strong);
-  border-radius: 2px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.58);
+  border-bottom-width: 2px;
+  border-radius: 5px;
 }
 
 .nx-input {
   background-color: var(--nx-inset);
   border: 1px solid var(--nx-border-strong);
   color: var(--nx-ink);
-  border-radius: 2px;
+  border-radius: 6px;
   outline: none;
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
 }
 
 .nx-input:focus {
-  background-color: #131619;
-  border-color: var(--nx-ember);
+  background-color: #161614;
+  border-color: var(--nx-accent);
+  box-shadow: 0 0 0 2px rgba(201, 156, 94, 0.16);
 }
 
 .nx-select {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
   background-color: var(--nx-inset);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23938e85' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.5rem center;
+  background-size: 12px 12px;
   border: 1px solid var(--nx-border-strong);
   color: var(--nx-ink);
-  border-radius: 2px;
+  border-radius: 6px;
+  padding-top: 0;
+  padding-bottom: 0;
+  padding-right: 1.7rem;
+  line-height: 1.75rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
   outline: none;
-  transition: border-color 120ms ease;
+  cursor: pointer;
+  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.nx-select::picker-icon {
+  display: none;
+}
+
+.nx-select:hover {
+  border-color: rgba(245, 240, 230, 0.24);
+  background-color: #161614;
 }
 
 .nx-select:focus {
-  border-color: var(--nx-ember);
+  border-color: var(--nx-accent);
+  box-shadow: 0 0 0 2px rgba(201, 156, 94, 0.16);
 }
 
+.nx-select option {
+  background-color: #1a1a18;
+  color: #ece9e2;
+  line-height: 1.4;
+}
+
+/* Secondary tactile control button */
 .nx-btn {
   border: 1px solid var(--nx-border-strong);
-  background-color: #22262b;
-  color: #d7dbe0;
-  border-radius: 2px;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  background-color: var(--nx-elevated);
+  color: var(--nx-ink);
+  border-radius: 6px;
+  font-weight: 500;
+  transition: background-color 130ms ease, border-color 130ms ease, color 130ms ease;
   cursor: pointer;
 }
 
 .nx-btn:hover {
-  border-color: #56606c;
+  border-color: rgba(245, 240, 230, 0.24);
+  background-color: var(--nx-hover);
   color: #ffffff;
-  background-color: #2a2f36;
 }
 
-/* Primary action button — solid matte ember steel (class name kept for zero churn) */
-.nx-btn-gold {
-  border: 1px solid var(--nx-ember);
-  background-color: var(--nx-ember);
-  color: #ffffff;
-  border-radius: 2px;
+.nx-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* Primary action button — burnished warm brass with deep dark ink */
+.nx-btn-gold,
+.nx-btn-primary {
+  border: 1px solid var(--nx-accent);
+  background-color: var(--nx-accent);
+  color: var(--nx-accent-ink);
+  border-radius: 6px;
   font-weight: 600;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color 130ms ease, border-color 130ms ease, transform 90ms ease;
   cursor: pointer;
 }
 
-.nx-btn-gold:hover {
-  border-color: var(--nx-ember-hi);
-  background-color: var(--nx-ember-hi);
-  color: #ffffff;
+.nx-btn-gold:hover,
+.nx-btn-primary:hover {
+  border-color: var(--nx-accent-hi);
+  background-color: var(--nx-accent-hi);
+  color: var(--nx-accent-ink);
+}
+
+.nx-btn-gold:active,
+.nx-btn-primary:active {
+  transform: translateY(0.5px);
+}
+
+.nx-btn-gold:disabled,
+.nx-btn-primary:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* Quiet segmented control container & tabs */
+.nx-segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background-color: var(--nx-inset);
+  border: 1px solid var(--nx-border);
+}
+
+.nx-segment-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--nx-ink-muted);
+  transition: background-color 130ms ease, color 130ms ease;
+}
+
+.nx-segment-btn:hover {
+  color: var(--nx-ink);
+}
+
+.nx-segment-btn-active {
+  background-color: var(--nx-elevated);
+  color: var(--nx-ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 button:not(:disabled) {
   cursor: pointer;
 }
 
-/* Flat machined range slider */
+/* Clean smooth range slider */
 input[type='range'].nx-range {
   -webkit-appearance: none;
   appearance: none;
-  height: 3px;
-  border-radius: 0;
-  background: #333940;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(245, 240, 230, 0.14);
   outline: none;
 }
 
 input[type='range'].nx-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 11px;
-  height: 15px;
-  border-radius: 1px;
-  background: var(--nx-ember);
-  border: 1px solid #111315;
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  background: var(--nx-accent);
+  border: 2px solid var(--nx-bg);
   cursor: pointer;
+  transition: transform 110ms ease, background-color 110ms ease;
+}
+
+input[type='range'].nx-range::-webkit-slider-thumb:hover {
+  background: var(--nx-accent-hi);
+  transform: scale(1.1);
 }
 
 @keyframes pulse-blood {

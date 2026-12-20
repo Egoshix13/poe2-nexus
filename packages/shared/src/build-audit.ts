@@ -546,7 +546,6 @@ export function buildSlotUpgradeTradeQuery(
           option: 'divine',
           max: Math.max(0.01, Number(budgetDivine.toFixed(2))),
         },
-        sale_type: { option: 'priced' },
       },
     };
   }
@@ -558,6 +557,7 @@ export function buildSlotUpgradeTradeQuery(
   const light = resNum(stats.LightningResist);
   const needEleRes = fire < 75 || cold < 75 || light < 75;
   const slotLower = slot.slot.toLowerCase();
+  const isJewel = slotLower.includes('jewel');
   const isWeaponOrOffhand =
     slotLower.includes('weapon') ||
     slotLower.includes('offhand') ||
@@ -572,7 +572,7 @@ export function buildSlotUpgradeTradeQuery(
     Number.isFinite(stats.EnergyShield) &&
     stats.EnergyShield > 100;
 
-  if (needEleRes && !isWeaponOrOffhand) {
+  if (needEleRes && !isWeaponOrOffhand && !isJewel) {
     statFilters.push({
       id: 'pseudo.pseudo_total_elemental_resistance',
       value: { min: safeLv >= 65 ? 45 : 25 },
@@ -583,7 +583,7 @@ export function buildSlotUpgradeTradeQuery(
       id: 'pseudo.pseudo_increased_movement_speed',
       value: { min: safeLv >= 65 ? 25 : 15 },
     });
-  } else if (!isWeaponOrOffhand && !isCiEsBuild) {
+  } else if (!isWeaponOrOffhand && !isJewel && !isCiEsBuild) {
     statFilters.push({
       id: 'explicit.stat_3299347043',
       value: { min: safeLv >= 65 ? 70 : 40 },
@@ -592,7 +592,7 @@ export function buildSlotUpgradeTradeQuery(
 
   return {
     query: {
-      status: { option: 'online' },
+      status: { option: 'available' },
       filters,
       stats: [{ type: 'and', filters: statFilters }],
     },
@@ -821,7 +821,11 @@ export function verifyTranslatedItemNumbers(
       const o = extractCanonicalNumbers(origLines[i]);
       const t = extractCanonicalNumbers(transLines[i]);
       if (o.badToken || t.badToken) {
-        return { ok: false, missing: [o.badToken ?? ''], extra: [t.badToken ?? ''].filter(Boolean) };
+        return {
+          ok: false,
+          missing: [o.badToken ?? ''].filter(Boolean),
+          extra: [t.badToken ?? ''].filter(Boolean),
+        };
       }
       const d = diffMultisets(o.nums, t.nums);
       missing.push(...d.missing);
@@ -967,9 +971,13 @@ export function compareClipboardItemDeterministic(
   const isWeapon = cat.startsWith('weapon.') || cat === 'weapon';
   const candidateDps = item.offense.totalDps ?? item.offense.q20TotalDps ?? 0;
   const candidateEs = item.defenses.energyShield ?? item.defenses.q20EnergyShield ?? 0;
+  const LIFE_LINE_RE = /([-+]?\d+(?:\.\d+)?)\s*(?:\([^)]+\))?\s*(?:to maximum life|[àa] la vie maximale|de vie maximale)/i;
   const candidateLife = item.mods
-    .filter((m) => /to maximum life/i.test(m.text))
-    .reduce((sum, m) => sum + (m.rollRange?.value ?? Number(m.text.match(/\d+/)?.[0] ?? 0)), 0);
+    .filter((m) => LIFE_LINE_RE.test(m.text))
+    .reduce((sum, m) => {
+      const lm = LIFE_LINE_RE.exec(m.text);
+      return sum + (m.rollRange?.value ?? (lm ? Number(lm[1]) : 0));
+    }, 0);
 
   const matchingSlots = equippedItems.filter((eq) => {
     const s = eq.slot.toLowerCase();
@@ -980,28 +988,55 @@ export function compareClipboardItemDeterministic(
     if (cat.includes('boots')) return s.includes('boot');
     if (cat.includes('belt')) return s.includes('belt');
     if (cat.includes('amulet')) return s.includes('amulet');
+    if (
+      cat.includes('shield') ||
+      cat.includes('focus') ||
+      cat.includes('quiver') ||
+      cat.includes('targe') ||
+      cat.includes('buckler')
+    ) {
+      return (s.includes('weapon 2') || s.includes('offhand') || s.includes('shield') || s.includes('quiver')) && !s.includes('swap');
+    }
+    if (cat === 'jewel') return s.includes('jewel');
     if (isWeapon) return s.includes('weapon') && !s.includes('swap');
     return false;
   });
+
+  const parseEqRangesAvg = (line: string): number => {
+    let total = 0;
+    const clean = line.replace(/(\d)[,\u00A0 ](\d{3})(?!\d)/g, '$1$2').replace(/(\d),(\d)/g, '$1.$2');
+    for (const m of clean.matchAll(/(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)/g)) {
+      total += (Number(m[1]) + Number(m[2])) / 2;
+    }
+    return total;
+  };
 
   const slots: Pob2SlotComparison[] = matchingSlots.map((eq) => {
     const eqDpsMatch = eq.rawText.match(/Total DPS:\s*([\d,]+(?:\.\d+)?)/i);
     let eqDps = eqDpsMatch ? Number(eqDpsMatch[1].replace(/,/g, '')) : 0;
     if (eqDps === 0 && isWeapon) {
-      const phys = eq.rawText.match(/(?:Physical Damage|Dégâts physiques)\s*:\s*([\d,]+)-([\d,]+)/i);
-      const aps = eq.rawText.match(/(?:Attacks per Second|Attaques par seconde)\s*:\s*(\d+(?:\.\d+)?)/i);
-      if (phys && aps) {
-        const avg = (Number(phys[1].replace(/,/g, '')) + Number(phys[2].replace(/,/g, ''))) / 2;
-        const rate = Number(aps[1]);
-        if (Number.isFinite(avg) && Number.isFinite(rate)) eqDps = avg * rate;
+      let dmgAvg = 0;
+      for (const rawLine of eq.rawText.split(/\r?\n/)) {
+        if (
+          /^(?:Physical|Elemental|Fire|Cold|Lightning|Chaos)\s+Damage\s*:|^D[ée]g[âa]ts\s+(?:physiques|[ée]l[ée]mentaires|de feu|de froid|de foudre|de chaos)\s*:/i.test(
+            rawLine.trim()
+          )
+        ) {
+          dmgAvg += parseEqRangesAvg(rawLine);
+        }
+      }
+      const aps = eq.rawText.match(/(?:Attacks per Second|Attaques par seconde)\s*:\s*(\d+(?:[.,]\d+)?)/i);
+      if (dmgAvg > 0 && aps) {
+        const rate = Number(aps[1].replace(',', '.'));
+        if (Number.isFinite(rate)) eqDps = dmgAvg * rate;
       }
     }
-    const eqEsMatch = eq.rawText.match(/(?:Energy Shield|Bouclier d'énergie)\s*:\s*([\d,]+)/i);
-    const eqEs = eqEsMatch ? Number(eqEsMatch[1].replace(/,/g, '')) : 0;
+    const eqEsMatch = eq.rawText.match(/(?:Energy Shield|Bouclier d'[ée]nergie)\s*:\s*([\d, ]+)/i);
+    const eqEs = eqEsMatch ? Number(eqEsMatch[1].replace(/[, ]/g, '')) : 0;
     const eqLife = eq.mods
-      .filter((m) => /to maximum life/i.test(m))
+      .filter((m) => LIFE_LINE_RE.test(m))
       .reduce((sum, m) => {
-        const lm = /([-+]?\d+(?:\.\d+)?)\s*(?:\([^)]+\))?\s*to maximum life/i.exec(m);
+        const lm = LIFE_LINE_RE.exec(m);
         return sum + (lm ? Number(lm[1]) : 0);
       }, 0);
 

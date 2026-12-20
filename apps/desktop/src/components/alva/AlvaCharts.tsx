@@ -6,27 +6,28 @@ export const Sparkline: React.FC<{ values: number[]; positive?: boolean | null }
   values,
   positive,
 }) => {
-  if (!values || values.length < 2) {
-    return <span className="font-mono-num text-[10px] text-zinc-600">—</span>;
+  const finite = (values || []).filter((v) => Number.isFinite(v));
+  if (finite.length < 2) {
+    return <span className="font-mono-num text-[11px] text-[#747068]">—</span>;
   }
   const w = 72;
   const h = 18;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
+  const min = Math.min(...finite);
+  const max = Math.max(...finite);
   const span = max - min || 1;
-  const d = values
+  const d = finite
     .map((v, i) => {
-      const x = (i / (values.length - 1)) * w;
+      const x = (i / (finite.length - 1)) * w;
       const y = h - 2 - ((v - min) / span) * (h - 4);
       return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(' ');
 
-  const stroke = positive === true ? '#4ea87b' : positive === false ? '#d94c3d' : '#c94a38';
+  const stroke = positive === true ? '#4eae80' : positive === false ? '#d85c5c' : '#c99c5e';
 
   return (
     <svg viewBox={`0 0 ${w} ${h}`} className="h-[18px] w-[72px] overflow-visible">
-      <path d={d} fill="none" stroke={stroke} strokeWidth={1.35} />
+      <path d={d} fill="none" stroke={stroke} strokeWidth={1.45} strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 };
@@ -51,12 +52,15 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
 
   const chart = React.useMemo(() => {
     if (points.length === 0) return null;
-    const getPrice = (p: AlvaItemHistoryPoint) =>
-      refCurrency === 'divine'
-        ? p.priceInDivine ?? 0
-        : refCurrency === 'exalted'
-          ? p.priceInExalted ?? 0
-          : p.priceInChaos ?? 0;
+    const getPrice = (p: AlvaItemHistoryPoint) => {
+      const raw =
+        refCurrency === 'divine'
+          ? p.priceInDivine
+          : refCurrency === 'exalted'
+            ? p.priceInExalted
+            : p.priceInChaos;
+      return typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
+    };
 
     let minP = Infinity;
     let maxP = -Infinity;
@@ -67,15 +71,16 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
       prices[i] = pr;
       if (pr < minP) minP = pr;
       if (pr > maxP) maxP = pr;
-      if (points[i].volumeDivine > maxV) maxV = points[i].volumeDivine;
+      const vol = Number.isFinite(points[i].volumeDivine) ? Math.max(0, points[i].volumeDivine) : 0;
+      if (vol > maxV) maxV = vol;
     }
-    const spanP = maxP - minP || Math.max(minP * 0.1, 0.0001);
+    const spanP = maxP - minP || Math.max(Math.abs(minP) * 0.1, 0.0001);
 
     const w = 340;
-    const h = 145;
-    const padL = 4;
-    const padR = 4;
-    const padT = 10;
+    const h = 148;
+    const padL = 6;
+    const padR = 6;
+    const padT = 12;
     const padB = 12;
     const plotW = w - padL - padR;
     const plotH = h - padT - padB;
@@ -85,7 +90,8 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
         points.length === 1 ? padL + plotW / 2 : padL + (i / (points.length - 1)) * plotW;
       const price = prices[i];
       const y = padT + plotH - ((price - minP) / spanP) * plotH;
-      const volH = (p.volumeDivine / maxV) * (plotH * 0.34);
+      const safeVol = Number.isFinite(p.volumeDivine) ? Math.max(0, p.volumeDivine) : 0;
+      const volH = Math.max(0, (safeVol / maxV) * (plotH * 0.34));
       return { x, y, volH, price, point: p };
     });
 
@@ -99,8 +105,8 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
 
   if (!chart) {
     return (
-      <div className="flex h-36 items-center justify-center rounded-[2px] border border-[#2a2f35] bg-[#0f1113] font-mono-num text-[11px] text-zinc-500">
-        {locale === 'fr' ? 'AUCUNE DONNÉE HORAIRE' : 'NO HOURLY DATA'}
+      <div className="flex h-36 items-center justify-center rounded-lg border border-[var(--nx-border)] bg-[var(--nx-inset)] text-[11.5px] text-[#747068]">
+        {locale === 'fr' ? 'Aucune donnée horaire disponible' : 'No hourly data available'}
       </div>
     );
   }
@@ -112,22 +118,22 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
       : coords[coords.length - 1];
 
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between font-mono-num text-[11px]">
-        <div className="flex items-center gap-2.5">
-          <span className="font-semibold text-[#e6e8ea]">
+    <div className="space-y-2">
+      <div className="flex items-center justify-between text-[11.5px]">
+        <div className="flex items-center gap-2.5 font-mono-num">
+          <span className="font-semibold text-[#ece9e2]">
             {formatPrice(active.price)} {currencyLabel(refCurrency)}
           </span>
-          <span className="text-[10px] text-zinc-400">
-            VOL <strong className="text-zinc-200">{formatNumber(active.point.volumeDivine, 1)}D</strong>
+          <span className="text-[11px] text-[#938e85]">
+            Vol <strong className="text-[#ece9e2]">{formatNumber(active.point.volumeDivine, 1)}D</strong>
           </span>
         </div>
-        <span className="text-[10px] text-zinc-500">
+        <span className="font-mono-num text-[10.5px] text-[#747068]">
           {formatHourTs(active.point.hourTs, locale)}
         </span>
       </div>
 
-      <div className="border border-[#323840] bg-[#111315] p-1.5">
+      <div className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-inset)] p-2">
         <svg
           viewBox={`0 0 ${w} ${h}`}
           className="h-36 w-full"
@@ -135,8 +141,8 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
         >
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#c94a38" stopOpacity="0.22" />
-              <stop offset="100%" stopColor="#c94a38" stopOpacity="0" />
+              <stop offset="0%" stopColor="#c99c5e" stopOpacity="0.22" />
+              <stop offset="100%" stopColor="#c99c5e" stopOpacity="0" />
             </linearGradient>
           </defs>
 
@@ -149,7 +155,7 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
                 x2={w - padR}
                 y1={gy}
                 y2={gy}
-                stroke="rgba(255,255,255,0.05)"
+                stroke="rgba(245, 240, 230, 0.06)"
               />
             );
           })}
@@ -161,14 +167,22 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
               y={padT + plotH - c.volH}
               width={barW}
               height={c.volH}
-              fill="rgba(91, 184, 232, 0.2)"
+              rx={1.5}
+              fill="rgba(107, 155, 195, 0.22)"
             />
           ))}
 
           {coords.length >= 2 && (
             <>
               <path d={areaPath} fill={`url(#${gradId})`} />
-              <path d={linePath} fill="none" stroke="#c94a38" strokeWidth={1.6} />
+              <path
+                d={linePath}
+                fill="none"
+                stroke="#c99c5e"
+                strokeWidth={1.7}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
             </>
           )}
 
@@ -177,31 +191,34 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
             x2={active.x}
             y1={padT}
             y2={padT + plotH}
-            stroke="rgba(228, 197, 128, 0.35)"
+            stroke="rgba(201, 156, 94, 0.36)"
             strokeDasharray="2 2"
           />
-          <rect
-            x={active.x - 3}
-            y={active.y - 3}
-            width={6}
-            height={6}
-            transform={`rotate(45 ${active.x} ${active.y})`}
-            fill="#e06451"
-            stroke="#111315"
-            strokeWidth={1}
+          <circle
+            cx={active.x}
+            cy={active.y}
+            r={3.5}
+            fill="#d8ae73"
+            stroke="#131311"
+            strokeWidth={1.5}
           />
 
-          {coords.map((c, i) => (
-            <rect
-              key={`hit-${i}`}
-              x={c.x - Math.max(5, plotW / Math.max(1, coords.length) / 2)}
-              y={padT}
-              width={Math.max(10, plotW / Math.max(1, coords.length))}
-              height={plotH}
-              fill="transparent"
-              onMouseEnter={() => setHoverIdx(i)}
-            />
-          ))}
+          {coords.map((c, i) => {
+            const halfStep = Math.max(5, plotW / Math.max(1, coords.length) / 2);
+            const left = Math.max(padL, c.x - halfStep);
+            const right = Math.min(w - padR, c.x + halfStep);
+            return (
+              <rect
+                key={`hit-${i}`}
+                x={left}
+                y={padT}
+                width={Math.max(1, right - left)}
+                height={plotH}
+                fill="transparent"
+                onMouseEnter={() => setHoverIdx(i)}
+              />
+            );
+          })}
         </svg>
       </div>
     </div>

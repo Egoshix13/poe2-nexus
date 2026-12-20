@@ -3,7 +3,8 @@ import { handleJsonRpcMessage } from './server.js';
 
 const MAX_LINE_BYTES = 2 * 1024 * 1024;
 const abortController = new AbortController();
-let buffer: Buffer = Buffer.alloc(0);
+let chunks: Buffer[] = [];
+let bufferedBytes = 0;
 let discardingOversized = false;
 let queue: Promise<void> = Promise.resolve();
 
@@ -69,8 +70,9 @@ process.stdin.on('data', (chunk: Buffer | string) => {
     }
     if (nl === -1) {
       const rem = buf.subarray(offset);
-      if (buffer.length + rem.length > MAX_LINE_BYTES) {
-        buffer = Buffer.alloc(0);
+      if (bufferedBytes + rem.length > MAX_LINE_BYTES) {
+        chunks = [];
+        bufferedBytes = 0;
         discardingOversized = true;
         writeJson({
           jsonrpc: '2.0',
@@ -79,12 +81,14 @@ process.stdin.on('data', (chunk: Buffer | string) => {
         });
         return;
       }
-      buffer = buffer.length === 0 ? Buffer.from(rem) : Buffer.concat([buffer, rem]);
+      chunks.push(Buffer.from(rem));
+      bufferedBytes += rem.length;
       return;
     }
     const piece = buf.subarray(offset, nl);
-    if (buffer.length + piece.length > MAX_LINE_BYTES) {
-      buffer = Buffer.alloc(0);
+    if (bufferedBytes + piece.length > MAX_LINE_BYTES) {
+      chunks = [];
+      bufferedBytes = 0;
       offset = nl + 1;
       writeJson({
         jsonrpc: '2.0',
@@ -93,17 +97,22 @@ process.stdin.on('data', (chunk: Buffer | string) => {
       });
       continue;
     }
-    const full = buffer.length === 0 ? piece : Buffer.concat([buffer, piece]);
-    buffer = Buffer.alloc(0);
+    const full =
+      chunks.length === 0 ? piece : Buffer.concat([...chunks, piece], bufferedBytes + piece.length);
+    chunks = [];
+    bufferedBytes = 0;
     offset = nl + 1;
     enqueueLine(full.toString('utf8'));
   }
 });
 
 process.stdin.on('end', () => {
-  if (!discardingOversized && buffer.length > 0) {
-    enqueueLine(buffer.toString('utf8'));
-    buffer = Buffer.alloc(0);
+  if (!discardingOversized && bufferedBytes > 0) {
+    const full = Buffer.concat(chunks, bufferedBytes);
+    chunks = [];
+    bufferedBytes = 0;
+    enqueueLine(full.toString('utf8'));
   }
-  abortController.abort();
+  // Allow queued async JSON-RPC requests to complete before closing/aborting
+  void queue.finally(() => abortController.abort());
 });

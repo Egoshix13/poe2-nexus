@@ -99,8 +99,8 @@ const ToastWindow = lazy(() =>
 );
 
 const ViewFallback: React.FC = () => (
-  <div className="flex h-full w-full items-center justify-center bg-[#111315]">
-    <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#c94a38]/25 border-t-[#e06451]" />
+  <div className="flex h-full w-full items-center justify-center bg-[#111110]">
+    <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#c99c5e]/25 border-t-[#c99c5e]" />
   </div>
 );
 
@@ -113,7 +113,13 @@ function getWindowMode(): 'main' | 'overlay' | 'hud' | 'toast' | 'pricecheck' {
 }
 
 export const App: React.FC = () => {
-  const mode = getWindowMode();
+  const [mode, setMode] = useState(getWindowMode);
+  useEffect(() => {
+    const onHash = () => setMode(getWindowMode());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
   if (mode === 'hud') {
     return (
       <Suspense fallback={null}>
@@ -795,12 +801,14 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
     [alvaLeague, alvaHours, settings.workerUrl]
   );
 
+  const handleCloseUpdateModal = useCallback(() => setUpdateModalOpen(false), []);
+
   const activeSource = alvaOverview?.source ?? castlesSnap?.source;
 
   return (
     <div
-      className={`flex h-screen w-screen flex-col overflow-hidden border border-[#323840] ${
-        isOverlay ? 'bg-[#111315]/90 shadow-2xl backdrop-blur-xl' : 'bg-[#111315]'
+      className={`flex h-screen w-screen flex-col overflow-hidden border border-[var(--nx-border)] ${
+        isOverlay ? 'rounded-[10px] bg-[#111110]/94 shadow-2xl backdrop-blur-xl' : 'bg-[#111110]'
       }`}
     >
       <TopBar
@@ -928,16 +936,16 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
           activeTab === 'tools' ||
           activeTab === 'build-planner' ||
           activeTab === 'loot-filters') && (
-          <div className="flex h-full w-full flex-col overflow-hidden bg-[#111315]">
-            {/* Unified Flat Underline Tools Sub-Navigation Strip */}
-            <div className="flex h-10 shrink-0 items-center justify-between border-b border-[#2a2f35] bg-[#16191c] px-4">
+          <div className="flex h-full w-full flex-col overflow-hidden bg-[#111110]">
+            {/* Clean Hairline Tools Sub-Navigation */}
+            <div className="flex h-10 shrink-0 items-center justify-between border-b border-[var(--nx-border)] bg-[#161614] px-5">
               <div className="flex h-full items-stretch gap-1">
                 {(
                   [
                     ['session', settings.locale === 'fr' ? 'Session & Maps' : 'Session & Maps'],
                     ['tools', settings.locale === 'fr' ? 'Regex & Antisèches' : 'Regex & Cheat Sheets'],
-                    ['build-planner', settings.locale === 'fr' ? 'Build Planner (.build)' : 'Build Planner (.build)'],
-                    ['loot-filters', settings.locale === 'fr' ? 'Filtres de Loot (.filter)' : 'Loot Filters (.filter)'],
+                    ['build-planner', settings.locale === 'fr' ? 'Build Planner' : 'Build Planner'],
+                    ['loot-filters', settings.locale === 'fr' ? 'Filtres de Loot' : 'Loot Filters'],
                   ] as const
                 ).map(([id, label]) => {
                   const active = activeTab === id;
@@ -946,24 +954,24 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
                       key={id}
                       type="button"
                       onClick={() => setActiveTab(id)}
-                      className={`relative flex items-center px-3 text-[11px] font-medium transition-colors duration-150 ${
+                      className={`relative flex items-center px-3 text-[12px] font-medium transition-colors duration-150 ${
                         active
-                          ? 'text-[#eceef0]'
-                          : 'text-[#9aa1a9] hover:text-[#e6e8ea]'
+                          ? 'text-[#ece9e2]'
+                          : 'text-[#938e85] hover:text-[#ece9e2]'
                       }`}
                     >
                       {label}
                       {active && (
-                        <span className="absolute right-1 bottom-0 left-1 h-[2px] bg-[#c94a38]" />
+                        <span className="absolute right-2 bottom-0 left-2 h-[2px] rounded-t-full bg-[#c99c5e]" />
                       )}
                     </button>
                   );
                 })}
               </div>
-              <span className="hidden text-[10.5px] text-[#6c737c] md:inline">
+              <span className="hidden text-[11px] text-[#747068] md:inline">
                 {settings.locale === 'fr'
-                  ? 'Outils locaux PoE2 — lecture seule, zéro modification du jeu'
-                  : 'Local PoE2 companion tools — read-only, zero game tampering'}
+                  ? 'Outils locaux en lecture seule · 100 % conforme GGG'
+                  : 'Read-only local companion tools · 100% GGG ToS safe'}
               </span>
             </div>
 
@@ -1039,7 +1047,7 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
             open={updateModalOpen}
             releaseInfo={releaseInfo}
             locale={settings.locale}
-            onClose={() => setUpdateModalOpen(false)}
+            onClose={handleCloseUpdateModal}
           />
         )}
 
@@ -1047,13 +1055,13 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
           <div
             role="status"
             aria-live="polite"
-            className="fixed right-4 bottom-12 z-50 w-80 border border-white/15 border-l-2 border-l-[#d94c3d] bg-[#121417]/96 px-3.5 py-2.5 text-xs shadow-2xl"
+            className="fixed right-4 bottom-6 z-50 w-80 rounded-lg border border-[var(--nx-border-strong)] border-l-2 border-l-[#d85c5c] bg-[#1a1a18]/96 px-3.5 py-2.5 text-xs shadow-2xl backdrop-blur-md"
           >
-            <div className="flex items-center gap-2 font-display text-[11px] font-bold tracking-wider text-[#e6e8ea] uppercase">
-              <Flame className="h-3.5 w-3.5 text-[#d94c3d]" />
-              {browserToast.title}
+            <div className="flex items-center gap-2 text-[12px] font-semibold text-[#ece9e2]">
+              <Flame className="h-3.5 w-3.5 shrink-0 text-[#d85c5c]" />
+              <span>{browserToast.title}</span>
             </div>
-            <p className="mt-1 text-[11px] text-zinc-200">{browserToast.message}</p>
+            <p className="mt-1 text-[11.5px] leading-relaxed text-[#b5b0a6]">{browserToast.message}</p>
           </div>
         )}
 

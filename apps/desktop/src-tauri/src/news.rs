@@ -25,13 +25,45 @@ pub struct Poe2NewsEntry {
     pub category: String,
 }
 
+fn contains_semver_patch_tag(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    for i in 0..bytes.len() {
+        if !bytes[i].is_ascii_digit() {
+            continue;
+        }
+        if i > 0 && bytes[i - 1].is_ascii_alphanumeric() {
+            continue;
+        }
+        let mut j = i;
+        let mut dots = 0;
+        let mut seg_has_digit = false;
+        while j < bytes.len() {
+            let b = bytes[j];
+            if b.is_ascii_digit() {
+                seg_has_digit = true;
+                j += 1;
+            } else if b == b'.' && seg_has_digit && dots < 2 {
+                dots += 1;
+                seg_has_digit = false;
+                j += 1;
+            } else {
+                break;
+            }
+        }
+        if dots == 2 && seg_has_digit {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn classify_news_category(title: &str, contents: &str) -> &'static str {
     let t = title.to_ascii_lowercase();
     if t.contains("patch note")
         || t.contains("hotfix")
         || t.contains("restart")
         || t.contains("maintenance")
-        || t.contains("1.0.0")
+        || contains_semver_patch_tag(&t)
     {
         return "patch";
     }
@@ -213,7 +245,19 @@ pub async fn load_or_fetch_poe2_news(
         bytes.extend_from_slice(&chunk);
     }
 
-    let items = parse_steam_news_payload(&bytes)?;
+    let items = match parse_steam_news_payload(&bytes) {
+        Ok(list) => list,
+        Err(err) => {
+            if let Some(mut stale) = stale_cache {
+                if let Some(obj) = stale.as_object_mut() {
+                    obj.insert("source".to_string(), Value::String("cache".to_string()));
+                    obj.insert("stale".to_string(), Value::Bool(true));
+                }
+                return Ok(stale);
+            }
+            return Err(err);
+        }
+    };
     if items.is_empty() {
         if let Some(mut stale) = stale_cache {
             if let Some(obj) = stale.as_object_mut() {

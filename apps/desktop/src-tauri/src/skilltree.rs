@@ -3,7 +3,9 @@ use reqwest::Client;
 use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::Value;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
+
+static SKILLTREE_MEM_CACHE: OnceLock<Mutex<Option<(i64, Value)>>> = OnceLock::new();
 
 const SKILLTREE_DATA_URL: &str =
     "https://raw.githubusercontent.com/grindinggear/poe2-skilltree-export/main/data.json";
@@ -236,69 +238,128 @@ pub async fn load_or_fetch_skilltree(
     db_mutex: &Mutex<Connection>,
     force_refresh: bool,
 ) -> Result<Value, String> {
-    if !force_refresh {
-        if let Ok(conn) = db_mutex.lock() {
-            if let Ok(Some(cached)) = db::get_kv(&conn, SKILLTREE_CACHE_KEY) {
-                if let Ok(val) = serde_json::from_str::<Value>(&cached) {
-                    let has_nodes = val
-                        .get("nodes")
-                        .and_then(|v| v.as_array())
-                        .map(|a| !a.is_empty())
-                        .unwrap_or(false);
-                    let fresh = val
+    let mut stale_cache: Option<Value> = None;
+
+    // 1) Instant in-memory cache check
+    let mem = SKILLTREE_MEM_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = mem.lock() {
+        if let Some((fetched_ts, ref val)) = *guard {
+            let fresh = chrono::Utc::now().timestamp() - fetched_ts < SKILLTREE_CACHE_TTL_SECS;
+            if !force_refresh && fresh {
+                return Ok(val.clone());
+            }
+            stale_cache = Some(val.clone());
+        }
+    }
+
+    // 2) SQLite cache — release DB mutex immediately BEFORE multi-MB JSON parse
+    if stale_cache.is_none() {
+        let raw_opt = if let Ok(conn) = db_mutex.lock() {
+            db::get_kv(&conn, SKILLTREE_CACHE_KEY).ok().flatten()
+        } else {
+            None
+        };
+        if let Some(cached) = raw_opt {
+            if let Ok(Ok(val)) =
+                tokio::task::spawn_blocking(move || serde_json::from_str::<Value>(&cached)).await
+            {
+                let has_nodes = val
+                    .get("nodes")
+                    .and_then(|v| v.as_array())
+                    .map(|a| !a.is_empty())
+                    .unwrap_or(false);
+                if has_nodes {
+                    let fetched_ts = val
                         .get("fetchedAtTs")
                         .and_then(|v| v.as_i64())
-                        .map(|ts| chrono::Utc::now().timestamp() - ts < SKILLTREE_CACHE_TTL_SECS)
-                        .unwrap_or(false);
-                    if has_nodes && fresh {
+                        .unwrap_or(0);
+                    let fresh =
+                        chrono::Utc::now().timestamp() - fetched_ts < SKILLTREE_CACHE_TTL_SECS;
+                    if let Ok(mut guard) = mem.lock() {
+                        *guard = Some((fetched_ts, val.clone()));
+                    }
+                    if !force_refresh && fresh {
                         return Ok(val);
                     }
+                    stale_cache = Some(val);
                 }
             }
         }
     }
 
-    let mut resp = client
-        .get(SKILLTREE_DATA_URL)
-        .send()
-        .await
-        .map_err(|e| format!("Failed fetching official GGG skill tree: {e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("GitHub skill tree HTTP {}", resp.status().as_u16()));
-    }
-
-    let mut raw_bytes = Vec::new();
-    while let Some(chunk) = resp
-        .chunk()
-        .await
-        .map_err(|e| format!("Skill tree stream error: {e}"))?
-    {
-        if raw_bytes.len().saturating_add(chunk.len()) > MAX_SKILLTREE_BYTES {
-            return Err("Skill tree JSON exceeded 14 MB safety limit".to_string());
+    let fetch_result: Result<Vec<u8>, String> = async {
+        let mut resp = client
+            .get(SKILLTREE_DATA_URL)
+            .send()
+            .await
+            .map_err(|e| format!("Failed fetching official GGG skill tree: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("GitHub skill tree HTTP {}", resp.status().as_u16()));
         }
-        raw_bytes.extend_from_slice(&chunk);
-    }
 
-    let compact = tokio::task::spawn_blocking(move || compact_raw_skilltree(&raw_bytes))
-        .await
-        .map_err(|e| format!("Skill tree parse task error: {e}"))??;
+        let mut raw_bytes = Vec::new();
+        while let Some(chunk) = resp
+            .chunk()
+            .await
+            .map_err(|e| format!("Skill tree stream error: {e}"))?
+        {
+            if raw_bytes.len().saturating_add(chunk.len()) > MAX_SKILLTREE_BYTES {
+                return Err("Skill tree JSON exceeded 14 MB safety limit".to_string());
+            }
+            raw_bytes.extend_from_slice(&chunk);
+        }
+        Ok(raw_bytes)
+    }
+    .await;
+
+    let raw_bytes = match fetch_result {
+        Ok(b) => b,
+        Err(err) => {
+            if let Some(stale) = stale_cache {
+                return Ok(stale);
+            }
+            return Err(err);
+        }
+    };
+
+    let compact = match tokio::task::spawn_blocking(move || compact_raw_skilltree(&raw_bytes)).await
+    {
+        Ok(Ok(c)) => c,
+        Ok(Err(e)) => {
+            if let Some(stale) = stale_cache {
+                return Ok(stale);
+            }
+            return Err(e);
+        }
+        Err(e) => {
+            if let Some(stale) = stale_cache {
+                return Ok(stale);
+            }
+            return Err(format!("Skill tree parse task error: {e}"));
+        }
+    };
 
     if compact.nodes.is_empty() {
+        if let Some(stale) = stale_cache {
+            return Ok(stale);
+        }
         return Err("Skill tree payload contained 0 nodes — refusing to cache".to_string());
     }
 
+    let fetched_ts = chrono::Utc::now().timestamp();
     let mut val = serde_json::to_value(&compact).map_err(|e| e.to_string())?;
     if let Some(obj) = val.as_object_mut() {
-        obj.insert(
-            "fetchedAtTs".to_string(),
-            Value::from(chrono::Utc::now().timestamp()),
-        );
+        obj.insert("fetchedAtTs".to_string(), Value::from(fetched_ts));
     }
 
-    let serialized =
-        serde_json::to_string(&val).map_err(|e| format!("Skill tree serialize error: {e}"))?;
-    if let Ok(conn) = db_mutex.lock() {
-        let _ = db::set_kv(&conn, SKILLTREE_CACHE_KEY, &serialized);
+    if let Ok(mut guard) = mem.lock() {
+        *guard = Some((fetched_ts, val.clone()));
+    }
+
+    if let Ok(serialized) = serde_json::to_string(&val) {
+        if let Ok(conn) = db_mutex.lock() {
+            let _ = db::set_kv(&conn, SKILLTREE_CACHE_KEY, &serialized);
+        }
     }
 
     Ok(val)

@@ -424,7 +424,7 @@ fn scan_triangular(
         stock_to: i64,
     }
 
-    let mut adj: HashMap<String, Vec<Edge>> = HashMap::new();
+    let mut adj: HashMap<String, HashMap<String, Edge>> = HashMap::new();
     for m in markets {
         let a = &m.market_pair[0];
         let b = &m.market_pair[1];
@@ -447,18 +447,24 @@ fn scan_triangular(
             continue;
         }
 
-        adj.entry(a.clone()).or_default().push(Edge {
-            to: b.clone(),
-            rate: vb / va,
-            vol_div,
-            stock_to: sb,
-        });
-        adj.entry(b.clone()).or_default().push(Edge {
-            to: a.clone(),
-            rate: va / vb,
-            vol_div,
-            stock_to: sa,
-        });
+        adj.entry(a.clone()).or_default().insert(
+            b.clone(),
+            Edge {
+                to: b.clone(),
+                rate: vb / va,
+                vol_div,
+                stock_to: sb,
+            },
+        );
+        adj.entry(b.clone()).or_default().insert(
+            a.clone(),
+            Edge {
+                to: a.clone(),
+                rate: va / vb,
+                vol_div,
+                stock_to: sa,
+            },
+        );
     }
 
     let bases = [DIV_ID, CHA_ID, EXA_ID];
@@ -466,24 +472,24 @@ fn scan_triangular(
     let mut out = Vec::new();
 
     for &base in &bases {
-        let Some(leg1_list) = adj.get(base) else {
+        let Some(leg1_map) = adj.get(base) else {
             continue;
         };
-        for l1 in leg1_list {
+        for l1 in leg1_map.values() {
             if l1.to == base {
                 continue;
             }
-            let Some(leg2_list) = adj.get(&l1.to) else {
+            let Some(leg2_map) = adj.get(&l1.to) else {
                 continue;
             };
-            for l2 in leg2_list {
+            for l2 in leg2_map.values() {
                 if l2.to == base || l2.to == l1.to {
                     continue;
                 }
-                let Some(leg3_list) = adj.get(&l2.to) else {
+                let Some(leg3_map) = adj.get(&l2.to) else {
                     continue;
                 };
-                let Some(l3) = leg3_list.iter().find(|e| e.to == base) else {
+                let Some(l3) = leg3_map.get(base) else {
                     continue;
                 };
 
@@ -763,10 +769,19 @@ pub fn extract_item_history(
         let Ok(file) = serde_json::from_str::<RawAlvaFile>(json_str) else {
             continue;
         };
+        // Keep only markets involving core anchor currencies or the requested item_id
+        let is_core = |id: &str| id == DIV_ID || id == EXA_ID || id == CHA_ID;
         let markets: Vec<RawMarket> = file
             .markets
             .into_iter()
-            .filter(|m| m.league == league)
+            .filter(|m| {
+                if m.league != league {
+                    return false;
+                }
+                let a = m.market_pair[0].as_str();
+                let b = m.market_pair[1].as_str();
+                a == item_id || b == item_id || (is_core(a) && is_core(b))
+            })
             .collect();
         if markets.is_empty() {
             continue;

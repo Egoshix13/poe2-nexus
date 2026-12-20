@@ -32,9 +32,12 @@ export async function fetchCastlesFromGGG(league: CoWLeague): Promise<CastlesSna
   const body = (await res.json()) as { data?: unknown; meta?: { last_update?: string } };
   const data = Array.isArray(body?.data) ? (body.data as CastleRecord[]) : [];
   const lastUpdate =
-    typeof body?.meta?.last_update === 'string' && body.meta.last_update
-      ? body.meta.last_update
-      : new Date().toISOString();
+    typeof body?.meta?.last_update === 'string' && body.meta.last_update.trim()
+      ? body.meta.last_update.trim()
+      : '';
+  if (data.length === 0 || !lastUpdate) {
+    throw new Error(`GGG Castles API returned empty payload or missing meta.last_update for ${league}`);
+  }
   return {
     league,
     data,

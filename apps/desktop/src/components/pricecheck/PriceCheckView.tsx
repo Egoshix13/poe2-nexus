@@ -28,12 +28,13 @@ import {
   Activity,
   AlertTriangle,
   Clipboard,
+  Clock,
+  Coins,
   ExternalLink,
   RefreshCw,
   Search,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   Swords,
   Zap,
 } from 'lucide-react';
@@ -117,18 +118,30 @@ Monsters gain 28% of Damage as Extra Chaos Damage`;
 function rarityBorderClass(rarity: string): string {
   switch (rarity) {
     case 'Unique':
-      return 'border-[#af6025] text-[#d98544]';
+      return 'border-[#af6025]/55 text-[#e89452]';
     case 'Rare':
-      return 'border-[#d4a843] text-[#f3d98b]';
+      return 'border-[#c99c5e]/45 text-[#eed49f]';
     case 'Magic':
-      return 'border-[#5a7ec8] text-[#93c5fd]';
+      return 'border-[#6b9bc3]/45 text-[#9ac3e8]';
     case 'Currency':
-      return 'border-[#c8a258]/80 text-[#f0d698]';
+      return 'border-[#c99c5e]/45 text-[#e9cf96]';
     case 'Gem':
-      return 'border-[#2ea39c] text-[#5eead4]';
+      return 'border-[#3aa39a]/45 text-[#6fd4c9]';
     default:
-      return 'border-white/20 text-zinc-200';
+      return 'border-[rgba(245,240,230,0.12)] text-[#ece9e2]';
   }
+}
+
+function formatFallbackNotice(result: Trade2PriceCheckResult, isFr: boolean): string {
+  if (!result.fallbackNote) return '';
+  if (!isFr) return result.fallbackNote;
+  if (result.fallbackKind === 'rate_limit') {
+    return 'Limite GGG Trade2 active — affichage des prix récents en cache.';
+  }
+  if (result.fallbackKind === 'gateway' || result.staleFallback) {
+    return 'Serveur GGG temporairement saturé — affichage des prix récents en cache.';
+  }
+  return "Base exacte inconnue sur Trade2 — élargie automatiquement à la classe d'objet.";
 }
 
 export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
@@ -143,6 +156,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
   onOpenSettings,
 }) => {
   const t = getDictionary(locale);
+  const isFr = locale === 'fr';
 
   const [subTab, setSubTab] = useState<PcSubTab>('price');
   const [rawClip, setRawClip] = useState('');
@@ -163,9 +177,19 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
   const [tradeProgress, setTradeProgress] = useState<Trade2SearchProgressEvent | null>(null);
   const [tradeLoading, setTradeLoading] = useState(false);
   const [tradeError, setTradeError] = useState<string | null>(null);
-  const activeReqTokenRef = React.useRef('');
+  const activeReqTokenRef = useRef('');
+  const mountedRef = useRef(true);
+  const copiedTimerRef = useRef<number | null>(null);
 
   const [wsProfileTick, setWsProfileTick] = useState(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     let disposed = false;
@@ -174,10 +198,12 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
       if (ev?.reqId && ev.reqId === activeReqTokenRef.current) {
         setTradeProgress(ev);
       }
-    }).then((fn) => {
-      if (disposed) fn();
-      else unsub = fn;
-    });
+    })
+      .then((fn) => {
+        if (disposed) fn();
+        else unsub = fn;
+      })
+      .catch(() => {});
     const onWsChange = () => setWsProfileTick((v) => v + 1);
     window.addEventListener('storage', onWsChange);
     window.addEventListener('nexus:waystone-profile-changed', onWsChange);
@@ -197,7 +223,9 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
     let active = true;
     const loadStatsForLocales = (rawLocales: unknown) => {
       const list = Array.isArray(rawLocales) ? rawLocales : [];
-      const key = Array.from(new Set(['en', 'fr', ...list])).sort().join(',');
+      const key = Array.from(new Set(['en', 'fr', ...list]))
+        .sort()
+        .join(',');
       if (key === statLocaleKeyRef.current) return;
       statLocaleKeyRef.current = key;
       const seq = ++statLoadSeqRef.current;
@@ -222,10 +250,12 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
     let unsubSettings: (() => void) | undefined;
     void subscribeTauriEvent<{ tradeStatsLocales?: unknown }>('nexus://settings-updated', (s) => {
       if (active && s) loadStatsForLocales(s.tradeStatsLocales);
-    }).then((fn) => {
-      if (active) unsubSettings = fn;
-      else fn();
-    });
+    })
+      .then((fn) => {
+        if (active) unsubSettings = fn;
+        else fn();
+      })
+      .catch(() => {});
 
     return () => {
       active = false;
@@ -235,7 +265,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
 
   const [copiedPlayer, setCopiedPlayer] = useState<string | null>(null);
 
-  // Respond to global Alt+D hotkey clipboard push
+  // Respond to global hotkey clipboard push
   useEffect(() => {
     if (!incomingClipboard?.text) return;
     setRawClip(incomingClipboard.text);
@@ -266,7 +296,12 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
     }
     const plan = computeWeaponDpsFilterPlan(parsedItem);
     setExactRollMode(false);
-    setUseBaseType(parsedItem.rarity === 'Unique' || parsedItem.rarity === 'Normal');
+    setUseBaseType(
+      parsedItem.rarity === 'Unique' ||
+        parsedItem.rarity === 'Normal' ||
+        parsedItem.rarity === 'Gem' ||
+        parsedItem.rarity === 'Currency'
+    );
     setIncludeDps(plan.useTotalDps);
     setIncludePdps(plan.usePhysicalDps);
     setIncludeEdps(plan.useElementalDps);
@@ -356,49 +391,46 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
         forceRefresh,
         searchLocale: parsedItem.clientLocale,
       });
-      if (reqToken !== activeReqTokenRef.current || res.superseded) return;
+      if (!mountedRef.current || reqToken !== activeReqTokenRef.current || res.superseded) return;
       setTradeResult(res);
       setTradeProgress(null);
     } catch (err) {
-      if (reqToken === activeReqTokenRef.current) setTradeError(String(err));
+      if (mountedRef.current && reqToken === activeReqTokenRef.current) setTradeError(String(err));
     } finally {
-      if (reqToken === activeReqTokenRef.current) setTradeLoading(false);
+      if (mountedRef.current && reqToken === activeReqTokenRef.current) setTradeLoading(false);
     }
   };
 
+  const isRateLimitError = Boolean(tradeError && /429|rate.?limit|cooldown|limite/i.test(tradeError));
+  const isGatewayError = Boolean(
+    tradeError && /HTTP 50[0234]|HTTP 52[0-6]|overloaded|Bad Gateway/i.test(tradeError)
+  );
+
   return (
-    <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden bg-[#111315] p-3.5 text-xs">
-      {/* Floating Rounded Header Bar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] px-3.5 py-2">
+    <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden bg-[#111110] p-4 text-xs text-[#ece9e2]">
+      {/* Header Bar */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] px-4 py-2.5">
         <div className="flex items-center gap-3">
-          <h1 className="font-display text-xs font-bold tracking-[0.1em] text-[#eceef0] uppercase">
+          <h1 className="font-display text-[14px] font-semibold text-[#ece9e2]">
             {t.priceCheck.title}
           </h1>
-          <div className="flex items-center gap-0.5 rounded-[2px] border border-[#2a2f35] bg-[#0f1113] p-0.5">
+          <div className="nx-segment">
             <button
               type="button"
               onClick={() => setSubTab('price')}
-              className={`flex items-center gap-1.5 rounded-[2px] px-2.5 py-1 text-[10.5px] font-medium transition-all ${
-                subTab === 'price'
-                  ? 'bg-[#c94a38]/20 text-[#eceef0] ring-1 ring-[#c94a38]/35'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
+              className={`nx-segment-btn ${subTab === 'price' ? 'nx-segment-btn-active' : ''}`}
             >
-              <Swords className="h-3 w-3" />
+              <Swords className="h-3.5 w-3.5" />
               {t.priceCheck.tabPrice}
             </button>
             <button
               type="button"
               onClick={() => setSubTab('session')}
-              className={`flex items-center gap-1.5 rounded-[2px] px-2.5 py-1 text-[10.5px] font-medium transition-all ${
-                subTab === 'session'
-                  ? 'bg-[#c94a38]/20 text-[#eceef0] ring-1 ring-[#c94a38]/35'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
+              className={`nx-segment-btn ${subTab === 'session' ? 'nx-segment-btn-active' : ''}`}
             >
-              <Activity className="h-3 w-3" />
+              <Activity className="h-3.5 w-3.5" />
               {t.priceCheck.tabSession}
-              <span className="h-1.5 w-1.5 rounded-full bg-[#4ea87b]" />
+              <span className="h-1.5 w-1.5 rounded-full bg-[#4eae80]" />
             </button>
           </div>
         </div>
@@ -407,7 +439,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
           <select
             value={league}
             onChange={(e) => onLeagueChange(e.target.value as AlvaLeague)}
-            className="nx-select h-7.5 px-2.5 text-[11px]"
+            className="nx-select h-8 px-2.5 text-[12px]"
           >
             {ALVA_LEAGUES.map((l) => (
               <option key={l} value={l}>
@@ -421,17 +453,17 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
               <button
                 type="button"
                 onClick={() =>
-                  void triggerQuickPriceCheck(rawClip.trim() || SAMPLE_RARE_WEAPON)
+                  void triggerQuickPriceCheck(rawClip.trim() || SAMPLE_RARE_WEAPON).catch(() => {})
                 }
-                className="nx-btn flex h-7.5 items-center gap-1.5 px-2.5 font-mono-num text-[10px] font-medium text-[#eceef0]"
+                className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-[11.5px]"
               >
-                <Zap className="h-3 w-3 text-[#e6e8ea]" />
+                <Zap className="h-3.5 w-3.5 text-[#c99c5e]" />
                 Popup (Ctrl+E)
               </button>
               <button
                 type="button"
                 onClick={() => void handleReadClipboard()}
-                className="nx-btn-gold flex h-7.5 items-center gap-1.5 px-3 text-[10.5px] font-semibold tracking-wider uppercase"
+                className="nx-btn-primary flex h-8 items-center gap-1.5 px-3 text-[11.5px]"
               >
                 <Clipboard className="h-3.5 w-3.5" />
                 {t.priceCheck.readClipboard}
@@ -444,20 +476,20 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
       {/* TAB 1: ITEM PRICE CHECK */}
       {subTab === 'price' && (
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3.5 overflow-y-auto lg:grid-cols-12">
-          {/* Left Column (5/12): Floating Rounded Item Input & Card */}
-          <div className="flex flex-col space-y-3 rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] p-4 lg:col-span-5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono-num text-[10px] font-semibold tracking-wider text-[#d8dee4] uppercase">
-                Clipboard Input (Ctrl+C in PoE2)
+          {/* Left Column (5/12): Clipboard Input & Parsed Item */}
+          <div className="flex flex-col space-y-3 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-4 lg:col-span-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[12px] font-medium text-[#b5b0a6]">
+                {isFr ? 'Presse-papiers (Ctrl+C en jeu)' : 'Clipboard input (Ctrl+C in PoE2)'}
               </span>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => {
                     setRawClip(SAMPLE_DIVINE);
                     setTradeResult(null);
                   }}
-                  className="border border-white/10 px-2 py-0.5 font-mono-num text-[9px] text-zinc-400 hover:border-[#c94a38]/50 hover:text-[#e6e8ea]"
+                  className="rounded-md border border-[rgba(245,240,230,0.09)] px-2 py-0.5 text-[10.5px] text-[#938e85] transition-colors hover:border-[#c99c5e]/45 hover:text-[#ece9e2]"
                 >
                   {t.priceCheck.loadSampleCurrency}
                 </button>
@@ -467,7 +499,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     setRawClip(SAMPLE_RARE_WEAPON);
                     setTradeResult(null);
                   }}
-                  className="border border-white/10 px-2 py-0.5 font-mono-num text-[9px] text-zinc-400 hover:border-[#c94a38]/50 hover:text-[#e6e8ea]"
+                  className="rounded-md border border-[rgba(245,240,230,0.09)] px-2 py-0.5 text-[10.5px] text-[#938e85] transition-colors hover:border-[#c99c5e]/45 hover:text-[#ece9e2]"
                 >
                   {t.priceCheck.loadSampleRare}
                 </button>
@@ -477,7 +509,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     setRawClip(SAMPLE_WAYSTONE);
                     setTradeResult(null);
                   }}
-                  className="border border-white/10 px-2 py-0.5 font-mono-num text-[9px] text-zinc-400 hover:border-rose-400/50 hover:text-rose-200"
+                  className="rounded-md border border-[rgba(245,240,230,0.09)] px-2 py-0.5 text-[10.5px] text-[#938e85] transition-colors hover:border-[#d85c5c]/45 hover:text-[#f0a5a5]"
                 >
                   T15 Waystone
                 </button>
@@ -490,44 +522,48 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                 setRawClip(e.target.value);
                 setTradeResult(null);
               }}
-              rows={6}
+              rows={5}
               placeholder={t.priceCheck.pastePlaceholder}
-              className="nx-input w-full bg-[#0d0f11] p-2.5 font-mono-num text-[11px] leading-relaxed text-zinc-200 placeholder:text-zinc-600"
+              className="nx-input w-full p-2.5 font-mono-num text-[11px] leading-relaxed text-[#ece9e2] placeholder:text-[#747068]"
             />
 
-            {/* Parsed PoE2 Item Tooltip Card */}
+            {/* Parsed Item Card */}
             {parsedItem && (
               <div
-                className={`rounded-[2px] border bg-[#0f1113] p-3.5 shadow-lg ${rarityBorderClass(parsedItem.rarity)}`}
+                className={`rounded-lg border bg-[#131311] p-3.5 ${rarityBorderClass(parsedItem.rarity)}`}
               >
-                <div className="border-b border-white/10 pb-2 text-center">
-                  <div className="font-mono-num text-[9px] tracking-widest text-zinc-500 uppercase">
+                <div className="border-b border-[rgba(245,240,230,0.08)] pb-2.5 text-center">
+                  <div className="text-[10.5px] text-[#938e85]">
                     {parsedItem.itemClass} · {parsedItem.rarity}
                   </div>
-                  <div className="mt-0.5 font-display text-sm font-bold">{parsedItem.name}</div>
+                  <div className="mt-0.5 font-display text-[15px] font-semibold">
+                    {parsedItem.name}
+                  </div>
                   {parsedItem.baseType && parsedItem.baseType !== parsedItem.name && (
-                    <div className="text-xs text-zinc-300">{parsedItem.baseType}</div>
+                    <div className="text-[12px] text-[#b5b0a6]">{parsedItem.baseType}</div>
                   )}
                   {researchLinks && (
-                    <div className="mt-2 flex items-center justify-center gap-1.5 font-mono-num text-[9.5px]">
+                    <div className="mt-2 flex items-center justify-center gap-1.5 text-[10.5px]">
                       <button
                         type="button"
-                        onClick={() => void openPoeUrl(researchLinks.poe2dbUrl)}
-                        className="border border-white/12 px-2 py-0.5 text-zinc-300 hover:border-[#c94a38] hover:text-[#e6e8ea]"
+                        onClick={() => void openPoeUrl(researchLinks.poe2dbUrl).catch(() => {})}
+                        className="rounded-md border border-[rgba(245,240,230,0.1)] px-2 py-0.5 text-[#b5b0a6] transition-colors hover:border-[#c99c5e]/50 hover:text-[#ece9e2]"
                       >
                         PoE2DB ↗
                       </button>
                       <button
                         type="button"
-                        onClick={() => void openPoeUrl(researchLinks.wikiUrl)}
-                        className="border border-white/12 px-2 py-0.5 text-zinc-300 hover:border-[#c94a38] hover:text-[#e6e8ea]"
+                        onClick={() => void openPoeUrl(researchLinks.wikiUrl).catch(() => {})}
+                        className="rounded-md border border-[rgba(245,240,230,0.1)] px-2 py-0.5 text-[#b5b0a6] transition-colors hover:border-[#c99c5e]/50 hover:text-[#ece9e2]"
                       >
                         PoE2Wiki ↗
                       </button>
                       <button
                         type="button"
-                        onClick={() => void openPoeUrl(researchLinks.craftOfExileUrl)}
-                        className="border border-white/12 px-2 py-0.5 text-zinc-300 hover:border-[#c94a38] hover:text-[#e6e8ea]"
+                        onClick={() =>
+                          void openPoeUrl(researchLinks.craftOfExileUrl).catch(() => {})
+                        }
+                        className="rounded-md border border-[rgba(245,240,230,0.1)] px-2 py-0.5 text-[#b5b0a6] transition-colors hover:border-[#c99c5e]/50 hover:text-[#ece9e2]"
                       >
                         Craft of Exile ↗
                       </button>
@@ -535,25 +571,25 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                   )}
                 </div>
 
-                {/* Affix & Crafting Potential Strip (Ctrl+Alt+C) */}
+                {/* Affix & Crafting Potential Strip */}
                 {parsedItem.affixSummary?.hasAdvancedData && (
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono-num text-[9.5px]">
-                    <span className="border border-white/12 bg-black/40 px-2 py-0.5 text-zinc-300">
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5 font-mono-num text-[10px]">
+                    <span className="rounded-md border border-[rgba(245,240,230,0.1)] bg-[#1a1a18] px-2 py-0.5 text-[#b5b0a6]">
                       {parsedItem.affixSummary.prefixes}/{parsedItem.affixSummary.maxPrefixes}P ·{' '}
                       {parsedItem.affixSummary.suffixes}/{parsedItem.affixSummary.maxSuffixes}S
                     </span>
                     {parsedItem.affixSummary.openPrefixes > 0 && (
-                      <span className="border border-emerald-500/50 bg-emerald-950/40 px-2 py-0.5 font-semibold text-emerald-300">
-                        +{parsedItem.affixSummary.openPrefixes} OPEN PREFIX
+                      <span className="rounded-md border border-[#4eae80]/40 bg-[#4eae80]/12 px-2 py-0.5 font-medium text-[#7fd1a8]">
+                        +{parsedItem.affixSummary.openPrefixes} Open Prefix
                       </span>
                     )}
                     {parsedItem.affixSummary.openSuffixes > 0 && (
-                      <span className="border border-sky-500/50 bg-sky-950/40 px-2 py-0.5 font-semibold text-sky-300">
-                        +{parsedItem.affixSummary.openSuffixes} OPEN SUFFIX
+                      <span className="rounded-md border border-[#6b9bc3]/40 bg-[#6b9bc3]/12 px-2 py-0.5 font-medium text-[#9bc4e6]">
+                        +{parsedItem.affixSummary.openSuffixes} Open Suffix
                       </span>
                     )}
                     {parsedItem.affixSummary.t1Count > 0 && (
-                      <span className="border border-[#c94a38]/60 bg-[#c94a38]/20 px-2 py-0.5 font-bold text-[#eceef0]">
+                      <span className="rounded-md border border-[#c99c5e]/50 bg-[#c99c5e]/16 px-2 py-0.5 font-semibold text-[#eed49f]">
                         {parsedItem.affixSummary.t1Count}× T1
                       </span>
                     )}
@@ -561,50 +597,50 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                 )}
 
                 {/* Numeric Stat Chips */}
-                <div className="mt-2.5 flex flex-wrap gap-1.5 font-mono-num text-[10px]">
+                <div className="mt-2.5 flex flex-wrap gap-1.5 font-mono-num text-[10.5px]">
                   {parsedItem.stackSize && (
-                    <span className="border border-[#c94a38]/40 bg-[#c94a38]/10 px-2 py-0.5 text-[#eceef0]">
+                    <span className="rounded-md border border-[#c99c5e]/35 bg-[#c99c5e]/12 px-2 py-0.5 text-[#eed49f]">
                       Stack: {parsedItem.stackSize.current}/{parsedItem.stackSize.max}
                     </span>
                   )}
                   {parsedItem.itemLevel !== undefined && (
-                    <span className="border border-white/10 bg-white/[0.03] px-2 py-0.5 text-zinc-300">
+                    <span className="rounded-md border border-[rgba(245,240,230,0.09)] bg-[rgba(245,240,230,0.03)] px-2 py-0.5 text-[#b5b0a6]">
                       iLvl {parsedItem.itemLevel}
                     </span>
                   )}
                   {parsedItem.areaLevel !== undefined && (
-                    <span className="border border-[#c94a38]/40 bg-[#c94a38]/10 px-2 py-0.5 text-[#eceef0]">
+                    <span className="rounded-md border border-[#c99c5e]/35 bg-[#c99c5e]/12 px-2 py-0.5 text-[#eed49f]">
                       Area {parsedItem.areaLevel}
                     </span>
                   )}
                   {parsedItem.unidentified && (
-                    <span className="border border-rose-500/45 bg-rose-950/35 px-2 py-0.5 text-rose-200 uppercase">
-                      {locale === 'fr' ? 'Non identifié' : 'Unidentified'}
+                    <span className="rounded-md border border-[#d85c5c]/40 bg-[#d85c5c]/14 px-2 py-0.5 text-[#f0a5a5]">
+                      {isFr ? 'Non identifié' : 'Unidentified'}
                     </span>
                   )}
                   {parsedItem.quality !== undefined && (
-                    <span className="border border-white/10 bg-white/[0.03] px-2 py-0.5 text-sky-300">
+                    <span className="rounded-md border border-[rgba(245,240,230,0.09)] bg-[rgba(245,240,230,0.03)] px-2 py-0.5 text-[#9bc4e6]">
                       Q+{parsedItem.quality}%
                     </span>
                   )}
                   {parsedItem.sockets !== undefined && (
-                    <span className="border border-white/10 bg-white/[0.03] px-2 py-0.5 text-zinc-300">
+                    <span className="rounded-md border border-[rgba(245,240,230,0.09)] bg-[rgba(245,240,230,0.03)] px-2 py-0.5 text-[#b5b0a6]">
                       {parsedItem.sockets} Sockets
                     </span>
                   )}
                   {getWeaponArchetype(parsedItem.tradeCategory) !== 'none' && (
                     <span
-                      className={`border px-2 py-0.5 uppercase ${
+                      className={`rounded-md border px-2 py-0.5 capitalize ${
                         getWeaponArchetype(parsedItem.tradeCategory) === 'caster'
-                          ? 'border-violet-400/45 bg-violet-950/35 text-violet-200'
-                          : 'border-amber-500/40 bg-amber-950/30 text-amber-200'
+                          ? 'border-[#9b7bc4]/40 bg-[#9b7bc4]/12 text-[#c7b0e8]'
+                          : 'border-[#d69a47]/40 bg-[#d69a47]/12 text-[#ecc280]'
                       }`}
                     >
                       {getWeaponArchetype(parsedItem.tradeCategory)}
                     </span>
                   )}
                   {parsedItem.offense.totalDps !== undefined && (
-                    <span className="border border-amber-500/40 bg-amber-950/30 px-2 py-0.5 text-amber-200">
+                    <span className="rounded-md border border-[#d69a47]/35 bg-[#d69a47]/12 px-2 py-0.5 text-[#ecc280]">
                       DPS {parsedItem.offense.q20TotalDps ?? parsedItem.offense.totalDps}
                       {parsedItem.offense.physicalDps
                         ? ` · pDPS ${parsedItem.offense.q20PhysicalDps ?? parsedItem.offense.physicalDps}`
@@ -615,43 +651,46 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     </span>
                   )}
                   {parsedItem.defenses.armour !== undefined && (
-                    <span className="border border-white/10 px-2 py-0.5 text-zinc-200">
+                    <span className="rounded-md border border-[rgba(245,240,230,0.09)] px-2 py-0.5 text-[#ece9e2]">
                       AR {parsedItem.defenses.armour}
                     </span>
                   )}
                   {parsedItem.defenses.evasion !== undefined && (
-                    <span className="border border-white/10 px-2 py-0.5 text-emerald-200">
+                    <span className="rounded-md border border-[rgba(245,240,230,0.09)] px-2 py-0.5 text-[#7fd1a8]">
                       EV {parsedItem.defenses.evasion}
                     </span>
                   )}
                   {parsedItem.defenses.energyShield !== undefined && (
-                    <span className="border border-white/10 px-2 py-0.5 text-sky-200">
+                    <span className="rounded-md border border-[rgba(245,240,230,0.09)] px-2 py-0.5 text-[#9bc4e6]">
                       ES {parsedItem.defenses.energyShield}
                     </span>
                   )}
                   {parsedItem.corrupted && (
-                    <span className="border border-rose-500/50 bg-rose-950/40 px-2 py-0.5 font-bold text-rose-300 uppercase">
+                    <span className="rounded-md border border-[#d85c5c]/45 bg-[#d85c5c]/15 px-2 py-0.5 font-semibold text-[#f0a5a5]">
                       Corrupted
                     </span>
                   )}
                 </div>
 
-                {/* Interactive Mod Checkboxes mapped to DUAL EN+FR GGG Trade2 Stats */}
+                {/* Interactive Mod Checkboxes */}
                 {modFilters.length > 0 && (
-                  <div className="mt-3 space-y-1 border-t border-white/10 pt-2.5 text-[11px]">
-                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1 font-mono-num text-[9px] text-zinc-400 uppercase">
+                  <div className="mt-3 space-y-1.5 border-t border-[rgba(245,240,230,0.08)] pt-2.5 text-[11.5px]">
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-[#938e85]">
                       <span>
-                        {locale === 'fr' ? 'Sous-stats à inclure' : 'Sub-Stats to Include'} (
-                        <b className="text-[#e6e8ea]">
+                        {isFr ? 'Sous-stats à inclure' : 'Sub-stats to include'} (
+                        <b className="font-mono-num text-[#ece9e2]">
                           {modFilters.filter((m) => m.enabled && m.statId).length}
                         </b>
-                        /{modFilters.filter((m) => m.statId).length} · {statsCount || '...'} EN+FR)
+                        <span className="font-mono-num">
+                          /{modFilters.filter((m) => m.statId).length} · {statsCount || '…'} EN+FR
+                        </span>
+                        )
                       </span>
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1 text-[10px]">
                         <button
                           type="button"
                           title={
-                            locale === 'fr'
+                            isFr
                               ? 'Sélection auto intelligente (profil arme, T1/T2, perfection du roll, fracturé)'
                               : 'Smart auto-select (weapon profile, T1/T2, roll perfection, fractured)'
                           }
@@ -663,7 +702,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                               })
                             );
                           }}
-                          className="border border-white/12 px-1.5 py-0.5 text-[8.5px] text-zinc-300 hover:border-[#c94a38] hover:text-[#e6e8ea]"
+                          className="rounded border border-[rgba(245,240,230,0.1)] px-1.5 py-0.5 text-[#b5b0a6] hover:border-[#c99c5e]/50 hover:text-[#ece9e2]"
                         >
                           Auto
                         </button>
@@ -674,23 +713,23 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                               prev.map((m) => (m.statId ? { ...m, enabled: true } : m))
                             )
                           }
-                          className="border border-white/12 px-1.5 py-0.5 text-[8.5px] text-zinc-300 hover:border-[#c94a38] hover:text-[#e6e8ea]"
+                          className="rounded border border-[rgba(245,240,230,0.1)] px-1.5 py-0.5 text-[#b5b0a6] hover:border-[#c99c5e]/50 hover:text-[#ece9e2]"
                         >
-                          {locale === 'fr' ? 'Tout' : 'All'}
+                          {isFr ? 'Tout' : 'All'}
                         </button>
                         <button
                           type="button"
                           onClick={() =>
                             setModFilters((prev) => prev.map((m) => ({ ...m, enabled: false })))
                           }
-                          className="border border-white/12 px-1.5 py-0.5 text-[8.5px] text-zinc-300 hover:border-rose-400/60 hover:text-rose-200"
+                          className="rounded border border-[rgba(245,240,230,0.1)] px-1.5 py-0.5 text-[#b5b0a6] hover:border-[#d85c5c]/50 hover:text-[#f0a5a5]"
                         >
-                          {locale === 'fr' ? 'Aucun' : 'None'}
+                          {isFr ? 'Aucun' : 'None'}
                         </button>
                         <button
                           type="button"
                           title={
-                            locale === 'fr'
+                            isFr
                               ? 'Basculer entre tolérance -15 % (large) et valeur exacte du roll'
                               : 'Toggle between -15% broad min roll and exact item roll'
                           }
@@ -707,16 +746,17 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                               })
                             );
                           }}
-                          className={`border px-1.5 py-0.5 text-[8.5px] ${
+                          className={`rounded border px-1.5 py-0.5 font-mono-num ${
                             exactRollMode
-                              ? 'border-[#c94a38] bg-[#c94a38]/20 text-[#eceef0]'
-                              : 'border-white/12 text-zinc-400 hover:text-zinc-200'
+                              ? 'border-[#c99c5e]/55 bg-[#c99c5e]/16 text-[#eed49f]'
+                              : 'border-[rgba(245,240,230,0.1)] text-[#938e85] hover:text-[#ece9e2]'
                           }`}
                         >
                           {exactRollMode ? 'Exact' : '-15%'}
                         </button>
                       </div>
                     </div>
+
                     {modFilters.map((m, idx) => (
                       <div
                         key={m.key}
@@ -726,12 +766,12 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                           next[idx] = { ...m, enabled: !m.enabled };
                           setModFilters(next);
                         }}
-                        className={`flex items-center gap-1.5 border px-2 py-1 transition-colors ${
-                          m.statId ? 'cursor-pointer' : 'cursor-default opacity-75'
+                        className={`flex items-center gap-1.5 rounded-md border px-2 py-1.5 transition-colors ${
+                          m.statId ? 'cursor-pointer' : 'cursor-default opacity-70'
                         } ${
                           m.enabled
-                            ? 'border-[#c94a38]/55 bg-[#c94a38]/[0.11]'
-                            : 'border-[#2a2f35] bg-white/[0.015] hover:border-white/15'
+                            ? 'border-[#c99c5e]/45 bg-[#c99c5e]/[0.10]'
+                            : 'border-[rgba(245,240,230,0.06)] bg-[rgba(245,240,230,0.015)] hover:border-[rgba(245,240,230,0.14)]'
                         }`}
                       >
                         <input
@@ -744,14 +784,14 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                             next[idx] = { ...m, enabled: e.target.checked };
                             setModFilters(next);
                           }}
-                          className="h-3 w-3 shrink-0 accent-[#c94a38] disabled:opacity-30"
+                          className="h-3.5 w-3.5 shrink-0 accent-[#c99c5e] disabled:opacity-30"
                         />
                         {(m.generation === 'prefix' || m.generation === 'suffix' || m.tier) && (
                           <span
-                            className={`shrink-0 border px-1 font-mono-num text-[8.5px] uppercase ${
+                            className={`shrink-0 rounded border px-1 font-mono-num text-[9px] uppercase ${
                               m.tier === 1
-                                ? 'border-[#c94a38]/70 bg-[#c94a38]/25 font-bold text-[#eceef0]'
-                                : 'border-white/12 bg-white/[0.04] text-zinc-400'
+                                ? 'border-[#c99c5e]/55 bg-[#c99c5e]/18 font-semibold text-[#eed49f]'
+                                : 'border-[rgba(245,240,230,0.1)] bg-[rgba(245,240,230,0.04)] text-[#938e85]'
                             }`}
                           >
                             {m.generation === 'prefix' || m.generation === 'suffix'
@@ -770,20 +810,20 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                           }
                           className={`min-w-0 flex-1 ${
                             m.isPseudo
-                              ? 'text-emerald-300'
+                              ? 'text-[#7fd1a8]'
                               : m.kind === 'implicit' || m.kind === 'enchant'
-                                ? 'text-[#d8dee4]'
+                                ? 'text-[#e5c799]'
                                 : m.kind === 'rune'
-                                  ? 'text-cyan-300'
+                                  ? 'text-[#9bc4e6]'
                                   : m.statId
-                                    ? 'text-[#93c5fd]'
-                                    : 'text-zinc-400'
+                                    ? 'text-[#ece9e2]'
+                                    : 'text-[#938e85]'
                           }`}
                         >
                           {m.text}
                         </span>
                         {m.rollPerfectionPct !== undefined && (
-                          <span className="shrink-0 font-mono-num text-[9px] text-emerald-300/90">
+                          <span className="shrink-0 font-mono-num text-[9.5px] text-[#7fd1a8]">
                             {m.rollPerfectionPct}%
                           </span>
                         )}
@@ -799,7 +839,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                               placeholder="min"
                               title={
                                 m.negated
-                                  ? locale === 'fr'
+                                  ? isFr
                                     ? 'Réduction minimale (inversée automatiquement pour GGG Trade2)'
                                     : 'Minimum reduction (auto-inverted for GGG Trade2)'
                                   : undefined
@@ -815,7 +855,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                                 next[idx] = { ...m, min: val, enabled: true };
                                 setModFilters(next);
                               }}
-                              className="nx-input h-5 w-12 px-1 text-right font-mono-num text-[10px] text-[#e6e8ea]"
+                              className="nx-input h-5.5 w-12 px-1 text-right font-mono-num text-[10px] text-[#ece9e2]"
                             />
                             <input
                               type="number"
@@ -824,7 +864,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                               placeholder="max"
                               title={
                                 m.negated
-                                  ? locale === 'fr'
+                                  ? isFr
                                     ? 'Réduction maximale (inversée automatiquement pour GGG Trade2)'
                                     : 'Maximum reduction (auto-inverted for GGG Trade2)'
                                   : undefined
@@ -840,7 +880,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                                 next[idx] = { ...m, max: val, enabled: true };
                                 setModFilters(next);
                               }}
-                              className="nx-input h-5 w-11 px-1 text-right font-mono-num text-[10px] text-zinc-300 placeholder:text-zinc-600"
+                              className="nx-input h-5.5 w-11 px-1 text-right font-mono-num text-[10px] text-[#b5b0a6] placeholder:text-[#747068]"
                             />
                           </div>
                         )}
@@ -852,27 +892,27 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
             )}
           </div>
 
-          {/* Right Column (7/12): Floating Rounded Valuation & Live Trade2 Card */}
-          <div className="flex flex-col space-y-4 rounded-[2px] border border-[#2a2f35] bg-[#1a1d21] p-4 lg:col-span-7">
+          {/* Right Column (7/12): Valuation & Live Trade2 Results */}
+          <div className="flex flex-col space-y-3.5 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-4 lg:col-span-7">
             {/* Instant Waystone Hazard Radar */}
             {waystoneEval?.isWaystone && (
               <div
-                className={`rounded-[2px] border p-4 font-mono-num ${
+                className={`rounded-lg border p-3.5 ${
                   waystoneEval.verdict === 'rippy'
-                    ? 'border-rose-500/50 bg-rose-950/25'
+                    ? 'border-[#d85c5c]/40 bg-[#d85c5c]/10'
                     : waystoneEval.verdict === 'caution'
-                      ? 'border-amber-500/50 bg-amber-950/20'
-                      : 'border-emerald-500/40 bg-emerald-950/20'
+                      ? 'border-[#d69a47]/40 bg-[#d69a47]/10'
+                      : 'border-[#4eae80]/35 bg-[#4eae80]/10'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span
-                    className={`flex items-center gap-1.5 text-xs font-bold uppercase ${
+                    className={`flex items-center gap-1.5 text-[12.5px] font-semibold ${
                       waystoneEval.verdict === 'rippy'
-                        ? 'text-rose-300'
+                        ? 'text-[#f0a5a5]'
                         : waystoneEval.verdict === 'caution'
-                          ? 'text-amber-300'
-                          : 'text-emerald-300'
+                          ? 'text-[#ecc280]'
+                          : 'text-[#7fd1a8]'
                     }`}
                   >
                     {waystoneEval.verdict === 'safe' ? (
@@ -880,47 +920,53 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     ) : (
                       <ShieldAlert className="h-4 w-4" />
                     )}
-                    Waystone Hazard Radar —{' '}
+                    Waystone Radar —{' '}
                     {waystoneEval.verdict === 'rippy'
-                      ? `RIPPY (${waystoneEval.fatalHits.length} FATAL)`
+                      ? isFr
+                        ? `Dangereux (${waystoneEval.fatalHits.length} mortel)`
+                        : `Rippy (${waystoneEval.fatalHits.length} fatal)`
                       : waystoneEval.verdict === 'caution'
-                        ? `CAUTION (${waystoneEval.safetyScore}/100)`
-                        : `SAFE TO RUN (${waystoneEval.safetyScore}/100)`}
+                        ? isFr
+                          ? `Prudence (${waystoneEval.safetyScore}/100)`
+                          : `Caution (${waystoneEval.safetyScore}/100)`
+                        : isFr
+                          ? `Safe (${waystoneEval.safetyScore}/100)`
+                          : `Safe to run (${waystoneEval.safetyScore}/100)`}
                   </span>
-                  <div className="flex items-center gap-1.5 text-[10px]">
+                  <div className="flex items-center gap-1.5 font-mono-num text-[10.5px]">
                     {waystoneEval.juice.waystoneDropPct !== undefined && (
-                      <span className="border border-emerald-500/40 bg-black/40 px-2 py-0.5 text-emerald-300">
+                      <span className="rounded-md border border-[#4eae80]/35 bg-[#131311] px-2 py-0.5 text-[#7fd1a8]">
                         WS +{waystoneEval.juice.waystoneDropPct}%
                       </span>
                     )}
                     {waystoneEval.juice.itemRarityPct !== undefined && (
-                      <span className="border border-amber-400/40 bg-black/40 px-2 py-0.5 text-amber-200">
+                      <span className="rounded-md border border-[#d69a47]/35 bg-[#131311] px-2 py-0.5 text-[#ecc280]">
                         Rarity +{waystoneEval.juice.itemRarityPct}%
                       </span>
                     )}
                     {waystoneEval.juice.packSizePct !== undefined && (
-                      <span className="border border-sky-400/40 bg-black/40 px-2 py-0.5 text-sky-200">
+                      <span className="rounded-md border border-[#6b9bc3]/35 bg-[#131311] px-2 py-0.5 text-[#9bc4e6]">
                         Pack +{waystoneEval.juice.packSizePct}%
                       </span>
                     )}
                   </div>
                 </div>
                 {(waystoneEval.fatalHits.length > 0 || waystoneEval.warnHits.length > 0) && (
-                  <div className="mt-2.5 flex flex-wrap gap-1.5 text-[10px]">
+                  <div className="mt-2.5 flex flex-wrap gap-1.5 text-[11px]">
                     {waystoneEval.fatalHits.map((h) => (
                       <span
                         key={h.modId}
-                        className="border border-rose-500/60 bg-rose-950/70 px-2 py-0.5 font-semibold text-rose-200"
+                        className="rounded-md border border-[#d85c5c]/50 bg-[#d85c5c]/18 px-2 py-0.5 font-medium text-[#f2b3b3]"
                       >
-                        ☠ {locale === 'fr' ? h.labelFr : h.labelEn}
+                        {isFr ? h.labelFr : h.labelEn}
                       </span>
                     ))}
                     {waystoneEval.warnHits.map((h) => (
                       <span
                         key={h.modId}
-                        className="border border-amber-500/50 bg-amber-950/50 px-2 py-0.5 text-amber-200"
+                        className="rounded-md border border-[#d69a47]/45 bg-[#d69a47]/15 px-2 py-0.5 text-[#ecc280]"
                       >
-                        ⚠ {locale === 'fr' ? h.labelFr : h.labelEn}
+                        {isFr ? h.labelFr : h.labelEn}
                       </span>
                     ))}
                   </div>
@@ -930,63 +976,65 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
 
             {/* Instant Alva Match */}
             {alvaMatch && (
-              <div className="border border-[#c94a38]/40 bg-[#12100b] p-4">
-                <div className="flex items-center justify-between border-b border-[#c94a38]/20 pb-2">
-                  <span className="flex items-center gap-1.5 font-mono-num text-[10px] font-semibold tracking-wider text-[#e6e8ea] uppercase">
-                    <Sparkles className="h-3.5 w-3.5" />
+              <div className="rounded-lg border border-[#c99c5e]/35 bg-[#191815] p-4">
+                <div className="flex items-center justify-between border-b border-[rgba(245,240,230,0.08)] pb-2">
+                  <span className="flex items-center gap-1.5 text-[12px] font-semibold text-[#e5c799]">
+                    <Coins className="h-3.5 w-3.5 text-[#c99c5e]" />
                     {t.priceCheck.alvaMatchTitle}
                   </span>
-                  <span className="font-mono-num text-[10px] text-zinc-400">
+                  <span className="text-[11px] text-[#938e85]">
                     {getLocalizedItemName(resolveCatalogItem(alvaMatch.item.itemId), locale)} ·{' '}
                     {alvaMatch.item.category}
                   </span>
                 </div>
 
-                <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 font-mono-num">
-                  <div className="border border-white/10 bg-[#111315] p-2.5">
-                    <div className="text-[9px] text-zinc-500 uppercase">{t.priceCheck.unitPrice}</div>
-                    <div className="mt-0.5 text-sm font-bold text-[#e6e8ea]">
+                <div className="mt-3 grid grid-cols-2 gap-2.5 font-mono-num sm:grid-cols-4">
+                  <div className="rounded-md border border-[rgba(245,240,230,0.08)] bg-[#131311] p-2.5">
+                    <div className="font-sans text-[10px] text-[#938e85]">
+                      {t.priceCheck.unitPrice}
+                    </div>
+                    <div className="mt-0.5 text-sm font-semibold text-[#ece9e2]">
                       {formatPrice(alvaMatch.item.priceInDivine)} Div
                     </div>
-                    <div className="text-[10px] text-zinc-400">
+                    <div className="text-[10px] text-[#938e85]">
                       {formatPrice(alvaMatch.item.priceInExalted)} Ex ·{' '}
                       {formatPrice(alvaMatch.item.priceInChaos)} Ch
                     </div>
                   </div>
-                  <div className="border border-[#c94a38]/30 bg-[#111315] p-2.5">
-                    <div className="text-[9px] text-[#d8dee4] uppercase">
+                  <div className="rounded-md border border-[#c99c5e]/35 bg-[#131311] p-2.5">
+                    <div className="font-sans text-[10px] text-[#c99c5e]">
                       {t.priceCheck.stackValue} (×{alvaMatch.stackCount})
                     </div>
-                    <div className="mt-0.5 text-sm font-bold text-[#eceef0]">
+                    <div className="mt-0.5 text-sm font-semibold text-[#eed49f]">
                       {formatPrice(alvaMatch.stackValueDivine)} Div
                     </div>
-                    <div className="text-[10px] text-zinc-400">
+                    <div className="text-[10px] text-[#938e85]">
                       {formatPrice(alvaMatch.stackValueExalted)} Ex
                     </div>
                   </div>
-                  <div className="border border-white/10 bg-[#111315] p-2.5">
-                    <div className="text-[9px] text-zinc-500 uppercase">24h Volume</div>
-                    <div className="mt-0.5 text-sm font-bold text-zinc-200">
+                  <div className="rounded-md border border-[rgba(245,240,230,0.08)] bg-[#131311] p-2.5">
+                    <div className="font-sans text-[10px] text-[#938e85]">24h Volume</div>
+                    <div className="mt-0.5 text-sm font-semibold text-[#ece9e2]">
                       {formatNumber(alvaMatch.item.volume24hDivine)} Div
                     </div>
-                    <div className="text-[10px] text-zinc-500">
+                    <div className="text-[10px] text-[#747068]">
                       {alvaMatch.item.pairCount} pairs
                     </div>
                   </div>
-                  <div className="border border-white/10 bg-[#111315] p-2.5">
-                    <div className="text-[9px] text-zinc-500 uppercase">24h Change</div>
+                  <div className="rounded-md border border-[rgba(245,240,230,0.08)] bg-[#131311] p-2.5">
+                    <div className="font-sans text-[10px] text-[#938e85]">24h Change</div>
                     <div
-                      className={`mt-0.5 text-sm font-bold ${
+                      className={`mt-0.5 text-sm font-semibold ${
                         (alvaMatch.item.change24hPct ?? 0) >= 0
-                          ? 'text-emerald-400'
-                          : 'text-rose-400'
+                          ? 'text-[#7fd1a8]'
+                          : 'text-[#f0a5a5]'
                       }`}
                     >
                       {alvaMatch.item.change24hPct !== null
                         ? `${alvaMatch.item.change24hPct >= 0 ? '+' : ''}${alvaMatch.item.change24hPct.toFixed(1)}%`
                         : '—'}
                     </div>
-                    <div className="text-[10px] text-zinc-500">
+                    <div className="text-[10px] text-[#747068]">
                       Stock {formatNumber(alvaMatch.item.stockHigh)}
                     </div>
                   </div>
@@ -995,22 +1043,23 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
             )}
 
             {/* Official Trade2 Query Section */}
-            <div className="flex min-h-0 flex-1 flex-col border border-white/10 bg-[#0f1113] p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-                <span className="font-mono-num text-[10px] font-semibold tracking-wider text-[#d8dee4] uppercase">
-                  {t.priceCheck.trade2Title} ({league})
+            <div className="flex min-h-0 flex-1 flex-col rounded-lg border border-[rgba(245,240,230,0.08)] bg-[#131311] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(245,240,230,0.08)] pb-2.5">
+                <span className="font-display text-[12.5px] font-semibold text-[#ece9e2]">
+                  {t.priceCheck.trade2Title}{' '}
+                  <span className="font-normal text-[#938e85]">({league})</span>
                 </span>
                 <div className="flex items-center gap-2">
                   {tradeResult && tradeResult.elapsedMs !== undefined && !tradeLoading && (
                     <span
-                      className={`border px-2 py-0.5 font-mono-num text-[9.5px] ${
+                      className={`rounded-md border px-2 py-0.5 font-mono-num text-[10px] ${
                         tradeResult.cached
-                          ? 'border-emerald-500/45 bg-emerald-950/40 text-emerald-300'
-                          : 'border-white/10 bg-white/[0.03] text-zinc-400'
+                          ? 'border-[#4eae80]/35 bg-[#4eae80]/12 text-[#7fd1a8]'
+                          : 'border-[rgba(245,240,230,0.09)] bg-[rgba(245,240,230,0.03)] text-[#938e85]'
                       }`}
                     >
                       {tradeResult.cached
-                        ? '⚡ CACHE <1ms'
+                        ? 'Cache <1ms'
                         : tradeResult.elapsedMs < 1000
                           ? `${tradeResult.elapsedMs}ms`
                           : `${(tradeResult.elapsedMs / 1000).toFixed(1)}s`}
@@ -1020,9 +1069,11 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     <button
                       type="button"
                       onClick={() =>
-                        void openPoeUrl((tradeResult?.tradeUrl || tradeProgress?.tradeUrl)!)
+                        void openPoeUrl(
+                          (tradeResult?.tradeUrl || tradeProgress?.tradeUrl)!
+                        ).catch(() => {})
                       }
-                      className="flex h-6.5 items-center gap-1 border border-white/15 px-2.5 text-[10px] font-semibold text-zinc-200 uppercase hover:border-[#c94a38] hover:text-[#e6e8ea]"
+                      className="nx-btn flex h-7 items-center gap-1.5 px-2.5 text-[11px]"
                     >
                       <ExternalLink className="h-3 w-3" />
                       {t.priceCheck.openOnTrade2}
@@ -1032,7 +1083,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     type="button"
                     disabled={!parsedItem || tradeLoading}
                     onClick={() => void handleTrade2Search(true)}
-                    className="nx-btn-gold flex h-6.5 items-center gap-1.5 px-3 text-[10px] font-semibold tracking-wider uppercase disabled:opacity-40"
+                    className="nx-btn-primary flex h-7 items-center gap-1.5 px-3 text-[11px]"
                   >
                     <Search className="h-3 w-3" />
                     {tradeLoading ? t.priceCheck.searchingTrade2 : t.priceCheck.searchTrade2}
@@ -1041,120 +1092,131 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
               </div>
 
               {/* Filter toggles */}
-              <div className="mt-2.5 flex flex-wrap items-center gap-3 font-mono-num text-[10px] text-zinc-400">
-                <div className="flex items-center border border-white/10">
+              <div className="mt-2.5 flex flex-wrap items-center gap-3 text-[11px] text-[#b5b0a6]">
+                <div className="nx-segment">
                   {(
                     [
-                      ['securable', 'Instant Buyout'],
+                      ['securable', isFr ? 'Achat Direct' : 'Instant Buyout'],
                       ['available', 'Online+'],
-                      ['any', 'Any'],
+                      ['any', isFr ? 'Tous' : 'Any'],
                     ] as const
                   ).map(([m, label]) => (
                     <button
                       key={m}
                       type="button"
                       onClick={() => setListingMode(m)}
-                      className={`px-2 py-0.5 uppercase ${
-                        listingMode === m ? 'bg-[#c94a38]/20 text-[#eceef0]' : 'text-zinc-500'
+                      className={`rounded-[5px] px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+                        listingMode === m
+                          ? 'bg-[#252521] text-[#ece9e2]'
+                          : 'text-[#938e85] hover:text-[#ece9e2]'
                       }`}
                     >
                       {label}
                     </button>
                   ))}
                 </div>
-                <label className="flex items-center gap-1.5">
+                <label className="flex cursor-pointer items-center gap-1.5">
                   <input
                     type="checkbox"
                     checked={useBaseType}
                     onChange={(e) => setUseBaseType(e.target.checked)}
-                    className="accent-[#c94a38]"
+                    className="accent-[#c99c5e]"
                   />
-                  Exact Base
+                  {isFr ? 'Base exacte' : 'Exact Base'}
                 </label>
-                <label className="flex items-center gap-1.5">
+                <label className="flex cursor-pointer items-center gap-1.5">
                   <input
                     type="checkbox"
                     checked={includeIlvl}
                     onChange={(e) => setIncludeIlvl(e.target.checked)}
-                    className="accent-[#c94a38]"
+                    className="accent-[#c99c5e]"
                   />
                   {t.priceCheck.includeIlvl}
                 </label>
-                <label className="flex items-center gap-1.5">
+                <label className="flex cursor-pointer items-center gap-1.5">
                   <input
                     type="checkbox"
                     checked={includeDps}
                     onChange={(e) => setIncludeDps(e.target.checked)}
-                    className="accent-[#c94a38]"
+                    className="accent-[#c99c5e]"
                   />
                   {t.priceCheck.includeDps}
                 </label>
-                {(parsedItem?.offense.q20PhysicalDps ?? parsedItem?.offense.physicalDps ?? 0) > 50 && (
-                    <label className="flex items-center gap-1.5">
-                      <input
-                        type="checkbox"
-                        checked={includePdps}
-                        onChange={(e) => setIncludePdps(e.target.checked)}
-                        className="accent-orange-400"
-                      />
-                      pDPS
-                    </label>
-                  )}
+                {(parsedItem?.offense.q20PhysicalDps ?? parsedItem?.offense.physicalDps ?? 0) >
+                  50 && (
+                  <label className="flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={includePdps}
+                      onChange={(e) => setIncludePdps(e.target.checked)}
+                      className="accent-[#d97b38]"
+                    />
+                    pDPS
+                  </label>
+                )}
                 {parsedItem?.offense.elementalDps !== undefined &&
                   parsedItem.offense.elementalDps > 50 && (
-                    <label className="flex items-center gap-1.5">
+                    <label className="flex cursor-pointer items-center gap-1.5">
                       <input
                         type="checkbox"
                         checked={includeEdps}
                         onChange={(e) => setIncludeEdps(e.target.checked)}
-                        className="accent-cyan-400"
+                        className="accent-[#6b9bc3]"
                       />
                       eDPS
                     </label>
                   )}
-                <label className="flex items-center gap-1.5">
+                <label className="flex cursor-pointer items-center gap-1.5">
                   <input
                     type="checkbox"
                     checked={includeDef}
                     onChange={(e) => setIncludeDef(e.target.checked)}
-                    className="accent-[#c94a38]"
+                    className="accent-[#c99c5e]"
                   />
                   {t.priceCheck.includeDef}
                 </label>
               </div>
 
               {tradeAnalytics && (
-                <div className="mt-3 flex items-center justify-between gap-3 border border-[#c94a38]/30 bg-[#171a1e] px-3 py-2 font-mono-num">
+                <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] px-3.5 py-2.5">
                   <div>
-                    <div className="text-[9px] text-zinc-500 uppercase">
-                      Fair Price (Alva-Normalized Median)
+                    <div className="text-[10.5px] text-[#938e85]">
+                      {isFr
+                        ? 'Prix juste (médiane normalisée Alva)'
+                        : 'Fair price (Alva-normalized median)'}
                     </div>
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-base font-bold text-[#e6e8ea]">
+                    <div className="mt-0.5 flex items-baseline gap-2.5 font-mono-num">
+                      <span className="text-base font-semibold text-[#ece9e2]">
                         {tradeAnalytics.medianVal}{' '}
                         {tradeAnalytics.displayCurrency === 'divine' ? 'Div' : 'Ex'}
                       </span>
-                      <span className="text-[10px] text-zinc-400">
+                      <span className="text-[11px] text-[#938e85]">
                         Q25–Q75: {tradeAnalytics.q25Val} – {tradeAnalytics.q75Val}
                       </span>
                     </div>
                     {tradeAnalytics.fixerCount > 0 && (
-                      <div className="mt-0.5 flex items-center gap-1 text-[9.5px] text-rose-300">
+                      <div className="mt-1 flex items-center gap-1 text-[10.5px] text-[#f0a5a5]">
                         <AlertTriangle className="h-3 w-3" />
-                        {tradeAnalytics.fixerCount} suspected price-fixer(s) flagged
+                        {isFr
+                          ? `${tradeAnalytics.fixerCount} price-fixer suspect(s) signalé(s)`
+                          : `${tradeAnalytics.fixerCount} suspected price-fixer(s) flagged`}
                       </div>
                     )}
                   </div>
-                  <div className="flex h-10 items-end gap-1">
+                  <div className="flex h-10 items-end gap-1.5">
                     {tradeAnalytics.histogram.map((b, i) => {
                       const maxC = Math.max(1, ...tradeAnalytics.histogram.map((x) => x.count));
                       return (
                         <div key={i} className="flex flex-col items-center gap-0.5">
                           <div
-                            style={{ height: `${Math.max(4, Math.round((b.count / maxC) * 26))}px` }}
-                            className="w-4 bg-[#c94a38]/70"
+                            style={{
+                              height: `${Math.max(4, Math.round((b.count / maxC) * 26))}px`,
+                            }}
+                            className="w-4 rounded-t-[2px] bg-[#c99c5e]/75"
                           />
-                          <span className="text-[8px] text-zinc-500">{b.label}</span>
+                          <span className="font-mono-num text-[8.5px] text-[#747068]">
+                            {b.label}
+                          </span>
                         </div>
                       );
                     })}
@@ -1163,82 +1225,108 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
               )}
 
               {tradeLoading && (
-                <div className="mt-3 flex items-center justify-between border border-[#c94a38]/30 bg-[#171a1e] px-3 py-2 font-mono-num text-[10.5px] text-[#e6e8ea]">
+                <div className="mt-3 flex items-center justify-between rounded-md border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] px-3 py-2 text-[11.5px] text-[#ece9e2]">
                   <span className="flex items-center gap-2">
-                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                    {tradeProgress?.stage === 'retrying'
-                      ? locale === 'fr'
-                        ? `Serveur GGG chargé (HTTP ${tradeProgress.retryingStatus ?? 502}) · nouvelle tentative ${tradeProgress.retryingAttempt ?? 1}/${tradeProgress.retryingMax ?? 2}...`
-                        : `GGG Trade2 busy (HTTP ${tradeProgress.retryingStatus ?? 502}) · retry ${tradeProgress.retryingAttempt ?? 1}/${tradeProgress.retryingMax ?? 2}...`
-                      : tradeProgress && tradeProgress.total !== undefined
-                        ? `${tradeProgress.total} matches (${((tradeProgress.searchMs ?? 0) / 1000).toFixed(1)}s) · fetching top 10 listings...`
-                        : 'Querying GGG Trade2 (HTTP/2)...'}
+                    {tradeProgress?.stage === 'queued' ? (
+                      <Clock className="h-3.5 w-3.5 text-[#d69a47]" />
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#c99c5e]" />
+                    )}
+                    {tradeProgress?.stage === 'queued'
+                      ? isFr
+                        ? `File Trade2 (${tradeProgress.queuePolicy === 'fetch' ? 'détails' : 'recherche'}) · envoi dans ${tradeProgress.waitSecs ?? 1}s…`
+                        : `Trade2 queue (${tradeProgress.queuePolicy ?? 'search'}) · sending in ${tradeProgress.waitSecs ?? 1}s…`
+                      : tradeProgress?.stage === 'retrying'
+                        ? isFr
+                          ? `Serveur GGG chargé (HTTP ${tradeProgress.retryingStatus ?? 502}) · nouvelle tentative ${tradeProgress.retryingAttempt ?? 1}/${tradeProgress.retryingMax ?? 2}…`
+                          : `GGG Trade2 busy (HTTP ${tradeProgress.retryingStatus ?? 502}) · retry ${tradeProgress.retryingAttempt ?? 1}/${tradeProgress.retryingMax ?? 2}…`
+                        : tradeProgress && tradeProgress.total !== undefined
+                          ? isFr
+                            ? `${tradeProgress.total} annonces (${((tradeProgress.searchMs ?? 0) / 1000).toFixed(1)}s) · chargement du top 10…`
+                            : `${tradeProgress.total} matches (${((tradeProgress.searchMs ?? 0) / 1000).toFixed(1)}s) · fetching top 10 listings…`
+                          : isFr
+                            ? 'Recherche sur GGG Trade2…'
+                            : 'Querying GGG Trade2…'}
                   </span>
                 </div>
               )}
 
               {tradeResult?.fallbackNote && !tradeLoading && (
-                <div className="mt-2 rounded-[2px] border-l-2 border-l-amber-500 bg-amber-950/20 px-3 py-1.5 font-mono-num text-[10px] text-amber-300">
-                  {tradeResult.staleFallback && locale === 'fr'
-                    ? 'Serveur GGG saturé (502) — affichage des prix récents en cache.'
-                    : tradeResult.fallbackNote}
+                <div className="mt-2.5 rounded-md border border-[#d69a47]/30 bg-[#d69a47]/10 px-3 py-1.5 text-[11px] text-[#ecc280]">
+                  {formatFallbackNotice(tradeResult, isFr)}
                 </div>
               )}
 
               {tradeError && (
-                <div className="mt-3 flex items-center justify-between gap-3 rounded-[2px] border-l-2 border-l-rose-500 bg-rose-950/25 px-3 py-2 font-mono-num text-[11px] text-rose-200">
+                <div className="mt-3 flex items-center justify-between gap-3 rounded-md border border-[#d85c5c]/35 bg-[#d85c5c]/10 px-3 py-2 text-[11.5px] text-[#f2b3b3]">
                   <div className="min-w-0">
-                    {/HTTP 50[0234]|HTTP 52[0-6]|overloaded|Bad Gateway/i.test(tradeError) ? (
+                    {isRateLimitError ? (
                       <>
-                        <div className="font-semibold text-amber-200">
-                          {locale === 'fr'
-                            ? 'Serveurs Trade2 de GGG temporairement saturés (HTTP 502)'
-                            : 'GGG Trade2 servers temporarily overloaded (HTTP 502)'}
+                        <div className="font-semibold text-[#ecc280]">
+                          {isFr
+                            ? 'Limite de requêtes GGG Trade2 atteinte'
+                            : 'GGG Trade2 rate limit active'}
                         </div>
-                        <div className="text-[10px] text-rose-200/80">{tradeError}</div>
+                        <div className="font-mono-num text-[10.5px] text-[#b5b0a6]">
+                          {tradeError}
+                        </div>
+                      </>
+                    ) : isGatewayError ? (
+                      <>
+                        <div className="font-semibold text-[#ecc280]">
+                          {isFr
+                            ? 'Serveurs Trade2 de GGG temporairement saturés (502/503)'
+                            : 'GGG Trade2 servers temporarily overloaded (502/503)'}
+                        </div>
+                        <div className="font-mono-num text-[10.5px] text-[#b5b0a6]">
+                          {tradeError}
+                        </div>
                       </>
                     ) : (
-                      tradeError
+                      <div className="font-mono-num text-[11px]">{tradeError}</div>
                     )}
                   </div>
                   <button
                     type="button"
                     disabled={tradeLoading}
                     onClick={() => void handleTrade2Search(true)}
-                    className="shrink-0 rounded-[2px] border border-[#c94a38]/50 bg-[#c94a38]/15 px-2.5 py-1 text-[10px] font-semibold text-[#eceef0] hover:bg-[#c94a38]/25 disabled:opacity-50"
+                    className="nx-btn shrink-0 px-2.5 py-1 text-[11px]"
                   >
-                    {locale === 'fr' ? 'Réessayer' : 'Retry'}
+                    {isFr ? 'Réessayer' : 'Retry'}
                   </button>
                 </div>
               )}
 
               {tradeResult && (
                 <div className="mt-3 flex min-h-0 flex-1 flex-col">
-                  <div className="mb-2 font-mono-num text-[10px] text-zinc-400">
-                    Total matches: <b className="text-[#e6e8ea]">{tradeResult.total}</b> · Showing top{' '}
-                    {tradeResult.listings.length}
+                  <div className="mb-2 text-[11px] text-[#938e85]">
+                    {isFr ? 'Annonces trouvées :' : 'Total matches:'}{' '}
+                    <b className="font-mono-num text-[#ece9e2]">{tradeResult.total}</b> ·{' '}
+                    {isFr
+                      ? `Top ${tradeResult.listings.length}`
+                      : `Showing top ${tradeResult.listings.length}`}
                   </div>
                   {tradeResult.listings.length === 0 ? (
                     tradeResult.fetchError && tradeResult.total > 0 ? (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-amber-500/35 bg-amber-950/20 px-3.5 py-2.5 font-mono-num text-[11px] text-amber-200">
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#d69a47]/35 bg-[#d69a47]/10 px-3.5 py-2.5 text-[11.5px] text-[#ecc280]">
                         <span>
-                          {locale === 'fr'
-                            ? `${tradeResult.total} annonces trouvées, mais /fetch GGG est saturé (${tradeResult.fetchError}).`
-                            : `${tradeResult.total} matches found, but GGG /fetch is overloaded (${tradeResult.fetchError}).`}
+                          {isFr
+                            ? `${tradeResult.total} annonces trouvées, mais /fetch GGG a échoué (${tradeResult.fetchError}).`
+                            : `${tradeResult.total} matches found, but GGG /fetch failed (${tradeResult.fetchError}).`}
                         </span>
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
                             onClick={() => void handleTrade2Search(true)}
-                            className="rounded-[2px] border border-[#c94a38]/50 bg-[#c94a38]/15 px-2.5 py-1 text-[10px] font-semibold text-[#eceef0]"
+                            className="nx-btn-primary px-2.5 py-1 text-[11px]"
                           >
-                            {locale === 'fr' ? 'Réessayer' : 'Retry'}
+                            {isFr ? 'Réessayer' : 'Retry'}
                           </button>
                           {tradeResult.tradeUrl && (
                             <button
                               type="button"
-                              onClick={() => void openPoeUrl(tradeResult.tradeUrl)}
-                              className="rounded-[2px] border border-white/15 bg-white/[0.05] px-2.5 py-1 text-[10px] text-zinc-200"
+                              onClick={() => void openPoeUrl(tradeResult.tradeUrl).catch(() => {})}
+                              className="nx-btn px-2.5 py-1 text-[11px]"
                             >
                               {t.priceCheck.openOnTrade2}
                             </button>
@@ -1246,57 +1334,77 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                         </div>
                       </div>
                     ) : (
-                      <p className="text-zinc-500">{t.priceCheck.noListings}</p>
+                      <p className="text-[#938e85]">{t.priceCheck.noListings}</p>
                     )
                   ) : (
-                    <div className="overflow-y-auto border border-white/10">
+                    <div className="overflow-y-auto rounded-md border border-[rgba(245,240,230,0.08)]">
                       <table className="w-full border-collapse text-left font-mono-num text-[11px]">
-                        <thead className="bg-[#111315] text-[9px] text-zinc-500 uppercase">
-                          <tr className="border-b border-white/10">
-                            <th className="px-2.5 py-1.5">Price</th>
-                            <th className="px-2.5 py-1.5">Item</th>
-                            <th className="px-2.5 py-1.5">iLvl</th>
-                            <th className="px-2.5 py-1.5">Account</th>
+                        <thead className="bg-[#181816] font-sans text-[10.5px] font-medium text-[#938e85]">
+                          <tr className="border-b border-[rgba(245,240,230,0.08)]">
+                            <th className="px-3 py-2">{isFr ? 'Prix' : 'Price'}</th>
+                            <th className="px-3 py-2">{isFr ? 'Objet' : 'Item'}</th>
+                            <th className="px-3 py-2">iLvl</th>
+                            <th className="px-3 py-2">{isFr ? 'Compte' : 'Account'}</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-white/[0.05]">
+                        <tbody className="divide-y divide-[rgba(245,240,230,0.05)]">
                           {(tradeAnalytics?.enrichedListings || tradeResult.listings).map((l) => (
                             <tr
                               key={l.id}
                               className={
                                 l.suspectedFixer
-                                  ? 'bg-rose-950/20 opacity-65'
-                                  : 'hover:bg-white/[0.03]'
+                                  ? 'bg-[#d85c5c]/[0.08] opacity-70'
+                                  : 'hover:bg-[rgba(245,240,230,0.03)]'
                               }
                             >
-                              <td className="px-2.5 py-1.5 font-bold text-[#e6e8ea]">
-                                <span className="inline-flex items-center gap-1">
-                                  {l.isInstantBuyout && (
-                                    <Zap className="h-3 w-3 text-[#4ea87b]" />
+                              <td className="px-3 py-2 font-semibold text-[#ece9e2]">
+                                <span className="inline-flex items-center gap-1.5">
+                                  {l.isInstantBuyout ? (
+                                    <Zap className="h-3 w-3 text-[#4eae80]" />
+                                  ) : (
+                                    <span
+                                      className={`h-1.5 w-1.5 rounded-full ${
+                                        l.sellerStatus === 'offline'
+                                          ? 'bg-[#747068]'
+                                          : l.sellerStatus === 'afk'
+                                            ? 'bg-[#d69a47]'
+                                            : 'bg-[#4eae80]'
+                                      }`}
+                                    />
                                   )}
                                   {l.amount} {l.currency}
                                 </span>
                                 {l.suspectedFixer && (
-                                  <span className="ml-1.5 bg-rose-950 px-1 text-[8.5px] text-rose-300">
-                                    FIXER?
+                                  <span className="ml-1.5 rounded bg-[#d85c5c]/20 px-1 py-0.5 text-[9px] text-[#f0a5a5]">
+                                    Fixer?
+                                  </span>
+                                )}
+                                {l.sellerStatus === 'afk' && (
+                                  <span className="ml-1.5 rounded bg-[#d69a47]/18 px-1 py-0.5 text-[9px] text-[#ecc280]">
+                                    AFK
+                                  </span>
+                                )}
+                                {l.sellerStatus === 'offline' && (
+                                  <span className="ml-1.5 rounded bg-[rgba(245,240,230,0.07)] px-1 py-0.5 text-[9px] text-[#938e85]">
+                                    Offline
                                   </span>
                                 )}
                               </td>
-                              <td className="px-2.5 py-1.5 font-sans text-zinc-200">
+                              <td className="px-3 py-2 font-sans text-[#ece9e2]">
                                 {l.itemName}
                                 {l.corrupted && (
-                                  <span className="ml-1.5 text-[9px] text-rose-400 uppercase">
-                                    CORR
+                                  <span className="ml-1.5 text-[10px] font-medium text-[#f0a5a5]">
+                                    Corr
                                   </span>
                                 )}
                               </td>
-                              <td className="px-2.5 py-1.5 text-zinc-400">{l.itemLevel ?? '—'}</td>
-                              <td className="px-2.5 py-1.5 text-zinc-400">
+                              <td className="px-3 py-2 text-[#938e85]">{l.itemLevel ?? '—'}</td>
+                              <td className="px-3 py-2 text-[#938e85]">
                                 <div className="flex items-center justify-between gap-2">
                                   <span>
                                     {l.account}{' '}
                                     {l.indexedAt && (
-                                      <span className="text-[9px] text-zinc-600">
+                                      <span className="text-[10px] text-[#747068]">
                                         · {formatRelativeTime(l.indexedAt, locale)}
                                       </span>
                                     )}
@@ -1304,12 +1412,20 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      void copyClipboardText(l.whisper || `@${l.account} `);
+                                      void copyClipboardText(l.whisper || `@${l.account} `).catch(
+                                        () => {}
+                                      );
                                       setCopiedPlayer(l.id);
-                                      setTimeout(() => setCopiedPlayer(null), 1200);
+                                      if (copiedTimerRef.current !== null) {
+                                        window.clearTimeout(copiedTimerRef.current);
+                                      }
+                                      copiedTimerRef.current = window.setTimeout(() => {
+                                        setCopiedPlayer(null);
+                                        copiedTimerRef.current = null;
+                                      }, 1200);
                                     }}
                                     title="Copy Trade2 whisper"
-                                    className="border border-white/10 px-1.5 py-0.5 text-[9px] text-zinc-300 hover:border-[#c94a38] hover:text-[#e6e8ea]"
+                                    className="rounded border border-[rgba(245,240,230,0.1)] px-2 py-0.5 font-sans text-[10px] text-[#b5b0a6] transition-colors hover:border-[#c99c5e]/50 hover:text-[#ece9e2]"
                                   >
                                     {copiedPlayer === l.id ? '✓' : 'Whisper'}
                                   </button>
@@ -1325,22 +1441,22 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
               )}
 
               {!parsedItem && !tradeResult && !tradeError && (
-                <div className="flex flex-1 items-center justify-center text-center text-zinc-500">
-                  {locale === 'fr' ? (
-                    <>
+                <div className="flex flex-1 items-center justify-center px-6 text-center text-[12px] text-[#938e85]">
+                  {isFr ? (
+                    <p>
                       Survole un objet dans PoE2 et appuie sur{' '}
-                      <b className="mx-1 text-[#e6e8ea]">Ctrl+E</b> pour ouvrir le popup au curseur
-                      (estimation Alva + Trade2{' '}
+                      <span className="nx-kbd mx-1">Ctrl+E</span> pour ouvrir le popup au curseur
+                      (Alva + Trade2{' '}
                       {statsCount ? `${statsCount.toLocaleString('fr-FR')} stats` : 'EN+FR'}).
-                    </>
+                    </p>
                   ) : (
-                    <>
+                    <p>
                       Hover any item in PoE2 and press{' '}
-                      <b className="mx-1 text-[#e6e8ea]">Ctrl+E</b> for the compact floating cursor
-                      popup (instant Alva +{' '}
+                      <span className="nx-kbd mx-1">Ctrl+E</span> for the floating cursor popup
+                      (instant Alva +{' '}
                       {statsCount ? `${statsCount.toLocaleString('en-US')}-stat ` : ''}Trade2
                       valuation).
-                    </>
+                    </p>
                   )}
                 </div>
               )}
@@ -1349,9 +1465,9 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
         </div>
       )}
 
-      {/* TAB 2: CLIENT.TXT LIVE SESSION TRACKER (Unified Modern Obsidian Component) */}
+      {/* TAB 2: CLIENT.TXT LIVE SESSION TRACKER */}
       {subTab === 'session' && (
-        <div className="min-h-0 flex-1 overflow-hidden rounded-[2px] border border-[#2a2f35]">
+        <div className="min-h-0 flex-1 overflow-hidden rounded-lg border border-[rgba(245,240,230,0.085)]">
           <SessionTrackerView
             clientLogPath={clientLogPath}
             locale={locale}

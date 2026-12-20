@@ -132,8 +132,8 @@ function drawFlatCartoMountain(
   const sp1Y = tipY + hPx * 0.48;
   const sp2X = cx + skew * halfW * 0.12;
 
-  // 1) Matte dark parchment base fill so overlapping peaks mask the ones behind cleanly
-  ctx.fillStyle = '#10131b';
+  // 1) Matte dark obsidian base fill so overlapping peaks mask the ones behind cleanly
+  ctx.fillStyle = '#141412';
   ctx.beginPath();
   ctx.moveTo(lx, baseY);
   ctx.lineTo(lMidX, lMidY);
@@ -144,7 +144,7 @@ function drawFlatCartoMountain(
   ctx.fill();
 
   // 2) Subtle flat matte fill on the lit left slope (flat 2-tone ink, NO 3D gradient!)
-  ctx.fillStyle = tall ? 'rgba(148, 162, 184, 0.10)' : 'rgba(138, 152, 174, 0.075)';
+  ctx.fillStyle = tall ? 'rgba(176, 168, 152, 0.095)' : 'rgba(164, 156, 142, 0.07)';
   ctx.beginPath();
   ctx.moveTo(lx, baseY);
   ctx.lineTo(lMidX, lMidY);
@@ -155,7 +155,7 @@ function drawFlatCartoMountain(
   ctx.fill();
 
   // 3) Flat inked shadow fill on the right slope
-  ctx.fillStyle = 'rgba(6, 8, 12, 0.52)';
+  ctx.fillStyle = 'rgba(8, 8, 7, 0.54)';
   ctx.beginPath();
   ctx.moveTo(tipX, tipY);
   ctx.lineTo(rMidX, rMidY);
@@ -165,8 +165,8 @@ function drawFlatCartoMountain(
   ctx.closePath();
   ctx.fill();
 
-  // 4) Flat Viking / Tolkien ink pen-hatch strokes on the shaded flank
-  ctx.strokeStyle = 'rgba(146, 158, 178, 0.18)';
+  // 4) Flat cartographic pen-hatch strokes on the shaded flank
+  ctx.strokeStyle = 'rgba(168, 160, 146, 0.16)';
   ctx.lineWidth = Math.max(0.7, Math.min(1.15, wPx * 0.022));
   ctx.beginPath();
   const hatches = tall ? 3 : 2;
@@ -183,7 +183,7 @@ function drawFlatCartoMountain(
 
   // 5) Crisp flat snow-crest ink cap on tall peaks (minimal flat 2D wedge)
   if (tall && hPx >= 11) {
-    ctx.fillStyle = 'rgba(208, 220, 236, 0.14)';
+    ctx.fillStyle = 'rgba(226, 220, 208, 0.12)';
     ctx.beginPath();
     ctx.moveTo(tipX, tipY);
     ctx.lineTo(tipX - halfW * 0.28, tipY + hPx * 0.30);
@@ -194,7 +194,7 @@ function drawFlatCartoMountain(
   }
 
   // 6) Clean hand-drawn ink outer ridge outline & central spine
-  ctx.strokeStyle = tall ? 'rgba(176, 188, 206, 0.36)' : 'rgba(154, 168, 188, 0.27)';
+  ctx.strokeStyle = tall ? 'rgba(186, 178, 164, 0.34)' : 'rgba(166, 158, 144, 0.25)';
   ctx.lineWidth = Math.max(0.85, Math.min(1.45, wPx * 0.026));
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
@@ -206,7 +206,7 @@ function drawFlatCartoMountain(
   ctx.lineTo(rx, baseY);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(154, 168, 188, 0.22)';
+  ctx.strokeStyle = 'rgba(166, 158, 144, 0.20)';
   ctx.lineWidth = Math.max(0.75, Math.min(1.15, wPx * 0.02));
   ctx.beginPath();
   ctx.moveTo(tipX, tipY);
@@ -222,8 +222,8 @@ function drawFlatCartoPine(
   hPx: number
 ) {
   const halfW = hPx * 0.42;
-  ctx.strokeStyle = 'rgba(126, 146, 160, 0.24)';
-  ctx.fillStyle = 'rgba(18, 24, 32, 0.65)';
+  ctx.strokeStyle = 'rgba(152, 148, 136, 0.22)';
+  ctx.fillStyle = 'rgba(22, 22, 19, 0.65)';
   ctx.lineWidth = Math.max(0.7, Math.min(1.1, hPx * 0.09));
   ctx.beginPath();
   ctx.moveTo(cx, baseY - hPx);
@@ -320,6 +320,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ width: 1200, height: 740 });
+  const [sizeMeasured, setSizeMeasured] = useState(false);
   const [hoveredCastle, setHoveredCastle] = useState<{
     castle: CastleRecord;
     x: number;
@@ -331,6 +332,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
   const vigCacheRef = useRef<{ w: number; h: number; grad: CanvasGradient } | null>(null);
   const initializedRef = useRef(false);
   const animTargetRef = useRef<Viewport | null>(null);
+  const scheduleDrawRef = useRef<() => void>(() => {});
   const draggingRef = useRef({
     active: false,
     moved: false,
@@ -482,28 +484,28 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
           0.5;
         const grad = Math.max(0.0022, Math.hypot(dhx, dhy));
 
-        const grain = (hash2i(px * 3 + 5, py * 3 + 11) - 0.5) * 3.0;
-        let r = 14 + grain;
-        let g = 16 + grain;
-        let b = 22 + grain;
+        const grain = (hash2i(px * 3 + 5, py * 3 + 11) - 0.5) * 2.8;
+        let r = 18 + grain;
+        let g = 18 + grain;
+        let b = 17 + grain;
 
         if (h > 0.62) {
-          r += 4;
-          g += 4.5;
-          b += 5.5;
+          r += 4.5;
+          g += 4.2;
+          b += 3.5;
         } else if (h < 0.36) {
           r -= 2.5;
           g -= 2.5;
-          b -= 2.5;
+          b -= 2.2;
         }
 
         for (const lvl of [0.34, 0.46, 0.58, 0.70]) {
           const pxDist = Math.abs(h - lvl) / grad;
           if (pxDist < 0.85) {
-            const ink = (1 - pxDist / 0.85) * (lvl === 0.58 ? 0.14 : 0.085);
-            r = r * (1 - ink) + 158 * ink;
+            const ink = (1 - pxDist / 0.85) * (lvl === 0.58 ? 0.13 : 0.08);
+            r = r * (1 - ink) + 176 * ink;
             g = g * (1 - ink) + 168 * ink;
-            b = b * (1 - ink) + 186 * ink;
+            b = b * (1 - ink) + 152 * ink;
           }
         }
 
@@ -789,7 +791,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
     return set;
   }, [castles, searchQuery]);
 
-  // Measure container cleanly
+  // Measure container cleanly (waits for real dimensions before locking initial auto-fit)
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -798,6 +800,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
         const { width, height } = entry.contentRect;
         if (width > 0 && height > 0) {
           setSize({ width: Math.floor(width), height: Math.floor(height) });
+          setSizeMeasured(true);
         }
       }
     });
@@ -805,18 +808,20 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
     return () => ro.disconnect();
   }, []);
 
-  // Auto-fit once when initial castles arrive
+  // Auto-fit once when BOTH initial castles AND real measured container size are ready
   useEffect(() => {
-    if (castles.length > 0 && !initializedRef.current) {
+    if (castles.length > 0 && sizeMeasured && !initializedRef.current) {
       initializedRef.current = true;
       viewportRef.current = computeFitViewport(drawerOpen);
+      scheduleDrawRef.current();
     }
-  }, [castles.length, computeFitViewport, drawerOpen]);
+  }, [castles.length, sizeMeasured, computeFitViewport, drawerOpen]);
 
   // Explicit reset (league switch or Reset View button) — smooth lerp transition
   useEffect(() => {
     if (resetSignal > 0) {
       animTargetRef.current = computeFitViewport(drawerOpen);
+      scheduleDrawRef.current();
     }
   }, [resetSignal]);
 
@@ -835,9 +840,14 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
       offsetX: safeCx - (safeCx - base.offsetX) * ratio,
       offsetY: safeCy - (safeCy - base.offsetY) * ratio,
     };
+    if (hoveredCastleRef.current !== null) {
+      hoveredCastleRef.current = null;
+      setHoveredCastle(null);
+    }
+    scheduleDrawRef.current();
   }, [zoomSignal]);
 
-  // Smooth repeatable camera glide to a specific castle (waits cleanly if target league snapshot is still loading!)
+  // Smooth repeatable camera glide to a specific castle
   const pendingFocusRef = useRef<FocusRequest | null>(null);
   useEffect(() => {
     if (!focusRequest) {
@@ -864,6 +874,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
       offsetY:
         safeCenterY - size.height / 2 + (target.block_y - cyWorld) * baseUnitPx * targetScale,
     };
+    scheduleDrawRef.current();
   }, [focusRequest, castleMap, size.width, size.height, drawerOpen, cxWorld, cyWorld, baseUnitPx]);
 
   // Keep live render inputs in a ref so the unified rAF loop never tears down/restarts on pan/zoom/hover!
@@ -914,10 +925,8 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
     hasAnimatedCastle,
   };
 
-  // Single unified ref-driven rAF renderer:
-  // - 60fps silky pan/zoom/camera glide
-  // - ~15fps calm ambient pulse ONLY when a stronghold is pulsing (Blood Moon / Under Attack)
-  // - 0fps (idle skip) when completely stationary or hidden!
+  // Demand-driven renderer (0 CPU/GPU idle wakeups when stationary; 60fps during pan/zoom/camera glides;
+  // calm 4Hz pulse only while Blood Moon / Under Attack castles exist and tab is visible)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -925,17 +934,14 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
     if (!ctx) return;
 
     let rafId = 0;
-    let lastRender = 0;
+    let disposed = false;
     let lastDpr = 0;
     let lastW = 0;
     let lastH = 0;
-    let lastState: typeof drawStateRef.current | null = null;
-    let lastVp: typeof viewportRef.current | null = null;
-    let lastHovered: number | null = null;
 
     const draw = (timeMs: number) => {
-      rafId = requestAnimationFrame(draw);
-      if (document.hidden) return;
+      rafId = 0;
+      if (disposed || document.hidden) return;
 
       const s = drawStateRef.current;
       const goal = animTargetRef.current;
@@ -960,23 +966,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
       }
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const vpNow = viewportRef.current;
-      const hovNow = hoveredCastleRef.current;
-      const stateDirty =
-        s !== lastState ||
-        vpNow !== lastVp ||
-        hovNow !== lastHovered ||
-        dpr !== lastDpr;
-
-      if (!isMoving && !stateDirty) {
-        if (!s.hasAnimatedCastle || timeMs - lastRender < 66) return;
-      }
-      lastRender = timeMs;
-      lastState = s;
-      lastVp = vpNow;
-      lastHovered = hovNow;
-
-      const vp = vpNow;
+      const vp = viewportRef.current;
       const targetW = Math.floor(s.size.width * dpr);
       const targetH = Math.floor(s.size.height * dpr);
       if (targetW !== lastW || targetH !== lastH || dpr !== lastDpr) {
@@ -996,8 +986,8 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // 1) Flat Matte Dark Obsidian-Slate War-Table Surface
-      ctx.fillStyle = '#0e1016';
+      // 1) Matte Warm Obsidian War-Table Surface
+      ctx.fillStyle = '#111110';
       ctx.fillRect(0, 0, s.size.width, s.size.height);
 
       // 2) World-Space Static Flat 2D Topographic Contour Ink + Dynamic Matte Faction Territory Wash
@@ -1113,11 +1103,22 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
         }
       }
 
-      const placedLabels: { x1: number; y1: number; x2: number; y2: number }[] = [];
+      const markerBoxes: { index: number; x1: number; y1: number; x2: number; y2: number }[] = [];
+      const labelCandidates: {
+        index: number;
+        px: number;
+        py: number;
+        r: number;
+        tier: 1 | 2 | 3;
+        commanders: number;
+        isSelected: boolean;
+        isSearchDimmed: boolean;
+        priority: number;
+      }[] = [];
       const hoveredIdx = hoveredCastleRef.current;
       const scaleClamp = Math.min(1.45, Math.max(0.75, Math.sqrt(vp.scale)));
 
-      // 5) Stronghold Citadels (pre-sorted, pre-rendered glow sprites!)
+      // 5a) Stronghold Citadels (pre-sorted, pre-rendered glow sprites!)
       for (let i = 0; i < s.orderedCastles.length; i++) {
         const c = s.orderedCastles[i];
         const isFront = s.frontlineSet.has(c.index);
@@ -1138,6 +1139,14 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
 
         const tier: 1 | 2 | 3 = c.commanders >= 200 ? 3 : c.commanders >= 25 ? 2 : 1;
         const r = (tier === 3 ? 11 : tier === 2 ? 7.4 : 5.2) * scaleClamp;
+
+        markerBoxes.push({
+          index: c.index,
+          x1: px - r - 3,
+          y1: py - r - 3,
+          x2: px + r + 3,
+          y2: py + r + 3,
+        });
 
         let fillColor = FACTION_COLORS[c.faction].primary;
         if (s.heatmap === 'commanders') {
@@ -1237,13 +1246,13 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
         }
 
         if (isSelected) {
-          drawReticle(ctx, px, py, r + 8.5, '#e4c580');
+          drawReticle(ctx, px, py, r + 8.5, '#c99c5e');
         } else if (isSearchMatch) {
-          drawReticle(ctx, px, py, r + 6.5, '#ffffff');
+          drawReticle(ctx, px, py, r + 6.5, '#ece9e2');
         }
 
         if (isWatched) {
-          ctx.fillStyle = '#e4c580';
+          ctx.fillStyle = '#c99c5e';
           ctx.beginPath();
           ctx.moveTo(px, py - r - 9);
           ctx.lineTo(px + 3.5, py - r - 4);
@@ -1254,26 +1263,84 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
 
         const wantsLabel = tier === 3 || vp.scale >= 1.55 || isSelected || isSearchMatch;
         if (wantsLabel) {
+          labelCandidates.push({
+            index: c.index,
+            px,
+            py,
+            r,
+            tier,
+            commanders: c.commanders,
+            isSelected,
+            isSearchDimmed,
+            priority:
+              (isSelected ? 1_000_000_000 : 0) +
+              (isSearchMatch ? 10_000_000 : 0) +
+              tier * 1_000_000 +
+              c.commanders,
+          });
+        }
+      }
+
+      // 5b) Collision-free Citadel Labels (drawn above markers; checks both label & neighboring castle marker boxes, trying below then above)
+      if (labelCandidates.length > 0) {
+        labelCandidates.sort((a, b) => b.priority - a.priority);
+        const placedLabels: { x1: number; y1: number; x2: number; y2: number }[] = [];
+        ctx.textAlign = 'center';
+        ctx.lineJoin = 'round';
+
+        const boxCollides = (
+          ownerIdx: number,
+          x1: number,
+          y1: number,
+          x2: number,
+          y2: number
+        ) => {
+          for (let j = 0; j < placedLabels.length; j++) {
+            const b = placedLabels[j];
+            if (!(x2 < b.x1 || x1 > b.x2 || y2 < b.y1 || y1 > b.y2)) return true;
+          }
+          for (let j = 0; j < markerBoxes.length; j++) {
+            const m = markerBoxes[j];
+            if (m.index === ownerIdx) continue;
+            if (!(x2 < m.x1 || x1 > m.x2 || y2 < m.y1 || y1 > m.y2)) return true;
+          }
+          return false;
+        };
+
+        for (let i = 0; i < labelCandidates.length; i++) {
+          const item = labelCandidates[i];
           const tag =
-            tier === 3 && vp.scale < 1.35
-              ? `#${c.index} · ${formatNumber(c.commanders)}`
-              : `#${c.index}`;
-          ctx.font = `${isSelected || tier === 3 ? '600 ' : ''}10px "JetBrains Mono", monospace`;
-          const tw = ctx.measureText(tag).width + 6;
-          const bx1 = px - tw * 0.5;
-          const by1 = py + r + 4;
-          const bx2 = px + tw * 0.5;
-          const by2 = by1 + 12;
+            item.tier === 3 && vp.scale < 1.35
+              ? `#${item.index} · ${formatNumber(item.commanders)}`
+              : `#${item.index}`;
+          ctx.font = `${item.isSelected || item.tier === 3 ? '600 ' : ''}10px "JetBrains Mono", monospace`;
+          const tw = ctx.measureText(tag).width + 8;
+          const bx1 = item.px - tw * 0.5;
+          const bx2 = item.px + tw * 0.5;
+          const belowY1 = item.py + item.r + 5;
+          const aboveY1 = item.py - item.r - 17;
 
-          const collides =
-            !isSelected &&
-            placedLabels.some((b) => !(bx2 < b.x1 || bx1 > b.x2 || by2 < b.y1 || by1 > b.y2));
+          let chosenY1: number | null = null;
+          if (item.isSelected) {
+            chosenY1 = !boxCollides(item.index, bx1, belowY1, bx2, belowY1 + 12)
+              ? belowY1
+              : !boxCollides(item.index, bx1, aboveY1, bx2, aboveY1 + 12)
+                ? aboveY1
+                : belowY1;
+          } else if (!boxCollides(item.index, bx1, belowY1, bx2, belowY1 + 12)) {
+            chosenY1 = belowY1;
+          } else if (!boxCollides(item.index, bx1, aboveY1, bx2, aboveY1 + 12)) {
+            chosenY1 = aboveY1;
+          }
 
-          if (!collides) {
-            placedLabels.push({ x1: bx1, y1: by1, x2: bx2, y2: by2 });
-            ctx.textAlign = 'center';
-            ctx.fillStyle = isSelected ? '#fff4d6' : 'rgba(230, 228, 222, 0.88)';
-            ctx.fillText(tag, px, by1 + 9);
+          if (chosenY1 !== null) {
+            placedLabels.push({ x1: bx1, y1: chosenY1, x2: bx2, y2: chosenY1 + 12 });
+            ctx.globalAlpha = item.isSearchDimmed ? 0.25 : 1;
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = 'rgba(13, 13, 12, 0.88)';
+            ctx.strokeText(tag, item.px, chosenY1 + 9);
+            ctx.fillStyle = item.isSelected ? '#fff4d6' : 'rgba(236, 233, 226, 0.92)';
+            ctx.fillText(tag, item.px, chosenY1 + 9);
           }
         }
       }
@@ -1290,17 +1357,65 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
           halfH,
           Math.max(s.size.width, s.size.height) * 0.78
         );
-        vig.addColorStop(0, 'rgba(10, 12, 18, 0)');
-        vig.addColorStop(1, 'rgba(5, 6, 10, 0.58)');
+        vig.addColorStop(0, 'rgba(14, 14, 13, 0)');
+        vig.addColorStop(1, 'rgba(8, 8, 7, 0.56)');
         vigCacheRef.current = { w: s.size.width, h: s.size.height, grad: vig };
       }
       ctx.fillStyle = vigCacheRef.current.grad;
       ctx.fillRect(0, 0, s.size.width, s.size.height);
+
+      // Keep 60fps ONLY while animating a camera glide or active drag
+      if (animTargetRef.current !== null || draggingRef.current.active) {
+        rafId = requestAnimationFrame(draw);
+      }
     };
 
-    rafId = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(rafId);
+    const scheduleDraw = () => {
+      if (disposed || rafId !== 0) return;
+      rafId = requestAnimationFrame(draw);
+    };
+    scheduleDrawRef.current = scheduleDraw;
+
+    const onVisibility = () => {
+      if (!document.hidden) scheduleDraw();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    scheduleDraw();
+    return () => {
+      disposed = true;
+      scheduleDrawRef.current = () => {};
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (rafId !== 0) cancelAnimationFrame(rafId);
+    };
   }, []);
+
+  // Re-render on demand whenever map inputs change
+  useEffect(() => {
+    scheduleDrawRef.current();
+  }, [
+    orderedCastles,
+    edges,
+    size,
+    heatmap,
+    showTerritories,
+    frontlinesOnly,
+    selectedCastleIndex,
+    matchingSet,
+    watchedSets,
+    terrainBase,
+    territoryCanvas,
+    flatMapDecor,
+  ]);
+
+  // Calm 4Hz ambient pulse ONLY when a stronghold is under Blood Moon or Under Attack
+  useEffect(() => {
+    if (!hasAnimatedCastle) return;
+    const id = window.setInterval(() => {
+      if (!document.hidden) scheduleDrawRef.current();
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [hasAnimatedCastle]);
 
   const unproject = (sx: number, sy: number) => {
     const vp = viewportRef.current;
@@ -1358,6 +1473,11 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
         offsetX: mx - (mx - prev.offsetX) * ratio,
         offsetY: my - (my - prev.offsetY) * ratio,
       };
+      if (hoveredCastleRef.current !== null) {
+        hoveredCastleRef.current = null;
+        setHoveredCastle(null);
+      }
+      scheduleDrawRef.current();
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
@@ -1390,9 +1510,11 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
       offsetY:
         safeCenterY - size.height / 2 + (hit.block_y - cyWorld) * baseUnitPx * targetScale,
     };
+    scheduleDrawRef.current();
   };
 
   const maxTooltipX = Math.max(12, size.width - (drawerOpen ? 565 : 225));
+  const maxTooltipY = Math.max(12, size.height - 116);
 
   const handleMouseMove = (e: React.MouseEvent) => {
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -1418,38 +1540,42 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
         hoveredCastleRef.current = null;
         setHoveredCastle(null);
       }
+      scheduleDrawRef.current();
       return;
     }
 
     const hit = findCastleAt(e.clientX, e.clientY);
     if (hit && rect) {
       const tx = Math.min(maxTooltipX, Math.max(12, e.clientX - rect.left + 16));
-      const ty = Math.min(size.height - 110, Math.max(12, e.clientY - rect.top - 12));
+      const ty = Math.min(maxTooltipY, Math.max(12, e.clientY - rect.top - 12));
       if (hoveredCastleRef.current === hit.index && tooltipRef.current) {
-        // Move existing tooltip via GPU transform — ZERO React re-render!
         tooltipRef.current.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
       } else {
         hoveredCastleRef.current = hit.index;
         setHoveredCastle({ castle: hit, x: tx, y: ty });
+        scheduleDrawRef.current();
       }
     } else if (hoveredCastleRef.current !== null) {
       hoveredCastleRef.current = null;
       setHoveredCastle(null);
+      scheduleDrawRef.current();
     }
   };
 
   const handleMouseUp = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
+    if (!draggingRef.current.active) return;
     const wasMoved = draggingRef.current.moved;
     draggingRef.current.active = false;
     if (!wasMoved) {
       const hit = findCastleAt(e.clientX, e.clientY);
       onSelectCastle(hit ? hit.index : null);
     }
+    scheduleDrawRef.current();
   };
 
   return (
-    <div ref={containerRef} className="relative h-full w-full overflow-hidden bg-[#070708] select-none">
+    <div ref={containerRef} className="relative h-full w-full overflow-hidden bg-[#111110] select-none">
       <canvas
         ref={canvasRef}
         onMouseDown={handleMouseDown}
@@ -1462,29 +1588,30 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
           lastCoordsRef.current = '';
           setHoveredCastle(null);
           onCursorCoordsChange?.(null);
+          scheduleDrawRef.current();
         }}
         className={`h-full w-full ${hoveredCastle ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'}`}
       />
 
       {/* Heatmap Gradient Pill (only displayed when a gradient heatmap is active) */}
       {heatmap !== 'factions' && (
-        <div className="pointer-events-none absolute top-16 left-3.5 z-10 flex items-center gap-2 rounded-[2px] border border-[#323840] bg-[#1a1d21]/95 px-3 py-1 font-mono-num text-[9.5px] tracking-wider text-stone-300 uppercase">
+        <div className="pointer-events-none absolute top-16 left-3.5 z-10 flex items-center gap-2 rounded-lg border border-[rgba(245,240,230,0.1)] bg-[#181816]/95 px-3 py-1.5 font-mono-num text-[10px] text-[#b5b0a6] shadow-lg">
           {heatmap === 'commanders' ? (
             <>
               <span>{t.war.legendLow}</span>
-              <span className="h-1.5 w-24 rounded-full bg-gradient-to-r from-[#303038] via-[#b8863a] to-[#fffae8]" />
+              <span className="h-1.5 w-24 rounded-full bg-gradient-to-r from-[#3a3936] via-[#c99c5e] to-[#f4e9d3]" />
               <span>{t.war.legendHigh}</span>
             </>
           ) : heatmap === 'strength' ? (
             <>
               <span>{t.war.legendWeak}</span>
-              <span className="h-1.5 w-24 rounded-full bg-gradient-to-r from-[#d94848] via-[#d99b38] to-[#3db885]" />
+              <span className="h-1.5 w-24 rounded-full bg-gradient-to-r from-[#d85c5c] via-[#d69a47] to-[#4eae80]" />
               <span>{t.war.legendStrong}</span>
             </>
           ) : (
             <>
               <span>{t.war.legendSafe}</span>
-              <span className="h-1.5 w-24 rounded-full bg-gradient-to-r from-[#52525b] via-[#d99b38] to-[#d94848]" />
+              <span className="h-1.5 w-24 rounded-full bg-gradient-to-r from-[#57544e] via-[#d69a47] to-[#d85c5c]" />
               <span>{t.war.legendExposed}</span>
             </>
           )}
@@ -1494,17 +1621,17 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
       {hoveredCastle && (
         <div
           ref={tooltipRef}
-          className="pointer-events-none absolute top-0 left-0 z-30 w-54 rounded-[2px] border border-[#3b424b] bg-[#1a1d21]/96 px-3.5 py-2.5 text-[11px] shadow-2xl will-change-transform"
+          className="pointer-events-none absolute top-0 left-0 z-30 w-56 rounded-lg border border-[rgba(245,240,230,0.14)] bg-[#181816]/96 px-3.5 py-2.5 text-[11.5px] shadow-[0_14px_34px_rgba(0,0,0,0.6)] will-change-transform"
           style={{
             transform: `translate3d(${hoveredCastle.x}px, ${hoveredCastle.y}px, 0)`,
           }}
         >
-          <div className="flex items-center justify-between gap-2 pb-1.5">
-            <span className="font-display text-xs font-bold text-[#e6e8ea] uppercase">
+          <div className="flex items-center justify-between gap-2 pb-1">
+            <span className="font-display text-[12px] font-semibold text-[#ece9e2]">
               {t.war.citadel} #{hoveredCastle.castle.index}
             </span>
             <span
-              className="rounded-[2px] px-1.5 py-0.5 font-mono-num text-[9.5px] font-semibold uppercase"
+              className="rounded-md px-1.5 py-0.5 font-mono-num text-[10px] font-medium"
               style={{
                 backgroundColor: FACTION_COLORS[hoveredCastle.castle.faction].bg,
                 color: FACTION_COLORS[hoveredCastle.castle.faction].primary,
@@ -1513,18 +1640,18 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
               {hoveredCastle.castle.faction}
             </span>
           </div>
-          <div className="truncate font-medium text-stone-100">{hoveredCastle.castle.account}</div>
-          <div className="mt-2 grid grid-cols-3 gap-2 border-t border-white/[0.06] pt-1.5 font-mono-num text-[10px] text-stone-400">
+          <div className="truncate font-medium text-[#ece9e2]">{hoveredCastle.castle.account}</div>
+          <div className="mt-2 grid grid-cols-3 gap-2 border-t border-[rgba(245,240,230,0.08)] pt-1.5 font-mono-num text-[10px] text-[#938e85]">
             <span>
-              CMD <strong className="text-stone-100">{formatNumber(hoveredCastle.castle.commanders)}</strong>
+              CMD <strong className="text-[#ece9e2]">{formatNumber(hoveredCastle.castle.commanders)}</strong>
             </span>
             <span>
               STR{' '}
-              <strong className="text-[#3db885]">
+              <strong className="text-[#4eae80]">
                 {Math.round(hoveredCastle.castle.relative_strength * 100)}%
               </strong>
             </span>
-            <span className="text-right text-stone-500">
+            <span className="text-right text-[#747068]">
               [{hoveredCastle.castle.block_x},{hoveredCastle.castle.block_y}]
             </span>
           </div>

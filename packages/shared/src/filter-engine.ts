@@ -432,9 +432,9 @@ function blockAllowsSingleEndgameDrop(b: FilterRuleBlock): boolean {
     }
   }
   if (b.areaLevel) {
-    const al = /^(<=|<|==|=)\s*(\d+)/.exec(b.areaLevel.trim());
+    const al = /^(<=|<|==|=)?\s*(\d+)/.exec(b.areaLevel.trim());
     if (al) {
-      const op = al[1];
+      const op = al[1] || '==';
       const n = Number(al[2]);
       if ((op === '<' && n <= 65) || ((op === '<=' || op === '=' || op === '==') && n < 65)) {
         return false;
@@ -459,8 +459,29 @@ function blockAllowsAlvaRarity(rarity?: string): boolean {
   return true;
 }
 
+const STACKABLE_CURRENCY_ALVA_CATEGORIES = new Set([
+  'currency',
+  'essences',
+  'delirium',
+  'breach',
+  'expedition',
+  'ritual',
+  'omens',
+  'vaal',
+  'abyss',
+  'forgemarks',
+  'verisium',
+  'other',
+]);
+
 function classMatchesAlvaCategory(clLow: string, catLow: string): boolean {
-  if (clLow.includes('currency') && catLow === 'currency') return true;
+  if (clLow.includes('currency') && STACKABLE_CURRENCY_ALVA_CATEGORIES.has(catLow)) return true;
+  if (
+    (clLow.includes('socketable') || clLow.includes('augment')) &&
+    (catLow === 'runes' || catLow === 'soulcores' || catLow === 'soul cores')
+  ) {
+    return true;
+  }
   if (clLow.includes('omen') && (catLow === 'ritual' || catLow === 'omens')) return true;
   if (clLow.includes('rune') && catLow === 'runes') return true;
   if (clLow.includes('soul core') && (catLow === 'soulcores' || catLow === 'soul cores')) {
@@ -528,30 +549,39 @@ export function analyzeFilterAgainstAlva(
     .sort((a, b) => (b.priceInDivine ?? 0) - (a.priceInDivine ?? 0))
     .slice(0, limit);
 
+  // Pre-filter and pre-lowercase eligible blocks ONCE instead of repeating inside the items × blocks loop
+  const preparedBlocks = parsed.blocks
+    .filter((b) => blockAllowsSingleEndgameDrop(b) && blockAllowsAlvaRarity(b.rarity))
+    .map((b) => ({
+      block: b,
+      isCatchAll: b.baseTypes.length === 0 && b.classes.length === 0 ? isCatchAllBlock(b) : false,
+      baseTypesLower: b.baseTypes.map((bt) => bt.toLowerCase()),
+      classesLower: b.classes.map((cl) => cl.toLowerCase()),
+    }));
+
   return candidates.map((item) => {
     const nameLower = item.name.toLowerCase();
+    const catLow = item.category.toLowerCase();
     let matched: FilterRuleBlock | undefined;
     let effectiveSound = false;
     let effectiveCustomSound = false;
     let effectiveBeam = false;
     let effectiveIcon = false;
 
-    for (const b of parsed.blocks) {
-      if (!blockAllowsSingleEndgameDrop(b) || !blockAllowsAlvaRarity(b.rarity)) continue;
+    for (const pb of preparedBlocks) {
+      const b = pb.block;
       let hit = false;
-      if (b.baseTypes.length === 0 && b.classes.length === 0) {
-        hit = isCatchAllBlock(b);
+      if (pb.baseTypesLower.length === 0 && pb.classesLower.length === 0) {
+        hit = pb.isCatchAll;
       } else {
         const baseTypeOk =
-          b.baseTypes.length === 0 ||
-          b.baseTypes.some((bt) => {
-            const btLower = bt.toLowerCase();
-            return b.exactBaseType ? btLower === nameLower : nameLower.includes(btLower);
-          });
-        const catLow = item.category.toLowerCase();
+          pb.baseTypesLower.length === 0 ||
+          pb.baseTypesLower.some((btLower) =>
+            b.exactBaseType ? btLower === nameLower : nameLower.includes(btLower)
+          );
         const classOk =
-          b.classes.length === 0 ||
-          b.classes.some((cl) => classMatchesAlvaCategory(cl.toLowerCase(), catLow));
+          pb.classesLower.length === 0 ||
+          pb.classesLower.some((clLow) => classMatchesAlvaCategory(clLow, catLow));
         hit = baseTypeOk && classOk;
       }
       if (hit) {

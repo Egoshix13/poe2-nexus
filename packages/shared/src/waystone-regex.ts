@@ -305,6 +305,8 @@ export function isWaystoneOrTabletItem(parsed: ParsedClipboardItem): boolean {
     parsed.tradeCategory === 'map.tablet' ||
     cls.includes('waystone') ||
     cls.includes('pierre de voie') ||
+    cls.includes('pierre de téléportation') ||
+    cls.includes('pierres de téléportation') ||
     cls.includes('tablet') ||
     cls.includes('tablette') ||
     parsed.waystoneTier !== undefined
@@ -342,9 +344,10 @@ export function evaluateWaystoneItem(
   };
 
   for (const line of rawLines) {
-    const wsDrop = /Waystone Drop Chance:\s*\+?(\d+)%|Chances d'obtention de Pierres de voie\s*:\s*\+?(\d+)%/i.exec(
-      line
-    );
+    const wsDrop =
+      /Waystone Drop Chance:\s*\+?(\d+)%|Chances d'obtention de Pierres de (?:voie|t[ée]l[ée]portation)\s*:\s*\+?(\d+)%/i.exec(
+        line
+      );
     if (wsDrop) juice.waystoneDropPct = Number(wsDrop[1] || wsDrop[2]);
 
     const rarity = /Item Rarity:\s*\+?(\d+)%|Raret[ée] des objets\s*:\s*\+?(\d+)%/i.exec(line);

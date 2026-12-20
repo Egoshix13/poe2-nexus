@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   META_BUILDS_CATALOG,
   META_BUILD_HUBS,
@@ -16,10 +16,10 @@ import {
   BadgeCheck,
   BookOpen,
   ExternalLink,
+  FileCode2,
   FileUp,
   Filter,
   Search,
-  Sparkles,
   Trophy,
   Upload,
 } from 'lucide-react';
@@ -32,15 +32,27 @@ interface MetaBuildsPanelProps {
 }
 
 const TIER_STYLES: Record<MetaBuildTier, string> = {
-  S: 'border-[#c94a38]/55 bg-[#c94a38]/20 text-[#eceef0]',
-  A: 'border-sky-500/40 bg-sky-500/15 text-sky-200',
-  Leveling: 'border-[#4ea87b]/40 bg-[#4ea87b]/15 text-emerald-200',
+  S: 'border-[#c99c5e]/50 bg-[#c99c5e]/16 text-[#eed49f]',
+  A: 'border-[#6b9bc3]/40 bg-[#6b9bc3]/14 text-[#9bc4e6]',
+  Leveling: 'border-[#4eae80]/40 bg-[#4eae80]/14 text-[#7fd1a8]',
 };
 
 const BUDGET_LABEL: Record<MetaBuildEntry['budget'], { en: string; fr: string; cls: string }> = {
-  low: { en: 'Budget', fr: 'Petit budget', cls: 'text-emerald-300 bg-[#4ea87b]/12 border-[#4ea87b]/30' },
-  mid: { en: 'Mid', fr: 'Budget moyen', cls: 'text-[#e6e8ea] bg-[#c94a38]/12 border-[#c94a38]/30' },
-  high: { en: 'High', fr: 'Gros budget', cls: 'text-rose-300 bg-rose-500/12 border-rose-500/30' },
+  low: {
+    en: 'Budget',
+    fr: 'Petit budget',
+    cls: 'text-[#7fd1a8] bg-[#4eae80]/12 border-[#4eae80]/30',
+  },
+  mid: {
+    en: 'Mid',
+    fr: 'Budget moyen',
+    cls: 'text-[#ecc280] bg-[#d69a47]/12 border-[#d69a47]/30',
+  },
+  high: {
+    en: 'High',
+    fr: 'Gros budget',
+    cls: 'text-[#f0a5a5] bg-[#d85c5c]/12 border-[#d85c5c]/30',
+  },
 };
 
 export const MetaBuildsPanel: React.FC<MetaBuildsPanelProps> = ({
@@ -50,6 +62,14 @@ export const MetaBuildsPanel: React.FC<MetaBuildsPanelProps> = ({
 }) => {
   const isFr = locale === 'fr';
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const [query, setQuery] = useState('');
   const [tier, setTier] = useState<MetaBuildTier | 'all'>('all');
@@ -72,7 +92,7 @@ export const MetaBuildsPanel: React.FC<MetaBuildsPanelProps> = ({
   );
 
   const handleFile = async (file: File | null | undefined) => {
-    if (!file) return;
+    if (!file || dropBusy) return;
     setDropError(null);
     if (file.size > 512 * 1024) {
       setDropError(
@@ -83,6 +103,7 @@ export const MetaBuildsPanel: React.FC<MetaBuildsPanelProps> = ({
     setDropBusy(true);
     try {
       const text = await file.text();
+      if (!mountedRef.current) return;
       const { build, errors } = parseBuildFileJson(text);
       if (!build) {
         setDropError(
@@ -96,10 +117,12 @@ export const MetaBuildsPanel: React.FC<MetaBuildsPanelProps> = ({
       }
       await onInstallImportedBuild(build, file.name);
     } catch (err) {
-      setDropError(String(err));
+      if (mountedRef.current) setDropError(String(err));
     } finally {
-      setDropBusy(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (mountedRef.current) {
+        setDropBusy(false);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      }
     }
   };
 
@@ -113,18 +136,17 @@ export const MetaBuildsPanel: React.FC<MetaBuildsPanelProps> = ({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-4">
-      {/* Top Row: Official Verified Hubs + 1-Click .build File Dropzone */}
+      {/* Top Row: Official Verified Hubs + .build File Dropzone */}
       <div className="grid shrink-0 grid-cols-1 gap-3 lg:grid-cols-12">
-        {/* Official Hubs (8/12) */}
-        <div className="rounded-[2px] border border-[#2a2f35] bg-[#16191c] p-3.5 lg:col-span-8">
+        <div className="rounded-lg border border-[rgba(245,240,230,0.08)] bg-[#131311] p-3.5 lg:col-span-8">
           <div className="mb-2.5 flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 font-mono-num text-[10px] font-semibold tracking-wider text-[#e6e8ea] uppercase">
-              <Trophy className="h-3.5 w-3.5" />
+            <span className="flex items-center gap-1.5 font-display text-[12.5px] font-semibold text-[#ece9e2]">
+              <Trophy className="h-3.5 w-3.5 text-[#c99c5e]" />
               {isFr
-                ? 'Portails Officiels & Ladder PoE2 1.0'
-                : 'Official PoE2 1.0 Build Hubs & Ladder'}
+                ? 'Portails officiels & ladder PoE2 1.0'
+                : 'Official PoE2 1.0 build hubs & ladder'}
             </span>
-            <span className="font-mono-num text-[9.5px] text-zinc-500">
+            <span className="text-[10.5px] text-[#747068]">
               {isFr ? 'Liens directs HTTPS vérifiés' : 'Verified direct HTTPS links'}
             </span>
           </div>
@@ -133,16 +155,16 @@ export const MetaBuildsPanel: React.FC<MetaBuildsPanelProps> = ({
               <button
                 key={hub.id}
                 type="button"
-                onClick={() => void openPoeUrl(hub.url)}
-                className="group flex flex-col items-start rounded-[2px] border border-[#2a2f35] bg-[#131620] px-3 py-2.5 text-left transition-all hover:border-[#c94a38]/45 hover:bg-[#171a26]"
+                onClick={() => void openPoeUrl(hub.url).catch(() => {})}
+                className="group flex flex-col items-start rounded-md border border-[rgba(245,240,230,0.08)] bg-[#1a1a18] px-3 py-2.5 text-left transition-colors hover:border-[#c99c5e]/45 hover:bg-[#22221f]"
               >
-                <div className="flex w-full items-center justify-between gap-1.5">
-                  <span className="truncate text-[11.5px] font-semibold text-zinc-100 group-hover:text-[#eceef0]">
+                <div className="flex w-full items-center justify-between gap-1">
+                  <span className="truncate text-[11.5px] font-semibold text-[#ece9e2] group-hover:text-[#eed49f]">
                     {hub.name}
                   </span>
-                  <ExternalLink className="h-3 w-3 shrink-0 text-zinc-500 group-hover:text-[#e6e8ea]" />
+                  <ExternalLink className="h-3 w-3 shrink-0 text-[#747068] group-hover:text-[#c99c5e]" />
                 </div>
-                <span className="mt-1 line-clamp-2 text-[10px] leading-snug text-zinc-400">
+                <span className="mt-1 line-clamp-2 text-[10.5px] leading-snug text-[#938e85]">
                   {isFr ? hub.descFr : hub.descEn}
                 </span>
               </button>
@@ -150,22 +172,25 @@ export const MetaBuildsPanel: React.FC<MetaBuildsPanelProps> = ({
           </div>
         </div>
 
-        {/* 1-Click .build Dropzone (4/12) */}
+        {/* 1-Click .build Dropzone */}
         <div
           onDragOver={(e) => {
             e.preventDefault();
             setDragActive(true);
           }}
-          onDragLeave={() => setDragActive(false)}
+          onDragLeave={(e) => {
+            if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+            setDragActive(false);
+          }}
           onDrop={(e) => {
             e.preventDefault();
             setDragActive(false);
             void handleFile(e.dataTransfer.files?.[0]);
           }}
-          className={`flex flex-col items-center justify-center rounded-[2px] border border-dashed p-3.5 text-center transition-all lg:col-span-4 ${
+          className={`flex flex-col items-center justify-center rounded-lg border border-dashed p-3.5 text-center transition-colors lg:col-span-4 ${
             dragActive
-              ? 'border-[#e06451] bg-[#c94a38]/15'
-              : 'border-[#c94a38]/35 bg-[#14171a] hover:border-[#c94a38]/60'
+              ? 'border-[#c99c5e] bg-[#c99c5e]/14'
+              : 'border-[#c99c5e]/35 bg-[#131311] hover:border-[#c99c5e]/60'
           }`}
         >
           <input
@@ -175,53 +200,53 @@ export const MetaBuildsPanel: React.FC<MetaBuildsPanelProps> = ({
             className="hidden"
             onChange={(e) => void handleFile(e.target.files?.[0])}
           />
-          <FileUp className="h-5 w-5 text-[#e6e8ea]" />
-          <div className="mt-1.5 text-[11.5px] font-semibold text-[#eceef0]">
-            {isFr ? 'Importer un fichier .build en 1 clic' : '1-Click .build File Install'}
+          <FileUp className="h-5 w-5 text-[#c99c5e]" />
+          <div className="mt-1.5 text-[12px] font-semibold text-[#ece9e2]">
+            {isFr ? 'Importer un fichier .build' : '1-click .build file install'}
           </div>
-          <p className="mt-0.5 text-[10px] leading-snug text-zinc-400">
+          <p className="mt-0.5 text-[10.5px] leading-snug text-[#938e85]">
             {isFr
-              ? 'Glisse un .build de Maxroll / Mobalytics ici pour l’installer directement dans PoE2.'
-              : 'Drop a .build from Maxroll / Mobalytics to install it straight into PoE2.'}
+              ? 'Glisse un .build Maxroll / Mobalytics ici pour l’installer dans PoE2.'
+              : 'Drop a .build from Maxroll / Mobalytics to install straight into PoE2.'}
           </p>
           <button
             type="button"
             disabled={dropBusy}
             onClick={() => fileInputRef.current?.click()}
-            className="mt-2.5 flex items-center gap-1.5 rounded-[2px] border border-[#c94a38]/45 bg-[#c94a38]/18 px-3 py-1 text-[10.5px] font-semibold text-[#eceef0] transition-colors hover:bg-[#c94a38]/28 disabled:opacity-50"
+            className="nx-btn mt-2.5 flex items-center gap-1.5 px-3 py-1 text-[11px]"
           >
             <Upload className="h-3 w-3" />
             {dropBusy
               ? isFr
-                ? 'Import...'
-                : 'Importing...'
+                ? 'Import…'
+                : 'Importing…'
               : isFr
                 ? 'Choisir un .build'
                 : 'Browse .build'}
           </button>
           {dropError && (
-            <p className="mt-1.5 font-mono-num text-[9.5px] text-rose-300">{dropError}</p>
+            <p className="mt-1.5 font-mono-num text-[10px] text-[#f0a5a5]">{dropError}</p>
           )}
         </div>
       </div>
 
       {/* Filter Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-[2px] border border-[#2a2f35] bg-[#16191c] px-3.5 py-2.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-lg border border-[rgba(245,240,230,0.08)] bg-[#131311] px-3.5 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex items-center">
-            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-zinc-500" />
+            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#747068]" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={
-                isFr ? 'Build, skill, auteur, ascendance...' : 'Build, skill, author, ascendancy...'
+                isFr ? 'Build, skill, auteur, ascendance…' : 'Build, skill, author, ascendancy…'
               }
-              className="nx-input h-8 w-52 pr-2.5 pl-8 text-[11px]"
+              className="nx-input h-8 w-56 pr-2.5 pl-8 text-[11.5px]"
             />
           </div>
 
-          <div className="flex items-center gap-0.5 rounded-[2px] border border-[#2a2f35] bg-[#1f2328] p-0.5 font-mono-num text-[10px]">
+          <div className="nx-segment">
             {(
               [
                 ['all', isFr ? 'Tous' : 'All'],
@@ -234,10 +259,10 @@ export const MetaBuildsPanel: React.FC<MetaBuildsPanelProps> = ({
                 key={val}
                 type="button"
                 onClick={() => setTier(val)}
-                className={`rounded-[2px] px-2.5 py-1 font-medium transition-colors ${
+                className={`rounded-[5px] px-2.5 py-1 text-[10.5px] font-medium transition-colors ${
                   tier === val
-                    ? 'bg-[#c94a38]/22 text-[#eceef0] ring-1 ring-[#c94a38]/40'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-[#252521] text-[#eed49f]'
+                    : 'text-[#938e85] hover:text-[#ece9e2]'
                 }`}
               >
                 {label}
@@ -248,9 +273,9 @@ export const MetaBuildsPanel: React.FC<MetaBuildsPanelProps> = ({
           <select
             value={baseClass}
             onChange={(e) => setBaseClass(e.target.value)}
-            className="nx-select h-8 px-2.5 text-[11px]"
+            className="nx-select h-8 px-2.5 text-[11.5px]"
           >
-            <option value="all">{isFr ? 'Toutes classes' : 'All Classes'}</option>
+            <option value="all">{isFr ? 'Toutes classes' : 'All classes'}</option>
             {uniqueClasses.map((cl) => (
               <option key={cl} value={cl}>
                 {cl}
@@ -261,10 +286,12 @@ export const MetaBuildsPanel: React.FC<MetaBuildsPanelProps> = ({
           <select
             value={playstyle}
             onChange={(e) => setPlaystyle(e.target.value as MetaBuildPlaystyle | 'all')}
-            className="nx-select h-8 px-2.5 text-[11px]"
+            className="nx-select h-8 px-2.5 text-[11.5px]"
           >
-            <option value="all">{isFr ? 'Tous styles' : 'All Styles'}</option>
-            <option value="ranged">{isFr ? 'Distance / Arc / Arbalète' : 'Ranged / Bow / Crossbow'}</option>
+            <option value="all">{isFr ? 'Tous styles' : 'All styles'}</option>
+            <option value="ranged">
+              {isFr ? 'Distance / Arc / Arbalète' : 'Ranged / Bow / Crossbow'}
+            </option>
             <option value="melee">{isFr ? 'Mêlée' : 'Melee'}</option>
             <option value="minion">{isFr ? 'Minions / Invocateur' : 'Minions'}</option>
             <option value="trap">{isFr ? 'Pièges' : 'Traps'}</option>
@@ -274,29 +301,34 @@ export const MetaBuildsPanel: React.FC<MetaBuildsPanelProps> = ({
           <select
             value={role}
             onChange={(e) => setRole(e.target.value as MetaBuildRole | 'all')}
-            className="nx-select h-8 px-2.5 text-[11px]"
+            className="nx-select h-8 px-2.5 text-[11.5px]"
           >
-            <option value="all">{isFr ? 'Tous rôles' : 'All Roles'}</option>
-            <option value="starter">{isFr ? 'League Starter' : 'League Starter'}</option>
-            <option value="endgame">{isFr ? 'Endgame' : 'Endgame'}</option>
-            <option value="bossing">{isFr ? 'Boss Killer' : 'Boss Killer'}</option>
+            <option value="all">{isFr ? 'Tous rôles' : 'All roles'}</option>
+            <option value="starter">League Starter</option>
+            <option value="endgame">Endgame</option>
+            <option value="bossing">Boss Killer</option>
             <option value="mapping">{isFr ? 'Mapping rapide' : 'Fast Mapper'}</option>
-            <option value="tanky">{isFr ? 'Tanky' : 'Tanky'}</option>
+            <option value="tanky">Tanky</option>
             <option value="leveling">{isFr ? 'Leveling Actes 1–6' : 'Acts 1–6 Leveling'}</option>
           </select>
         </div>
 
-        <div className="flex items-center gap-2 font-mono-num text-[10.5px] text-zinc-400">
-          <Filter className="h-3.5 w-3.5 text-[#d8dee4]" />
+        <div className="flex items-center gap-2 font-mono-num text-[11px] text-[#938e85]">
+          <Filter className="h-3.5 w-3.5 text-[#c99c5e]" />
           <span>
-            <strong className="text-zinc-100">{filtered.length}</strong> / {META_BUILDS_CATALOG.length}{' '}
-            {isFr ? 'builds vérifiés' : 'verified builds'}
+            <strong className="text-[#ece9e2]">{filtered.length}</strong> /{' '}
+            {META_BUILDS_CATALOG.length}{' '}
+            <span className="font-sans">{isFr ? 'builds vérifiés' : 'verified builds'}</span>
           </span>
-          {(query || tier !== 'all' || baseClass !== 'all' || playstyle !== 'all' || role !== 'all') && (
+          {(query ||
+            tier !== 'all' ||
+            baseClass !== 'all' ||
+            playstyle !== 'all' ||
+            role !== 'all') && (
             <button
               type="button"
               onClick={resetFilters}
-              className="rounded-[2px] border border-[#323840] px-2 py-0.5 text-[10px] text-zinc-300 hover:border-[#c94a38]/40 hover:text-[#eceef0]"
+              className="nx-btn px-2 py-0.5 font-sans text-[10.5px]"
             >
               {isFr ? 'Réinitialiser' : 'Reset'}
             </button>
@@ -304,9 +336,9 @@ export const MetaBuildsPanel: React.FC<MetaBuildsPanelProps> = ({
         </div>
       </div>
 
-      {/* Verified Meta Builds Card Grid */}
+      {/* Verified Meta Builds Grid */}
       {filtered.length === 0 ? (
-        <div className="rounded-[2px] border border-[#2a2f35] bg-[#16191c] p-8 text-center text-zinc-400">
+        <div className="rounded-lg border border-[rgba(245,240,230,0.08)] bg-[#131311] p-8 text-center text-[#938e85]">
           {isFr
             ? 'Aucun build ne correspond à ces filtres.'
             : 'No verified builds match these filters.'}
@@ -318,57 +350,53 @@ export const MetaBuildsPanel: React.FC<MetaBuildsPanelProps> = ({
             return (
               <article
                 key={entry.id}
-                className="flex flex-col justify-between gap-3 rounded-[2px] border border-[#2a2f35] bg-[#16191c] p-4 transition-all hover:border-[#c94a38]/35 hover:bg-[#10131c]"
+                className="flex flex-col justify-between gap-3 rounded-lg border border-[rgba(245,240,230,0.08)] bg-[#131311] p-4 transition-colors hover:border-[#c99c5e]/35"
               >
                 <div className="space-y-2.5">
-                  {/* Top Meta Row */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5 font-mono-num text-[9.5px]">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1 text-[9.5px]">
                       <span
-                        className={`rounded-[2px] border px-2 py-0.5 font-bold uppercase ${TIER_STYLES[entry.tier]}`}
+                        className={`shrink-0 rounded border px-1.5 py-0.5 font-mono-num font-semibold whitespace-nowrap ${TIER_STYLES[entry.tier]}`}
                       >
-                        {entry.tier === 'Leveling' ? 'LVL' : `${entry.tier}-TIER`}
+                        {entry.tier === 'Leveling' ? 'LVL' : `${entry.tier}-Tier`}
                       </span>
-                      <span className="inline-flex items-center gap-1 rounded-[2px] border border-[#323840] bg-white/[0.04] px-2 py-0.5 text-zinc-300">
-                        <BadgeCheck className="h-3 w-3 text-[#4ea87b]" />
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded border border-[rgba(245,240,230,0.1)] bg-[rgba(245,240,230,0.03)] px-1.5 py-0.5 font-mono-num whitespace-nowrap text-[#b5b0a6]">
+                        <BadgeCheck className="h-2.5 w-2.5 text-[#4eae80]" />
                         {entry.source} · {entry.patch}
                       </span>
-                      <span className={`rounded-[2px] border px-2 py-0.5 ${budget.cls}`}>
+                      <span className={`shrink-0 rounded border px-1.5 py-0.5 whitespace-nowrap ${budget.cls}`}>
                         {isFr ? budget.fr : budget.en}
                       </span>
                     </div>
-                    <span className="shrink-0 font-mono-num text-[9.5px] text-zinc-500">
+                    <span className="shrink-0 font-mono-num text-[10px] text-[#747068]">
                       {entry.updatedAt.slice(5)}
                     </span>
                   </div>
 
-                  {/* Title & Author */}
                   <div>
-                    <h3 className="font-display text-[13.5px] font-bold tracking-wide text-[#f4e6c6]">
+                    <h3 className="font-display text-[14px] font-semibold text-[#ece9e2]">
                       {entry.title}
                     </h3>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-zinc-400">
-                      <span className="font-medium text-zinc-200">{entry.ascendancy}</span>
-                      <span className="text-zinc-600">·</span>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#938e85]">
+                      <span className="font-medium text-[#eed49f]">{entry.ascendancy}</span>
+                      <span className="text-[#747068]">·</span>
                       <span>{entry.baseClass}</span>
-                      <span className="text-zinc-600">·</span>
-                      <span className="text-[#d8dee4]">
+                      <span className="text-[#747068]">·</span>
+                      <span className="text-[#b5b0a6]">
                         {isFr ? 'par' : 'by'} {entry.author}
                       </span>
                     </div>
                   </div>
 
-                  {/* Summary */}
-                  <p className="text-[11px] leading-relaxed text-zinc-300">
+                  <p className="text-[11.5px] leading-relaxed text-[#b5b0a6]">
                     {isFr ? entry.summaryFr : entry.summaryEn}
                   </p>
 
-                  {/* Skills & Role Tags */}
-                  <div className="flex flex-wrap gap-1.5 font-mono-num text-[9.5px]">
+                  <div className="flex flex-wrap gap-1.5 font-mono-num text-[10px]">
                     {entry.keySkills.map((sk) => (
                       <span
                         key={sk}
-                        className="rounded-[2px] border border-[#2d333a] bg-[#151824] px-2 py-0.5 text-zinc-200"
+                        className="rounded border border-[rgba(245,240,230,0.09)] bg-[#1c1c19] px-2 py-0.5 text-[#ece9e2]"
                       >
                         {sk}
                       </span>
@@ -376,7 +404,7 @@ export const MetaBuildsPanel: React.FC<MetaBuildsPanelProps> = ({
                     {entry.roles.slice(0, 3).map((r) => (
                       <span
                         key={r}
-                        className="rounded-[2px] bg-white/[0.03] px-1.5 py-0.5 text-zinc-500 uppercase"
+                        className="rounded bg-[rgba(245,240,230,0.04)] px-1.5 py-0.5 text-[#747068] capitalize"
                       >
                         {r}
                       </span>
@@ -384,15 +412,14 @@ export const MetaBuildsPanel: React.FC<MetaBuildsPanelProps> = ({
                   </div>
                 </div>
 
-                {/* Action Footer */}
-                <div className="flex items-center gap-2 border-t border-[#252a30] pt-3">
+                <div className="flex items-center gap-2 border-t border-[rgba(245,240,230,0.07)] pt-3">
                   <button
                     type="button"
-                    onClick={() => void openPoeUrl(entry.guideUrl)}
-                    className="nx-btn-gold flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[2px] px-2.5 text-[10.5px] font-semibold whitespace-nowrap"
+                    onClick={() => void openPoeUrl(entry.guideUrl).catch(() => {})}
+                    className="nx-btn-primary flex h-8 flex-1 items-center justify-center gap-1.5 px-2.5 text-[11px] whitespace-nowrap"
                   >
                     <BookOpen className="h-3.5 w-3.5 shrink-0" />
-                    <span>{isFr ? 'Voir le guide' : 'Open Guide'}</span>
+                    <span>{isFr ? 'Voir le guide' : 'Open guide'}</span>
                     <ExternalLink className="h-3 w-3 shrink-0 opacity-80" />
                   </button>
                   <button
@@ -400,13 +427,13 @@ export const MetaBuildsPanel: React.FC<MetaBuildsPanelProps> = ({
                     onClick={() => onLoadTemplate(buildMetaTemplateFile(entry))}
                     title={
                       isFr
-                        ? 'Charge un modèle .build pré-rempli (nom, auteur, ascendance, skills & lien) dans le Build Planner'
-                        : 'Load a pre-tagged .build template (name, author, ascendancy, skills & guide link) into the Build Planner'
+                        ? 'Charge un modèle .build pré-rempli dans le Build Planner'
+                        : 'Load a pre-tagged .build template into the Build Planner'
                     }
-                    className="flex h-8 shrink-0 items-center gap-1.5 rounded-[2px] border border-[#323840] bg-[#22262b] px-2.5 text-[10.5px] font-medium whitespace-nowrap text-zinc-200 transition-colors hover:border-[#c94a38]/40 hover:text-[#eceef0]"
+                    className="nx-btn flex h-8 shrink-0 items-center gap-1.5 px-2.5 text-[11px] whitespace-nowrap"
                   >
-                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#d8dee4]" />
-                    <span>{isFr ? 'Modèle .build' : '.build Stub'}</span>
+                    <FileCode2 className="h-3.5 w-3.5 shrink-0 text-[#c99c5e]" />
+                    <span>{isFr ? 'Modèle .build' : '.build stub'}</span>
                   </button>
                 </div>
               </article>
@@ -415,8 +442,7 @@ export const MetaBuildsPanel: React.FC<MetaBuildsPanelProps> = ({
         </div>
       )}
 
-      {/* Attribution Footer */}
-      <p className="shrink-0 pt-1 text-center text-[10px] text-zinc-500">
+      <p className="shrink-0 pt-1 text-center text-[10.5px] text-[#747068]">
         {isFr
           ? 'Tous les guides appartiennent à leurs auteurs respectifs (Maxroll, Mobalytics, PoE Vault, poe.ninja). PoE2 Nexus affiche uniquement des résumés factuels et des liens directs.'
           : 'All build guides belong to their respective authors (Maxroll, Mobalytics, PoE Vault, poe.ninja). PoE2 Nexus displays factual summaries and direct links only.'}

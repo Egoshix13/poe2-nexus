@@ -200,13 +200,13 @@ export async function queryAlvaOverview(
   };
 
   const loadWindowRows = async (): Promise<{ results?: AlvaItemHourlyRow[] }> => {
-    // Only fetch heavy top_pairs_json for latestHourTs (not all 168h rows)
+    // Order newest-first under the 25,000-row safety cap so 72h/168h requests never truncate latestHourTs or last 24h!
     const baseQuery = await db
       .prepare(
         `SELECT hour_ts, item_id, price_divine, price_exalted, price_chaos, volume_divine, volume_units, stock_high, stock_low, pair_count
          FROM alva_item_hourly
          WHERE league = ? AND hour_ts >= ?
-         ORDER BY hour_ts ASC
+         ORDER BY hour_ts DESC
          LIMIT 25000`
       )
       .bind(league, sinceHourTs)
@@ -282,6 +282,8 @@ export async function queryAlvaOverview(
   const items: AlvaItemPrice[] = [];
   const since24hTs = latestHourTs - 24 * 3600;
   for (const [itemId, bucket] of byItem.entries()) {
+    // baseQuery fetches DESC to protect newest hours under LIMIT 25000 — sort chronologically ASC per item
+    bucket.rows.sort((a, b) => a.hour_ts - b.hour_ts);
     const latest = bucket.rows[bucket.rows.length - 1];
     const meta = resolveFallbackItem(itemId);
 
