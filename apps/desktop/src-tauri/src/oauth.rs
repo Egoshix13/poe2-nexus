@@ -183,7 +183,20 @@ fn load_vault(db_mutex: &Mutex<Connection>) -> Result<Option<StoredOAuthVault>, 
 fn is_vault_expired(expires_at: &str, leeway_secs: i64) -> bool {
     chrono::DateTime::parse_from_rfc3339(expires_at)
         .map(|dt| dt.with_timezone(&Utc) <= Utc::now() + Duration::seconds(leeway_secs))
-        .unwrap_or(false)
+        .unwrap_or(true)
+}
+
+async fn read_bounded_oauth_json(resp: reqwest::Response, max_bytes: usize) -> Result<Value, String> {
+    if let Some(len) = resp.content_length() {
+        if len > max_bytes as u64 {
+            return Err("OAuth/GGG API response exceeded size limit".to_string());
+        }
+    }
+    let bytes = resp.bytes().await.map_err(|e| format!("Response read error: {e}"))?;
+    if bytes.len() > max_bytes {
+        return Err("OAuth/GGG API response exceeded size limit".to_string());
+    }
+    serde_json::from_slice(&bytes).map_err(|e| format!("Invalid JSON response: {e}"))
 }
 
 pub fn get_oauth_status(db_mutex: &Mutex<Connection>) -> Result<OAuthStatusPayload, String> {
@@ -306,7 +319,8 @@ pub async fn start_oauth_login(
         let req_text = String::from_utf8_lossy(&req_buf[..n]);
         let first_line = req_text.lines().next().unwrap_or("");
         let req_path = first_line.split_whitespace().nth(1).unwrap_or("");
-        if !req_path.starts_with("/oauth/callback") {
+        let req_pathname = req_path.split('?').next().unwrap_or(req_path);
+        if req_pathname != "/oauth/callback" {
             let _ = socket
                 .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                 .await;
@@ -317,13 +331,21 @@ pub async fn start_oauth_login(
         let returned_state = parse_query_param(first_line, "state").unwrap_or_default();
         let returned_code = parse_query_param(first_line, "code");
 
-        let html_body = if returned_error.is_none()
-            && returned_code.is_some()
-            && constant_time_eq(&returned_state, &state)
-        {
-            "<!doctype html><html><body style=\"background:#070708;color:#e4c580;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;\"><div style=\"border:1px solid #c8a258;padding:24px 32px;text-align:center;\"><h2>PoE2 Nexus — Connected</h2><p style=\"color:#d6d3d1;\">Authorization received safely. You can close this browser tab.</p></div></body></html>"
+        if !constant_time_eq(&returned_state, &state) {
+            let bad_html = "<!doctype html><html><body style=\"background:#111315;color:#f87171;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;\"><div style=\"border:1px solid #d94c3d;padding:24px 32px;text-align:center;\"><h2>Invalid OAuth State</h2><p style=\"color:#d6d3d1;\">Ignored request with invalid CSRF state token.</p></div></body></html>";
+            let bad_resp = format!(
+                "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                bad_html.len(),
+                bad_html
+            );
+            let _ = socket.write_all(bad_resp.as_bytes()).await;
+            continue;
+        }
+
+        let html_body = if returned_error.is_none() && returned_code.is_some() {
+            "<!doctype html><html><body style=\"background:#111315;color:#eceef0;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;\"><div style=\"border:1px solid #c94a38;padding:24px 32px;text-align:center;\"><h2>PoE2 Nexus — Connected</h2><p style=\"color:#c8cdd3;\">Authorization received safely. You can close this browser tab.</p></div></body></html>"
         } else {
-            "<!doctype html><html><body style=\"background:#070708;color:#f87171;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;\"><div style=\"border:1px solid #d94848;padding:24px 32px;text-align:center;\"><h2>PoE2 Nexus — Authorization Failed</h2><p style=\"color:#d6d3d1;\">State verification failed or access was denied.</p></div></body></html>"
+            "<!doctype html><html><body style=\"background:#111315;color:#f87171;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;\"><div style=\"border:1px solid #d94c3d;padding:24px 32px;text-align:center;\"><h2>PoE2 Nexus — Authorization Failed</h2><p style=\"color:#c8cdd3;\">Access was denied or authorization code missing.</p></div></body></html>"
         };
 
         let response = format!(
@@ -337,11 +359,11 @@ pub async fn start_oauth_login(
     };
     drop(listener);
 
-    if let Some(err) = returned_error {
-        return Err(format!("Path of Exile OAuth error: {err}"));
-    }
     if !constant_time_eq(&returned_state, &state) {
         return Err("OAuth state mismatch — potential CSRF rejected".to_string());
+    }
+    if let Some(err) = returned_error {
+        return Err(format!("Path of Exile OAuth error: {err}"));
     }
     let code = returned_code.ok_or_else(|| "Missing authorization code".to_string())?;
 
@@ -411,7 +433,7 @@ pub async fn start_oauth_login(
         client_id: cid.to_string(),
         access_token,
         refresh_token,
-        expires_at: (Utc::now() + Duration::seconds(expires_in)).to_rfc3339(),
+        expires_at: (Utc::now() + Duration::seconds(expires_in.clamp(0, 86_400 * 365))).to_rfc3339(),
         scopes,
         account_name,
         realm,
@@ -438,9 +460,7 @@ async fn fetch_authed_json(client: &Client, token: &str, api_path: &str) -> Resu
     if !resp.status().is_success() {
         return Err(format!("GGG API HTTP {}", resp.status().as_u16()));
     }
-    resp.json::<Value>()
-        .await
-        .map_err(|e| format!("Invalid GGG API JSON: {e}"))
+    read_bounded_oauth_json(resp, 4 * 1024 * 1024).await
 }
 
 async fn get_valid_access_token(
@@ -472,10 +492,7 @@ async fn get_valid_access_token(
     if !resp.status().is_success() {
         return Err("OAuth session expired — please reconnect your Path of Exile account".to_string());
     }
-    let json: Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("Invalid OAuth refresh JSON: {e}"))?;
+    let json: Value = read_bounded_oauth_json(resp, 64 * 1024).await?;
 
     let new_access = json
         .get("access_token")
@@ -494,7 +511,7 @@ async fn get_valid_access_token(
 
     vault.access_token = new_access.clone();
     vault.refresh_token = new_refresh;
-    vault.expires_at = (Utc::now() + Duration::seconds(expires_in)).to_rfc3339();
+    vault.expires_at = (Utc::now() + Duration::seconds(expires_in.clamp(0, 86_400 * 365))).to_rfc3339();
     save_vault(db_mutex, &vault)?;
     Ok(new_access)
 }
@@ -537,9 +554,15 @@ pub async fn push_poe_cloud_filter(
     filter_text: &str,
 ) -> Result<Value, String> {
     let name = filter_name.trim();
-    if name.is_empty() || name.len() > 64 {
-        return Err("Filter name must be 1..64 characters".to_string());
+    if name.is_empty() || name.len() > 64 || name.chars().any(|c| c.is_control()) {
+        return Err("Filter name must be 1..64 printable characters".to_string());
     }
+    let clean_desc: String = description
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control() || *c == '\n')
+        .take(2048)
+        .collect();
     if filter_text.len() > 4 * 1024 * 1024 {
         return Err("Filter text exceeds 4 MB limit".to_string());
     }
@@ -548,7 +571,7 @@ pub async fn push_poe_cloud_filter(
     let payload = serde_json::json!({
         "filter_name": name,
         "realm": "poe2",
-        "description": description.trim(),
+        "description": clean_desc,
         "version": "1.0.0",
         "type": "Normal",
         "public": false,

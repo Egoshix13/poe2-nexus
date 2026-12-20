@@ -32,7 +32,19 @@ export function inferCategoryFromId(metadataId: string): string {
 }
 
 export function isTrustedIconUrl(url: string | undefined): url is string {
-  return typeof url === 'string' && url.startsWith('https://web.poecdn.com/');
+  if (typeof url !== 'string' || !url || url.includes('\\')) return false;
+  try {
+    const u = new URL(url);
+    return (
+      u.protocol === 'https:' &&
+      u.hostname === 'web.poecdn.com' &&
+      !u.username &&
+      !u.password &&
+      !u.port
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function resolveFallbackItem(metadataId: string): CatalogItem {

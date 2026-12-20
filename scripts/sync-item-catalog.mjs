@@ -15,12 +15,17 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OUT_PATH = path.resolve(__dirname, '../packages/shared/src/data/items-catalog.json');
 const USER_AGENT =
-  'poe2-nexus/1.3.0 (contact: egoshix30@gmail.com; https://github.com/Egoshix13/poe2-nexus; catalog-sync)';
+  'poe2-nexus/1.3.1 (contact: egoshix30@gmail.com; https://github.com/Egoshix13/poe2-nexus; catalog-sync)';
 
 async function fetchJson(url, optional = false) {
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
+    const res = await fetch(url, {
+      headers: { 'User-Agent': USER_AGENT },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(20_000),
+    });
     if (!res.ok) {
+      void res.body?.cancel();
       if (optional) return null;
       throw new Error(`HTTP ${res.status} for ${url}`);
     }
@@ -107,7 +112,10 @@ async function main() {
         tradeId: entry.id,
         category: group.id,
         nameFr: frByTradeId.get(entry.id) || undefined,
-        icon: entry.image ? `https://web.poecdn.com${entry.image}` : null,
+        icon:
+          typeof entry.image === 'string' && /^\/(?!\/)/.test(entry.image) && !entry.image.includes('\\')
+            ? `https://web.poecdn.com${entry.image}`
+            : null,
       };
       tradeByName.set(normalizeKey(entry.text), itemInfo);
       if (entry.image) {
@@ -158,13 +166,17 @@ async function main() {
     }
   }
 
-  const catalog = {};
+  const catalog = Object.create(null);
   let withExactName = 0;
   let withIcon = 0;
   let withFr = 0;
 
   for (const id of [...targetIds].sort()) {
-    const en = baseItemsEn?.[id];
+    if (id === '__proto__' || id === 'constructor' || id === 'prototype') continue;
+    const en =
+      baseItemsEn && Object.prototype.hasOwnProperty.call(baseItemsEn, id)
+        ? baseItemsEn[id]
+        : undefined;
     let nameEn = en?.name || humanizeFallback(id);
 
     // Enrich Uncut Gem names with their level number when RePoE only gives base name
@@ -209,8 +221,9 @@ async function main() {
   }
 
   await fs.mkdir(path.dirname(OUT_PATH), { recursive: true });
+  const tmpPath = `${OUT_PATH}.${process.pid}.tmp`;
   await fs.writeFile(
-    OUT_PATH,
+    tmpPath,
     JSON.stringify(
       {
         generatedAt: new Date().toISOString(),
@@ -222,6 +235,7 @@ async function main() {
     ),
     'utf8'
   );
+  await fs.rename(tmpPath, OUT_PATH);
 
   const cxIds = new Set();
   for (const m of cxSample?.markets || []) {

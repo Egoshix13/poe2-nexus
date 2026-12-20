@@ -20,6 +20,15 @@ import {
   getLatestCompletedHourTs,
 } from './collectors.js';
 
+function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
 export async function queryLatestCastles(
   db: D1Database,
   league: CoWLeague
@@ -33,9 +42,10 @@ export async function queryLatestCastles(
     .first<{ last_update: string; captured_at: string; castles_json: string }>();
 
   if (row) {
+    const parsed = safeJsonParse<unknown>(row.castles_json, []);
     return {
       league,
-      data: JSON.parse(row.castles_json) as CastleRecord[],
+      data: Array.isArray(parsed) ? (parsed as CastleRecord[]) : [],
       meta: { last_update: row.last_update },
       fetchedAt: row.captured_at,
       source: 'worker',
@@ -62,11 +72,11 @@ export async function queryCastlesHistory(
         `SELECT c.captured_at, c.ezomyte_count, c.maraketh_count, c.karui_count, c.total_commanders, c.castles_json
          FROM castle_snapshots c
          INNER JOIN (
-           SELECT MAX(captured_at) AS max_ts
+           SELECT MAX(id) AS max_id
            FROM castle_snapshots
            WHERE league = ? AND captured_at >= ?
            GROUP BY CAST(CAST(strftime('%s', captured_at) AS INTEGER) / ? AS INTEGER)
-         ) b ON c.captured_at = b.max_ts
+         ) b ON c.id = b.max_id
          WHERE c.league = ?
          ORDER BY c.captured_at ASC
          LIMIT 97`
@@ -103,9 +113,8 @@ export async function queryCastlesHistory(
   ]);
 
   const rawRows = snapsRes.results || [];
-  // Keep up to 96 evenly-spaced timelapse frames without halving 97 rows down to 49
+  // Keep up to 96 evenly-spaced timelapse frames
   const rows = rawRows.length > 96 ? rawRows.slice(rawRows.length - 96) : rawRows;
-  const step = 1;
   const frames: CastleHistoryFrame[] = [];
   const factionTimeline: FactionCountPoint[] = [];
 
@@ -118,12 +127,11 @@ export async function queryCastlesHistory(
       Karui: r.karui_count,
       totalCommanders: r.total_commanders,
     });
-    if (i % step === 0 || i === rows.length - 1) {
-      frames.push({
-        capturedAt: r.captured_at,
-        data: JSON.parse(r.castles_json) as CastleRecord[],
-      });
-    }
+    const parsedFrame = safeJsonParse<unknown>(r.castles_json, []);
+    frames.push({
+      capturedAt: r.captured_at,
+      data: Array.isArray(parsedFrame) ? (parsedFrame as CastleRecord[]) : [],
+    });
   }
 
   const events: CastleEvent[] = (eventsRes.results || []).map((e) => ({
@@ -192,30 +200,40 @@ export async function queryAlvaOverview(
   };
 
   const loadWindowRows = async (): Promise<{ results?: AlvaItemHourlyRow[] }> => {
+    // Only fetch heavy top_pairs_json for latestHourTs (not all 168h rows)
+    const baseQuery = await db
+      .prepare(
+        `SELECT hour_ts, item_id, price_divine, price_exalted, price_chaos, volume_divine, volume_units, stock_high, stock_low, pair_count
+         FROM alva_item_hourly
+         WHERE league = ? AND hour_ts >= ?
+         ORDER BY hour_ts ASC
+         LIMIT 25000`
+      )
+      .bind(league, sinceHourTs)
+      .all<AlvaItemHourlyRow>();
     try {
-      return await db
+      const pairsRes = await db
         .prepare(
-          `SELECT hour_ts, item_id, price_divine, price_exalted, price_chaos, volume_divine, volume_units, stock_high, stock_low, pair_count, top_pairs_json
+          `SELECT item_id, top_pairs_json
            FROM alva_item_hourly
-           WHERE league = ? AND hour_ts >= ?
-           ORDER BY hour_ts ASC`
+           WHERE league = ? AND hour_ts = ? AND top_pairs_json IS NOT NULL`
         )
-        .bind(league, sinceHourTs)
-        .all<AlvaItemHourlyRow>();
+        .bind(league, latestHourTs)
+        .all<{ item_id: string; top_pairs_json: string }>();
+      const pairMap = new Map<string, string>();
+      for (const p of pairsRes.results || []) {
+        pairMap.set(p.item_id, p.top_pairs_json);
+      }
+      for (const r of baseQuery.results || []) {
+        if (r.hour_ts === latestHourTs) {
+          r.top_pairs_json = pairMap.get(r.item_id) ?? null;
+        }
+      }
     } catch (err) {
-      // Zero-downtime fallback if migration 0002_alva_top_pairs.sql has not been applied yet
       const msg = err instanceof Error ? err.message : String(err);
       if (!/top_pairs_json|no such column/i.test(msg)) throw err;
-      return await db
-        .prepare(
-          `SELECT hour_ts, item_id, price_divine, price_exalted, price_chaos, volume_divine, volume_units, stock_high, stock_low, pair_count
-           FROM alva_item_hourly
-           WHERE league = ? AND hour_ts >= ?
-           ORDER BY hour_ts ASC`
-        )
-        .bind(league, sinceHourTs)
-        .all<AlvaItemHourlyRow>();
     }
+    return baseQuery;
   };
 
   const [windowRows, weekStartRows] = await Promise.all([
@@ -318,7 +336,9 @@ export async function queryAlvaOverview(
 
   items.sort((a, b) => b.volume24hDivine - a.volume24hDivine || (b.priceInDivine || 0) - (a.priceInDivine || 0));
 
-  return {
+    const spreadsParsed = safeJsonParse<unknown>(latestDigest.spreads_json, []);
+    const triParsed = safeJsonParse<unknown>(latestDigest.triangular_json, []);
+    return {
     league,
     latestHourTs,
     hoursIncluded: distinctHours.size,
@@ -328,8 +348,8 @@ export async function queryAlvaOverview(
       exaltedPerChaos: latestDigest.exalted_per_chaos,
     },
     items,
-    spreads: JSON.parse(latestDigest.spreads_json) as SpreadOpportunity[],
-    triangular: JSON.parse(latestDigest.triangular_json) as TriangularArbitrageOpportunity[],
+    spreads: Array.isArray(spreadsParsed) ? (spreadsParsed as SpreadOpportunity[]) : [],
+    triangular: Array.isArray(triParsed) ? (triParsed as TriangularArbitrageOpportunity[]) : [],
     source: 'worker',
   };
 }

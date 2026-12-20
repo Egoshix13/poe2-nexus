@@ -3,18 +3,28 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use rusqlite::Connection;
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Mutex,
+};
 use std::time::{Duration, Instant};
 
 const POB2_HEADLESS_LUA: &str = include_str!("../lua/pob2_headless.lua");
 const MAX_POB2_XML_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_POB2_RESP_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_POB2_PLAYER_STATS: usize = 512;
+const MAX_POB2_ITEMS: usize = 512;
+const MAX_POB2_EQUIPPED_SLOTS: usize = 64;
+const MAX_POB2_CLONED_ITEM_BYTES: usize = 2 * 1024 * 1024;
 const MAX_POB2_LOCAL_CHANGES: usize = 32;
 const POB2_WORKER_TIMEOUT_SECS: u64 = 15;
 const KV_ACTIVE_BUILD: &str = "pob2_active_build_path";
 const KV_LOCAL_CHANGES: &str = "pob2_local_changes_v1";
 
 static POB2_MUTEX: Mutex<()> = Mutex::new(());
+static LOCAL_EQUIP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -91,30 +101,155 @@ impl Drop for TempDirGuard {
     }
 }
 
-fn is_disallowed_pob2_dir(p: &Path) -> bool {
-    let lower = p.to_string_lossy().to_ascii_lowercase();
-    lower.starts_with("c:\\windows")
-        || lower.starts_with("c:\\program files\\windowsapps")
-        || lower.contains("\\appdata\\roaming\\dev.poe2nexus.app")
+fn has_unc_or_device_prefix(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    trimmed.starts_with(r"\\")
+        || trimmed.starts_with("//")
+        || trimmed.starts_with(r"\\?\")
+        || trimmed.starts_with(r"\\.\")
 }
 
-pub fn validate_pob2_install_dir(dir: &Path) -> bool {
-    if !dir.is_dir() || is_disallowed_pob2_dir(dir) {
-        return false;
+fn is_symlink_or_reparse(path: &Path) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return true;
+    };
+    if meta.file_type().is_symlink() {
+        return true;
     }
-    dir.join("Launch.lua").is_file()
-        && dir.join("Modules").is_dir()
-        && dir.join("lua51.dll").is_file()
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if (meta.file_attributes() & 0x0400) != 0 {
+            return true;
+        }
+    }
+    false
+}
+
+fn normalize_dir_for_check(p: &Path) -> String {
+    let mut s = p.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+    if let Some(rest) = s.strip_prefix(r"\\?\") {
+        s = rest.to_string();
+    }
+    while s.contains("\\\\") {
+        s = s.replace("\\\\", "\\");
+    }
+    s
+}
+
+fn is_disallowed_pob2_dir(p: &Path) -> bool {
+    let raw = p.to_string_lossy();
+    if raw.trim().is_empty()
+        || raw.chars().any(|c| c.is_control() || c == ';')
+        || !p.is_absolute()
+    {
+        return true;
+    }
+    // Check raw string for UNC/device before stripping verbatim prefix on canonical paths
+    let lower_raw = raw.replace('/', "\\").to_ascii_lowercase();
+    if lower_raw.starts_with(r"\\?\unc\") || lower_raw.starts_with(r"\\.\") {
+        return true;
+    }
+    if lower_raw.starts_with(r"\\") && !lower_raw.starts_with(r"\\?\") {
+        return true;
+    }
+    let norm = normalize_dir_for_check(p);
+    // Reject Windows/system/store/app-data/Downloads across any drive letter
+    let tail = if norm.len() >= 2 && norm.as_bytes()[1] == b':' {
+        &norm[2..]
+    } else {
+        &norm
+    };
+    tail == r"\windows"
+        || tail.starts_with(r"\windows\")
+        || tail.starts_with(r"\program files\windowsapps")
+        || tail.starts_with(r"\system32")
+        || tail.starts_with(r"\syswow64")
+        || norm.contains(r"\appdata\roaming\dev.poe2nexus.app")
+        || norm.contains(r"\windows\system32")
+        || norm.contains(r"\windows\syswow64")
+        || norm.ends_with(r"\downloads")
+        || norm.contains(r"\downloads\")
+}
+
+/// Validates a user-provided PoB2 directory override before saving settings.
+pub fn validate_pob2_dir_override(raw: &str, require_install_files: bool) -> Result<(), String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    if trimmed.len() > 512 {
+        return Err("PoB2 directory path is too long".to_string());
+    }
+    if trimmed.chars().any(|c| c.is_control() || c == ';') {
+        return Err("PoB2 directory path contains invalid characters".to_string());
+    }
+    if has_unc_or_device_prefix(trimmed) {
+        return Err("Network (UNC) and device paths are not allowed for PoB2".to_string());
+    }
+    let p = PathBuf::from(trimmed);
+    if !p.is_absolute() || is_disallowed_pob2_dir(&p) {
+        return Err("PoB2 directory path is disallowed".to_string());
+    }
+    if !p.exists() {
+        return Err("PoB2 directory does not exist".to_string());
+    }
+    if is_symlink_or_reparse(&p) {
+        return Err("Symlink or junction directories are not allowed for PoB2".to_string());
+    }
+    let canon = std::fs::canonicalize(&p)
+        .map_err(|e| format!("Unable to resolve PoB2 directory: {e}"))?;
+    if is_disallowed_pob2_dir(&canon) {
+        return Err("Resolved PoB2 directory path is disallowed".to_string());
+    }
+    if !canon.is_dir() {
+        return Err("PoB2 path must be a directory".to_string());
+    }
+    if require_install_files && validate_pob2_install_dir(&canon).is_none() {
+        return Err("Directory must contain Launch.lua, Modules/, and lua51.dll".to_string());
+    }
+    Ok(())
+}
+
+pub fn validate_pob2_install_dir(dir: &Path) -> Option<PathBuf> {
+    let raw = dir.to_string_lossy();
+    if raw.trim().is_empty()
+        || raw.chars().any(|c| c.is_control() || c == ';')
+        || has_unc_or_device_prefix(raw.trim())
+        || is_disallowed_pob2_dir(dir)
+        || is_symlink_or_reparse(dir)
+    {
+        return None;
+    }
+    let canon = std::fs::canonicalize(dir).ok()?;
+    if is_disallowed_pob2_dir(&canon) || !canon.is_dir() {
+        return None;
+    }
+    let launch = canon.join("Launch.lua");
+    let modules = canon.join("Modules");
+    let dll = canon.join("lua51.dll");
+    if is_symlink_or_reparse(&launch)
+        || is_symlink_or_reparse(&modules)
+        || is_symlink_or_reparse(&dll)
+    {
+        return None;
+    }
+    if launch.is_file() && modules.is_dir() && dll.is_file() {
+        Some(canon)
+    } else {
+        None
+    }
 }
 
 pub fn auto_detect_pob2_install(override_dir: &str) -> Option<PathBuf> {
     let trimmed = override_dir.trim();
-    if !trimmed.is_empty() && !trimmed.chars().any(|c| c.is_control()) {
-        let p = PathBuf::from(trimmed);
-        if validate_pob2_install_dir(&p) {
-            return Some(p);
+    if !trimmed.is_empty() {
+        if trimmed.chars().any(|c| c.is_control() || c == ';')
+            || has_unc_or_device_prefix(trimmed)
+        {
+            return None;
         }
-        return None;
+        return validate_pob2_install_dir(Path::new(trimmed));
     }
 
     let mut candidates: Vec<PathBuf> = Vec::new();
@@ -133,25 +268,36 @@ pub fn auto_detect_pob2_install(override_dir: &str) -> Option<PathBuf> {
         candidates.push(PathBuf::from(pf86).join("Path of Building Community (PoE2)"));
     }
 
-    candidates.into_iter().find(|p| validate_pob2_install_dir(p))
+    candidates
+        .into_iter()
+        .find_map(|p| validate_pob2_install_dir(&p))
 }
 
 pub fn auto_detect_pob2_builds_dir(override_dir: &str) -> Option<PathBuf> {
     let trimmed = override_dir.trim();
-    if !trimmed.is_empty() && !trimmed.chars().any(|c| c.is_control()) {
+    if !trimmed.is_empty() {
+        if trimmed.chars().any(|c| c.is_control() || c == ';')
+            || has_unc_or_device_prefix(trimmed)
+        {
+            return None;
+        }
         let p = PathBuf::from(trimmed);
-        if p.is_dir() && !is_disallowed_pob2_dir(&p) {
-            return Some(p);
+        if is_disallowed_pob2_dir(&p) || is_symlink_or_reparse(&p) {
+            return None;
+        }
+        let canon = std::fs::canonicalize(&p).ok()?;
+        if canon.is_dir() && !is_disallowed_pob2_dir(&canon) {
+            return Some(canon);
         }
         return None;
     }
     let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
     let docs = PathBuf::from(home).join("Documents").join("Path of Building (PoE2)");
     let builds = docs.join("Builds");
-    if builds.is_dir() {
-        Some(builds)
-    } else if docs.is_dir() {
-        Some(docs)
+    if builds.is_dir() && !is_symlink_or_reparse(&builds) {
+        std::fs::canonicalize(&builds).ok()
+    } else if docs.is_dir() && !is_symlink_or_reparse(&docs) {
+        std::fs::canonicalize(&docs).ok()
     } else {
         None
     }
@@ -159,7 +305,10 @@ pub fn auto_detect_pob2_builds_dir(override_dir: &str) -> Option<PathBuf> {
 
 fn validate_build_xml_path(raw_path: &str, builds_override: &str) -> Result<PathBuf, String> {
     let trimmed = raw_path.trim();
-    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control()) {
+    if trimmed.is_empty()
+        || trimmed.chars().any(|c| c.is_control())
+        || has_unc_or_device_prefix(trimmed)
+    {
         return Err("Invalid PoB2 build file path".to_string());
     }
     let base_dir = auto_detect_pob2_builds_dir(builds_override)
@@ -167,6 +316,9 @@ fn validate_build_xml_path(raw_path: &str, builds_override: &str) -> Result<Path
     let canon_base = std::fs::canonicalize(&base_dir)
         .map_err(|e| format!("Failed resolving PoB2 builds directory: {e}"))?;
     let candidate = PathBuf::from(trimmed);
+    if is_symlink_or_reparse(&candidate) {
+        return Err("Symlink PoB2 build files are not allowed".to_string());
+    }
     let canon_file = std::fs::canonicalize(&candidate)
         .map_err(|e| format!("Failed resolving PoB2 build XML: {e}"))?;
     if !canon_file.starts_with(&canon_base) {
@@ -196,21 +348,79 @@ fn unescape_xml(raw: &str) -> String {
 }
 
 fn extract_xml_attr(tag: &str, attr: &str) -> Option<String> {
-    let needle = format!("{attr}=\"");
-    let start = tag.find(&needle)? + needle.len();
-    let end = tag[start..].find('"')? + start;
-    Some(unescape_xml(&tag[start..end]))
+    let bytes = tag.as_bytes();
+    let abytes = attr.as_bytes();
+    let mut i = 0;
+    while i + abytes.len() < bytes.len() {
+        if i > 0 && bytes[i - 1].is_ascii_whitespace() && &bytes[i..i + abytes.len()] == abytes {
+            let mut j = i + abytes.len();
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if j < bytes.len() && bytes[j] == b'=' {
+                j += 1;
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if j < bytes.len() && (bytes[j] == b'"' || bytes[j] == b'\'') {
+                    let quote = bytes[j];
+                    let val_start = j + 1;
+                    if let Some(rel_end) = tag[val_start..].find(quote as char) {
+                        return Some(unescape_xml(&tag[val_start..val_start + rel_end]));
+                    }
+                    return None;
+                }
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn find_open_tag(xml: &str, from: usize, tag_name: &str) -> Option<usize> {
+    let mut pos = from;
+    while let Some(rel) = xml[pos..].find(tag_name) {
+        let abs = pos + rel;
+        let after = abs + tag_name.len();
+        if after < xml.len() {
+            let b = xml.as_bytes()[after];
+            if b.is_ascii_whitespace() || b == b'>' || b == b'/' {
+                return Some(abs);
+            }
+        }
+        pos = after;
+    }
+    None
 }
 
 pub fn read_safe_pob2_xml(path: &Path) -> Result<String, String> {
-    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    if is_symlink_or_reparse(path) {
+        return Err("Refusing to read symlink or reparse PoB2 XML".to_string());
+    }
+    let file = std::fs::File::open(path).map_err(|e| format!("Failed opening PoB2 XML: {e}"))?;
+    let meta = file.metadata().map_err(|e| e.to_string())?;
     if !meta.is_file() || meta.len() > MAX_POB2_XML_BYTES {
         return Err("PoB2 XML exceeds 2 MB safety limit".to_string());
     }
-    let xml = std::fs::read_to_string(path).map_err(|e| format!("Failed reading PoB2 XML: {e}"))?;
+    let mut raw = Vec::new();
+    file.take(MAX_POB2_XML_BYTES + 1)
+        .read_to_end(&mut raw)
+        .map_err(|e| format!("Failed reading PoB2 XML: {e}"))?;
+    if (raw.len() as u64) > MAX_POB2_XML_BYTES {
+        return Err("PoB2 XML exceeds 2 MB safety limit".to_string());
+    }
+    let xml = String::from_utf8(raw).map_err(|_| "PoB2 XML must be valid UTF-8".to_string())?;
     let upper = xml.to_ascii_uppercase();
-    if upper.contains("<!DOCTYPE") || upper.contains("<!ENTITY") {
-        return Err("Rejected PoB2 XML containing DOCTYPE/ENTITY declarations".to_string());
+    for forbidden in ["<!DOCTYPE", "<!ENTITY", "<!ATTLIST", "<!ELEMENT", "<!NOTATION", "<XI:INCLUDE"] {
+        if upper.contains(forbidden) {
+            return Err(format!("Rejected PoB2 XML containing forbidden declaration ({forbidden})"));
+        }
+    }
+    if let Some(decl_end) = xml.find("?>") {
+        let decl_upper = xml[..decl_end].to_ascii_uppercase();
+        if decl_upper.contains("UTF-16") || decl_upper.contains("UTF-7") {
+            return Err("Unsupported PoB2 XML encoding declaration".to_string());
+        }
     }
     if !xml.contains("<PathOfBuilding2") && !xml.contains("<PathOfBuilding") {
         return Err("File is not a valid Path of Building 2 XML".to_string());
@@ -255,8 +465,10 @@ fn parse_item_raw_block(raw_xml_body: &str) -> (String, String, String, Option<i
                 req_level = rest.trim().parse().ok();
                 continue;
             }
-            if line.starts_with("Level:") && req_level.is_none() {
-                req_level = line.trim_start_matches("Level:").split_whitespace().next().and_then(|s| s.parse().ok());
+            if let Some(rest) = line.strip_prefix("Level:") {
+                if req_level.is_none() {
+                    req_level = rest.split_whitespace().next().and_then(|s| s.parse().ok());
+                }
                 continue;
             }
             if section_idx == 0 {
@@ -335,7 +547,7 @@ pub fn parse_pob2_xml_summary(xml: &str, path: &Path) -> Result<Pob2ParsedBuild,
     let mut active_weapon_set: i64 = 1;
     let mut stats: HashMap<String, f64> = HashMap::new();
 
-    if let Some(b_start) = xml.find("<Build ") {
+    if let Some(b_start) = find_open_tag(xml, 0, "<Build") {
         if let Some(b_end) = xml[b_start..].find('>') {
             let tag = &xml[b_start..b_start + b_end + 1];
             if let Some(v) = extract_xml_attr(tag, "className") {
@@ -354,35 +566,46 @@ pub fn parse_pob2_xml_summary(xml: &str, path: &Path) -> Result<Pob2ParsedBuild,
     }
 
     let mut pos = 0;
-    while let Some(rel) = xml[pos..].find("<PlayerStat ") {
-        let abs = pos + rel;
-        let Some(end_rel) = xml[abs..].find("/>").or_else(|| xml[abs..].find('>')) else {
+    let mut stat_count: usize = 0;
+    while stat_count < MAX_POB2_PLAYER_STATS {
+        let Some(abs) = find_open_tag(xml, pos, "<PlayerStat") else {
             break;
         };
-        let tag = &xml[abs..abs + end_rel + 2];
+        let Some(gt_rel) = xml[abs..].find('>') else {
+            break;
+        };
+        let end = abs + gt_rel + 1;
+        let tag = &xml[abs..end];
         if let (Some(stat), Some(val_str)) =
             (extract_xml_attr(tag, "stat"), extract_xml_attr(tag, "value"))
         {
             if let Ok(val) = val_str.parse::<f64>() {
                 if val.is_finite() {
                     stats.insert(stat, val);
+                    stat_count += 1;
                 }
             }
         }
-        pos = abs + end_rel + 2;
+        pos = end;
     }
 
     if let Some(ms) = stats.get("EffectiveMovementSpeedMod").copied() {
         stats.entry("MovementSpeedMod".to_string()).or_insert(ms);
     }
 
-    // Parse <Item id="..."> blocks
+    // Parse <Item id="..."> blocks with hard count cap
     let mut items_by_id: HashMap<String, Pob2EquippedItem> = HashMap::new();
     let mut ipos = 0;
-    while let Some(rel) = xml[ipos..].find("<Item ") {
-        let abs = ipos + rel;
+    while items_by_id.len() < MAX_POB2_ITEMS {
+        let Some(abs) = find_open_tag(xml, ipos, "<Item") else {
+            break;
+        };
         let Some(open_end) = xml[abs..].find('>') else { break };
         let open_tag = &xml[abs..abs + open_end + 1];
+        if open_tag.ends_with("/>") {
+            ipos = abs + open_end + 1;
+            continue;
+        }
         let body_start = abs + open_end + 1;
         let Some(close_rel) = xml[body_start..].find("</Item>") else { break };
         let body = &xml[body_start..body_start + close_rel];
@@ -409,32 +632,81 @@ pub fn parse_pob2_xml_summary(xml: &str, path: &Path) -> Result<Pob2ParsedBuild,
         ipos = body_start + close_rel + 7;
     }
 
-    // Parse active <ItemSet> slots
-    let mut equipped: Vec<Pob2EquippedItem> = Vec::new();
-    let set_block = if let Some(s_start) = xml.find("<ItemSet ") {
-        let open_end = xml[s_start..].find('>').map(|e| s_start + e + 1).unwrap_or(s_start);
+    // Respect <Items activeItemSet="..."> when choosing active <ItemSet>
+    let target_item_set_id = find_open_tag(xml, 0, "<Items").and_then(|ist| {
+        let end = xml[ist..].find('>')?;
+        extract_xml_attr(&xml[ist..ist + end + 1], "activeItemSet")
+    });
+
+    let mut chosen_set_block: Option<&str> = None;
+    let mut first_set_block: Option<(&str, Option<i64>)> = None;
+    let mut set_pos = 0;
+    let mut set_count = 0;
+    while set_count < 32 {
+        let Some(s_start) = find_open_tag(xml, set_pos, "<ItemSet") else {
+            break;
+        };
+        let Some(gt_rel) = xml[s_start..].find('>') else {
+            break;
+        };
+        let open_end = s_start + gt_rel + 1;
         let open_tag = &xml[s_start..open_end];
-        if let Some(ws) = extract_xml_attr(open_tag, "weaponSet").and_then(|s| s.parse().ok()) {
-            active_weapon_set = ws;
+        let s_ws = extract_xml_attr(open_tag, "weaponSet").and_then(|s| s.parse().ok());
+        let s_id = extract_xml_attr(open_tag, "id");
+        let s_end = xml[open_end..]
+            .find("</ItemSet>")
+            .map(|e| open_end + e)
+            .unwrap_or(xml.len());
+        let block = &xml[open_end..s_end];
+        if first_set_block.is_none() {
+            first_set_block = Some((block, s_ws));
         }
-        let s_end = xml[open_end..].find("</ItemSet>").map(|e| open_end + e).unwrap_or(xml.len());
-        &xml[open_end..s_end]
+        if target_item_set_id.is_some() && s_id == target_item_set_id {
+            if let Some(ws) = s_ws {
+                active_weapon_set = ws;
+            }
+            chosen_set_block = Some(block);
+            break;
+        }
+        set_pos = if s_end < xml.len() { s_end + 10 } else { xml.len() };
+        set_count += 1;
+    }
+
+    let set_block = if let Some(b) = chosen_set_block {
+        b
+    } else if let Some((b, ws)) = first_set_block {
+        if let Some(w) = ws {
+            active_weapon_set = w;
+        }
+        b
     } else {
         xml
     };
 
+    let mut equipped: Vec<Pob2EquippedItem> = Vec::new();
+    let mut total_cloned_bytes: usize = 0;
     let mut spos = 0;
-    while let Some(rel) = set_block[spos..].find("<Slot ") {
-        let abs = spos + rel;
-        let Some(end_rel) = set_block[abs..].find("/>").or_else(|| set_block[abs..].find('>')) else {
+    while equipped.len() < MAX_POB2_EQUIPPED_SLOTS {
+        let Some(abs) = find_open_tag(set_block, spos, "<Slot") else {
             break;
         };
-        let tag = &set_block[abs..abs + end_rel + 2];
+        let Some(gt_rel) = set_block[abs..].find('>') else {
+            break;
+        };
+        let end = abs + gt_rel + 1;
+        let tag = &set_block[abs..end];
         if let (Some(slot_name), Some(item_id)) =
             (extract_xml_attr(tag, "name"), extract_xml_attr(tag, "itemId"))
         {
             if item_id != "0" && !item_id.is_empty() {
-                if let Some(mut item) = items_by_id.get(&item_id).cloned() {
+                if let Some(src_item) = items_by_id.get(&item_id) {
+                    let est = src_item.raw_text.len()
+                        + src_item.mods.iter().map(|m| m.len()).sum::<usize>();
+                    if total_cloned_bytes.saturating_add(est) > MAX_POB2_CLONED_ITEM_BYTES {
+                        break;
+                    }
+                    total_cloned_bytes = total_cloned_bytes.saturating_add(est);
+                    let mut item = src_item.clone();
                     item.slot = slot_name.clone();
                     item.weapon_set = if slot_name.contains("Set 3") {
                         Some(3)
@@ -449,7 +721,7 @@ pub fn parse_pob2_xml_summary(xml: &str, path: &Path) -> Result<Pob2ParsedBuild,
                 }
             }
         }
-        spos = abs + end_rel + 2;
+        spos = end;
     }
 
     let name = path
@@ -471,16 +743,76 @@ pub fn parse_pob2_xml_summary(xml: &str, path: &Path) -> Result<Pob2ParsedBuild,
     })
 }
 
-/// Strictly verifies every canonical number in `original` matches `translated` 1:1.
+/// Strictly verifies every canonical number (including sign polarity & locale formats)
+/// in `original` matches `translated` 1:1 without float precision loss or `inf == inf`.
 pub fn verify_translated_numbers(original: &str, translated: &str) -> Result<(), String> {
-    fn extract_nums(s: &str) -> Vec<String> {
-        let norm = s
+    fn map_unicode_digit(ch: char) -> Option<char> {
+        if ch.is_ascii_digit() {
+            return Some(ch);
+        }
+        let cp = ch as u32;
+        if (0xFF10..=0xFF19).contains(&cp) {
+            return char::from_u32(b'0' as u32 + (cp - 0xFF10));
+        }
+        if (0x0660..=0x0669).contains(&cp) {
+            return char::from_u32(b'0' as u32 + (cp - 0x0660));
+        }
+        if (0x06F0..=0x06F9).contains(&cp) {
+            return char::from_u32(b'0' as u32 + (cp - 0x06F0));
+        }
+        None
+    }
+
+    fn canonicalize_decimal_str(raw: &str, negative: bool) -> String {
+        let mut s = raw.trim_end_matches('.');
+        if s.starts_with('.') {
+            let owned = format!("0{s}");
+            return canonicalize_decimal_str(&owned, negative);
+        }
+        let (int_part, frac_part) = match s.split_once('.') {
+            Some((i, f)) => (i, Some(f)),
+            None => (s, None),
+        };
+        let int_trim = int_part.trim_start_matches('0');
+        let norm_int = if int_trim.is_empty() { "0" } else { int_trim };
+        let norm_frac = frac_part.map(|f| f.trim_end_matches('0')).filter(|f| !f.is_empty());
+        let is_zero = norm_int == "0" && norm_frac.is_none();
+        let sign = if negative && !is_zero { "-" } else { "" };
+        s = match norm_frac {
+            Some(f) => return format!("{sign}{norm_int}.{f}"),
+            None => norm_int,
+        };
+        format!("{sign}{s}")
+    }
+
+    fn extract_nums_from_segment(s: &str) -> Result<Vec<String>, String> {
+        let norm: String = s
             .replace(['\u{00A0}', '\u{202F}'], " ")
-            .replace(['−', '–', '—'], "-");
-        let mut cleaned = String::with_capacity(norm.len());
+            .replace(['−', '–', '—'], "-")
+            .chars()
+            .map(|c| map_unicode_digit(c).unwrap_or(c))
+            .collect();
+        // Reject scientific notation (e.g. 1e5) to prevent token splitting bypasses
+        let bytes = norm.as_bytes();
+        for i in 1..bytes.len() {
+            if (bytes[i] == b'e' || bytes[i] == b'E') && bytes[i - 1].is_ascii_digit() {
+                let mut j = i + 1;
+                if j < bytes.len() && (bytes[j] == b'+' || bytes[j] == b'-') {
+                    j += 1;
+                }
+                if j < bytes.len() && bytes[j].is_ascii_digit() {
+                    return Err("Scientific notation is not allowed in translated items".to_string());
+                }
+            }
+        }
+        // Collapse repeated space/dot/comma thousands groups safely
         let chars: Vec<char> = norm.chars().collect();
-        for i in 0..chars.len() {
-            if chars[i] == ','
+        let mut cleaned = String::with_capacity(norm.len());
+        let mut i = 0;
+        while i < chars.len() {
+            let ch = chars[i];
+            let is_sep = ch == ',' || ch == '.' || ch == ' ';
+            if is_sep
                 && i > 0
                 && chars[i - 1].is_ascii_digit()
                 && i + 3 < chars.len()
@@ -489,44 +821,99 @@ pub fn verify_translated_numbers(original: &str, translated: &str) -> Result<(),
                 && chars[i + 3].is_ascii_digit()
                 && (i + 4 == chars.len() || !chars[i + 4].is_ascii_digit())
             {
-                continue;
-            }
-            cleaned.push(chars[i]);
-        }
-        let mut out = Vec::new();
-        let mut cur = String::new();
-        let mut seen_dot = false;
-        for ch in cleaned.chars() {
-            if ch.is_ascii_digit() {
-                cur.push(ch);
-            } else if ch == '.' && !cur.is_empty() && !seen_dot {
-                seen_dot = true;
-                cur.push(ch);
-            } else if !cur.is_empty() {
-                let trimmed = cur.trim_end_matches('.');
-                if let Ok(n) = trimmed.parse::<f64>() {
-                    out.push(format!("{n}"));
-                } else {
-                    out.push(trimmed.to_string());
+                // Treat single comma/dot before 3 digits as thousands only if comma/space, or dot followed by more dots
+                if ch == ',' || ch == ' ' {
+                    i += 1;
+                    continue;
                 }
-                cur.clear();
-                seen_dot = false;
+                // Dot thousands: only collapse if preceded by <=3 digits without an earlier decimal
+                let prev_digits = chars[..i].iter().rev().take_while(|c| c.is_ascii_digit()).count();
+                let next_is_sep = i + 4 < chars.len() && (chars[i + 4] == ',' || chars[i + 4] == '.');
+                if prev_digits <= 3 && next_is_sep {
+                    i += 1;
+                    continue;
+                }
             }
-        }
-        if !cur.is_empty() {
-            let trimmed = cur.trim_end_matches('.');
-            if let Ok(n) = trimmed.parse::<f64>() {
-                out.push(format!("{n}"));
+            // Convert EU decimal comma (not thousands) to dot
+            if ch == ','
+                && i > 0
+                && chars[i - 1].is_ascii_digit()
+                && i + 1 < chars.len()
+                && chars[i + 1].is_ascii_digit()
+            {
+                cleaned.push('.');
             } else {
-                out.push(trimmed.to_string());
+                cleaned.push(ch);
+            }
+            i += 1;
+        }
+
+        let cbytes: Vec<char> = cleaned.chars().collect();
+        let mut out = Vec::new();
+        let mut idx = 0;
+        while idx < cbytes.len() {
+            let ch = cbytes[idx];
+            let starts_leading_dot = ch == '.'
+                && idx + 1 < cbytes.len()
+                && cbytes[idx + 1].is_ascii_digit();
+            if ch.is_ascii_digit() || starts_leading_dot {
+                // Unary minus only when '-' is NOT preceded by a digit (to preserve range hyphens like 10-20)
+                let neg = idx > 0
+                    && cbytes[idx - 1] == '-'
+                    && (idx < 2 || (!cbytes[idx - 2].is_ascii_digit() && !cbytes[idx - 2].is_ascii_alphabetic()));
+                let mut cur = String::new();
+                let mut seen_dot = false;
+                if starts_leading_dot {
+                    cur.push('0');
+                    cur.push('.');
+                    seen_dot = true;
+                    idx += 1;
+                }
+                while idx < cbytes.len() {
+                    let cc = cbytes[idx];
+                    if cc.is_ascii_digit() {
+                        cur.push(cc);
+                        idx += 1;
+                    } else if cc == '.' && !seen_dot && idx + 1 < cbytes.len() && cbytes[idx + 1].is_ascii_digit() {
+                        seen_dot = true;
+                        cur.push('.');
+                        idx += 1;
+                    } else {
+                        break;
+                    }
+                }
+                out.push(canonicalize_decimal_str(&cur, neg));
+            } else {
+                idx += 1;
             }
         }
         out.sort();
-        out
+        Ok(out)
     }
 
-    let orig = extract_nums(original);
-    let trans = extract_nums(translated);
+    if original.trim().is_empty() || translated.trim().is_empty() {
+        return Err("Original and translated text must be non-empty".to_string());
+    }
+
+    let orig_lines: Vec<&str> = original.lines().filter(|l| !l.trim().is_empty()).collect();
+    let trans_lines: Vec<&str> = translated.lines().filter(|l| !l.trim().is_empty()).collect();
+
+    if orig_lines.len() == trans_lines.len() {
+        for (idx, (ol, tl)) in orig_lines.iter().zip(trans_lines.iter()).enumerate() {
+            let on = extract_nums_from_segment(ol)?;
+            let tn = extract_nums_from_segment(tl)?;
+            if on != tn {
+                return Err(format!(
+                    "Translated item numbers mismatch on line {} (expected {on:?}, got {tn:?})",
+                    idx + 1
+                ));
+            }
+        }
+        return Ok(());
+    }
+
+    let orig = extract_nums_from_segment(original)?;
+    let trans = extract_nums_from_segment(translated)?;
     if orig != trans {
         return Err(format!(
             "Translated item numbers mismatch (expected {orig:?}, got {trans:?})"
@@ -535,12 +922,16 @@ pub fn verify_translated_numbers(original: &str, translated: &str) -> Result<(),
     Ok(())
 }
 
+fn try_load_local_changes(conn: &Connection) -> Result<Vec<Pob2LocalEquipChange>, String> {
+    match db::get_kv(conn, KV_LOCAL_CHANGES)? {
+        Some(s) => serde_json::from_str::<Vec<Pob2LocalEquipChange>>(&s)
+            .map_err(|e| format!("Corrupted PoB2 local changes state: {e}")),
+        None => Ok(Vec::new()),
+    }
+}
+
 pub fn load_local_changes(conn: &Connection) -> Vec<Pob2LocalEquipChange> {
-    db::get_kv(conn, KV_LOCAL_CHANGES)
-        .ok()
-        .flatten()
-        .and_then(|s| serde_json::from_str::<Vec<Pob2LocalEquipChange>>(&s).ok())
-        .unwrap_or_default()
+    try_load_local_changes(conn).unwrap_or_default()
 }
 
 pub fn save_local_changes(
@@ -558,15 +949,21 @@ pub fn detect_pob2_info(
 ) -> Pob2InstallInfo {
     let install = auto_detect_pob2_install(install_override);
     let builds = auto_detect_pob2_builds_dir(builds_override);
-    let active = db::get_kv(conn, KV_ACTIVE_BUILD).ok().flatten();
-    let changes = load_local_changes(conn);
+    let active_raw = db::get_kv(conn, KV_ACTIVE_BUILD).ok().flatten();
+    let active = active_raw
+        .filter(|p| validate_build_xml_path(p, builds_override).is_ok());
+    let changes_count = if active.is_some() {
+        load_local_changes(conn).len()
+    } else {
+        0
+    };
     Pob2InstallInfo {
         installed: install.is_some(),
         has_lua51: install.as_ref().map(|d| d.join("lua51.dll").is_file()).unwrap_or(false),
         install_dir: install.map(|d| d.to_string_lossy().to_string()),
         builds_dir: builds.map(|d| d.to_string_lossy().to_string()),
         active_build_path: active,
-        local_changes_count: changes.len(),
+        local_changes_count: changes_count,
     }
 }
 
@@ -577,7 +974,13 @@ pub fn list_pob2_builds(builds_override: &str) -> Result<Vec<Pob2BuildSummary>, 
     let mut xml_paths: Vec<PathBuf> = Vec::new();
     if let Ok(rd) = std::fs::read_dir(&base) {
         for entry in rd.flatten() {
+            if xml_paths.len() >= 200 {
+                break;
+            }
             let p = entry.path();
+            if is_symlink_or_reparse(&p) {
+                continue;
+            }
             if p.is_file()
                 && p.extension()
                     .and_then(|e| e.to_str())
@@ -588,7 +991,13 @@ pub fn list_pob2_builds(builds_override: &str) -> Result<Vec<Pob2BuildSummary>, 
             } else if p.is_dir() && xml_paths.len() < 200 {
                 if let Ok(sub) = std::fs::read_dir(&p) {
                     for se in sub.flatten() {
+                        if xml_paths.len() >= 200 {
+                            break;
+                        }
                         let sp = se.path();
+                        if is_symlink_or_reparse(&sp) {
+                            continue;
+                        }
                         if sp.is_file()
                             && sp
                                 .extension()
@@ -600,9 +1009,6 @@ pub fn list_pob2_builds(builds_override: &str) -> Result<Vec<Pob2BuildSummary>, 
                         }
                     }
                 }
-            }
-            if xml_paths.len() >= 200 {
-                break;
             }
         }
     }
@@ -679,6 +1085,7 @@ pub fn get_active_pob2_build(
             existing.base_type = base_type;
             existing.item_level = ilvl;
             existing.required_level = rlvl;
+            existing.weapon_set = ch.weapon_set;
             existing.implicits = implicits;
             existing.mods = mods;
             existing.raw_text = raw_text;
@@ -701,6 +1108,31 @@ pub fn get_active_pob2_build(
     Ok(Some((parsed, changes)))
 }
 
+fn is_valid_pob2_slot(slot: &str) -> bool {
+    if slot.is_empty() || slot.len() > 64 || slot.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    matches!(
+        slot,
+        "Weapon 1"
+            | "Weapon 2"
+            | "Weapon 1 Swap"
+            | "Weapon 2 Swap"
+            | "Weapon 1 Set 3"
+            | "Weapon 2 Set 3"
+            | "Helmet"
+            | "Body Armour"
+            | "Gloves"
+            | "Boots"
+            | "Amulet"
+            | "Ring 1"
+            | "Ring 2"
+            | "Belt"
+    ) || slot.starts_with("Flask ")
+        || slot.starts_with("Charm ")
+        || slot.starts_with("Jewel ")
+}
+
 pub fn equip_local_item(
     conn: &Connection,
     builds_override: &str,
@@ -710,12 +1142,23 @@ pub fn equip_local_item(
     weapon_set: Option<i64>,
 ) -> Result<Vec<Pob2LocalEquipChange>, String> {
     let slot_trim = slot.trim();
-    if slot_trim.is_empty() || slot_trim.len() > 64 || slot_trim.chars().any(|c| c.is_control()) {
+    if !is_valid_pob2_slot(slot_trim) {
         return Err("Invalid equipment slot name".to_string());
     }
-    if raw_item_text.len() > 32 * 1024 {
-        return Err("Item text exceeds 32 KB limit".to_string());
+    if let Some(ws) = weapon_set {
+        if !(1..=3).contains(&ws) {
+            return Err("Invalid weapon set (expected 1..=3)".to_string());
+        }
     }
+    if raw_item_text.trim().is_empty() || raw_item_text.len() > 32 * 1024 {
+        return Err("Item text must be non-empty and under 32 KB".to_string());
+    }
+    let clean_name: String = item_name
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(120)
+        .collect();
     let active = get_active_pob2_build(conn, builds_override)?
         .ok_or_else(|| "Select an active PoB2 build first".to_string())?;
     let replaced_name = active
@@ -725,15 +1168,16 @@ pub fn equip_local_item(
         .find(|i| i.slot == slot_trim)
         .map(|i| i.name.clone());
 
-    let mut changes = active.1;
-    changes.retain(|c| c.slot != slot_trim);
+    let mut changes = try_load_local_changes(conn)?;
+    changes.retain(|c| c.slot != slot_trim || c.weapon_set != weapon_set);
     if changes.len() >= MAX_POB2_LOCAL_CHANGES {
         changes.remove(0);
     }
+    let seq = LOCAL_EQUIP_SEQ.fetch_add(1, Ordering::Relaxed);
     changes.push(Pob2LocalEquipChange {
-        id: format!("local-{}", chrono::Utc::now().timestamp_millis()),
+        id: format!("local-{}-{seq}", chrono::Utc::now().timestamp_millis()),
         slot: slot_trim.to_string(),
-        item_name: item_name.trim().chars().take(120).collect(),
+        item_name: clean_name,
         replaced_name,
         raw_item_text: raw_item_text.to_string(),
         weapon_set,
@@ -755,12 +1199,62 @@ pub fn undo_local_changes(conn: &Connection, slot: Option<&str>) -> Result<Vec<P
 }
 
 fn make_temp_dir(prefix: &str) -> Result<TempDirGuard, String> {
-    let mut nonce = [0u8; 8];
+    let mut nonce = [0u8; 16];
     getrandom::getrandom(&mut nonce).map_err(|e| format!("CSPRNG failed: {e}"))?;
     let hex: String = nonce.iter().map(|b| format!("{b:02x}")).collect();
     let dir = std::env::temp_dir().join(format!("{prefix}_{hex}"));
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Failed creating temp dir: {e}"))?;
+    // create_dir (not create_dir_all) refuses pre-existing dirs/symlinks
+    std::fs::create_dir(&dir).map_err(|e| format!("Failed creating temp dir: {e}"))?;
     Ok(TempDirGuard(dir))
+}
+
+fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| format!("Failed creating temp file: {e}"))?;
+    f.write_all(bytes).map_err(|e| format!("Failed writing temp file: {e}"))
+}
+
+fn is_confined_pob2_temp_path(raw: &str, must_exist: bool) -> Option<PathBuf> {
+    if raw.trim().is_empty()
+        || raw.chars().any(|c| c.is_control() || c == ';')
+        || has_unc_or_device_prefix(raw.trim())
+    {
+        return None;
+    }
+    let temp_root = std::fs::canonicalize(std::env::temp_dir()).ok()?;
+    let candidate = PathBuf::from(raw);
+    let parent = candidate.parent()?;
+    if is_symlink_or_reparse(parent) {
+        return None;
+    }
+    let canon_parent = std::fs::canonicalize(parent).ok()?;
+    if !canon_parent.starts_with(&temp_root) {
+        return None;
+    }
+    let parent_name = canon_parent.file_name()?.to_str()?;
+    if !parent_name.starts_with("poe2_nexus_pob2_") {
+        return None;
+    }
+    let file_name = candidate.file_name()?;
+    let target = canon_parent.join(file_name);
+    if must_exist {
+        if is_symlink_or_reparse(&target) {
+            return None;
+        }
+        let canon_target = std::fs::canonicalize(&target).ok()?;
+        if !canon_target.starts_with(&canon_parent) {
+            return None;
+        }
+        Some(canon_target)
+    } else if target.exists() || target.symlink_metadata().is_ok() {
+        None
+    } else {
+        Some(target)
+    }
 }
 
 /// Runs PoB2's own shipped x64 `lua51.dll` in an isolated child process (`poe2-nexus.exe --pob2-headless`).
@@ -768,24 +1262,26 @@ pub fn execute_pob2_headless(
     install_dir: &Path,
     request_payload: &Value,
 ) -> Result<Value, String> {
+    let canon_install = validate_pob2_install_dir(install_dir)
+        .ok_or_else(|| "PoB2 installation directory failed security validation".to_string())?;
     let _guard = POB2_MUTEX.lock().map_err(|_| "PoB2 mutex poisoned".to_string())?;
     let tmp = make_temp_dir("poe2_nexus_pob2")?;
     let req_path = tmp.0.join("req.json");
     let resp_path = tmp.0.join("resp.json");
     let user_dir = tmp.0.join("user");
-    std::fs::create_dir_all(&user_dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir(&user_dir).map_err(|e| e.to_string())?;
 
     let req_bytes = serde_json::to_vec(request_payload).map_err(|e| e.to_string())?;
-    std::fs::write(&req_path, &req_bytes).map_err(|e| e.to_string())?;
+    write_new_file(&req_path, &req_bytes)?;
 
     let exe = std::env::current_exe().map_err(|e| format!("Cannot resolve current exe: {e}"))?;
     let mut child = std::process::Command::new(exe)
         .arg("--pob2-headless")
-        .arg(install_dir)
+        .arg(&canon_install)
         .arg(&req_path)
         .arg(&resp_path)
         .arg(&user_dir)
-        .current_dir(install_dir)
+        .current_dir(&canon_install)
         .spawn()
         .map_err(|e| format!("Failed spawning PoB2 headless helper: {e}"))?;
 
@@ -793,13 +1289,21 @@ pub fn execute_pob2_headless(
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                if !resp_path.is_file() {
+                if !resp_path.is_file() || is_symlink_or_reparse(&resp_path) {
                     return Err(format!(
                         "PoB2 headless helper exited with {status} without response"
                     ));
                 }
-                let raw = std::fs::read(&resp_path).map_err(|e| e.to_string())?;
-                if raw.len() > 2 * 1024 * 1024 {
+                let file = std::fs::File::open(&resp_path).map_err(|e| e.to_string())?;
+                let meta = file.metadata().map_err(|e| e.to_string())?;
+                if meta.len() > MAX_POB2_RESP_BYTES {
+                    return Err("PoB2 headless response exceeded 2 MB limit".to_string());
+                }
+                let mut raw = Vec::new();
+                file.take(MAX_POB2_RESP_BYTES + 1)
+                    .read_to_end(&mut raw)
+                    .map_err(|e| e.to_string())?;
+                if (raw.len() as u64) > MAX_POB2_RESP_BYTES {
                     return Err("PoB2 headless response exceeded 2 MB limit".to_string());
                 }
                 return serde_json::from_slice(&raw)
@@ -815,6 +1319,7 @@ pub fn execute_pob2_headless(
             }
             Err(e) => {
                 let _ = child.kill();
+                let _ = child.wait();
                 return Err(format!("Failed polling PoB2 headless helper: {e}"));
             }
         }
@@ -828,24 +1333,37 @@ pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::FreeLibrary;
     use windows_sys::Win32::System::LibraryLoader::{
-        GetProcAddress, LoadLibraryW, SetDllDirectoryW,
+        GetProcAddress, LoadLibraryExW, SetDefaultDllDirectories,
+        LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
+        LOAD_LIBRARY_SEARCH_SYSTEM32,
     };
 
     if args.len() != 4 {
         return 2;
     }
-    let install_dir = PathBuf::from(&args[0]);
-    let req_path = &args[1];
-    let resp_path = &args[2];
-    let user_dir = &args[3];
-
-    if !validate_pob2_install_dir(&install_dir) {
-        let _ = std::fs::write(resp_path, r#"{"ok":false,"error":"Invalid PoB2 install dir"}"#);
+    let install_arg = PathBuf::from(&args[0]);
+    let Some(req_path) = is_confined_pob2_temp_path(&args[1], true) else {
+        return 3;
+    };
+    let Some(resp_path) = is_confined_pob2_temp_path(&args[2], false) else {
+        return 3;
+    };
+    let Some(user_dir) = is_confined_pob2_temp_path(&args[3], true) else {
+        return 3;
+    };
+    if !user_dir.is_dir() {
         return 3;
     }
-    let _ = std::env::set_current_dir(&install_dir);
 
-    let wide_dir: Vec<u16> = OsStr::new(&install_dir).encode_wide().chain(Some(0)).collect();
+    let Some(install_dir) = validate_pob2_install_dir(&install_arg) else {
+        let _ = write_new_file(&resp_path, br#"{"ok":false,"error":"Invalid PoB2 install dir"}"#);
+        return 3;
+    };
+    if std::env::set_current_dir(&install_dir).is_err() {
+        let _ = write_new_file(&resp_path, br#"{"ok":false,"error":"Cannot enter PoB2 install dir"}"#);
+        return 3;
+    }
+
     let dll_path = install_dir.join("lua51.dll");
     let wide_dll: Vec<u16> = OsStr::new(&dll_path).encode_wide().chain(Some(0)).collect();
 
@@ -862,10 +1380,17 @@ pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
     const LUA_GLOBALSINDEX: c_int = -10002;
 
     unsafe {
-        SetDllDirectoryW(wide_dir.as_ptr());
-        let hmod = LoadLibraryW(wide_dll.as_ptr());
+        if SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS) == 0 {
+            let _ = write_new_file(&resp_path, br#"{"ok":false,"error":"SetDefaultDllDirectories failed"}"#);
+            return 4;
+        }
+        let hmod = LoadLibraryExW(
+            wide_dll.as_ptr(),
+            std::ptr::null_mut(),
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
+        );
         if hmod.is_null() {
-            let _ = std::fs::write(resp_path, r#"{"ok":false,"error":"Failed loading PoB2 lua51.dll"}"#);
+            let _ = write_new_file(&resp_path, br#"{"ok":false,"error":"Failed loading PoB2 lua51.dll"}"#);
             return 4;
         }
 
@@ -877,10 +1402,8 @@ pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
                     Some(p) => std::mem::transmute::<_, $ty>(p),
                     None => {
                         FreeLibrary(hmod);
-                        let _ = std::fs::write(
-                            resp_path,
-                            format!(r#"{{"ok":false,"error":"Missing symbol {} in lua51.dll"}}"#, $name),
-                        );
+                        let msg = format!(r#"{{"ok":false,"error":"Missing symbol {} in lua51.dll"}}"#, $name);
+                        let _ = write_new_file(&resp_path, msg.as_bytes());
                         return 5;
                     }
                 }
@@ -899,7 +1422,7 @@ pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
         let l = lua_newstate();
         if l.is_null() {
             FreeLibrary(hmod);
-            let _ = std::fs::write(resp_path, r#"{"ok":false,"error":"luaL_newstate returned null"}"#);
+            let _ = write_new_file(&resp_path, br#"{"ok":false,"error":"luaL_newstate returned null"}"#);
             return 6;
         }
         lua_openlibs(l);
@@ -911,10 +1434,19 @@ pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
             lua_setfield(l, LUA_GLOBALSINDEX, ck.as_ptr());
         };
 
-        set_global_str("NEXUS_INSTALL_PATH", &install_dir.to_string_lossy().replace('\\', "/"));
-        set_global_str("NEXUS_REQ_PATH", &req_path.replace('\\', "/"));
-        set_global_str("NEXUS_RESP_PATH", &resp_path.replace('\\', "/"));
-        set_global_str("NEXUS_USER_PATH", &user_dir.replace('\\', "/"));
+        let clean_install = install_dir.to_string_lossy().replace('\\', "/");
+        let clean_install = clean_install.strip_prefix("//?/").unwrap_or(&clean_install).to_string();
+        let clean_req = req_path.to_string_lossy().replace('\\', "/");
+        let clean_req = clean_req.strip_prefix("//?/").unwrap_or(&clean_req).to_string();
+        let clean_resp = resp_path.to_string_lossy().replace('\\', "/");
+        let clean_resp = clean_resp.strip_prefix("//?/").unwrap_or(&clean_resp).to_string();
+        let clean_user = user_dir.to_string_lossy().replace('\\', "/");
+        let clean_user = clean_user.strip_prefix("//?/").unwrap_or(&clean_user).to_string();
+
+        set_global_str("NEXUS_INSTALL_PATH", &clean_install);
+        set_global_str("NEXUS_REQ_PATH", &clean_req);
+        set_global_str("NEXUS_RESP_PATH", &clean_resp);
+        set_global_str("NEXUS_USER_PATH", &clean_user);
 
         let chunk_name = CString::new("pob2_headless.lua").unwrap();
         let rc_load = lua_loadbuffer(
@@ -929,7 +1461,7 @@ pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
             lua_pcall(l, 0, 0, 0)
         };
 
-        if rc != 0 && !Path::new(resp_path).is_file() {
+        if rc != 0 && !resp_path.is_file() {
             let mut len: usize = 0;
             let err_ptr = lua_tolstring(l, -1, &mut len);
             let err_msg = if !err_ptr.is_null() && len > 0 {
@@ -939,7 +1471,7 @@ pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
                 "Unknown Lua error".to_string()
             };
             let json = serde_json::json!({ "ok": false, "error": err_msg });
-            let _ = std::fs::write(resp_path, json.to_string());
+            let _ = write_new_file(&resp_path, json.to_string().as_bytes());
         }
 
         lua_close(l);
@@ -1086,5 +1618,61 @@ Implicits: 1
         assert_eq!(ilvl, Some(72));
         assert_eq!(implicits, vec!["+28% to Lightning Resistance (implicit)"]);
         assert_eq!(mods, vec!["+110 to maximum Life", "+40% to Fire Resistance"]);
+    }
+
+    #[test]
+    fn blocks_unc_semicolon_and_system_pob2_dirs() {
+        assert!(is_disallowed_pob2_dir(Path::new(r"\\attacker\share\PoB2")));
+        assert!(is_disallowed_pob2_dir(Path::new(r"\\?\UNC\attacker\share\PoB2")));
+        assert!(is_disallowed_pob2_dir(Path::new(r"C:\PoB2;\\evil\share")));
+        assert!(is_disallowed_pob2_dir(Path::new("C:/Windows/System32")));
+        assert!(is_disallowed_pob2_dir(Path::new(r"D:\Windows\Temp")));
+        assert!(is_disallowed_pob2_dir(Path::new(r"C:\Users\foo\Downloads\PoB2")));
+        assert!(validate_pob2_dir_override(r"\\attacker\share", false).is_err());
+        assert!(is_confined_pob2_temp_path(r"C:\Windows\System32\evil.json", false).is_none());
+    }
+
+    #[test]
+    fn verifies_translated_numbers_polarity_locale_and_scientific() {
+        // Sign flip rejected
+        assert!(verify_translated_numbers("-10% to Fire Resistance", "+10% to Fire Resistance").is_err());
+        // Scientific notation rejected
+        assert!(verify_translated_numbers("1e5 armour", "100000 armour").is_err());
+        // Leading decimal .5 == 0.5, != 5
+        assert!(verify_translated_numbers(".5% regen", "0.5% regen").is_ok());
+        assert!(verify_translated_numbers(".5% regen", "5% regen").is_err());
+        // Multi-group thousands & EU decimal comma
+        assert!(verify_translated_numbers("1,234,567 DPS", "1234567 DPS").is_ok());
+        assert!(verify_translated_numbers("1,5% speed", "1.5% speed").is_ok());
+        // Range hyphen preserved (not treated as negative 20)
+        assert!(verify_translated_numbers("Adds 10-20 Fire Damage", "Adds 10 to 20 Fire Damage").is_ok());
+        // Swapped values across lines rejected
+        assert!(verify_translated_numbers("+20 Life\n+80 Fire Res", "+80 Life\n+20 Fire Res").is_err());
+    }
+
+    #[test]
+    fn parses_xml_tag_at_eof_and_respects_active_item_set() {
+        let xml = r#"<PathOfBuilding2><Build className="Ranger" level="85"><PlayerStat stat="Life" value="2000">é"#;
+        let parsed = parse_pob2_xml_summary(xml, Path::new("C:\\Builds\\eof.xml")).unwrap();
+        assert_eq!(*parsed.stats.get("Life").unwrap(), 2000.0);
+
+        let xml2 = r#"<PathOfBuilding2><Items activeItemSet="2">
+<Item id="1">Rarity: RARE
+Old Ring
+Iron Ring
+Implicits: 0
++10 to Life</Item>
+<Item id="2">Rarity: RARE
+New Ring
+Topaz Ring
+Implicits: 0
++80 to Life</Item>
+<ItemSet id="1"><Slot name="Ring 1" itemId="1"/></ItemSet>
+<ItemSet id="2" weaponSet="2"><Slot name="Ring 1" itemId="2"/></ItemSet>
+</Items></PathOfBuilding2>"#;
+        let p2 = parse_pob2_xml_summary(xml2, Path::new("C:\\Builds\\sets.xml")).unwrap();
+        assert_eq!(p2.active_weapon_set, 2);
+        assert_eq!(p2.items.len(), 1);
+        assert_eq!(p2.items[0].name, "New Ring");
     }
 }

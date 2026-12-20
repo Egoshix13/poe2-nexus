@@ -30,7 +30,7 @@
 
 Most ARPG overlays ship a 120 MB Electron browser or require Overwolf + ads just to price check an item. **PoE2 Nexus** is built from scratch in **Rust + Tauri v2 (~5 MB installer)** specifically for **Path of Exile 2 (1.0 — *Conquerors of Wraeclast*)**, combining every endgame tool into one ultra-fast obsidian & gold overlay:
 
-| Feature | PoE2 Nexus (`v1.3.0`) | Typical Overlays |
+| Feature | PoE2 Nexus (`v1.3.1`) | Typical Overlays |
 | :--- | :---: | :---: |
 | **Installer Size** | **~5.3 MB (Native Rust / Tauri v2)** | 90–150 MB (Electron / Overwolf) |
 | **Ads / Overwolf / Tracking** | **Zero** | Often bundled |
@@ -155,7 +155,7 @@ npm --workspace=@poe2-nexus/worker run deploy
 
 The **desktop overlay is 100% free, GPLv3 open-source, and ad-free forever** — no paywalls on Price Check, War Map, Alva, or Waystone Radar. Here is what is coming next:
 
-- **Now Live (`v1.3.0` — Free):** Native Read-Only **PoB2 Headless Engine** (real `DPS % · EHP · Life/ES · Res` deltas in `Ctrl+E` + local `Equipped` tracker), **Level-Aware Gear Ratings** & **Buy Now vs Wait** Upgrade Advisor, **7-Locale Trade2** (`EN/FR/DE/ES/RU/PT/KO`) with 50% soft rate-limit reserve, `@poe2-nexus/mcp` TypeScript MCP server (11 tools), `<1ms` Waystone Hazard Radar, Flat 2D War Map + Timelapse, Alva Spreads & Arbitrage, Session `Client.txt` Tracker + Mini-HUD Chrono, Regex Builder, Meta Builds 1.0, PoE2 News Feed, native `.build` & `.filter`, and SHA-256 Auto-Updater.
+- **Now Live (`v1.3.1` — Free):** Native Read-Only **PoB2 Headless Engine** (real `DPS % · EHP · Life/ES · Res` deltas in `Ctrl+E` + local `Equipped` tracker), **Level-Aware Gear Ratings** & **Buy Now vs Wait** Upgrade Advisor, **7-Locale Trade2** (`EN/FR/DE/ES/RU/PT/KO`) with 50% soft rate-limit reserve, `@poe2-nexus/mcp` TypeScript MCP server (11 tools), `<1ms` Waystone Hazard Radar, Flat 2D War Map + Timelapse, Alva Spreads & Arbitrage, Session `Client.txt` Tracker + Mini-HUD Chrono, Regex Builder, Meta Builds 1.0, PoE2 News Feed, native `.build` & `.filter`, and SHA-256 Auto-Updater.
 - **Coming Next (Free):** Built-in 1-click **Official GGG OAuth 2.1 Sign-In** *(registration submitted)*, additional game client languages (`DE / ES / RU / PT / KO`), and official **WinGet** (`winget install Egoshix13.PoE2Nexus`).
 - **Upcoming — PoE2 Nexus Cloud & Guild Discord Bot *(Preview / Hype)*:**
   - **24/7 Discord DM Alerts (even when your PC is off):** Instant pings when an Alva currency hits your target price, a Blood Moon ignites, or a watched citadel is attacked.

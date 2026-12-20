@@ -54,11 +54,47 @@ pub struct DetectedPoe2Paths {
     pub client_log_path: Option<String>,
 }
 
+fn is_symlink_or_reparse_fs(path: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if (meta.file_attributes() & 0x0400) != 0 {
+            return true;
+        }
+    }
+    false
+}
+
 fn is_disallowed_override_dir(path: &str) -> bool {
-    let norm = path.replace('/', "\\").to_ascii_lowercase();
-    norm.starts_with("c:\\windows")
-        || norm.starts_with("c:\\program files")
-        || norm.contains("\\appdata\\roaming\\dev.poe2nexus.app")
+    let trimmed = path.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control()) {
+        return true;
+    }
+    let raw_norm = trimmed.replace('/', "\\").to_ascii_lowercase();
+    if raw_norm.starts_with(r"\\?\unc\") || raw_norm.starts_with(r"\\.\") {
+        return true;
+    }
+    if raw_norm.starts_with(r"\\") && !raw_norm.starts_with(r"\\?\") {
+        return true;
+    }
+    let stripped = raw_norm.strip_prefix(r"\\?\").unwrap_or(&raw_norm);
+    let tail = if stripped.len() >= 2 && stripped.as_bytes()[1] == b':' {
+        &stripped[2..]
+    } else {
+        stripped
+    };
+    tail == r"\windows"
+        || tail.starts_with(r"\windows\")
+        || tail.starts_with(r"\program files\windowsapps")
+        || tail.starts_with(r"\system32")
+        || tail.starts_with(r"\syswow64")
+        || stripped.contains(r"\appdata\roaming\dev.poe2nexus.app")
 }
 
 fn write_atomic_new_file(target: &Path, dir: &Path, safe_name: &str, bytes: &[u8]) -> Result<(), String> {
@@ -236,15 +272,24 @@ pub fn parse_steam_library_paths(vdf_text: &str) -> Vec<PathBuf> {
 pub fn auto_detect_client_log(override_path: &str) -> Option<PathBuf> {
     let trimmed = override_path.trim();
     if !trimmed.is_empty() {
-        if !trimmed.contains("..") && !trimmed.chars().any(|c| c.is_control()) {
+        if !trimmed.contains("..")
+            && !trimmed.chars().any(|c| c.is_control())
+            && !is_disallowed_override_dir(trimmed)
+        {
             let p = PathBuf::from(trimmed);
-            let exact_name = p
-                .file_name()
-                .and_then(|n| n.to_str())
-                .map(|n| n.eq_ignore_ascii_case("client.txt"))
-                .unwrap_or(false);
-            if exact_name && p.is_file() {
-                return Some(p);
+            if !is_symlink_or_reparse_fs(&p) {
+                let exact_name = p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| n.eq_ignore_ascii_case("client.txt"))
+                    .unwrap_or(false);
+                if exact_name {
+                    if let Ok(canon) = p.canonicalize() {
+                        if !is_disallowed_override_dir(&canon.to_string_lossy()) && canon.is_file() {
+                            return Some(canon);
+                        }
+                    }
+                }
             }
         }
         return None;
@@ -547,16 +592,31 @@ pub fn save_local_filter(
     fs::create_dir_all(&docs_dir).map_err(|e| format!("Unable to access PoE2 docs dir: {e}"))?;
     let target = ensure_confined_child(&docs_dir, &safe)?;
 
-    // Automatic timestamped backup before overwriting an existing filter
+    // Automatic timestamped backup before overwriting an existing filter (refuses symlinks, avoids 1s collisions)
     let mut backup_path: Option<String> = None;
-    if target.exists() {
+    if target.exists() && !is_symlink_or_reparse_fs(&target) {
         let backup_dir = docs_dir.join(".nexus-backups");
-        fs::create_dir_all(&backup_dir)
-            .map_err(|e| format!("Unable to create .nexus-backups dir: {e}"))?;
-        let stamp = Utc::now().format("%Y%m%d-%H%M%S");
-        let bak = backup_dir.join(format!("{safe}.{stamp}.bak"));
-        if fs::copy(&target, &bak).is_ok() {
-            backup_path = Some(bak.to_string_lossy().to_string());
+        if !backup_dir.exists() {
+            fs::create_dir(&backup_dir)
+                .map_err(|e| format!("Unable to create .nexus-backups dir: {e}"))?;
+        }
+        if !is_symlink_or_reparse_fs(&backup_dir) && backup_dir.is_dir() {
+            let stamp = Utc::now().format("%Y%m%d-%H%M%S-%3f");
+            let bak = backup_dir.join(format!("{safe}.{stamp}.bak"));
+            if let Ok(src) = fs::File::open(&target) {
+                use std::io::Read;
+                let mut buf = Vec::new();
+                if src.take(4 * 1024 * 1024 + 1).read_to_end(&mut buf).is_ok()
+                    && buf.len() <= 4 * 1024 * 1024
+                {
+                    if let Ok(mut dst) = fs::OpenOptions::new().write(true).create_new(true).open(&bak) {
+                        use std::io::Write;
+                        if dst.write_all(&buf).is_ok() {
+                            backup_path = Some(bak.to_string_lossy().to_string());
+                        }
+                    }
+                }
+            }
         }
     }
 

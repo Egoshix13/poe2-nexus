@@ -348,6 +348,7 @@ const RARITY_MAP: Record<string, ItemRarity> = {
   gewöhnlich: 'Normal',
   обычный: 'Normal',
   обычная: 'Normal',
+  обычное: 'Normal',
   일반: 'Normal',
   magic: 'Magic',
   magique: 'Magic',
@@ -355,21 +356,26 @@ const RARITY_MAP: Record<string, ItemRarity> = {
   mágico: 'Magic',
   mágica: 'Magic',
   волшебный: 'Magic',
+  волшебная: 'Magic',
+  волшебное: 'Magic',
   마법: 'Magic',
   rare: 'Rare',
   selten: 'Rare',
   raro: 'Rare',
   rara: 'Rare',
   редкий: 'Rare',
+  редкая: 'Rare',
+  редкое: 'Rare',
   희귀: 'Rare',
   unique: 'Unique',
   einzigartig: 'Unique',
   único: 'Unique',
   única: 'Unique',
   уникальный: 'Unique',
+  уникальная: 'Unique',
+  уникальное: 'Unique',
   고유: 'Unique',
   currency: 'Currency',
-  objet_monetaire: 'Currency',
   'objet monétaire': 'Currency',
   devise: 'Currency',
   währung: 'Currency',
@@ -418,7 +424,7 @@ function stripLeadingPrefix(line: string, prefixes: readonly string[]): string |
 }
 
 function projectToQ20(currentVal: number, currentQuality: number, isCorrupted: boolean): number {
-  if (isCorrupted || currentQuality >= 20 || currentVal <= 0) return currentVal;
+  if (isCorrupted || currentQuality >= 20 || currentQuality < 0 || currentVal <= 0) return currentVal;
   const base = currentVal / (1 + currentQuality / 100);
   return Number((base * 1.2).toFixed(1));
 }
@@ -537,34 +543,36 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
     .replace(/[\u00A0\u202F]/g, ' ')
     .replace(/[\u2018\u2019]/g, "'")
     .trim();
-  const hasHeader =
-    /^(?:Item Class|Rarity|Classe d['’]objet|Rareté|Gegenstandsklasse|Seltenheit|Clase de objeto|Rareza|Класс предмета|Редкость|Classe do Item|Raridade|아이템 종류|아이템 희귀도)\s*:/im.test(
-      normalized
-    );
-  if (!hasHeader) {
-    return null;
-  }
-
-  const clientLocale: Trade2Locale = /^(?:Classe d['’]objet|Rareté)\s*:/im.test(normalized)
-    ? 'fr'
-    : /^(?:Gegenstandsklasse|Seltenheit)\s*:/im.test(normalized)
-      ? 'de'
-      : /^(?:Clase de objeto|Rareza)\s*:/im.test(normalized)
-        ? 'es'
-        : /^(?:Класс предмета|Редкость)\s*:/im.test(normalized)
-          ? 'ru'
-          : /^(?:Classe do Item|Raridade)\s*:/im.test(normalized)
-            ? 'pt'
-            : /^(?:아이템 종류|아이템 희귀도)\s*:/im.test(normalized)
-              ? 'ko'
-              : 'en';
-
   const sections = normalized
     .split(/\n-{5,}\n/)
     .map((sec) => sec.split('\n').map((l) => l.trim()).filter(Boolean))
     .filter((lines) => lines.length > 0);
 
   if (sections.length === 0) return null;
+
+  // Scope header & locale detection strictly to sections[0] so player Note: lines cannot spoof locale
+  const headerText = sections[0].join('\n');
+  const hasHeader =
+    /^(?:Item Class|Rarity|Classe d['’]objet|Rareté|Gegenstandsklasse|Seltenheit|Clase de objeto|Rareza|Класс предмета|Редкость|Classe do Item|Raridade|아이템 종류|아이템 희귀도)\s*:/im.test(
+      headerText
+    );
+  if (!hasHeader) {
+    return null;
+  }
+
+  const clientLocale: Trade2Locale = /^(?:Classe d['’]objet|Rareté)\s*:/im.test(headerText)
+    ? 'fr'
+    : /^(?:Gegenstandsklasse|Seltenheit)\s*:/im.test(headerText)
+      ? 'de'
+      : /^(?:Clase de objeto|Rareza)\s*:/im.test(headerText)
+        ? 'es'
+        : /^(?:Класс предмета|Редкость)\s*:/im.test(headerText)
+          ? 'ru'
+          : /^(?:Classe do Item|Raridade)\s*:/im.test(headerText)
+            ? 'pt'
+            : /^(?:아이템 종류|아이템 희귀도)\s*:/im.test(headerText)
+              ? 'ko'
+              : 'en';
 
   let itemClass = 'Unknown';
   let rarity: ItemRarity = 'Unknown';
@@ -705,7 +713,7 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
 
       const stackRest = stripLeadingPrefix(line, ['Stack Size:', 'Taille de pile:']);
       if (stackRest !== null) {
-        const m = /(\d[\d,\s]*)\s*\/\s*(\d[\d,\s]*)/.exec(stackRest);
+        const m = /(\d(?:[\d, \t]*\d)?)\s*\/\s*(\d(?:[\d, \t]*\d)?)/.exec(stackRest);
         if (m) {
           stackSize = {
             current: Number(m[1].replace(/[,\s]/g, '')),
@@ -1552,10 +1560,10 @@ export function scoreModForAutoSelect(
 
   // 1) Universal S-Tier chase mods
   if (
-    /\bto level of (?:all )?.*(?:skill|spell|attack|melee|projectile|minion|chaos|fire|cold|lightning|physical)/i.test(
+    /\bto level of (?:all )?[^.\n]{0,40}(?:skill|spell|attack|melee|projectile|minion|chaos|fire|cold|lightning|physical)/i.test(
       low
     ) ||
-    /au niveau de (?:toutes les )?.*(?:aptitude|sort|attaque|m[êe]l[ée]e|projectile|sbire)/i.test(
+    /au niveau de (?:toutes les )?[^.\n]{0,40}(?:aptitude|sort|attaque|m[êe]l[ée]e|projectile|sbire)/i.test(
       low
     )
   ) {
@@ -1570,9 +1578,9 @@ export function scoreModForAutoSelect(
     base = 115;
     tag = '+Proj';
   } else if (
-    /\bgain\s+\d+%?\s+of .*as extra (?:fire|cold|lightning|chaos|physical)/i.test(low) ||
-    /(?:gagne|ajoute)\s+\d+%?\s+.*(?:en tant que |en )d[ée]g[âa]ts .*suppl[ée]mentaires/i.test(low) ||
-    /\d+%\s+des d[ée]g[âa]ts gagn[ée]s en tant que d[ée]g[âa]ts .*suppl[ée]mentaires/i.test(low)
+    /\bgain\s+\d+%?\s+of [^.\n]{0,48}as extra (?:fire|cold|lightning|chaos|physical)/i.test(low) ||
+    /(?:gagne|ajoute)\s+\d+%?\s+[^.\n]{0,48}(?:en tant que |en )d[ée]g[âa]ts [^.\n]{0,32}suppl[ée]mentaires/i.test(low) ||
+    /\d+%\s+des d[ée]g[âa]ts gagn[ée]s en tant que d[ée]g[âa]ts [^.\n]{0,32}suppl[ée]mentaires/i.test(low)
   ) {
     base = 105;
     tag = 'Gain Extra';
@@ -1744,7 +1752,7 @@ export function scoreModForAutoSelect(
       base = 82;
       tag = 'Dmg Mult';
     } else if (
-      /\badds \d+(?:\.\d+)? to \d+(?:\.\d+)? (?:physical|fire|cold|lightning|chaos) damage to attacks\b|ajoute (?:de )?\d+(?:\.\d+)? [àa] \d+(?:\.\d+)? d[ée]g[âa]ts .* aux attaques/.test(
+      /\badds \d+(?:\.\d+)? to \d+(?:\.\d+)? (?:physical|fire|cold|lightning|chaos) damage to attacks\b|ajoute (?:de )?\d+(?:\.\d+)? [àa] \d+(?:\.\d+)? d[ée]g[âa]ts [^.\n]{0,32} aux attaques/.test(
         low
       )
     ) {

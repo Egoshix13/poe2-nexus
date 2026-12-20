@@ -182,7 +182,7 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
                       onClick={() => handleLocale(loc)}
                       className={`h-7 border font-mono-num text-[10.5px] font-semibold uppercase transition-colors ${
                         settings.locale === loc
-                          ? 'border-[#c94a38] bg-[#c94a38]/25 text-[#fff2d1]'
+                          ? 'border-[#c94a38] bg-[#c94a38]/25 text-white'
                           : 'border-white/10 bg-[#111315] text-zinc-400 hover:text-zinc-200'
                       }`}
                     >
@@ -254,7 +254,7 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
                   handleDismiss();
                   onTryDemoPriceCheck();
                 }}
-                className="mt-3 flex items-center gap-1 font-mono-num text-[10px] font-semibold text-[#e6e8ea] uppercase hover:text-[#fff2d1]"
+                className="mt-3 flex items-center gap-1 font-mono-num text-[10px] font-semibold text-[#e6e8ea] uppercase hover:text-white"
               >
                 {isFr ? 'Essayer un exemple maintenant' : 'Try live demo item now'}
                 <ArrowRight className="h-3 w-3" />

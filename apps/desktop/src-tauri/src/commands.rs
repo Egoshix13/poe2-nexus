@@ -25,6 +25,57 @@ fn validate_record_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn load_stored_worker_url(state: &State<'_, AppState>) -> String {
+    let conn = match state.db.lock() {
+        Ok(c) => c,
+        Err(_) => return crate::DEFAULT_WORKER_URL.to_string(),
+    };
+    db::get_kv(&conn, "app_settings")
+        .ok()
+        .flatten()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|s| s.get("workerUrl").and_then(|v| v.as_str()).map(|u| u.to_string()))
+        .filter(|u| ggg::validate_worker_url(u).is_ok())
+        .unwrap_or_else(|| crate::DEFAULT_WORKER_URL.to_string())
+}
+
+fn load_stored_log_override(state: &State<'_, AppState>) -> String {
+    let conn = match state.db.lock() {
+        Ok(c) => c,
+        Err(_) => return String::new(),
+    };
+    db::get_kv(&conn, "app_settings")
+        .ok()
+        .flatten()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|s| s.get("clientLogPath").and_then(|v| v.as_str()).map(|u| u.to_string()))
+        .unwrap_or_default()
+}
+
+struct BusyGuard(std::sync::Arc<std::sync::atomic::AtomicBool>);
+impl Drop for BusyGuard {
+    fn drop(&mut self) {
+        self.0.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+async fn acquire_pob2_slot(flag: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> Result<BusyGuard, String> {
+    use std::sync::atomic::Ordering;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(6);
+    loop {
+        if flag
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            return Ok(BusyGuard(flag.clone()));
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("PoB2 calculation already running — retry in a moment".to_string());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+    }
+}
+
 #[tauri::command]
 pub async fn get_castles_latest(
     window: WebviewWindow,
@@ -34,8 +85,14 @@ pub async fn get_castles_latest(
     worker_url: String,
 ) -> Result<Value, String> {
     require_window(&window, &["main", "overlay", "hud"])?;
+    // Secondary windows cannot probe arbitrary worker URLs; always use persisted DB setting
+    let effective_worker = if window.label() == "hud" {
+        load_stored_worker_url(&state)
+    } else {
+        worker_url
+    };
     let (snapshot, new_events) =
-        ggg::fetch_castles_latest(&state.http, &state.db, &league, &worker_url).await?;
+        ggg::fetch_castles_latest(&state.http, &state.db, &league, &effective_worker).await?;
 
     let _ = app.emit("nexus://castles-updated", &snapshot);
     if !new_events.is_empty() {
@@ -65,7 +122,12 @@ pub async fn get_alva_data(
     worker_url: String,
 ) -> Result<Value, String> {
     require_window(&window, &["main", "overlay", "pricecheck"])?;
-    ggg::fetch_alva_data(&state.http, &state.db, &league, hours, &worker_url).await
+    let effective_worker = if window.label() == "pricecheck" {
+        load_stored_worker_url(&state)
+    } else {
+        worker_url
+    };
+    ggg::fetch_alva_data(&state.http, &state.db, &league, hours, &effective_worker).await
 }
 
 #[tauri::command]
@@ -107,10 +169,18 @@ pub fn load_settings(
 ) -> Result<Option<Value>, String> {
     require_window(&window, &["main", "overlay", "hud", "toast", "pricecheck"])?;
     let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
-    match db::get_kv(&conn, "app_settings")? {
-        Some(raw) => serde_json::from_str(&raw).map(Some).map_err(|e| e.to_string()),
-        None => Ok(None),
+    let parsed: Option<Value> = match db::get_kv(&conn, "app_settings")? {
+        Some(raw) => Some(serde_json::from_str(&raw).map_err(|e| e.to_string())?),
+        None => None,
+    };
+    if window.label() == "toast" {
+        let sound_enabled = parsed
+            .as_ref()
+            .and_then(|v| v.get("soundEnabled").and_then(|b| b.as_bool()))
+            .unwrap_or(true);
+        return Ok(Some(serde_json::json!({ "soundEnabled": sound_enabled })));
     }
+    Ok(parsed)
 }
 
 #[tauri::command]
@@ -124,8 +194,24 @@ pub fn save_settings(
     if !settings.is_object() {
         return Err("Settings payload must be a JSON object".to_string());
     }
-    if let Some(url) = settings.get("workerUrl").and_then(|v| v.as_str()) {
-        ggg::validate_worker_url(url)?;
+    let mut settings = settings;
+    if let Some(obj) = settings.as_object_mut() {
+        if let Some(url) = obj.get("workerUrl").and_then(|v| v.as_str()) {
+            let trimmed = url.trim().to_string();
+            ggg::validate_worker_url(&trimmed)?;
+            obj.insert("workerUrl".to_string(), Value::String(trimmed));
+        }
+        for key in ["pob2InstallDir", "pob2BuildsPath", "poe2DocsPath", "clientLogPath"] {
+            if let Some(val) = obj.get(key).and_then(|v| v.as_str()) {
+                obj.insert(key.to_string(), Value::String(val.trim().to_string()));
+            }
+        }
+    }
+    if let Some(pob_dir) = settings.get("pob2InstallDir").and_then(|v| v.as_str()) {
+        pob2::validate_pob2_dir_override(pob_dir, true)?;
+    }
+    if let Some(builds_dir) = settings.get("pob2BuildsPath").and_then(|v| v.as_str()) {
+        pob2::validate_pob2_dir_override(builds_dir, false)?;
     }
 
     let raw = serde_json::to_string(&settings).map_err(|e| e.to_string())?;
@@ -135,6 +221,19 @@ pub fn save_settings(
 
     {
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        // Restrict sensitive filesystem path override changes strictly to main window
+        if window.label() != "main" {
+            let existing = db::get_kv(&conn, "app_settings")?
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .unwrap_or_else(|| serde_json::json!({}));
+            for key in ["pob2InstallDir", "pob2BuildsPath", "poe2DocsPath", "clientLogPath"] {
+                let prev = existing.get(key).and_then(|v| v.as_str()).unwrap_or("");
+                let next = settings.get(key).and_then(|v| v.as_str()).unwrap_or("");
+                if prev != next {
+                    return Err(format!("Path override '{key}' can only be changed from main window"));
+                }
+            }
+        }
         db::set_kv(&conn, "app_settings", &raw)?;
     }
 
@@ -148,8 +247,14 @@ pub fn save_settings(
     if let Some(hud) = settings.get("hud") {
         let enabled = hud.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false);
         let locked = hud.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
-        let x = hud.get("x").and_then(|v| v.as_i64()).map(|v| v as i32);
-        let y = hud.get("y").and_then(|v| v.as_i64()).map(|v| v as i32);
+        let x = hud
+            .get("x")
+            .and_then(|v| v.as_i64())
+            .map(|v| v.clamp(-3840, 7680) as i32);
+        let y = hud
+            .get("y")
+            .and_then(|v| v.as_i64())
+            .map(|v| v.clamp(-2160, 4320) as i32);
         overlay::set_hud_state(&app, enabled, locked, x, y);
     }
 
@@ -559,13 +664,19 @@ pub fn read_client_log_tail(
 #[tauri::command]
 pub fn read_client_log_tail_if_changed(
     window: WebviewWindow,
+    state: State<'_, AppState>,
     log_override: String,
     known_size: Option<u64>,
     known_modified_at: Option<String>,
 ) -> Result<poe2_fs::ClientLogTailPayload, String> {
     require_window(&window, &["main", "overlay", "hud"])?;
+    let effective_log = if window.label() == "hud" {
+        load_stored_log_override(&state)
+    } else {
+        log_override
+    };
     poe2_fs::read_client_log_tail_if_changed(
-        &log_override,
+        &effective_log,
         known_size,
         known_modified_at.as_deref(),
     )
@@ -594,6 +705,9 @@ pub fn save_session_state(
     session_state: Value,
 ) -> Result<(), String> {
     require_window(&window, &["main", "overlay", "hud"])?;
+    if !session_state.is_object() {
+        return Err("Session state payload must be a JSON object".to_string());
+    }
     let serialized = serde_json::to_string(&session_state).map_err(|e| e.to_string())?;
     if serialized.len() > 4096 {
         return Err("Session state payload too large".to_string());
@@ -650,6 +764,11 @@ pub async fn query_trade2_price_check(
     search_locale: Option<String>,
 ) -> Result<Value, String> {
     require_window(&window, &["main", "overlay", "pricecheck"])?;
+    if let Some(ref rid) = req_id {
+        if rid.len() > 128 || rid.chars().any(|c| c.is_control()) {
+            return Err("Invalid Trade2 request id".to_string());
+        }
+    }
     let respect_half = state
         .db
         .lock()
@@ -699,6 +818,9 @@ pub fn trigger_quick_pricecheck(
     item_text: String,
 ) -> Result<(), String> {
     require_window(&window, &["main", "overlay"])?;
+    if item_text.len() > 32 * 1024 {
+        return Err("Item text exceeds 32 KB limit".to_string());
+    }
     let cursor = trade2::get_cursor_screen_pos();
     overlay::show_pricecheck_popup_at(&app, cursor, item_text);
     Ok(())
@@ -784,7 +906,7 @@ pub async fn install_latest_update(
     // Re-resolve the authoritative latest release server-side so caller IPC args cannot downgrade or spoof an asset
     let latest = ggg::check_latest_release(&state.http).await?;
     let has_update = latest
-        .get("hasUpdate")
+        .get("updateAvailable")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
     let auth_version = latest
@@ -855,7 +977,7 @@ pub fn detect_pob2_info(
     window: WebviewWindow,
     state: State<'_, AppState>,
 ) -> Result<pob2::Pob2InstallInfo, String> {
-    require_window(&window, &["main", "overlay", "pricecheck"])?;
+    require_window(&window, &["main", "overlay"])?;
     let (install_ov, builds_ov) = load_pob2_overrides(&state);
     let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
     Ok(pob2::detect_pob2_info(&conn, &install_ov, &builds_ov))
@@ -951,6 +1073,7 @@ pub async fn compare_item_with_pob2(
     let effective = translated_text
         .filter(|s| !s.trim().is_empty())
         .unwrap_or(item_text);
+    let _pob2_guard = acquire_pob2_slot(&state.pob2_busy).await?;
     tokio::task::spawn_blocking(move || {
         let req = serde_json::json!({
             "action": "compare",
@@ -996,6 +1119,7 @@ pub async fn audit_pob2_build_items(
         let xml = pob2::read_safe_pob2_xml(std::path::Path::new(&build.path))?;
         (install_dir, xml, changes)
     };
+    let _pob2_guard = acquire_pob2_slot(&state.pob2_busy).await?;
     tokio::task::spawn_blocking(move || {
         let req = serde_json::json!({
             "action": "audit",

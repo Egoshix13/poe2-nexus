@@ -158,31 +158,46 @@ pub fn validate_worker_url(raw: &str) -> Result<Option<String>, String> {
                 if !is_loopback && v6.is_loopback() {
                     return Err("Loopback IPv6 is not allowed for Worker URL".to_string());
                 }
-                if let Some(v4) = v6.to_ipv4_mapped() {
+                let v4_opt = v6.to_ipv4_mapped().or_else(|| v6.to_ipv4());
+                if let Some(v4) = v4_opt {
+                    let o = v4.octets();
+                    let is_cgnat = o[0] == 100 && (o[1] & 0xc0) == 64;
+                    let is_bench = o[0] == 198 && (o[1] == 18 || o[1] == 19);
+                    let is_testnet = (o[0] == 192 && o[1] == 0 && o[2] == 2)
+                        || (o[0] == 198 && o[1] == 51 && o[2] == 100)
+                        || (o[0] == 203 && o[1] == 0 && o[2] == 113);
+                    let is_reserved = o[0] >= 240;
                     if v4.is_loopback()
                         || v4.is_private()
                         || v4.is_link_local()
                         || v4.is_unspecified()
                         || v4.is_multicast()
                         || v4.is_broadcast()
+                        || is_cgnat
+                        || is_bench
+                        || is_testnet
+                        || is_reserved
                     {
                         return Err(
-                            "IPv4-mapped IPv6 private/loopback/metadata target is not allowed"
+                            "IPv4-mapped/compatible IPv6 private/loopback/metadata target is not allowed"
                                 .to_string(),
                         );
                     }
                 }
                 let segs = v6.segments();
                 let seg0 = segs[0];
-                // Block fe80::/10 link-local, fc00::/7 ULA, 64:ff9b::/96 NAT64, 2002::/16 6to4, 2001:0::/32 Teredo
+                // Block fe80::/10, fec0::/10, fc00::/7, 64:ff9b::/96 & 64:ff9b:1::/48, 2002::/16, 2001:0::/32, 2001:db8::/32
                 let is_nat64 = segs[0] == 0x0064 && segs[1] == 0xff9b;
                 let is_6to4 = seg0 == 0x2002;
                 let is_teredo = seg0 == 0x2001 && segs[1] == 0x0000;
+                let is_doc = seg0 == 0x2001 && segs[1] == 0x0db8;
                 if (seg0 & 0xffc0) == 0xfe80
+                    || (seg0 & 0xffc0) == 0xfec0
                     || (seg0 & 0xfe00) == 0xfc00
                     || is_nat64
                     || is_6to4
                     || is_teredo
+                    || is_doc
                 {
                     return Err("Link-local, transition, or private IPv6 is not allowed for Worker URL".to_string());
                 }
@@ -195,7 +210,7 @@ pub fn validate_worker_url(raw: &str) -> Result<Option<String>, String> {
 
 async fn read_bounded_bytes(mut resp: reqwest::Response, max_bytes: usize) -> Result<Vec<u8>, String> {
     if let Some(len) = resp.content_length() {
-        if (len as usize) > max_bytes {
+        if len > max_bytes as u64 {
             return Err(format!("Response exceeds limit ({max_bytes} bytes)"));
         }
     }

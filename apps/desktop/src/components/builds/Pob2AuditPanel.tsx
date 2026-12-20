@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  SUPPORTED_TRADE2_LOCALES,
   buildSlotUpgradeTradeQuery,
   buildUpgradeAdvice,
   rateBuildGear,
@@ -61,7 +62,7 @@ function tierBadgeClass(tier: GearRatingTier): string {
     case 'Good':
       return 'border-sky-500/40 bg-sky-950/60 text-sky-300';
     case 'OK':
-      return 'border-[#c94a38]/40 bg-[#211c1a] text-[#e6e8ea]';
+      return 'border-amber-500/40 bg-amber-950/50 text-amber-200';
     case 'Weak':
       return 'border-orange-500/40 bg-orange-950/60 text-orange-300';
     case 'Very weak':
@@ -83,22 +84,19 @@ function buildDirectSlotUrl(
   budgetDivine: number,
   tradeLocale: Trade2Locale
 ): string {
-  const hostMap: Record<Trade2Locale, string> = {
-    en: 'https://www.pathofexile.com',
-    fr: 'https://fr.pathofexile.com',
-    de: 'https://de.pathofexile.com',
-    es: 'https://es.pathofexile.com',
-    ru: 'https://ru.pathofexile.com',
-    pt: 'https://br.pathofexile.com',
-    ko: 'https://www.pathofexile.com',
-  };
+  const host = SUPPORTED_TRADE2_LOCALES[tradeLocale]?.host ?? 'https://www.pathofexile.com';
   const q = buildSlotUpgradeTradeQuery(rating, stats, level, budgetDivine);
-  return `${hostMap[tradeLocale]}/trade2/search/poe2/${encodeURIComponent(league)}?q=${encodeURIComponent(
+  return `${host}/trade2/search/poe2/${encodeURIComponent(league)}?q=${encodeURIComponent(
     JSON.stringify(q)
   )}`;
 }
 
+function safeFinite(n: unknown, fallback = 0): number {
+  return typeof n === 'number' && Number.isFinite(n) ? n : fallback;
+}
+
 function formatSigned(n: number, suffix = ''): string {
+  if (!Number.isFinite(n)) return '—';
   const rounded = Math.round(n);
   if (rounded === 0) return `0${suffix}`;
   return `${rounded > 0 ? '+' : ''}${rounded}${suffix}`;
@@ -112,6 +110,8 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
   const [localChanges, setLocalChanges] = useState<LocalEquipChange[]>([]);
   const [league, setLeague] = useState('Conquerors of Wraeclast');
   const [budgetDivine, setBudgetDivine] = useState(2);
+  const [budgetInput, setBudgetInput] = useState('2');
+  const [tradeLocale, setTradeLocale] = useState<Trade2Locale>(locale === 'fr' ? 'fr' : 'en');
   const [alvaOverview, setAlvaOverview] = useState<AlvaOverviewPayload | null>(null);
 
   const [loading, setLoading] = useState(true);
@@ -121,54 +121,88 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
   const [error, setError] = useState<string | null>(null);
   const [expandedSlot, setExpandedSlot] = useState<string | null>(null);
 
+  const mountedRef = useRef(true);
+  const loadSeqRef = useRef(0);
+  const auditSeqRef = useRef(0);
+  const activeBuildPathRef = useRef<string | null>(null);
+  activeBuildPathRef.current = activeBuild?.path ?? null;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const loadAll = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
     try {
-      const [settings, installInfo, buildList, activeRes] = await Promise.all([
-        loadSettings().catch(() => null),
-        detectPob2Info().catch(() => null),
-        listPob2Builds().catch(() => []),
-        getActivePob2Build().catch(() => null),
+      const [settingsRes, installRes, buildRes, activeRes] = await Promise.allSettled([
+        loadSettings(),
+        detectPob2Info(),
+        listPob2Builds(),
+        getActivePob2Build(),
       ]);
-      if (settings) {
-        setLeague(settings.defaultAlvaLeague || 'Conquerors of Wraeclast');
-        if (typeof settings.upgradeBudgetDivine === 'number' && settings.upgradeBudgetDivine > 0) {
-          setBudgetDivine(settings.upgradeBudgetDivine);
+      if (!mountedRef.current || seq !== loadSeqRef.current) return;
+      const errors: string[] = [];
+      if (settingsRes.status === 'fulfilled' && settingsRes.value) {
+        const s = settingsRes.value;
+        setLeague(s.defaultAlvaLeague || 'Conquerors of Wraeclast');
+        if (typeof s.upgradeBudgetDivine === 'number' && Number.isFinite(s.upgradeBudgetDivine) && s.upgradeBudgetDivine > 0) {
+          const clamped = Math.max(0.1, Math.min(1000, s.upgradeBudgetDivine));
+          setBudgetDivine(clamped);
+          setBudgetInput(String(clamped));
         }
-        void fetchAlvaOverview(settings.defaultAlvaLeague, 12, settings.workerUrl)
-          .then((ov) => setAlvaOverview(ov))
+        const extraLocales = Array.isArray(s.tradeStatsLocales) ? s.tradeStatsLocales : [];
+        const preferred = extraLocales.find((l) => l !== 'en' && l !== 'fr' && l in SUPPORTED_TRADE2_LOCALES);
+        setTradeLocale(locale === 'fr' ? 'fr' : ((preferred as Trade2Locale) || 'en'));
+        void fetchAlvaOverview(s.defaultAlvaLeague, 12, s.workerUrl)
+          .then((ov) => {
+            if (mountedRef.current && seq === loadSeqRef.current) setAlvaOverview(ov);
+          })
           .catch(() => {});
       }
-      setInfo(installInfo);
-      setBuilds(buildList);
-      if (activeRes) {
-        setActiveBuild(activeRes.build);
-        setLocalChanges(activeRes.localChanges || []);
+      if (installRes.status === 'fulfilled') setInfo(installRes.value);
+      else errors.push(String(installRes.reason));
+      if (buildRes.status === 'fulfilled') setBuilds(buildRes.value);
+      else errors.push(String(buildRes.reason));
+      if (activeRes.status === 'fulfilled' && activeRes.value) {
+        setActiveBuild(activeRes.value.build);
+        setLocalChanges(activeRes.value.localChanges || []);
       } else {
+        if (activeRes.status === 'rejected') errors.push(String(activeRes.reason));
         setActiveBuild(null);
         setLocalChanges([]);
       }
+      if (errors.length > 0) setError(errors[0]);
     } catch (err) {
-      setError(String(err));
+      if (mountedRef.current && seq === loadSeqRef.current) setError(String(err));
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seq === loadSeqRef.current) setLoading(false);
     }
-  }, []);
+  }, [locale]);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
 
-  // Live refresh when user clicks "Equipped" in the Ctrl+E popup or changes active build
+  // Live refresh when user clicks "Equipped" in the Ctrl+E popup, changes build, or updates settings
   useEffect(() => {
     let disposed = false;
-    let unsub: (() => void) | undefined;
-    void subscribeTauriEvent('nexus://pob2-build-updated', () => {
-      if (disposed) return;
+    const unsubs: (() => void)[] = [];
+    const register = (ev: string, handler: () => void) => {
+      void subscribeTauriEvent(ev, handler).then((fn) => {
+        if (disposed) fn();
+        else unsubs.push(fn);
+      });
+    };
+    register('nexus://pob2-build-updated', () => {
+      const reqSeq = ++auditSeqRef.current;
       void getActivePob2Build()
         .then((res) => {
-          if (disposed) return;
+          if (disposed || reqSeq !== auditSeqRef.current) return;
           if (res) {
             setActiveBuild(res.build);
             setLocalChanges(res.localChanges || []);
@@ -176,38 +210,45 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
           }
         })
         .catch(() => {});
-    }).then((fn) => {
-      if (disposed) fn();
-      else unsub = fn;
+    });
+    register('nexus://settings-updated', () => {
+      if (!disposed) void loadAll();
     });
     return () => {
       disposed = true;
-      unsub?.();
+      for (const fn of unsubs) fn();
     };
-  }, []);
+  }, [loadAll]);
 
   const handleSelectBuild = async (buildPath: string) => {
     if (!buildPath) return;
+    const seq = ++auditSeqRef.current;
     setSelectingPath(buildPath);
     setError(null);
     setLiveAudit(null);
     try {
       const res = await setActivePob2Build(buildPath);
+      if (!mountedRef.current || seq !== auditSeqRef.current) return;
       setActiveBuild(res.build);
       setLocalChanges(res.localChanges || []);
     } catch (err) {
-      setError(String(err));
+      if (mountedRef.current && seq === auditSeqRef.current) setError(String(err));
     } finally {
-      setSelectingPath(null);
+      if (mountedRef.current && seq === auditSeqRef.current) setSelectingPath(null);
     }
   };
 
   const handleRunLiveAudit = async () => {
     if (!activeBuild) return;
+    const seq = ++auditSeqRef.current;
+    const targetPath = activeBuild.path;
     setAuditing(true);
     setError(null);
     try {
       const raw = await auditPob2BuildItems();
+      if (!mountedRef.current || seq !== auditSeqRef.current || activeBuildPathRef.current !== targetPath) {
+        return;
+      }
       const parsed: LiveAuditState = {
         ok: raw.ok === true,
         weaponSet: typeof raw.weaponSet === 'number' ? raw.weaponSet : undefined,
@@ -226,22 +267,26 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
         setError(parsed.reason);
       }
     } catch (err) {
-      setError(String(err));
+      if (mountedRef.current && seq === auditSeqRef.current) setError(String(err));
     } finally {
-      setAuditing(false);
+      if (mountedRef.current && seq === auditSeqRef.current) setAuditing(false);
     }
   };
 
   const handleUndo = async (slot?: string) => {
+    const seq = ++auditSeqRef.current;
     setError(null);
     try {
       const next = await undoLocalPob2Changes(slot);
+      if (!mountedRef.current || seq !== auditSeqRef.current) return;
       setLocalChanges(next);
       setLiveAudit(null);
       const refreshed = await getActivePob2Build().catch(() => null);
-      if (refreshed) setActiveBuild(refreshed.build);
+      if (mountedRef.current && seq === auditSeqRef.current && refreshed) {
+        setActiveBuild(refreshed.build);
+      }
     } catch (err) {
-      setError(String(err));
+      if (mountedRef.current && seq === auditSeqRef.current) setError(String(err));
     }
   };
 
@@ -257,8 +302,6 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
     if (!activeBuild) return [];
     return rateBuildGear(effectiveItems, activeBuild.level);
   }, [activeBuild, effectiveItems]);
-
-  const tradeLocale: Trade2Locale = locale === 'fr' ? 'fr' : 'en';
 
   const adviceList = useMemo(() => {
     if (!activeBuild || ratings.length === 0) return [];
@@ -344,10 +387,19 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
               min={0.1}
               max={1000}
               step={0.5}
-              value={budgetDivine}
+              value={budgetInput}
               onChange={(e) => {
+                setBudgetInput(e.target.value);
                 const v = Number(e.target.value);
-                setBudgetDivine(Number.isFinite(v) && v > 0 ? v : 1);
+                if (Number.isFinite(v) && v >= 0.1 && v <= 1000) {
+                  setBudgetDivine(v);
+                }
+              }}
+              onBlur={() => {
+                const v = Number(budgetInput);
+                const clamped = Number.isFinite(v) && v > 0 ? Math.max(0.1, Math.min(1000, v)) : 2;
+                setBudgetDivine(clamped);
+                setBudgetInput(String(clamped));
               }}
               className="w-14 bg-transparent text-right font-mono-num font-semibold text-[#eceef0] outline-none"
             />
@@ -365,7 +417,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
 
           <button
             type="button"
-            disabled={!activeBuild || !info?.installed || auditing}
+            disabled={!activeBuild || !(info?.installed && info?.hasLua51) || auditing}
             onClick={() => void handleRunLiveAudit()}
             className="nx-btn-gold flex h-8 items-center gap-1.5 rounded-[2px] px-3 text-[11px] font-semibold disabled:opacity-45"
           >
@@ -382,9 +434,22 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 rounded-[2px] border border-amber-500/40 bg-[#1e1917] px-3.5 py-2 text-[11px] text-amber-200">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#d4933b]" />
-          <span>{error}</span>
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-[2px] border border-amber-500/40 bg-[#1e1917] px-3.5 py-2 text-[11px] text-amber-200"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#d4933b]" />
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="text-[10px] text-amber-200/80 hover:text-amber-100"
+            aria-label={isFr ? 'Fermer' : 'Dismiss'}
+          >
+            ✕
+          </button>
         </div>
       )}
 
@@ -443,13 +508,13 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
                           budgetDivine,
                           tradeLocale
                         )
-                      )
+                      ).catch((err) => setError(String(err)))
                     }
                     className="flex items-center gap-1 rounded-[2px] border border-[#c94a38]/45 bg-[#c94a38]/15 px-2.5 py-1 text-[10.5px] font-semibold text-[#eceef0] hover:bg-[#c94a38]/25"
                   >
                     <span>
                       {isFr
-                        ? `Upgrade ${weakestSlot.slot}`
+                        ? `Améliorer ${weakestSlot.slot}`
                         : `Upgrade ${weakestSlot.slot}`}
                     </span>
                     <ExternalLink className="h-3 w-3" />
@@ -461,7 +526,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
                 <div className="rounded-[2px] border border-[#252a30] bg-[#0f1113] px-3 py-2">
                   <div className="text-[9.5px] tracking-wider text-zinc-500 uppercase">EHP</div>
                   <div className="font-mono-num text-sm font-bold text-[#eceef0]">
-                    {Math.round(effectiveStats.TotalEHP ?? 0).toLocaleString()}
+                    {Math.round(safeFinite(effectiveStats.TotalEHP)).toLocaleString()}
                   </div>
                 </div>
                 <div className="rounded-[2px] border border-[#252a30] bg-[#0f1113] px-3 py-2">
@@ -572,10 +637,10 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
                   ? 'Conseiller « Acheter maintenant ou attendre » (+5 niveaux)'
                   : '"Buy Now vs Wait" Upgrade Advisor (+5 levels)'}
               </div>
-              {alvaOverview?.coreRates && (
+              {alvaOverview?.coreRates && Number.isFinite(alvaOverview.coreRates.exaltedPerDivine) && Number.isFinite(alvaOverview.coreRates.chaosPerDivine) && (
                 <div className="font-mono-num text-[10px] text-zinc-400">
-                  {budgetDivine} Div ≈ {Math.round(budgetDivine * alvaOverview.coreRates.exaltedPerDivine)} Ex ·{' '}
-                  {Math.round(budgetDivine * alvaOverview.coreRates.chaosPerDivine)} Chaos
+                  {budgetDivine} Div ≈ {Math.round(safeFinite(budgetDivine * alvaOverview.coreRates.exaltedPerDivine))} Ex ·{' '}
+                  {Math.round(safeFinite(budgetDivine * alvaOverview.coreRates.chaosPerDivine))} Chaos
                 </div>
               )}
             </div>
@@ -626,7 +691,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
                     </span>
                     <button
                       type="button"
-                      onClick={() => void openPoeUrl(adv.tradeSearchUrl)}
+                      onClick={() => void openPoeUrl(adv.tradeSearchUrl).catch((err) => setError(String(err)))}
                       className="flex items-center gap-1 rounded-md border border-[#c94a38]/40 bg-[#c94a38]/10 px-2 py-0.5 text-[10px] font-semibold text-[#eceef0] hover:bg-[#c94a38]/20"
                     >
                       Trade2
@@ -686,7 +751,17 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
                           onClick={() => setExpandedSlot(isOpen ? null : r.slot)}
                         >
                           <td className="py-2 pr-3 font-mono-num font-medium text-zinc-200">
-                            {r.slot}
+                            <button
+                              type="button"
+                              aria-expanded={isOpen}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setExpandedSlot(isOpen ? null : r.slot);
+                              }}
+                              className="inline-flex items-center gap-1.5 text-left hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-[#c94a38]"
+                            >
+                              <span>{r.slot}</span>
+                            </button>
                             {isLocalOverride && (
                               <span className="ml-1.5 rounded bg-[#c94a38]/20 px-1 py-0.5 text-[9px] text-[#e6e8ea]">
                                 LOCAL
@@ -744,7 +819,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
                                       budgetDivine,
                                       tradeLocale
                                     )
-                                  )
+                                  ).catch((err) => setError(String(err)))
                                 }
                                 className="inline-flex items-center gap-1 rounded-[2px] border border-[#c94a38]/40 bg-[#c94a38]/10 px-2.5 py-1 text-[10px] font-semibold text-[#eceef0] hover:bg-[#c94a38]/20"
                               >

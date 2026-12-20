@@ -72,11 +72,11 @@ function rarityAccent(rarity: string): { border: string; text: string; bg: strin
     case 'Unique':
       return { border: 'border-[#af6025]', text: 'text-[#e89452]', bg: 'bg-gradient-to-b from-[#1e1209] to-[#120b06]', topBar: 'from-transparent via-[#df7e38] to-transparent' };
     case 'Rare':
-      return { border: 'border-[#c94a38]', text: 'text-[#f6e4b8]', bg: 'bg-gradient-to-b from-[#1d1b1b] to-[#100e09]', topBar: 'from-transparent via-[#e06451] to-transparent' };
+      return { border: 'border-[#d4a843]', text: 'text-[#f6e4b8]', bg: 'bg-gradient-to-b from-[#1e1b14] to-[#111315]', topBar: 'from-transparent via-[#d4a843] to-transparent' };
     case 'Magic':
       return { border: 'border-[#5a7ec8]', text: 'text-[#93c5fd]', bg: 'bg-gradient-to-b from-[#0d1424] to-[#090d16]', topBar: 'from-transparent via-[#60a5fa] to-transparent' };
     case 'Currency':
-      return { border: 'border-[#c94a38]/80', text: 'text-[#f0d698]', bg: 'bg-gradient-to-b from-[#18140c] to-[#0f0d09]', topBar: 'from-transparent via-[#e06451] to-transparent' };
+      return { border: 'border-[#c8a258]/80', text: 'text-[#f0d698]', bg: 'bg-gradient-to-b from-[#191611] to-[#111315]', topBar: 'from-transparent via-[#c8a258] to-transparent' };
     case 'Gem':
       return { border: 'border-[#2ea39c]', text: 'text-[#5eead4]', bg: 'bg-gradient-to-b from-[#0b1b1b] to-[#081212]', topBar: 'from-transparent via-[#2dd4bf] to-transparent' };
     default:
@@ -183,6 +183,13 @@ export const PriceCheckPopup: React.FC = () => {
   const [pob2Loading, setPob2Loading] = useState(false);
   const [pob2SelectedSlot, setPob2SelectedSlot] = useState<string | null>(null);
   const [pob2EquippedFlash, setPob2EquippedFlash] = useState<string | null>(null);
+  const [pob2Equipping, setPob2Equipping] = useState(false);
+  const statLoadSeqRef = useRef(0);
+  const equipFlashTimerRef = useRef<number | null>(null);
+  const statLocaleKeyRef = useRef('');
+  useEffect(() => () => {
+    if (equipFlashTimerRef.current !== null) window.clearTimeout(equipFlashTimerRef.current);
+  }, []);
   const [pob2EquipError, setPob2EquipError] = useState<string | null>(null);
   const pob2ReqRef = useRef(0);
   const pob2BuildRef = useRef<Pob2BuildDetail | null>(null);
@@ -242,15 +249,21 @@ export const PriceCheckPopup: React.FC = () => {
         setSettings(s);
       }
       const effectiveSettings = settingsRef.current;
+      const initLocales = Array.isArray(effectiveSettings.tradeStatsLocales)
+        ? effectiveSettings.tradeStatsLocales
+        : [];
+      const initKey = Array.from(new Set(['en', 'fr', ...initLocales])).sort().join(',');
+      statLocaleKeyRef.current = initKey;
+      const statSeq = ++statLoadSeqRef.current;
       const [overview, stats, activePob2] = await Promise.all([
         fetchAlvaOverview(effectiveSettings.defaultAlvaLeague, 12, effectiveSettings.workerUrl).catch(() => null),
-        fetchDualTrade2Stats(false, effectiveSettings.tradeStatsLocales ?? []).catch(() => []),
+        fetchDualTrade2Stats(false, initLocales).catch(() => []),
         getActivePob2Build().catch(() => null),
       ]);
       if (!active) return;
       if (overview) setAlvaOverview(overview);
       if (activePob2?.build) setPob2ActiveBuild(activePob2.build);
-      if (stats.length > 0) {
+      if (statSeq === statLoadSeqRef.current && stats.length > 0) {
         setStatsCount(stats.length);
         setStatIndex(buildTrade2StatIndex(stats));
       }
@@ -497,7 +510,10 @@ export const PriceCheckPopup: React.FC = () => {
       const isEquippable =
         nextParsed.rarity !== 'Currency' &&
         nextParsed.rarity !== 'Gem' &&
-        !wsCheck.isWaystone;
+        !wsCheck.isWaystone &&
+        !['Flask', 'Charm', 'Map', 'Fragment', 'Card', 'Tablet', 'Currency', 'Gem'].some((k) =>
+          (nextParsed.itemClass || '').toLowerCase().includes(k.toLowerCase())
+        );
       if (isEquippable) {
         setPob2Loading(true);
         void compareItemWithPob2(itemText)
@@ -597,12 +613,16 @@ export const PriceCheckPopup: React.FC = () => {
           })
           .catch(() => {});
       }
-      const prevLocalesKey = (prev.tradeStatsLocales ?? []).slice().sort().join(',');
-      const nextLocalesKey = (s.tradeStatsLocales ?? []).slice().sort().join(',');
-      if (!statIndexRef.current || prevLocalesKey !== nextLocalesKey) {
-        void fetchDualTrade2Stats(false, s.tradeStatsLocales ?? [])
+      const prevList = Array.isArray(prev.tradeStatsLocales) ? prev.tradeStatsLocales : [];
+      const nextList = Array.isArray(s.tradeStatsLocales) ? s.tradeStatsLocales : [];
+      const prevLocalesKey = Array.from(new Set(['en', 'fr', ...prevList])).sort().join(',');
+      const nextLocalesKey = Array.from(new Set(['en', 'fr', ...nextList])).sort().join(',');
+      if (!statIndexRef.current || (prevLocalesKey !== nextLocalesKey && nextLocalesKey !== statLocaleKeyRef.current)) {
+        statLocaleKeyRef.current = nextLocalesKey;
+        const statSeq = ++statLoadSeqRef.current;
+        void fetchDualTrade2Stats(false, nextList)
           .then((stats) => {
-            if (!disposed && stats.length > 0) {
+            if (!disposed && statSeq === statLoadSeqRef.current && stats.length > 0) {
               setStatsCount(stats.length);
               setStatIndex(buildTrade2StatIndex(stats));
             }
@@ -614,7 +634,10 @@ export const PriceCheckPopup: React.FC = () => {
     register<unknown>('nexus://pob2-build-updated', () => {
       void getActivePob2Build()
         .then((res) => {
-          if (!disposed) setPob2ActiveBuild(res?.build ?? null);
+          if (!disposed) {
+            setPob2ActiveBuild(res?.build ?? null);
+            setPob2Result(null);
+          }
         })
         .catch(() => {});
     });
@@ -997,7 +1020,9 @@ export const PriceCheckPopup: React.FC = () => {
                           ? 'WS III'
                           : pob2Result.weaponSet === 2
                             ? 'WS II'
-                            : 'WS I';
+                            : pob2Result.weaponSet === 1
+                              ? 'WS I'
+                              : '';
                       return (
                         <div className="space-y-1">
                           <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -1011,7 +1036,7 @@ export const PriceCheckPopup: React.FC = () => {
                                       : 'border-white/15 bg-white/[0.05] text-zinc-300'
                                 }`}
                               >
-                                {pob2Result.source === 'pob2_headless' ? 'PoB2' : 'Est.'} · {wsTag}
+                                {pob2Result.source === 'pob2_headless' ? 'PoB2' : 'Est.'}{wsTag ? ` · ${wsTag}` : ''}
                               </span>
                               {pob2Result.slots.length > 1 ? (
                                 pob2Result.slots.map((sl) => (
@@ -1035,21 +1060,42 @@ export const PriceCheckPopup: React.FC = () => {
 
                             <button
                               type="button"
+                              disabled={pob2Equipping || parsed.clientLocale !== 'en'}
+                              title={
+                                parsed.clientLocale !== 'en'
+                                  ? isFr
+                                    ? 'Équipement local PoB2 réservé aux objets EN (texte brut requis par PoB2)'
+                                    : 'Local PoB2 equip currently requires English item text'
+                                  : undefined
+                              }
                               onClick={() => {
+                                const seqSnapshot = pob2ReqRef.current;
+                                const targetSlot = activeSlot.slot;
                                 setPob2EquipError(null);
+                                setPob2Equipping(true);
                                 void equipLocalPob2Item({
-                                  slot: activeSlot.slot,
+                                  slot: targetSlot,
                                   itemName: parsed.name,
                                   rawItemText: rawText,
                                   weaponSet: pob2Result.weaponSet ?? null,
                                 })
                                   .then(() => {
-                                    setPob2EquippedFlash(activeSlot.slot);
-                                    window.setTimeout(() => setPob2EquippedFlash(null), 1800);
+                                    if (seqSnapshot !== pob2ReqRef.current) return;
+                                    setPob2EquippedFlash(targetSlot);
+                                    if (equipFlashTimerRef.current !== null) {
+                                      window.clearTimeout(equipFlashTimerRef.current);
+                                    }
+                                    equipFlashTimerRef.current = window.setTimeout(() => {
+                                      setPob2EquippedFlash(null);
+                                      equipFlashTimerRef.current = null;
+                                    }, 1800);
                                   })
-                                  .catch((err) => setPob2EquipError(String(err)));
+                                  .catch((err) => {
+                                    if (seqSnapshot === pob2ReqRef.current) setPob2EquipError(String(err));
+                                  })
+                                  .finally(() => setPob2Equipping(false));
                               }}
-                              className="flex shrink-0 items-center gap-1 rounded border border-[#c94a38]/50 bg-[#c94a38]/15 px-1.5 py-0.5 text-[8.5px] font-semibold text-[#eceef0] hover:bg-[#c94a38]/25"
+                              className="flex shrink-0 items-center gap-1 rounded border border-[#c94a38]/50 bg-[#c94a38]/15 px-1.5 py-0.5 text-[8.5px] font-semibold text-[#eceef0] hover:bg-[#c94a38]/25 disabled:opacity-45"
                             >
                               {pob2EquippedFlash === activeSlot.slot ? (
                                 <>
@@ -1762,7 +1808,7 @@ export const PriceCheckPopup: React.FC = () => {
                                 m.rollPerfectionPct >= 80
                                   ? 'bg-[#4ea87b]'
                                   : m.rollPerfectionPct >= 45
-                                    ? 'bg-[#c94a38]'
+                                    ? 'bg-amber-400'
                                     : 'bg-rose-400'
                               }`}
                             />
@@ -2115,7 +2161,7 @@ export const PriceCheckPopup: React.FC = () => {
                         ) : (
                           <span
                             className={`h-1.5 w-1.5 shrink-0 ${
-                              l.sellerStatus === 'afk' ? 'bg-amber-400' : 'bg-[#c94a38]'
+                              l.sellerStatus === 'afk' ? 'bg-amber-400' : 'bg-emerald-400'
                             }`}
                           />
                         )}

@@ -78,12 +78,12 @@ export const SUPPORTED_TRADE2_LOCALES: Record<Trade2Locale, Trade2LocaleConfig> 
 
 export function normalizeTrade2Locale(raw?: string | null): Trade2Locale {
   const lower = (raw || '').trim().toLowerCase();
-  if (lower.startsWith('fr')) return 'fr';
-  if (lower.startsWith('de')) return 'de';
-  if (lower.startsWith('es')) return 'es';
-  if (lower.startsWith('ru')) return 'ru';
-  if (lower.startsWith('pt') || lower.startsWith('br')) return 'pt';
-  if (lower.startsWith('ko') || lower.startsWith('kr')) return 'ko';
+  if (/^(?:fr(?:[-_]|$)|fran[çc]ais|french)/.test(lower)) return 'fr';
+  if (/^(?:de(?:[-_]|$)|deutsch|german)/.test(lower)) return 'de';
+  if (/^(?:es(?:[-_]|$)|espa[ñn]ol|spanish)/.test(lower)) return 'es';
+  if (/^(?:ru(?:[-_]|$)|русский|russian)/.test(lower)) return 'ru';
+  if (/^(?:pt(?:[-_]|$)|br(?:[-_]|$)|portugu[êe]s|portuguese)/.test(lower)) return 'pt';
+  if (/^(?:ko(?:[-_]|$)|kr(?:[-_]|$)|한국어|korean)/.test(lower)) return 'ko';
   return 'en';
 }
 
@@ -256,7 +256,7 @@ const UNMEASURABLE_RE =
 const CORE_DEF_RE = /maximum life|maximum energy shield|armour|evasion rating|maximum mana/i;
 const CORE_RES_RE =
   /(?:fire|cold|lightning|chaos|all elemental)\s+resistance|resistances/i;
-const CORE_SKILL_RE = /level of all .*skills|level of socketed/i;
+const CORE_SKILL_RE = /level of all [^.\n]{0,40}skills|level of socketed/i;
 const CORE_SPEED_RE = /attack speed|cast speed|movement speed/i;
 const CORE_SPIRIT_RE = /to spirit|increased spirit/i;
 const CORE_ATTR_RE = /to (?:strength|dexterity|intelligence|all attributes)/i;
@@ -294,8 +294,25 @@ function scoreSingleModLine(line: string, characterLevel: number): RatedModBreak
     };
   }
 
-  const nums = [...clean.matchAll(/[-+]?\d+(?:\.\d+)?/g)].map((m) => Math.abs(Number(m[0])));
-  const lead = nums.length > 0 ? Math.max(...nums) : 0;
+  // Avoid Math.max(...spread) call-stack overflow and respect sign / reduced polarity
+  const numMatches = [...clean.matchAll(/[-+]?\d+(?:\.\d+)?/g)];
+  let lead = 0;
+  let hasNegative = false;
+  if (numMatches.length >= 2 && /\b(?:adds|to)\b/i.test(clean) && /damage/i.test(clean)) {
+    const a = Number(numMatches[0][0]);
+    const b = Number(numMatches[1][0]);
+    if (Number.isFinite(a) && Number.isFinite(b)) lead = (Math.abs(a) + Math.abs(b)) / 2;
+  } else if (numMatches.length > 0) {
+    const first = Number(numMatches[0][0]);
+    if (Number.isFinite(first)) {
+      if (first < 0) hasNegative = true;
+      lead = Math.abs(first);
+    }
+  }
+  const isDownside = hasNegative || /\b(?:reduced|less)\b/i.test(clean);
+  if (isDownside && !/attribute requirements|mana cost|cooldown|duration/i.test(clean)) {
+    return { line: clean, score: 0.05, measurable: true, category: 'low_impact' };
+  }
 
   if (CORE_SKILL_RE.test(clean)) {
     return { line: clean, score: lead >= 2 ? 1.0 : 0.85, measurable: true, category: 'skill_level' };
@@ -338,23 +355,34 @@ function scoreSingleModLine(line: string, characterLevel: number): RatedModBreak
 export function inferTrade2CategoryForSlot(slot: string, baseType = ''): string | undefined {
   const s = slot.toLowerCase();
   const b = baseType.toLowerCase();
-  if (s.includes('helmet')) return 'armour.helmet';
-  if (s.includes('body')) return 'armour.chest';
+  if (s.includes('helmet') || s === 'helm') return 'armour.helmet';
+  if (s.includes('body') || s === 'chest') return 'armour.chest';
   if (s.includes('glove')) return 'armour.gloves';
   if (s.includes('boot')) return 'armour.boots';
   if (s.includes('belt')) return 'accessory.belt';
   if (s.includes('amulet')) return 'accessory.amulet';
   if (s.includes('ring')) return 'accessory.ring';
-  if (s.includes('weapon')) {
+  if (s.includes('shield') || s.includes('buckler') || s.includes('targe')) return 'armour.shield';
+  if (s.includes('focus')) return 'armour.focus';
+  if (s.includes('quiver')) return 'armour.quiver';
+  if (s.includes('jewel')) return 'jewel';
+  if (s.includes('weapon') || s.includes('offhand')) {
     if (b.includes('bow') && !b.includes('crossbow')) return 'weapon.bow';
     if (b.includes('crossbow')) return 'weapon.crossbow';
     if (b.includes('quarterstaff') || b.includes('warstaff')) return 'weapon.warstaff';
-    if (b.includes('staff')) return 'weapon.staff';
+    if (b.includes('staff') || b.includes('stave')) return 'weapon.staff';
     if (b.includes('wand')) return 'weapon.wand';
     if (b.includes('sceptre')) return 'weapon.sceptre';
     if (b.includes('spear')) return 'weapon.spear';
-    if (b.includes('mace')) return b.includes('great') ? 'weapon.twomace' : 'weapon.onemace';
-    if (b.includes('shield') || b.includes('buckler')) return 'armour.shield';
+    if (b.includes('dagger')) return 'weapon.dagger';
+    if (b.includes('claw')) return 'weapon.claw';
+    if (b.includes('flail')) return 'weapon.flail';
+    if (b.includes('sword')) return b.includes('two') || b.includes('great') ? 'weapon.twosword' : 'weapon.onesword';
+    if (b.includes('axe')) return b.includes('two') || b.includes('great') ? 'weapon.twoaxe' : 'weapon.oneaxe';
+    if (b.includes('mace') || b.includes('maul') || b.includes('greatclub')) {
+      return b.includes('maul') || b.includes('greatclub') || b.includes('two hand') ? 'weapon.twomace' : 'weapon.onemace';
+    }
+    if (b.includes('shield') || b.includes('buckler') || b.includes('targe')) return 'armour.shield';
     if (b.includes('focus')) return 'armour.focus';
     if (b.includes('quiver')) return 'armour.quiver';
     return 'weapon';
@@ -365,8 +393,9 @@ export function inferTrade2CategoryForSlot(slot: string, baseType = ''): string 
 export function rateEquippedItem(item: Pob2EquippedItem, characterLevel: number): SlotRating {
   const slotLower = item.slot.toLowerCase();
   const isFlaskOrCharm = slotLower.includes('flask') || slotLower.includes('charm');
+  const isJewel = slotLower.includes('jewel');
   const lv = Number.isFinite(characterLevel) ? Math.max(1, Math.min(100, characterLevel)) : 80;
-  const target = targetGoodModsForLevel(lv, isFlaskOrCharm);
+  const target = isJewel ? Math.min(4, targetGoodModsForLevel(lv, false)) : targetGoodModsForLevel(lv, isFlaskOrCharm);
 
   if (isFlaskOrCharm) {
     return {
@@ -396,7 +425,7 @@ export function rateEquippedItem(item: Pob2EquippedItem, characterLevel: number)
   const unmeasuredCount = breakdown.filter((b) => !b.measurable).length;
   const sumScore = breakdown.reduce((acc, b) => acc + b.score, 0);
   const rawRatio = target > 0 ? Math.min(1, sumScore / target) : 0;
-  const adjustedRatio = isUnique ? Math.max(0.55, rawRatio) : rawRatio;
+  const adjustedRatio = isUnique && breakdown.length > 0 ? Math.max(0.55, rawRatio) : rawRatio;
   const scorePct = Math.round(adjustedRatio * 100);
   const tier = classifyGearTier(adjustedRatio);
 
@@ -485,7 +514,8 @@ export function computeUpgradeScore(base: Pob2StatSnapshot, candidate: Pob2StatS
   const light = (Math.min(num(candidate, 'LightningResist'), RESIST_CAP) - Math.min(num(base, 'LightningResist'), RESIST_CAP)) * RESIST_WEIGHTS.lightning;
   const chaos = (Math.min(num(candidate, 'ChaosResist'), RESIST_CAP) - Math.min(num(base, 'ChaosResist'), RESIST_CAP)) * RESIST_WEIGHTS.chaos;
   const ms = (num(candidate, 'MovementSpeedMod') - num(base, 'MovementSpeedMod')) * 100;
-  return Number((total + fire + cold + light + chaos + ms).toFixed(2));
+  const rawScore = total + fire + cold + light + chaos + ms;
+  return Number.isFinite(rawScore) ? Number(rawScore.toFixed(2)) : 0;
 }
 
 export function buildSlotUpgradeTradeQuery(
@@ -494,6 +524,7 @@ export function buildSlotUpgradeTradeQuery(
   characterLevel: number,
   budgetDivine: number
 ): Record<string, unknown> {
+  const safeLv = Number.isFinite(characterLevel) ? Math.max(1, Math.min(100, Math.round(characterLevel))) : 80;
   const filters: Record<string, unknown> = {
     type_filters: {
       filters: {
@@ -503,7 +534,7 @@ export function buildSlotUpgradeTradeQuery(
     },
     req_filters: {
       filters: {
-        lvl: { max: Math.max(1, Math.min(100, Math.round(characterLevel))) },
+        lvl: { max: safeLv },
       },
     },
   };
@@ -513,7 +544,7 @@ export function buildSlotUpgradeTradeQuery(
       filters: {
         price: {
           option: 'divine',
-          max: Number(budgetDivine.toFixed(2)),
+          max: Math.max(0.01, Number(budgetDivine.toFixed(2))),
         },
         sale_type: { option: 'priced' },
       },
@@ -521,27 +552,41 @@ export function buildSlotUpgradeTradeQuery(
   }
 
   const statFilters: Array<{ id: string; value?: { min: number } }> = [];
-  const fire = stats.FireResist ?? 75;
-  const cold = stats.ColdResist ?? 75;
-  const light = stats.LightningResist ?? 75;
+  const resNum = (v: number | undefined) => (typeof v === 'number' && Number.isFinite(v) ? v : 75);
+  const fire = resNum(stats.FireResist);
+  const cold = resNum(stats.ColdResist);
+  const light = resNum(stats.LightningResist);
   const needEleRes = fire < 75 || cold < 75 || light < 75;
   const slotLower = slot.slot.toLowerCase();
+  const isWeaponOrOffhand =
+    slotLower.includes('weapon') ||
+    slotLower.includes('offhand') ||
+    slotLower.includes('quiver') ||
+    slotLower.includes('focus') ||
+    slotLower.includes('shield');
+  const isCiEsBuild =
+    typeof stats.Life === 'number' &&
+    Number.isFinite(stats.Life) &&
+    stats.Life <= 10 &&
+    typeof stats.EnergyShield === 'number' &&
+    Number.isFinite(stats.EnergyShield) &&
+    stats.EnergyShield > 100;
 
-  if (needEleRes && !slotLower.includes('weapon')) {
+  if (needEleRes && !isWeaponOrOffhand) {
     statFilters.push({
       id: 'pseudo.pseudo_total_elemental_resistance',
-      value: { min: characterLevel >= 65 ? 45 : 25 },
+      value: { min: safeLv >= 65 ? 45 : 25 },
     });
   }
   if (slotLower.includes('boot')) {
     statFilters.push({
       id: 'pseudo.pseudo_increased_movement_speed',
-      value: { min: characterLevel >= 65 ? 25 : 15 },
+      value: { min: safeLv >= 65 ? 25 : 15 },
     });
-  } else if (!slotLower.includes('weapon')) {
+  } else if (!isWeaponOrOffhand && !isCiEsBuild) {
     statFilters.push({
       id: 'explicit.stat_3299347043',
-      value: { min: characterLevel >= 65 ? 70 : 40 },
+      value: { min: safeLv >= 65 ? 70 : 40 },
     });
   }
 
@@ -615,12 +660,14 @@ export function buildUpgradeAdvice(
         JSON.stringify(tradeQuery)
       )}`;
 
-      const exRate = alvaRates?.exaltedPerDivine && Number.isFinite(alvaRates.exaltedPerDivine)
-        ? alvaRates.exaltedPerDivine
-        : null;
-      const chaosRate = alvaRates?.chaosPerDivine && Number.isFinite(alvaRates.chaosPerDivine)
-        ? alvaRates.chaosPerDivine
-        : null;
+      const exRate =
+        alvaRates?.exaltedPerDivine && Number.isFinite(alvaRates.exaltedPerDivine) && alvaRates.exaltedPerDivine > 0
+          ? alvaRates.exaltedPerDivine
+          : null;
+      const chaosRate =
+        alvaRates?.chaosPerDivine && Number.isFinite(alvaRates.chaosPerDivine) && alvaRates.chaosPerDivine > 0
+          ? alvaRates.chaosPerDivine
+          : null;
 
       return {
         slot: slot.slot,
@@ -657,33 +704,82 @@ export function buildUpgradeAdvice(
 // Strict Numeric-Preserving Translation Verifier
 // ============================================================
 
-function extractCanonicalNumbers(text: string): string[] {
-  // Normalize Unicode non-breaking spaces, curly dashes, and thousands commas like 1,234
-  const cleaned = text
-    .replace(/[\u00A0\u202F]/g, ' ')
-    .replace(/[−–—]/g, '-')
-    .replace(/(\d),(\d{3})(?!\d)/g, '$1$2');
-  const matches = cleaned.match(/\d+(?:\.\d+)?/g) ?? [];
-  return matches
-    .map((m) => {
-      const n = Number(m);
-      return Number.isFinite(n) ? String(n) : m;
-    })
-    .sort();
+function mapUnicodeDecimalDigit(ch: string): string {
+  const cp = ch.codePointAt(0);
+  if (cp === undefined) return ch;
+  if (cp >= 0xff10 && cp <= 0xff19) return String.fromCharCode(0x30 + (cp - 0xff10));
+  if (cp >= 0x0660 && cp <= 0x0669) return String.fromCharCode(0x30 + (cp - 0x0660));
+  if (cp >= 0x06f0 && cp <= 0x06f9) return String.fromCharCode(0x30 + (cp - 0x06f0));
+  return ch;
 }
 
-/**
- * Strictly refuses any non-English item translation whose numeric values do not match
- * the original item text 1:1 (multiset equality). Prevents hallucinated rolls from
- * ever entering Path of Building 2 calculations.
- */
-export function verifyTranslatedItemNumbers(
-  originalText: string,
-  translatedText: string
-): { ok: boolean; missing: string[]; extra: string[] } {
-  const orig = extractCanonicalNumbers(originalText);
-  const trans = extractCanonicalNumbers(translatedText);
+function canonicalizeDecimalToken(raw: string, negative: boolean): string {
+  const withLead = raw.startsWith('.') ? `0${raw}` : raw;
+  const trimmedEnd = withLead.replace(/\.+$/, '');
+  const [intRaw, fracRaw] = trimmedEnd.split('.');
+  const intNorm = intRaw.replace(/^0+/, '') || '0';
+  const fracNorm = fracRaw ? fracRaw.replace(/0+$/, '') : '';
+  const isZero = intNorm === '0' && fracNorm.length === 0;
+  const sign = negative && !isZero ? '-' : '';
+  return fracNorm.length > 0 ? `${sign}${intNorm}.${fracNorm}` : `${sign}${intNorm}`;
+}
 
+function extractCanonicalNumbers(text: string): { nums: string[]; badToken?: string } {
+  const norm = Array.from(
+    text.replace(/[\u00A0\u202F]/g, ' ').replace(/[−–—]/g, '-'),
+    mapUnicodeDecimalDigit
+  ).join('');
+  // Reject scientific notation to prevent `1e5` -> ["1","5"] bypasses
+  if (/\d[eE][+-]?\d/.test(norm)) {
+    return { nums: [], badToken: 'scientific_notation' };
+  }
+  // Repeatedly collapse thousands groups (EN `1,234,567`, FR/RU `1 234 567`, DE/ES/PT `1.234.567`)
+  let collapsed = norm;
+  let prev = '';
+  while (collapsed !== prev) {
+    prev = collapsed;
+    collapsed = collapsed
+      .replace(/(\d)[, ](\d{3})(?!\d)/g, '$1$2')
+      .replace(/(^|[^\d.])(\d{1,3})\.(\d{3})\.(\d{3})/g, '$1$2$3$4');
+  }
+  // Convert remaining EU decimal commas between digits (e.g. `1,5%`) to dot
+  collapsed = collapsed.replace(/(\d),(\d)/g, '$1.$2');
+
+  const out: string[] = [];
+  let idx = 0;
+  while (idx < collapsed.length) {
+    const ch = collapsed[idx];
+    const leadDot = ch === '.' && idx + 1 < collapsed.length && /\d/.test(collapsed[idx + 1]);
+    if (/\d/.test(ch) || leadDot) {
+      const neg =
+        idx > 0 &&
+        collapsed[idx - 1] === '-' &&
+        (idx < 2 || !/[A-Za-z0-9]/.test(collapsed[idx - 2]));
+      let token = leadDot ? '0.' : '';
+      if (leadDot) idx += 1;
+      let seenDot = leadDot;
+      while (idx < collapsed.length) {
+        const c = collapsed[idx];
+        if (/\d/.test(c)) {
+          token += c;
+          idx += 1;
+        } else if (c === '.' && !seenDot && idx + 1 < collapsed.length && /\d/.test(collapsed[idx + 1])) {
+          seenDot = true;
+          token += '.';
+          idx += 1;
+        } else {
+          break;
+        }
+      }
+      out.push(canonicalizeDecimalToken(token, neg));
+    } else {
+      idx += 1;
+    }
+  }
+  return { nums: out.sort() };
+}
+
+function diffMultisets(orig: string[], trans: string[]): { missing: string[]; extra: string[] } {
   const count = (arr: string[]) => {
     const map = new Map<string, number>();
     for (const v of arr) map.set(v, (map.get(v) ?? 0) + 1);
@@ -701,6 +797,45 @@ export function verifyTranslatedItemNumbers(
     const diff = v - (om.get(k) ?? 0);
     for (let i = 0; i < diff; i++) extra.push(k);
   }
+  return { missing, extra };
+}
+
+/**
+ * Strictly refuses any non-English item translation whose numeric values (including sign polarity,
+ * decimal precision, and per-line mod pairing when line counts match) do not match 1:1.
+ */
+export function verifyTranslatedItemNumbers(
+  originalText: string,
+  translatedText: string
+): { ok: boolean; missing: string[]; extra: string[] } {
+  if (!originalText.trim() || !translatedText.trim()) {
+    return { ok: false, missing: ['<empty>'], extra: [] };
+  }
+  const origLines = originalText.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  const transLines = translatedText.split(/\r?\n/).filter((l) => l.trim().length > 0);
+
+  if (origLines.length === transLines.length) {
+    const missing: string[] = [];
+    const extra: string[] = [];
+    for (let i = 0; i < origLines.length; i++) {
+      const o = extractCanonicalNumbers(origLines[i]);
+      const t = extractCanonicalNumbers(transLines[i]);
+      if (o.badToken || t.badToken) {
+        return { ok: false, missing: [o.badToken ?? ''], extra: [t.badToken ?? ''].filter(Boolean) };
+      }
+      const d = diffMultisets(o.nums, t.nums);
+      missing.push(...d.missing);
+      extra.push(...d.extra);
+    }
+    return { ok: missing.length === 0 && extra.length === 0, missing, extra };
+  }
+
+  const orig = extractCanonicalNumbers(originalText);
+  const trans = extractCanonicalNumbers(translatedText);
+  if (orig.badToken || trans.badToken) {
+    return { ok: false, missing: [orig.badToken ?? ''].filter(Boolean), extra: [trans.badToken ?? ''].filter(Boolean) };
+  }
+  const { missing, extra } = diffMultisets(orig.nums, trans.nums);
   return { ok: missing.length === 0 && extra.length === 0, missing, extra };
 }
 
@@ -850,13 +985,25 @@ export function compareClipboardItemDeterministic(
   });
 
   const slots: Pob2SlotComparison[] = matchingSlots.map((eq) => {
-    const eqDpsMatch = eq.rawText.match(/Total DPS:\s*(\d+(?:\.\d+)?)/i);
-    const eqDps = eqDpsMatch ? Number(eqDpsMatch[1]) : 0;
-    const eqEsMatch = eq.rawText.match(/Energy Shield:\s*(\d+)/i);
-    const eqEs = eqEsMatch ? Number(eqEsMatch[1]) : 0;
+    const eqDpsMatch = eq.rawText.match(/Total DPS:\s*([\d,]+(?:\.\d+)?)/i);
+    let eqDps = eqDpsMatch ? Number(eqDpsMatch[1].replace(/,/g, '')) : 0;
+    if (eqDps === 0 && isWeapon) {
+      const phys = eq.rawText.match(/(?:Physical Damage|Dégâts physiques)\s*:\s*([\d,]+)-([\d,]+)/i);
+      const aps = eq.rawText.match(/(?:Attacks per Second|Attaques par seconde)\s*:\s*(\d+(?:\.\d+)?)/i);
+      if (phys && aps) {
+        const avg = (Number(phys[1].replace(/,/g, '')) + Number(phys[2].replace(/,/g, ''))) / 2;
+        const rate = Number(aps[1]);
+        if (Number.isFinite(avg) && Number.isFinite(rate)) eqDps = avg * rate;
+      }
+    }
+    const eqEsMatch = eq.rawText.match(/(?:Energy Shield|Bouclier d'énergie)\s*:\s*([\d,]+)/i);
+    const eqEs = eqEsMatch ? Number(eqEsMatch[1].replace(/,/g, '')) : 0;
     const eqLife = eq.mods
       .filter((m) => /to maximum life/i.test(m))
-      .reduce((sum, m) => sum + Number(m.match(/\d+/)?.[0] ?? 0), 0);
+      .reduce((sum, m) => {
+        const lm = /([-+]?\d+(?:\.\d+)?)\s*(?:\([^)]+\))?\s*to maximum life/i.exec(m);
+        return sum + (lm ? Number(lm[1]) : 0);
+      }, 0);
 
     const dpsDelta = isWeapon ? Number((candidateDps - eqDps).toFixed(1)) : 0;
     const dpsDeltaPct = isWeapon && eqDps > 0 ? Number((((candidateDps - eqDps) / eqDps) * 100).toFixed(1)) : 0;

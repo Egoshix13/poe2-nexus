@@ -235,7 +235,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
           }
           className="flex h-7 items-center gap-1.5 rounded-[2px] border border-[#4a3531] px-2.5 text-[10.5px] font-medium text-[#e6e8ea] transition-colors hover:border-[#c94a38] hover:bg-[rgba(201,74,56,0.12)]"
         >
-          <Heart className="h-3 w-3 text-[#c94a38]" />
+          <Heart className="h-3 w-3 text-[#e06451]" />
           <span className="hidden md:inline">{locale === 'fr' ? 'Soutenir' : 'Support'}</span>
         </button>
 
@@ -273,7 +273,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
           >
             <Bell className="h-3.5 w-3.5" />
             {alertCount > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-[2px] bg-[#c94a38] px-1 font-mono-num text-[8.5px] font-bold text-[#111315]">
+              <span className="absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-[2px] bg-[#c94a38] px-1 font-mono-num text-[8.5px] font-bold text-white">
                 {alertCount > 99 ? '99+' : alertCount}
               </span>
             )}

@@ -901,7 +901,13 @@ export async function openPoeUrl(url: string): Promise<void> {
     await invoke('open_poe_url', { url });
     return;
   }
-  window.open(url, '_blank', 'noopener,noreferrer');
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:') return;
+    window.open(u.toString(), '_blank', 'noopener,noreferrer');
+  } catch {
+    // ignore malformed URL in browser preview mode
+  }
 }
 
 export async function fetchTrade2Leagues(workerUrl: string): Promise<PoeTradeLeague[]> {

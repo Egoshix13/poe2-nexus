@@ -121,15 +121,15 @@ describe('poe2-nexus worker routes & security hardening', () => {
   });
 
   it('enforces strict admin token controls on POST /api/admin/sync', async () => {
-    // 1) Disabled when unset
+    // 1) Uniform 401 when unset (avoids leaking server config state)
     const rUnset = await worker.fetch(
       new Request('https://worker.test/api/admin/sync', { method: 'POST' }),
       baseEnv,
       createMockCtx()
     );
-    expect(rUnset.status).toBe(403);
+    expect(rUnset.status).toBe(401);
 
-    // 2) Rejects weak short secret (<24 chars)
+    // 2) Uniform 401 on weak short secret (<24 chars)
     const rWeak = await worker.fetch(
       new Request('https://worker.test/api/admin/sync', {
         method: 'POST',
@@ -138,7 +138,7 @@ describe('poe2-nexus worker routes & security hardening', () => {
       { ...baseEnv, ADMIN_SYNC_TOKEN: 'short' },
       createMockCtx()
     );
-    expect(rWeak.status).toBe(503);
+    expect(rWeak.status).toBe(401);
 
     // 3) Rejects wrong token on valid-length secret
     const strongSecret = 'poe2-nexus-super-secret-token-2026';
@@ -286,7 +286,7 @@ describe('poe2-nexus worker routes & security hardening', () => {
 
     expect(payload).not.toBeNull();
     expect(payload.allowed_mentions).toEqual({ parse: [] });
-    expect(payload.embeds[0].color).toBe(0xd94848);
+    expect(payload.embeds[0].color).toBe(0xd94c3d);
     expect(payload.embeds[0].description).not.toContain('@everyone');
     expect(payload.embeds[0].description).not.toContain('[evil]');
     expect(payload.embeds[0].description).not.toContain('(https://evil.example)');

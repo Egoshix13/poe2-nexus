@@ -15,16 +15,28 @@ apps/desktop/src-tauri/gen/schemas/
 # Cloudflare Wrangler
 .wrangler/
 .dev.vars
+.dev.vars.*
 
-# Local DB / Logs / OS
+# Local DB / Logs / OS / Scratch / Artifacts
 *.sqlite
 *.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
 *.db
+*.db-wal
+*.db-shm
 *.log
+scratch/
+release-artifacts/
+*.pem
+*.key
+*.pfx
+*.p12
 .DS_Store
 Thumbs.db
 
 # Env files
 .env
 .env.local
-.env.*.local
+.env.*
+!.env.example

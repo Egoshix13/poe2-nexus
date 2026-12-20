@@ -187,8 +187,8 @@ export const HudWindow: React.FC = () => {
       };
     }
     return {
-      dot: 'bg-[#c94a38]',
-      pill: 'bg-[#c94a38]/15 text-[#eceef0] ring-1 ring-[#c94a38]/35',
+      dot: 'bg-[#6e9bc2]',
+      pill: 'bg-[#6e9bc2]/15 text-[#eceef0] ring-1 ring-[#6e9bc2]/35',
       chrono: 'text-[#eceef0]',
       tag: summary.currentZoneKind === 'town' ? t.hud.inTown : t.hud.inHideout,
     };

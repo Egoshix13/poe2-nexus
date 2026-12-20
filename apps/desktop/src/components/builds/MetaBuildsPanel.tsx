@@ -32,7 +32,7 @@ interface MetaBuildsPanelProps {
 }
 
 const TIER_STYLES: Record<MetaBuildTier, string> = {
-  S: 'border-[#c94a38]/55 bg-[#c94a38]/20 text-[#f8e6b8]',
+  S: 'border-[#c94a38]/55 bg-[#c94a38]/20 text-[#eceef0]',
   A: 'border-sky-500/40 bg-sky-500/15 text-sky-200',
   Leveling: 'border-[#4ea87b]/40 bg-[#4ea87b]/15 text-emerald-200',
 };
@@ -165,7 +165,7 @@ export const MetaBuildsPanel: React.FC<MetaBuildsPanelProps> = ({
           className={`flex flex-col items-center justify-center rounded-[2px] border border-dashed p-3.5 text-center transition-all lg:col-span-4 ${
             dragActive
               ? 'border-[#e06451] bg-[#c94a38]/15'
-              : 'border-[#c94a38]/35 bg-[#12110e] hover:border-[#c94a38]/60'
+              : 'border-[#c94a38]/35 bg-[#14171a] hover:border-[#c94a38]/60'
           }`}
         >
           <input

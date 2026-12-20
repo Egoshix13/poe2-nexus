@@ -48,10 +48,16 @@ interface SettingsViewProps {
 function validateWorkerUrlInput(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
+  if (trimmed.length > 256) {
+    return 'Worker URL exceeds maximum length (256).';
+  }
   try {
     const parsed = new URL(trimmed);
     if (parsed.username || parsed.password) {
       return 'URL must not contain embedded credentials.';
+    }
+    if (parsed.search || parsed.hash || (parsed.pathname && parsed.pathname !== '/')) {
+      return 'Worker URL must be a base origin without path, query, or fragment.';
     }
     const isLocal =
       parsed.hostname === '127.0.0.1' ||
@@ -72,7 +78,19 @@ function validateHotkeyCombo(combo: string): boolean {
   const parts = trimmed.split('+').map((p) => p.trim().toLowerCase()).filter(Boolean);
   if (parts.length < 2) return false;
   const modifiers = new Set(['alt', 'ctrl', 'control', 'shift', 'super', 'cmd', 'command', 'meta']);
+  const finalKey = parts[parts.length - 1];
+  if (modifiers.has(finalKey)) return false;
   return parts.slice(0, -1).some((p) => modifiers.has(p));
+}
+
+function validatePob2PathInput(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/[\x00-\x1f;]/.test(trimmed)) return 'Path contains forbidden characters.';
+  if (/^\\\\|^\/\/|^\\\\\?\\|^\\\\\.\\/.test(trimmed)) {
+    return 'Network (UNC) and device paths are not allowed for PoB2.';
+  }
+  return null;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -173,7 +191,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [draft.poe2DocsPath, draft.clientLogPath]);
+  }, [draft.poe2DocsPath, draft.clientLogPath, draft.pob2InstallDir, draft.pob2BuildsPath]);
 
   const t = getDictionary(draft.locale);
   const urlValidationError = validateWorkerUrlInput(draft.workerUrl);
@@ -184,18 +202,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setSaveWarnings([urlValidationError]);
       return;
     }
+    const pobInstallErr = validatePob2PathInput(draft.pob2InstallDir || '');
+    const pobBuildsErr = validatePob2PathInput(draft.pob2BuildsPath || '');
+    if (pobInstallErr) {
+      setSaveWarnings([pobInstallErr]);
+      return;
+    }
+    if (pobBuildsErr) {
+      setSaveWarnings([pobBuildsErr]);
+      return;
+    }
     for (const [k, combo] of Object.entries(draft.hotkeys)) {
       if (!validateHotkeyCombo(combo)) {
-        warnings.push(`Hotkey "${k}" (${combo}) rejected: must include Alt/Ctrl/Shift/Super.`);
+        warnings.push(`Hotkey "${k}" (${combo}) rejected: must include Alt/Ctrl/Shift/Super plus a main key.`);
       }
     }
     if (warnings.length > 0) {
       setSaveWarnings(warnings);
       return;
     }
+    const normalizedDraft: AppSettings = {
+      ...draft,
+      workerUrl: draft.workerUrl.trim(),
+      pob2InstallDir: (draft.pob2InstallDir || '').trim(),
+      pob2BuildsPath: (draft.pob2BuildsPath || '').trim(),
+      upgradeBudgetDivine: Math.max(0.1, Math.min(1000, Number.isFinite(draft.upgradeBudgetDivine) ? (draft.upgradeBudgetDivine ?? 2) : 2)),
+    };
 
     try {
-      const backendWarnings = await onSave(draft);
+      const backendWarnings = await onSave(normalizedDraft);
+      setDraft(normalizedDraft);
       setSaveWarnings(backendWarnings);
       setSavedFlash(true);
       setTimeout(() => setSavedFlash(false), 1800);
@@ -373,7 +409,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     ? 'border-l-[#4ea87b] bg-[#4ea87b]/10 text-[#4ea87b]'
                     : workerTest.status === 'testing'
                       ? 'border-l-stone-500 bg-white/5 text-zinc-300'
-                      : 'border-l-[#c94a38] bg-[#c94a38]/10 text-[#e6e8ea]'
+                      : 'border-l-[#d94c3d] bg-[#d94c3d]/12 text-rose-200'
                 }`}
               >
                 {workerTest.status === 'testing' ? 'PINGING WORKER...' : workerTest.detail}
@@ -420,11 +456,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     step={0.5}
                     value={draft.upgradeBudgetDivine ?? 2}
                     onChange={(e) => {
-                      const v = Number(e.target.value);
-                      setDraft({
-                        ...draft,
-                        upgradeBudgetDivine: Number.isFinite(v) && v > 0 ? v : 2,
-                      });
+                      const raw = e.target.value;
+                      if (raw === '') return;
+                      const v = Number(raw);
+                      if (Number.isFinite(v)) {
+                        setDraft({
+                          ...draft,
+                          upgradeBudgetDivine: Math.max(0.1, Math.min(1000, v)),
+                        });
+                      }
                     }}
                     className="w-14 bg-transparent text-right font-semibold text-[#eceef0] outline-none"
                   />
@@ -440,7 +480,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </span>
                 <div className="flex flex-wrap gap-2">
                   {(['de', 'es', 'ru', 'pt', 'ko'] as Trade2Locale[]).map((loc) => {
-                    const current = draft.tradeStatsLocales ?? ['en', 'fr'];
+                    const current = Array.isArray(draft.tradeStatsLocales)
+                      ? draft.tradeStatsLocales
+                      : ['en', 'fr'];
                     const checked = current.includes(loc);
                     const cfg = SUPPORTED_TRADE2_LOCALES[loc];
                     return (
@@ -461,7 +503,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           type="checkbox"
                           checked={checked}
                           onChange={(e) => {
-                            const next = new Set<Trade2Locale>(['en', 'fr', ...current]);
+                            const next = new Set<Trade2Locale>(['en', 'fr', ...(current as Trade2Locale[])]);
                             if (e.target.checked) next.add(loc);
                             else next.delete(loc);
                             setDraft({ ...draft, tradeStatsLocales: Array.from(next) });

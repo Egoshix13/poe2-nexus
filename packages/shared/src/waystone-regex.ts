@@ -31,7 +31,7 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Monsters Penetrate Elemental Resistances',
     labelFr: 'Pénétration des résistances élémentaires',
     regexToken: 'penetr',
-    matcher: /penetrat(?:e|ing).*(?:elemental|resistance)|p[ée]n[èe]trent.*r[ée]sistance/i,
+    matcher: /penetrat(?:e|ing)[^.\n]{0,40}(?:elemental|resistance)|p[ée]n[èe]trent[^.\n]{0,40}r[ée]sistance/i,
     category: 'damage',
     defaultSeverity: 'critical',
     fatalFor: ['balanced', 'es_ci', 'life_armour', 'evasion', 'hc_safe'],
@@ -41,7 +41,7 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: '-X% to Maximum Player Resistances',
     labelFr: '-X% aux résistances maximales',
     regexToken: 'aximum res',
-    matcher: /maximum.*resistances?|r[ée]sistances? maximales?/i,
+    matcher: /maximum[^.\n]{0,32}resistances?|r[ée]sistances? maximales?/i,
     category: 'defense',
     defaultSeverity: 'critical',
     fatalFor: ['balanced', 'es_ci', 'life_armour', 'evasion', 'hc_safe'],
@@ -91,7 +91,7 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Monster Critical Hit Chance & Bonus',
     labelFr: 'Coups critiques & dégâts critiques monstres',
     regexToken: 'crit',
-    matcher: /monsters?.*critical|critical hit chance.*bonus|coups? critiques?.*monstres?/i,
+    matcher: /monsters?[^.\n]{0,32}critical|critical hit chance[^.\n]{0,40}bonus|coups? critiques?[^.\n]{0,32}monstres?/i,
     category: 'damage',
     defaultSeverity: 'critical',
     fatalFor: ['evasion', 'hc_safe'],
@@ -182,7 +182,7 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Increased Monster Attack / Cast / Move Speed',
     labelFr: 'Vitesse accrue des monstres',
     regexToken: 'cast and m',
-    matcher: /attack,?\s*cast and movement speed|vitesse d'attaque.*d[ée]placement/i,
+    matcher: /attack,?\s*cast and movement speed|vitesse d'attaque[^.\n]{0,40}d[ée]placement/i,
     category: 'damage',
     defaultSeverity: 'warning',
     fatalFor: ['hc_safe'],
@@ -245,7 +245,7 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Monsters have +% Elemental Resistances',
     labelFr: 'Monstres +X% Résistances Élémentaires',
     regexToken: 'monster.*res',
-    matcher: /monsters? have.*elemental resistances?|monstres? ont.*r[ée]sistances?/i,
+    matcher: /monsters? have[^.\n]{0,32}elemental resistances?|monstres? ont[^.\n]{0,32}r[ée]sistances?/i,
     category: 'defense',
     defaultSeverity: 'info',
     fatalFor: [],
@@ -476,8 +476,8 @@ function digitRangeFrom(d: number): string {
 }
 
 function buildNumberGtePattern(minVal: number): string {
-  const n = Math.max(1, Math.floor(minVal));
-  if (!Number.isFinite(n)) return '\\d+';
+  if (!Number.isFinite(minVal)) return '\\d+';
+  const n = Math.max(1, Math.min(999999999, Math.floor(minVal)));
   if (n < 10) {
     return `(${digitRangeFrom(n)}|\\d{2,})`;
   }
@@ -509,9 +509,13 @@ export function buildWaystoneRegex(opts: WaystoneRegexOptions): GeneratedRegexRe
   const parts: string[] = [];
 
   if (opts.excludeModIds.length > 0) {
-    const tokens = opts.excludeModIds
-      .map((id) => WAYSTONE_MOD_CATALOG.find((m) => m.id === id)?.regexToken)
-      .filter((t): t is string => Boolean(t));
+    const tokens = Array.from(
+      new Set(
+        opts.excludeModIds
+          .map((id) => WAYSTONE_MOD_CATALOG.find((m) => m.id === id)?.regexToken)
+          .filter((t): t is string => Boolean(t))
+      )
+    );
     if (tokens.length > 0) {
       parts.push(`"!${tokens.join('|')}"`);
     }
@@ -600,9 +604,13 @@ export function buildVendorStashRegex(
   mode: 'or' | 'and' = 'or',
   excludeCorrupted = false
 ): GeneratedRegexResult {
-  const tokens = includeIds
-    .map((id) => VENDOR_STASH_TOKENS.find((t) => t.id === id)?.token)
-    .filter((t): t is string => Boolean(t));
+  const tokens = Array.from(
+    new Set(
+      includeIds
+        .map((id) => VENDOR_STASH_TOKENS.find((t) => t.id === id)?.token)
+        .filter((t): t is string => Boolean(t))
+    )
+  );
 
   const parts: string[] = [];
   if (tokens.length > 0) {

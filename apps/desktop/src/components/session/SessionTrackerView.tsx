@@ -135,8 +135,8 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
     }
     return {
       label: summary.currentZoneKind === 'town' ? (isFr ? 'VILLE' : 'TOWN') : 'HIDEOUT',
-      dotClass: 'bg-[#c94a38]',
-      badgeClass: 'border-[#c94a38]/35 bg-[#c94a38]/12 text-[#eceef0]',
+      dotClass: 'bg-[#6e9bc2]',
+      badgeClass: 'border-[#6e9bc2]/35 bg-[#6e9bc2]/12 text-[#eceef0]',
       chronoClass: 'text-[#eceef0]',
     };
   }, [summary.isAfk, summary.currentZoneKind, isBossZone, isMapZone, isCampaignZone, isFr]);
@@ -205,7 +205,7 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
             ? 'border-l-fuchsia-400/70'
             : isMapZone
               ? 'border-l-[#4ea87b]'
-              : 'border-l-[#c94a38]'
+              : 'border-l-[#6e9bc2]'
         }`}
       >
 
@@ -453,7 +453,7 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
           </div>
           <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-[#4ea87b] via-[#c94a38] to-rose-400 transition-all duration-500"
+              className="h-full rounded-full bg-gradient-to-r from-rose-500 via-amber-400 to-[#4ea87b] transition-all duration-500"
               style={{ width: `${Math.min(100, Math.max(4, 100 - summary.hideoutRatioPct))}%` }}
             />
           </div>

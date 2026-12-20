@@ -78,18 +78,50 @@ function sanitizeSafeHttpsUrl(raw: string): string | null {
   }
 }
 
+function stripPairedTagLinear(input: string, openPrefix: string, closeTag: string): string {
+  const low = input.toLowerCase();
+  const openLow = openPrefix.toLowerCase();
+  const closeLow = closeTag.toLowerCase();
+  let out = '';
+  let pos = 0;
+  while (pos < input.length) {
+    const start = low.indexOf(openLow, pos);
+    if (start === -1) {
+      out += input.slice(pos);
+      break;
+    }
+    const openEnd = input.indexOf(']', start);
+    if (openEnd === -1) {
+      out += input.slice(pos);
+      break;
+    }
+    const closeIdx = low.indexOf(closeLow, openEnd + 1);
+    if (closeIdx === -1) {
+      out += input.slice(pos);
+      break;
+    }
+    out += input.slice(pos, start);
+    pos = closeIdx + closeTag.length;
+  }
+  return out;
+}
+
 export function parseNewsInlineSpans(raw: string): NewsInlineSpan[] {
+  const bounded = raw.length > 64 * 1024 ? raw.slice(0, 64 * 1024) : raw;
+  const noMedia = stripPairedTagLinear(
+    stripPairedTagLinear(bounded, '[img', '[/img]'),
+    '[previewyoutube=',
+    '[/previewyoutube]'
+  );
   const cleaned = decodeHtmlEntities(
-    raw
-      .replace(/\[img\][\s\S]*?\[\/img\]/gi, '')
-      .replace(/\[previewyoutube=[^\]]*\][\s\S]*?\[\/previewyoutube\]/gi, '')
-      .replace(/\[(?:carousel|img|video|dynamiclink|expand)[^\]]*\]/gi, '')
+    noMedia
+      .replace(/\[(?:carousel|img|video|dynamiclink|expand)[^\]]{0,200}\]/gi, '')
       .replace(/\[\/(?:carousel|img|video|dynamiclink|expand|u|strike|spoiler|noparse|color|size)\]/gi, '')
-      .replace(/\[(?:u|strike|spoiler|noparse|color|size)(?:=[^\]]*)?\]/gi, '')
+      .replace(/\[(?:u|strike|spoiler|noparse|color|size)(?:=[^\]]{0,80})?\]/gi, '')
   );
 
   const tokenRe =
-    /\[url=(?:"([^"]+)"|'([^']+)'|([^\]]+))\]([\s\S]*?)\[\/url\]|\[b\]([\s\S]*?)\[\/b\]|\[i\]([\s\S]*?)\[\/i\]/gi;
+    /\[url=(?:"([^"\r\n]{1,500})"|'([^'\r\n]{1,500})'|([^\]]{1,500}))\]([\s\S]{0,600}?)\[\/url\]|\[b\]([\s\S]{0,600}?)\[\/b\]|\[i\]([\s\S]{0,600}?)\[\/i\]/gi;
 
   const spans: NewsInlineSpan[] = [];
   let cursor = 0;
@@ -149,18 +181,21 @@ function stripResidualTags(s: string): string {
 export function parseSteamNewsBlocks(rawContents: string): NewsBlock[] {
   if (!rawContents || !rawContents.trim()) return [];
 
+  const bounded = rawContents.length > 256 * 1024 ? rawContents.slice(0, 256 * 1024) : rawContents;
+  const noMedia = stripPairedTagLinear(
+    stripPairedTagLinear(bounded.replace(/\r\n/g, '\n'), '[previewyoutube=', '[/previewyoutube]'),
+    '[img',
+    '[/img]'
+  );
   // Normalize closing tags & extract top-level structured tokens
-  const src = rawContents
-    .replace(/\r\n/g, '\n')
-    .replace(/\[previewyoutube=[^\]]*\][\s\S]*?\[\/previewyoutube\]/gi, '')
-    .replace(/\[img\][\s\S]*?\[\/img\]/gi, '')
+  const src = noMedia
     .replace(/\[hr\]\[\/hr\]|\[hr\]/gi, '\n')
     .replace(/\[\/\*\]/gi, '')
     .replace(/\{STEAM_CLAN_IMAGE\}[^\s\[]*/gi, '');
 
   const blocks: NewsBlock[] = [];
   const blockRe =
-    /\[h[1-6][^\]]*\]([\s\S]*?)\[\/h[1-6]\]|\[(?:list|olist)[^\]]*\]([\s\S]*?)\[\/(?:list|olist)\]|\[quote[^\]]*\]([\s\S]*?)\[\/quote\]|\[p[^\]]*\]([\s\S]*?)\[\/p\]/gi;
+    /\[h[1-6][^\]]{0,60}\]([\s\S]{0,400}?)\[\/h[1-6]\]|\[(?:list|olist)[^\]]{0,60}\]([\s\S]{0,8000}?)\[\/(?:list|olist)\]|\[quote[^\]]{0,60}\]([\s\S]{0,4000}?)\[\/quote\]|\[p[^\]]{0,60}\]([\s\S]{0,4000}?)\[\/p\]/gi;
 
   let cursor = 0;
   let match: RegExpExecArray | null;
@@ -168,6 +203,7 @@ export function parseSteamNewsBlocks(rawContents: string): NewsBlock[] {
 
   const pushPlainChunk = (chunk: string) => {
     for (const part of chunk.split(/\n{2,}/)) {
+      if (blocks.length >= 120) return;
       const trimmed = stripResidualTags(part).trim();
       if (trimmed.length >= 2) {
         blocks.push({ kind: 'paragraph', spans: parseNewsInlineSpans(part.trim()) });
@@ -175,7 +211,7 @@ export function parseSteamNewsBlocks(rawContents: string): NewsBlock[] {
     }
   };
 
-  while ((match = blockRe.exec(src)) !== null) {
+  while (blocks.length < 120 && (match = blockRe.exec(src)) !== null) {
     matchedAny = true;
     if (match.index > cursor) {
       pushPlainChunk(src.slice(cursor, match.index));

@@ -273,11 +273,12 @@ pub fn register_hotkeys(app: &AppHandle, cfg: &HotkeyConfig) -> Vec<String> {
     }
     if let Err(e) = bind_one(app, &cfg.price_check, |handle| {
         let h = handle.clone();
-        let cursor = trade2::get_cursor_screen_pos();
         tauri::async_runtime::spawn(async move {
             if let Ok(Some(clip)) = trade2::capture_poe2_item_clipboard().await {
+                let cursor = trade2::get_cursor_screen_pos();
                 show_pricecheck_popup_at(&h, cursor, clip.clone());
-                let _ = h.emit("nexus://price-check-clipboard", clip);
+                let _ = h.emit_to("main", "nexus://price-check-clipboard", &clip);
+                let _ = h.emit_to("overlay", "nexus://price-check-clipboard", clip);
             }
         });
     }) {

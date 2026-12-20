@@ -302,7 +302,8 @@ export function sanitizeBuildFilename(name: string): string {
     .replace(/^\.+|\.+$/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 72);
+    .slice(0, 72)
+    .replace(/[.\s]+$/g, '');
   const rawSafe = base || 'poe2_nexus_build';
   const safe = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i.test(rawSafe)
     ? `${rawSafe}_build`

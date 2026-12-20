@@ -73,7 +73,7 @@ export const ToastWindow: React.FC = () => {
               ? 'border-l-[#d94c3d]'
               : n.severity === 'profit'
                 ? 'border-l-[#4ea87b]'
-                : 'border-l-[#c94a38]'
+                : 'border-l-[#6e9bc2]'
           }`}
         >
           <div className="flex items-center gap-2 font-display text-[11px] font-bold tracking-wider text-[#e6e8ea] uppercase">

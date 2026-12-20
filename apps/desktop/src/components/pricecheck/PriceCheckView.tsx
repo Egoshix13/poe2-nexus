@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ALVA_LEAGUES,
   analyzeTrade2Listings,
@@ -119,11 +119,11 @@ function rarityBorderClass(rarity: string): string {
     case 'Unique':
       return 'border-[#af6025] text-[#d98544]';
     case 'Rare':
-      return 'border-[#c94a38] text-[#eceef0]';
+      return 'border-[#d4a843] text-[#f3d98b]';
     case 'Magic':
       return 'border-[#5a7ec8] text-[#93c5fd]';
     case 'Currency':
-      return 'border-[#c94a38]/70 text-[#e6e8ea]';
+      return 'border-[#c8a258]/80 text-[#f0d698]';
     case 'Gem':
       return 'border-[#2ea39c] text-[#5eead4]';
     default:
@@ -189,18 +189,47 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
     };
   }, []);
 
+  const reqSeqRef = useRef(0);
+  const statLoadSeqRef = useRef(0);
+  const statLocaleKeyRef = useRef('');
+
   useEffect(() => {
     let active = true;
-    void (async () => {
-      const s = await loadSettings().catch(() => null);
-      const entries = await fetchDualTrade2Stats(false, s?.tradeStatsLocales ?? []).catch(() => []);
-      if (active && entries.length > 0) {
-        setStatsCount(entries.length);
-        setStatIndex(buildTrade2StatIndex(entries));
-      }
-    })();
+    const loadStatsForLocales = (rawLocales: unknown) => {
+      const list = Array.isArray(rawLocales) ? rawLocales : [];
+      const key = Array.from(new Set(['en', 'fr', ...list])).sort().join(',');
+      if (key === statLocaleKeyRef.current) return;
+      statLocaleKeyRef.current = key;
+      const seq = ++statLoadSeqRef.current;
+      void fetchDualTrade2Stats(false, list)
+        .then((entries) => {
+          if (active && seq === statLoadSeqRef.current && entries.length > 0) {
+            setStatsCount(entries.length);
+            setStatIndex(buildTrade2StatIndex(entries));
+          }
+        })
+        .catch(() => {});
+    };
+
+    void loadSettings()
+      .then((s) => {
+        if (active) loadStatsForLocales(s?.tradeStatsLocales);
+      })
+      .catch(() => {
+        if (active) loadStatsForLocales([]);
+      });
+
+    let unsubSettings: (() => void) | undefined;
+    void subscribeTauriEvent<{ tradeStatsLocales?: unknown }>('nexus://settings-updated', (s) => {
+      if (active && s) loadStatsForLocales(s.tradeStatsLocales);
+    }).then((fn) => {
+      if (active) unsubSettings = fn;
+      else fn();
+    });
+
     return () => {
       active = false;
+      unsubSettings?.();
     };
   }, []);
 
@@ -300,7 +329,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
 
   const handleTrade2Search = async (forceRefresh = false) => {
     if (!parsedItem) return;
-    const reqToken = `main-${Date.now()}`;
+    const reqToken = `main-${Date.now()}-${++reqSeqRef.current}`;
     activeReqTokenRef.current = reqToken;
     setTradeLoading(true);
     setTradeProgress(null);

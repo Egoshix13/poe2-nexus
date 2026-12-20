@@ -30,11 +30,18 @@ const DIV = CORE_CURRENCY_IDS.divine;
 const EXA = CORE_CURRENCY_IDS.exalted;
 const CHA = CORE_CURRENCY_IDS.chaos;
 
+function readFiniteNonNeg(obj: Record<string, number> | undefined, key: string): number {
+  if (!obj || !Object.prototype.hasOwnProperty.call(obj, key)) return 0;
+  const v = obj[key];
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0;
+}
+
 function safeRatio(num: number | undefined, den: number | undefined): number | null {
-  if (!num || !den || num <= 0 || den <= 0 || !Number.isFinite(num) || !Number.isFinite(den)) {
+  if (typeof num !== 'number' || typeof den !== 'number' || num <= 0 || den <= 0 || !Number.isFinite(num) || !Number.isFinite(den)) {
     return null;
   }
-  return num / den;
+  const r = num / den;
+  return Number.isFinite(r) && r > 0 ? r : null;
 }
 
 /**
@@ -51,16 +58,16 @@ export function computeCoreRates(markets: RawAlvaMarket[]): {
 
   for (const m of markets) {
     const [a, b] = m.market_pair;
-    const va = m.volume_traded[a] || 0;
-    const vb = m.volume_traded[b] || 0;
+    const va = readFiniteNonNeg(m.volume_traded, a);
+    const vb = readFiniteNonNeg(m.volume_traded, b);
     if (va <= 0 || vb <= 0) continue;
 
-    if ((a === DIV && b === EXA) || (a === EXA && b === DIV)) {
-      exaPerDiv = a === DIV ? vb / va : va / vb;
-    } else if ((a === DIV && b === CHA) || (a === CHA && b === DIV)) {
-      chaPerDiv = a === DIV ? vb / va : va / vb;
-    } else if ((a === CHA && b === EXA) || (a === EXA && b === CHA)) {
-      exaPerCha = a === CHA ? vb / va : va / vb;
+    if (exaPerDiv === null && ((a === DIV && b === EXA) || (a === EXA && b === DIV))) {
+      exaPerDiv = a === DIV ? safeRatio(vb, va) : safeRatio(va, vb);
+    } else if (chaPerDiv === null && ((a === DIV && b === CHA) || (a === CHA && b === DIV))) {
+      chaPerDiv = a === DIV ? safeRatio(vb, va) : safeRatio(va, vb);
+    } else if (exaPerCha === null && ((a === CHA && b === EXA) || (a === EXA && b === CHA))) {
+      exaPerCha = a === CHA ? safeRatio(vb, va) : safeRatio(va, vb);
     }
   }
 
@@ -69,10 +76,13 @@ export function computeCoreRates(markets: RawAlvaMarket[]): {
   if (!chaPerDiv && exaPerDiv && exaPerCha) chaPerDiv = exaPerDiv / exaPerCha;
   if (!exaPerCha && exaPerDiv && chaPerDiv) exaPerCha = exaPerDiv / chaPerDiv;
 
+  const valid = (v: number | null, fallback: number) =>
+    v !== null && Number.isFinite(v) && v > 0 ? v : fallback;
+
   return {
-    exaltedPerDivine: exaPerDiv || 200,
-    chaosPerDivine: chaPerDiv || 25,
-    exaltedPerChaos: exaPerCha || 8,
+    exaltedPerDivine: valid(exaPerDiv, 200),
+    chaosPerDivine: valid(chaPerDiv, 25),
+    exaltedPerChaos: valid(exaPerCha, 8),
   };
 }
 
@@ -132,12 +142,12 @@ export function priceItemsForHour(
 
   for (const m of markets) {
     const [a, b] = m.market_pair;
-    const va = m.volume_traded[a] || 0;
-    const vb = m.volume_traded[b] || 0;
-    const sha = m.highest_stock[a] || 0;
-    const shb = m.highest_stock[b] || 0;
-    const sla = m.lowest_stock[a] || 0;
-    const slb = m.lowest_stock[b] || 0;
+    const va = readFiniteNonNeg(m.volume_traded, a);
+    const vb = readFiniteNonNeg(m.volume_traded, b);
+    const sha = readFiniteNonNeg(m.highest_stock, a);
+    const shb = readFiniteNonNeg(m.highest_stock, b);
+    const sla = readFiniteNonNeg(m.lowest_stock, a);
+    const slb = readFiniteNonNeg(m.lowest_stock, b);
 
     const recA = ensure(a);
     const recB = ensure(b);
@@ -237,12 +247,12 @@ export function scanSpreadOpportunities(
 
   for (const m of markets) {
     const [a, b] = m.market_pair;
-    const va = m.volume_traded[a] || 0;
-    const vb = m.volume_traded[b] || 0;
+    const va = readFiniteNonNeg(m.volume_traded, a);
+    const vb = readFiniteNonNeg(m.volume_traded, b);
     if (va <= 0 || vb <= 0) continue;
 
-    const minStockA = m.lowest_stock[a] || 0;
-    const minStockB = m.lowest_stock[b] || 0;
+    const minStockA = readFiniteNonNeg(m.lowest_stock, a);
+    const minStockB = readFiniteNonNeg(m.lowest_stock, b);
     if (minStockA < minStock || minStockB < minStock) continue;
 
     const priceA = itemDivPrices.get(a)?.priceInDivine;
@@ -253,11 +263,14 @@ export function scanSpreadOpportunities(
         : priceB !== undefined
           ? vb * priceB
           : 0;
-    if (volumeDivine < minVolumeDivine) continue;
+    if (!Number.isFinite(volumeDivine) || volumeDivine < minVolumeDivine) continue;
 
-    const vwapBPerA = vb / va;
-    const r1 = safeRatio(m.lowest_ratio[b], m.lowest_ratio[a]);
-    const r2 = safeRatio(m.highest_ratio[b], m.highest_ratio[a]);
+    const vwapBPerA = safeRatio(vb, va);
+    if (!vwapBPerA) continue;
+    const getOwnNum = (obj: Record<string, number> | undefined, k: string) =>
+      obj && Object.prototype.hasOwnProperty.call(obj, k) ? obj[k] : undefined;
+    const r1 = safeRatio(getOwnNum(m.lowest_ratio, b), getOwnNum(m.lowest_ratio, a));
+    const r2 = safeRatio(getOwnNum(m.highest_ratio, b), getOwnNum(m.highest_ratio, a));
     if (!r1 || !r2) continue;
 
     let lowBPerA = Math.min(r1, r2);
@@ -278,7 +291,7 @@ export function scanSpreadOpportunities(
 
     if (lowBPerA <= 0 || highBPerA <= lowBPerA) continue;
     const spreadPct = ((highBPerA - lowBPerA) / lowBPerA) * 100;
-    if (spreadPct < 2) continue;
+    if (!Number.isFinite(spreadPct) || spreadPct < 2) continue;
 
     opportunities.push({
       marketId: m.market_id,
@@ -314,33 +327,37 @@ export function scanTriangularArbitrage(
   const maxProfitPct = options.maxProfitPct ?? 60;
   const limit = options.limit ?? 40;
 
-  const adj = new Map<string, PairRateEdge[]>();
+  const adj = new Map<string, Map<string, PairRateEdge>>();
   const addEdge = (edge: PairRateEdge) => {
-    let list = adj.get(edge.from);
-    if (!list) {
-      list = [];
-      adj.set(edge.from, list);
+    let map = adj.get(edge.from);
+    if (!map) {
+      map = new Map();
+      adj.set(edge.from, map);
     }
-    list.push(edge);
+    map.set(edge.to, edge);
   };
 
   for (const m of markets) {
     const [a, b] = m.market_pair;
-    const va = m.volume_traded[a] || 0;
-    const vb = m.volume_traded[b] || 0;
+    const va = readFiniteNonNeg(m.volume_traded, a);
+    const vb = readFiniteNonNeg(m.volume_traded, b);
     if (va < 2 || vb < 2) continue;
 
     const pA = itemDivPrices.get(a)?.priceInDivine;
     const pB = itemDivPrices.get(b)?.priceInDivine;
     const volDiv = pA !== undefined ? va * pA : pB !== undefined ? vb * pB : 0;
-    if (volDiv < minVolumeDivine) continue;
+    if (!Number.isFinite(volDiv) || volDiv < minVolumeDivine) continue;
 
-    const sa = m.lowest_stock[a] || 0;
-    const sb = m.lowest_stock[b] || 0;
+    const sa = readFiniteNonNeg(m.lowest_stock, a);
+    const sb = readFiniteNonNeg(m.lowest_stock, b);
     if (sa < 2 || sb < 2) continue;
 
-    addEdge({ from: a, to: b, rate: vb / va, volFrom: volDiv, volTo: volDiv, stockFrom: sa, stockTo: sb });
-    addEdge({ from: b, to: a, rate: va / vb, volFrom: volDiv, volTo: volDiv, stockFrom: sb, stockTo: sa });
+    const rAB = safeRatio(vb, va);
+    const rBA = safeRatio(va, vb);
+    if (!rAB || !rBA) continue;
+
+    addEdge({ from: a, to: b, rate: rAB, volFrom: volDiv, volTo: volDiv, stockFrom: sa, stockTo: sb });
+    addEdge({ from: b, to: a, rate: rBA, volFrom: volDiv, volTo: volDiv, stockFrom: sb, stockTo: sa });
   }
 
   const bases = [DIV, CHA, EXA];
@@ -348,21 +365,22 @@ export function scanTriangularArbitrage(
   const results: TriangularArbitrageOpportunity[] = [];
 
   for (const base of bases) {
-    const leg1List = adj.get(base) || [];
-    for (const leg1 of leg1List) {
+    const leg1Map = adj.get(base);
+    if (!leg1Map) continue;
+    for (const leg1 of leg1Map.values()) {
       const mid1 = leg1.to;
       if (mid1 === base) continue;
-      const leg2List = adj.get(mid1) || [];
-      for (const leg2 of leg2List) {
+      const leg2Map = adj.get(mid1);
+      if (!leg2Map) continue;
+      for (const leg2 of leg2Map.values()) {
         const mid2 = leg2.to;
         if (mid2 === base || mid2 === mid1) continue;
-        const leg3List = adj.get(mid2) || [];
-        const leg3 = leg3List.find((e) => e.to === base);
+        const leg3 = adj.get(mid2)?.get(base);
         if (!leg3) continue;
 
         const product = leg1.rate * leg2.rate * leg3.rate;
         const profitPct = (product - 1) * 100;
-        if (profitPct < minProfitPct || profitPct > maxProfitPct) continue;
+        if (!Number.isFinite(profitPct) || profitPct < minProfitPct || profitPct > maxProfitPct) continue;
 
         // Deduplicate cyclic rotations (A->B->C->A == B->C->A->B == C->A->B->C)
         const nodes = [base, mid1, mid2];

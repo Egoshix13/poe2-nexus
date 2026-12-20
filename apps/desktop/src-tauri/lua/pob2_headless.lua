@@ -3,8 +3,47 @@
 -- isolates GetUserPath() to a throwaway temp dir (never touches real PoB2 files),
 -- reads JSON request from NEXUS_REQ_PATH and writes JSON response to NEXUS_RESP_PATH.
 
+local raw_io_open = io.open
+local raw_loadfile = loadfile
+
+local function normalizePath(p)
+	if type(p) ~= "string" then return "" end
+	return (p:gsub("\\", "/"))
+end
+
+local function isSafeInstallPath(p)
+	return type(p) == "string" and p ~= "" and not p:find(";", 1, true) and not p:find("[%c]")
+end
+
+local function isSafeRelativeModule(fileName)
+	if type(fileName) ~= "string" or fileName == "" then return false end
+	if fileName:find("[%c]") or fileName:find("..", 1, true) then return false end
+	if fileName:match("^[/\\]") or fileName:match("^%a:") then return false end
+	return true
+end
+
+local function loadLuaTextFile(path)
+	local f = raw_io_open(path, "rb")
+	if not f then return nil, "cannot open file" end
+	local data = f:read("*a")
+	f:close()
+	if not data then return nil, "cannot read file" end
+	-- Block precompiled Lua bytecode (\27Lua / \27LJ)
+	if data:sub(1, 1) == "\27" then
+		return nil, "bytecode loading disabled"
+	end
+	return loadstring(data, "@" .. path)
+end
+
+local function isPathInside(target, base)
+	if type(base) ~= "string" or base == "" then return false end
+	local nt = normalizePath(target):lower()
+	local nb = normalizePath(base):lower():gsub("/+$", "")
+	return nt == nb or nt:sub(1, #nb + 1) == nb .. "/"
+end
+
 local function readAll(path)
-	local f = io.open(path, "rb")
+	local f = raw_io_open(path, "rb")
 	if not f then return nil end
 	local data = f:read("*a")
 	f:close()
@@ -12,7 +51,7 @@ local function readAll(path)
 end
 
 local function writeAll(path, data)
-	local f, err = io.open(path, "wb")
+	local f, err = raw_io_open(path, "wb")
 	if not f then error("Failed writing response: " .. tostring(err)) end
 	f:write(data)
 	f:close()
@@ -52,7 +91,7 @@ function DrawImageQuad() end
 function DrawString() end
 function DrawStringWidth() return 1 end
 function DrawStringCursorIndex() return 0 end
-function StripEscapes(text) return text:gsub("%^%d", ""):gsub("%^x%x%x%x%x%x%x", "") end
+function StripEscapes(text) return text:gsub("%^%d", ""):gsub("%^x%x%x%x%x%x%x", ""):gsub("%^x%x%x%x%x%x", "") end
 function GetAsyncCount() return 0 end
 function NewFileSearch() end
 function SetWindowTitle() end
@@ -77,10 +116,13 @@ function AbortSubScript() end
 function IsSubScriptRunning() return false end
 function GetSubScript() end
 function LoadModule(fileName, ...)
-	if not fileName:match("%.lua") then fileName = fileName .. ".lua" end
-	local func, err = loadfile(fileName)
+	if not isSafeRelativeModule(fileName) then
+		error("LoadModule() rejected unsafe path: " .. tostring(fileName))
+	end
+	if not fileName:match("%.lua$") then fileName = fileName .. ".lua" end
+	local func, err = loadLuaTextFile(fileName)
 	if func then return func(...) end
-	error("LoadModule() error loading '" .. fileName .. "': " .. err)
+	error("LoadModule() error loading '" .. fileName .. "': " .. tostring(err))
 end
 function PCall(func, ...)
 	local ret = { pcall(func, ...) }
@@ -88,10 +130,13 @@ function PCall(func, ...)
 	return ret[2]
 end
 function PLoadModule(fileName, ...)
-	if not fileName:match("%.lua") then fileName = fileName .. ".lua" end
-	local func, err = loadfile(fileName)
+	if not isSafeRelativeModule(fileName) then
+		error("PLoadModule() rejected unsafe path: " .. tostring(fileName))
+	end
+	if not fileName:match("%.lua$") then fileName = fileName .. ".lua" end
+	local func, err = loadLuaTextFile(fileName)
 	if func then return PCall(func, ...) end
-	error("PLoadModule() error loading '" .. fileName .. "': " .. err)
+	error("PLoadModule() error loading '" .. fileName .. "': " .. tostring(err))
 end
 local conLogs = { }
 function ConPrintf(fmt, ...)
@@ -121,23 +166,78 @@ function GetCloudProvider() return nil end
 arg = arg or { }
 
 local l_require = require
+local BLOCKED_MODULES = {
+	["lcurl"] = true,
+	["lcurl.safe"] = true,
+	["ffi"] = true,
+	["socket"] = true,
+	["socket.http"] = true,
+	["ssl.https"] = true,
+}
+package.loaded["lcurl"] = false
+package.loaded["lcurl.safe"] = false
+package.loaded["ffi"] = false
+package.loadlib = function() return nil, "loadlib disabled" end
 function require(name)
-	if name == "lcurl.safe" or name == "lcurl" then return nil end
+	if type(name) ~= "string" then return nil end
+	local key = normalizePath(name):lower():gsub("/", "."):gsub("%.lua$", "")
+	if BLOCKED_MODULES[key] or key:sub(1, 6) == "lcurl." then return nil end
 	return l_require(name)
 end
 
-if NEXUS_INSTALL_PATH and NEXUS_INSTALL_PATH ~= "" then
-	package.path = NEXUS_INSTALL_PATH .. "/lua/?.lua;" .. NEXUS_INSTALL_PATH .. "/lua/?/init.lua;" .. NEXUS_INSTALL_PATH .. "/?.lua;" .. package.path
-	package.cpath = NEXUS_INSTALL_PATH .. "/?.dll;" .. package.cpath
+-- Confine filesystem/process access before loading external scripts or XML
+if os then
+	os.execute = function() return -1 end
+	os.remove = function() return nil, "disabled" end
+	os.rename = function() return nil, "disabled" end
+	os.tmpname = function() error("os.tmpname disabled") end
+	os.exit = function() error("os.exit disabled") end
+end
+if io then
+	io.popen = function() return nil, "popen disabled" end
+	io.open = function(path, mode)
+		local p = normalizePath(path)
+		if type(p) ~= "string" or p == "" or p:find("..", 1, true) then
+			return nil, "path rejected"
+		end
+		local m = tostring(mode or "r")
+		local isWrite = m:find("[wa+]") ~= nil
+		local isAbs = p:match("^%a:/") ~= nil or p:match("^/") ~= nil
+		if isWrite then
+			if isPathInside(p, NEXUS_USER_PATH) then
+				return raw_io_open(path, mode)
+			end
+			return nil, "write access denied outside temp user dir"
+		end
+		if not isAbs or isPathInside(p, NEXUS_INSTALL_PATH) or isPathInside(p, NEXUS_USER_PATH) then
+			return raw_io_open(path, mode)
+		end
+		return nil, "read access denied outside PoB2 dir"
+	end
+end
+debug = nil
+loadfile = function(path)
+	if type(path) ~= "string" or not isSafeRelativeModule(path) then
+		return nil, "loadfile restricted"
+	end
+	return loadLuaTextFile(path)
 end
 
-local json = l_require("dkjson")
+if isSafeInstallPath(NEXUS_INSTALL_PATH) then
+	package.path = NEXUS_INSTALL_PATH .. "/lua/?.lua;" .. NEXUS_INSTALL_PATH .. "/lua/?/init.lua;" .. NEXUS_INSTALL_PATH .. "/?.lua;" .. package.path
+	package.cpath = NEXUS_INSTALL_PATH .. "/?.dll"
+elseif NEXUS_INSTALL_PATH and NEXUS_INSTALL_PATH ~= "" then
+	writeAll(NEXUS_RESP_PATH, '{"ok":false,"error":"Unsafe characters in NEXUS_INSTALL_PATH"}')
+	return
+end
 
+local json
 local function finish(obj)
 	writeAll(NEXUS_RESP_PATH, json.encode(obj))
 end
 
 local ok_boot, boot_err = pcall(function()
+	json = l_require("dkjson")
 	local reqRaw = readAll(NEXUS_REQ_PATH)
 	if not reqRaw or reqRaw == "" then
 		error("Empty PoB2 request file")
@@ -147,7 +247,11 @@ local ok_boot, boot_err = pcall(function()
 		error("Malformed PoB2 request JSON")
 	end
 
-	dofile("Launch.lua")
+	local launchFn, launchErr = loadLuaTextFile("Launch.lua")
+	if not launchFn then
+		error("Failed loading Launch.lua: " .. tostring(launchErr))
+	end
+	launchFn()
 	if launch then
 		launch.CheckForUpdate = function() end
 	end
@@ -253,18 +357,22 @@ local ok_boot, boot_err = pcall(function()
 	end
 
 	local function applyLocalChanges(build, changes)
+		local warnings = { }
 		if type(changes) ~= "table" or #changes == 0 then
-			return build, nil
+			return build, warnings
 		end
 		local itemsTab = build.itemsTab
+		local ws = activeWeaponSet(build)
 		for _, ch in ipairs(changes) do
 			if type(ch) == "table" and type(ch.slot) == "string" and type(ch.rawItemText) == "string" then
 				local slot = itemsTab.slots[ch.slot]
-				if slot and not slot.nodeId then
-					local it = buildItemObject(ch.rawItemText)
+				if slot and not slot.nodeId and not slot.inactive and (not slot.weaponSet or slot.weaponSet == ws) then
+					local it, parseErr = buildItemObject(ch.rawItemText)
 					if it and itemsTab:IsItemValidForSlot(it, ch.slot) then
 						itemsTab:AddItem(it, true)
 						slot:SetSelItemId(it.id)
+					else
+						warnings[#warnings + 1] = "Skipped local change for " .. ch.slot .. ": " .. tostring(parseErr or "invalid for slot")
 					end
 				end
 			end
@@ -272,7 +380,7 @@ local ok_boot, boot_err = pcall(function()
 		itemsTab:PopulateSlots()
 		build.buildFlag = true
 		runCallback("OnFrame")
-		return currentBuild(), nil
+		return currentBuild(), warnings
 	end
 
 	if type(req.xml) ~= "string" or req.xml == "" then
@@ -285,8 +393,9 @@ local ok_boot, boot_err = pcall(function()
 		return
 	end
 
+	local localChangeWarnings = { }
 	if type(req.localChanges) == "table" and #req.localChanges > 0 then
-		build = applyLocalChanges(build, req.localChanges)
+		build, localChangeWarnings = applyLocalChanges(build, req.localChanges)
 		if not build or not build.calcsTab or not build.calcsTab.mainOutput then
 			finish({ ok = false, error = "PoB2 could not recalculate after applying local changes." })
 			return
@@ -328,12 +437,16 @@ local ok_boot, boot_err = pcall(function()
 		for slotName, slot in pairs(build.itemsTab.slots) do
 			if not slot.nodeId and slotAccepts(build, item, slotName, slot) then
 				local sel = build.itemsTab.items[slot.selItemId]
-				local out = calcFunc({ repSlotName = slotName, repItem = item }, useFullDPS)
-				slots[#slots + 1] = {
-					slot = slotName,
-					equipped = sel and sel.name or nil,
-					stats = pickStats(out),
-				}
+				local okCmp, out = pcall(function()
+					return calcFunc({ repSlotName = slotName, repItem = item }, useFullDPS)
+				end)
+				if okCmp and out then
+					slots[#slots + 1] = {
+						slot = slotName,
+						equipped = sel and sel.name or nil,
+						stats = pickStats(out),
+					}
+				end
 			end
 		end
 		table.sort(slots, function(a, b) return a.slot < b.slot end)
@@ -345,6 +458,7 @@ local ok_boot, boot_err = pcall(function()
 			base = baseStats,
 			slots = slots,
 			unsupportedMods = unsupported,
+			localChangeWarnings = localChangeWarnings,
 		})
 		return
 	end
@@ -352,7 +466,13 @@ local ok_boot, boot_err = pcall(function()
 	if req.action == "audit" then
 		local impacts = { }
 		for slotName, slot in pairs(build.itemsTab.slots) do
-			if not slot.nodeId and slot.selItemId and slot.selItemId > 0 and (not slot.weaponSet or slot.weaponSet == ws) then
+			if not slot.nodeId
+				and not slot.inactive
+				and slot.selItemId
+				and slot.selItemId > 0
+				and (not slot.weaponSet or slot.weaponSet == ws)
+				and (slot.weaponSet or not slot.shown or slot.shown())
+			then
 				local okRm, outWithout = pcall(function()
 					return calcFunc({ repSlotName = slotName, repItem = nil }, useFullDPS)
 				end)
@@ -367,6 +487,7 @@ local ok_boot, boot_err = pcall(function()
 			dpsStat = dpsStat,
 			stats = baseStats,
 			withoutSlot = impacts,
+			localChangeWarnings = localChangeWarnings,
 		})
 		return
 	end
@@ -376,6 +497,11 @@ end)
 
 if not ok_boot then
 	pcall(function()
-		finish({ ok = false, error = tostring(boot_err) })
+		if json then
+			finish({ ok = false, error = tostring(boot_err) })
+		else
+			local safe = tostring(boot_err):gsub('[\\"\r\n]', " ")
+			writeAll(NEXUS_RESP_PATH, '{"ok":false,"error":"' .. safe .. '"}')
+		end
 	end)
 end

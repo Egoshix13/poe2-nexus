@@ -14,7 +14,10 @@ mod updater;
 use reqwest::Client;
 use rusqlite::Connection;
 use std::path::PathBuf;
-use std::sync::{atomic::AtomicU64, Mutex};
+use std::sync::{
+    atomic::{AtomicBool, AtomicU64},
+    Arc, Mutex,
+};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
@@ -29,6 +32,7 @@ pub struct AppState {
     pub trade2_cache: Mutex<trade2::Trade2QueryCache>,
     pub trade2_budget: Mutex<trade2::Trade2RateBudget>,
     pub trade2_req_seq: AtomicU64,
+    pub pob2_busy: Arc<AtomicBool>,
 }
 
 pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
@@ -77,6 +81,7 @@ pub fn run() {
         trade2_cache: Mutex::new(trade2::Trade2QueryCache::new()),
         trade2_budget: Mutex::new(trade2::Trade2RateBudget::new()),
         trade2_req_seq: AtomicU64::new(0),
+        pob2_busy: Arc::new(AtomicBool::new(false)),
     };
 
     tauri::Builder::default()
@@ -101,8 +106,14 @@ pub fn run() {
             if let Some(hud) = saved_settings.as_ref().and_then(|s| s.get("hud")) {
                 let enabled = hud.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false);
                 let locked = hud.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
-                let x = hud.get("x").and_then(|v| v.as_i64()).map(|v| v as i32);
-                let y = hud.get("y").and_then(|v| v.as_i64()).map(|v| v as i32);
+                let x = hud
+                    .get("x")
+                    .and_then(|v| v.as_i64())
+                    .map(|v| v.clamp(-3840, 7680) as i32);
+                let y = hud
+                    .get("y")
+                    .and_then(|v| v.as_i64())
+                    .map(|v| v.clamp(-2160, 4320) as i32);
                 overlay::set_hud_state(app.handle(), enabled, locked, x, y);
             }
 

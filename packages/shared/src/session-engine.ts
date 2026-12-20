@@ -251,16 +251,17 @@ function computeWaystoneTier(kind: ClientZoneKind, areaLevel?: number): number |
 }
 
 function parseTradeWhisperMeta(msg: string): { tradeItem?: string; tradePrice?: string } {
+  const bounded = msg.length > 512 ? msg.slice(0, 512) : msg;
   const m =
-    /would like to buy your\s+(.+?)\s+listed for\s+([0-9.]+\s+[A-Za-z\s]+?)(?:\s+in\s+|\s*\(|$)/i.exec(
-      msg
+    /would like to buy your\s+([^\r\n]{1,120}?)\s+listed for\s+([0-9.]+\s+[A-Za-z ]{1,40}?)(?:\s+in\s+|\s*\(|$)/i.exec(
+      bounded
     );
   if (m) {
     return { tradeItem: m[1].trim(), tradePrice: m[2].trim() };
   }
   const mFr =
-    /acheter votre\s+(.+?)\s+(?:affiché|listé) pour\s+([0-9.]+\s+[A-Za-zÀ-ÿ\s]+?)(?:\s+dans\s+|\s*\(|$)/i.exec(
-      msg
+    /acheter votre\s+([^\r\n]{1,120}?)\s+(?:affiché|listé) pour\s+([0-9.]+\s+[A-Za-zÀ-ÿ ]{1,40}?)(?:\s+dans\s+|\s*\(|$)/i.exec(
+      bounded
     );
   if (mFr) {
     return { tradeItem: mFr[1].trim(), tradePrice: mFr[2].trim() };
@@ -532,7 +533,6 @@ export function parseClientLogLines(
       const charName = slain[1].trim();
       const isPlayerDeath =
         !characterName || charName.toLowerCase() === characterName.toLowerCase();
-      if (!characterName) characterName = charName;
       const curZone = allZones[allZones.length - 1];
       if (isPlayerDeath && curZone && !curZone.leftAt && curZone.sessionIdx === currentSessionIdx) {
         curZone.deaths += 1;

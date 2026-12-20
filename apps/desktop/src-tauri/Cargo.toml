@@ -1,6 +1,6 @@
 [package]
 name = "poe2-nexus"
-version = "1.3.0"
+version = "1.3.1"
 description = "Path of Exile 2 (1.0) Native Rust Command Center & In-Game Overlay"
 authors = ["Egoshix13 <egoshix30@gmail.com>"]
 license = "GPL-3.0-or-later"

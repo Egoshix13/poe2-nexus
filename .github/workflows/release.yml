@@ -7,19 +7,68 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish (e.g. v1.3.0)'
+        description: 'Release tag to publish (e.g. v1.3.1)'
         required: true
         type: string
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   verify:
-    name: Verify TS, Worker & Security Audit
+    name: Verify TS, Worker, Tag & Security Audit
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      release_tag: ${{ steps.meta.outputs.tag }}
+      checkout_ref: ${{ steps.meta.outputs.ref }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
+      - name: Resolve and validate release tag against all manifests
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF: ${{ github.ref }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const tag = (process.env.INPUT_TAG || process.env.REF_NAME || "").trim();
+            if (!/^v\d+\.\d+\.\d+$/.test(tag)) {
+              console.error(`Invalid release tag format: ${tag}`);
+              process.exit(1);
+            }
+            const ver = tag.slice(1);
+            const checks = [
+              ["package.json", JSON.parse(fs.readFileSync("package.json", "utf8")).version],
+              ["apps/desktop/package.json", JSON.parse(fs.readFileSync("apps/desktop/package.json", "utf8")).version],
+              ["apps/worker/package.json", JSON.parse(fs.readFileSync("apps/worker/package.json", "utf8")).version],
+              ["packages/shared/package.json", JSON.parse(fs.readFileSync("packages/shared/package.json", "utf8")).version],
+              ["packages/mcp/package.json", JSON.parse(fs.readFileSync("packages/mcp/package.json", "utf8")).version],
+              ["apps/desktop/src-tauri/tauri.conf.json", JSON.parse(fs.readFileSync("apps/desktop/src-tauri/tauri.conf.json", "utf8")).version],
+            ];
+            const cargo = fs.readFileSync("apps/desktop/src-tauri/Cargo.toml", "utf8");
+            const cargoMatch = cargo.match(/^version\s*=\s*"([^"]+)"/m);
+            checks.push(["apps/desktop/src-tauri/Cargo.toml", cargoMatch ? cargoMatch[1] : ""]);
+            const brand = fs.readFileSync("packages/shared/src/brand.ts", "utf8");
+            const brandMatch = brand.match(/version:\s*["'\'']([^"'\'']+)["'\'']/);
+            checks.push(["packages/shared/src/brand.ts", brandMatch ? brandMatch[1] : ""]);
+            const mismatches = checks.filter(([, v]) => v !== ver);
+            if (mismatches.length > 0) {
+              console.error("Version mismatch vs", ver, mismatches);
+              process.exit(1);
+            }
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `tag=${tag}\nref=refs/tags/${tag}\n`);
+          '
+
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
@@ -31,45 +80,18 @@ jobs:
       - run: npm run typecheck
       - run: npm audit --omit=dev
 
-  build-and-publish:
-    name: Build Windows Installers (NSIS + MSI) & Publish Release
+  build:
+    name: Build Windows Installers (NSIS + MSI)
     needs: verify
     runs-on: windows-latest
+    timeout-minutes: 40
     permissions:
-      contents: write
-    outputs:
-      release_tag: ${{ steps.meta.outputs.tag }}
-      release_url: ${{ steps.publish.outputs.url }}
+      contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Resolve and validate release tag against manifests
-        id: meta
-        shell: pwsh
-        env:
-          INPUT_TAG: ${{ inputs.tag }}
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          $tag = $env:INPUT_TAG
-          if ([string]::IsNullOrWhiteSpace($tag)) {
-            $tag = $env:REF_NAME
-          }
-          $tag = $tag.Trim()
-          if ($tag -notmatch '^v\d+\.\d+\.\d+$') {
-            throw "Invalid release tag format: '$tag' (expected vX.Y.Z)"
-          }
-          $ver = $tag.Substring(1)
-          $rootPkg = (Get-Content -Raw "package.json" | ConvertFrom-Json).version
-          $tauriConf = (Get-Content -Raw "apps/desktop/src-tauri/tauri.conf.json" | ConvertFrom-Json).version
-          $cargoToml = Get-Content -Raw "apps/desktop/src-tauri/Cargo.toml"
-          if ($cargoToml -notmatch '(?m)^version\s*=\s*"([^"]+)"') {
-            throw "Could not read version from Cargo.toml"
-          }
-          $cargoVer = $Matches[1]
-          if ($rootPkg -ne $ver -or $tauriConf -ne $ver -or $cargoVer -ne $ver) {
-            throw "Release tag version ($ver) does not match manifests (package.json=$rootPkg, tauri.conf.json=$tauriConf, Cargo.toml=$cargoVer)"
-          }
-          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+        with:
+          persist-credentials: false
+          ref: ${{ needs.verify.outputs.checkout_ref }}
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
@@ -86,11 +108,8 @@ jobs:
         run: |
           npm run build:shared
           Push-Location apps/desktop/src-tauri
-          cargo test
+          cargo test --locked
           Pop-Location
-
-      - name: Build production Tauri v2 Windows installers
-        run: npm --workspace=@poe2-nexus/desktop run tauri:build
 
       - name: Check Azure Trusted Signing secrets
         id: signing
@@ -103,7 +122,7 @@ jobs:
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         run: |
-          $allSet = @(
+          $flags = @(
             $env:AZURE_SIGNING_ENDPOINT,
             $env:AZURE_SIGNING_ACCOUNT,
             $env:AZURE_SIGNING_PROFILE,
@@ -111,10 +130,45 @@ jobs:
             $env:AZURE_TENANT_ID,
             $env:AZURE_CLIENT_SECRET
           ) | ForEach-Object { -not [string]::IsNullOrWhiteSpace($_) }
-          $enabled = -not ($allSet -contains $false)
+          $setCount = ($flags | Where-Object { $_ -eq $true }).Count
+          if ($setCount -gt 0 -and $setCount -lt 6) {
+            Write-Output "::warning::Partial Azure Trusted Signing configuration detected ($setCount/6 secrets set) — skipping signing!"
+          }
+          $enabled = ($setCount -eq 6)
           "enabled=$($enabled.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
-      - name: Optional Azure Trusted Signing (runs only when all 6 secrets are configured)
+      - name: Build production Tauri v2 Windows binary (--no-bundle when signing inner exe)
+        shell: pwsh
+        env:
+          SIGNING_ENABLED: ${{ steps.signing.outputs.enabled }}
+        run: |
+          if ($env:SIGNING_ENABLED -eq 'true') {
+            npm --workspace=@poe2-nexus/desktop run tauri:build -- --no-bundle
+          } else {
+            npm --workspace=@poe2-nexus/desktop run tauri:build
+          }
+
+      - name: Optional Azure Trusted Signing (inner poe2-nexus.exe before bundling)
+        if: steps.signing.outputs.enabled == 'true'
+        uses: azure/trusted-signing-action@bb15ca63eb5548cc306f4f335c5617bb414abcad # v0.5.9
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          files-folder: apps/desktop/src-tauri/target/release
+          files-folder-filter: poe2-nexus.exe
+          file-digest: SHA256
+          timestamp-rfc3161: https://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Bundle signed binary into NSIS + MSI installers
+        if: steps.signing.outputs.enabled == 'true'
+        run: npm --workspace=@poe2-nexus/desktop exec tauri -- bundle --bundles nsis,msi
+
+      - name: Optional Azure Trusted Signing (NSIS + MSI installers)
         if: steps.signing.outputs.enabled == 'true'
         uses: azure/trusted-signing-action@bb15ca63eb5548cc306f4f335c5617bb414abcad # v0.5.9
         with:
@@ -127,7 +181,7 @@ jobs:
           files-folder: apps/desktop/src-tauri/target/release/bundle
           files-folder-filter: exe,msi
           file-digest: SHA256
-          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-rfc3161: https://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
 
       - name: Collect release artifacts & generate SHA256SUMS.txt
@@ -150,21 +204,47 @@ jobs:
           $sums | Out-File -FilePath "release-artifacts/SHA256SUMS.txt" -Encoding ascii
           Get-Content "release-artifacts/SHA256SUMS.txt"
 
+      - name: Upload verified release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-artifacts
+          path: release-artifacts/
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [verify, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      release_tag: ${{ needs.verify.outputs.release_tag }}
+      release_url: ${{ steps.publish.outputs.url }}
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-artifacts
+          path: release-artifacts
+
       - name: Publish GitHub Release
         id: publish
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          name: "PoE2 Nexus ${{ steps.meta.outputs.tag }}"
+          tag_name: ${{ needs.verify.outputs.release_tag }}
+          name: "PoE2 Nexus ${{ needs.verify.outputs.release_tag }}"
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
             release-artifacts/*.exe
             release-artifacts/*.msi
             release-artifacts/SHA256SUMS.txt
           body: |
-            ### PoE2 Nexus `${{ steps.meta.outputs.tag }}` — Windows Desktop + In-Game Overlay
+            ### PoE2 Nexus `${{ needs.verify.outputs.release_tag }}` — Windows Desktop + In-Game Overlay
 
-            - **No Overwolf · No Ads · ~5 MB Native Rust (Tauri v2) · 100% Open Source**
+            - **No Overwolf · No Ads · ~4.7 MB Native Rust (Tauri v2) · 100% Open Source**
             - **GGG Third-Party Policy Compliant** (official read-only APIs only, zero memory reading)
             - Built publicly by GitHub Actions — verify your download against `SHA256SUMS.txt` below.
 
@@ -174,15 +254,19 @@ jobs:
 
   notify-discord:
     name: Announce GitHub Release on Discord
-    needs: build-and-publish
+    needs: publish
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
       - name: Post release embed to Discord (secret webhook only)
         env:
           DISCORD_RELEASES_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          RELEASE_TAG: ${{ needs.build-and-publish.outputs.release_tag }}
-          RELEASE_URL: ${{ needs.build-and-publish.outputs.release_url }}
+          RELEASE_TAG: ${{ needs.publish.outputs.release_tag }}
+          RELEASE_URL: ${{ needs.publish.outputs.release_url }}
         run: |
           node -e '
             const url = (process.env.DISCORD_RELEASES_WEBHOOK || process.env.DISCORD_WEBHOOK_URL || "").trim();
@@ -203,7 +287,9 @@ jobs:
               console.error("Invalid or missing RELEASE_TAG for Discord notification.");
               process.exit(1);
             }
-            const releaseUrl = process.env.RELEASE_URL || `https://github.com/Egoshix13/poe2-nexus/releases/tag/${encodeURIComponent(tag)}`;
+            const fallbackUrl = `https://github.com/Egoshix13/poe2-nexus/releases/tag/${encodeURIComponent(tag)}`;
+            const rawUrl = (process.env.RELEASE_URL || "").trim();
+            const releaseUrl = rawUrl.startsWith("https://github.com/Egoshix13/poe2-nexus/releases/") ? rawUrl : fallbackUrl;
             const payload = {
               username: "PoE2 Nexus Releases",
               allowed_mentions: { parse: [] },
@@ -212,7 +298,7 @@ jobs:
                   title: `PoE2 Nexus ${tag} is now live!`,
                   url: releaseUrl,
                   description: `New Windows installers (.exe & .msi) and SHA-256 checksums are ready to download.\n\n**Download:** ${releaseUrl}`,
-                  color: 0xc8a258,
+                  color: 0xc94a38,
                   timestamp: new Date().toISOString(),
                   footer: { text: "PoE2 Nexus · https://discord.gg/SF8yBt2559" },
                 },
@@ -226,12 +312,15 @@ jobs:
               signal: AbortSignal.timeout(8000),
             }).then(async (r) => {
               if (!r.ok) {
+                void r.body?.cancel();
                 console.error("Discord webhook returned HTTP", r.status);
                 process.exit(1);
               }
+              void r.body?.cancel();
               console.log("Discord release announcement posted (HTTP", r.status, ").");
             }).catch((err) => {
-              console.error("Discord webhook error:", err.message);
+              const safe = String(err?.message || err).replace(/https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/[^\s]+/gi, "[REDACTED_WEBHOOK]");
+              console.error("Discord webhook error:", safe);
               process.exit(1);
             });
           '

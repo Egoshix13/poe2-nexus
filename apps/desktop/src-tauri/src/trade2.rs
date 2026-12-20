@@ -103,6 +103,9 @@ impl Trade2QueryCache {
         if elapsed >= self.ttl {
             return None;
         }
+        // True LRU promotion on cache hit
+        self.order.retain(|k| k != key);
+        self.order.push_back(key.to_string());
         self.entries.get(key).map(|(_, v)| v.clone())
     }
 
@@ -162,6 +165,7 @@ pub fn extract_ggg_error(bytes: &[u8]) -> Option<(i64, String)> {
 pub struct Trade2RateBudget {
     recent_searches: VecDeque<Instant>,
     last_rules: Vec<(i64, i64, i64, Instant)>, // (max, window_sec, used_hits, observed_at)
+    blocked_until: Option<Instant>,
 }
 
 impl Trade2RateBudget {
@@ -169,6 +173,7 @@ impl Trade2RateBudget {
         Self {
             recent_searches: VecDeque::new(),
             last_rules: Vec::new(),
+            blocked_until: None,
         }
     }
 
@@ -183,15 +188,34 @@ impl Trade2RateBudget {
         }
         self.last_rules
             .retain(|(_, win, _, ts)| now.duration_since(*ts) < Duration::from_secs((*win).max(1) as u64));
+        if self.blocked_until.map(|u| now >= u).unwrap_or(false) {
+            self.blocked_until = None;
+        }
+    }
+
+    /// Records a server-mandated cooldown (e.g. HTTP 429 Retry-After or state penalty seconds).
+    pub fn record_block_secs(&mut self, secs: u64) {
+        let clamped = secs.clamp(1, 3600);
+        let until = Instant::now() + Duration::from_secs(clamped);
+        self.blocked_until = Some(match self.blocked_until {
+            Some(prev) if prev > until => prev,
+            _ => until,
+        });
     }
 
     /// Returns `Err(cooldown_secs)` if sending another `/search` would exceed the 50% soft reserve.
     pub fn check_budget(&mut self, respect_half: bool) -> Result<(), u64> {
         self.prune();
+        let now = Instant::now();
+        // Always respect explicit server 429 / penalty cooldowns even if user disabled 50% reserve
+        if let Some(until) = self.blocked_until {
+            if until > now {
+                return Err(until.saturating_duration_since(now).as_secs().max(1));
+            }
+        }
         if !respect_half {
             return Ok(());
         }
-        let now = Instant::now();
         if self.recent_searches.len() >= TRADE2_MAX_NEW_SEARCHES_PER_MIN_HALF {
             if let Some(oldest) = self.recent_searches.front() {
                 let wait = Duration::from_secs(60)
@@ -217,6 +241,10 @@ impl Trade2RateBudget {
     pub fn record_search_sent(&mut self) {
         self.prune();
         self.recent_searches.push_back(Instant::now());
+        // Optimistically account for in-flight hit so concurrent calls respect burst window
+        for (_, _, used_hits, _) in &mut self.last_rules {
+            *used_hits = used_hits.saturating_add(1);
+        }
     }
 
     pub fn update_from_snapshot(&mut self, snap: &RateLimitSnapshot) {
@@ -226,7 +254,10 @@ impl Trade2RateBudget {
             let r_nums: Vec<i64> = r_part.split(':').filter_map(|x| x.trim().parse().ok()).collect();
             let s_nums: Vec<i64> = s_part.split(':').filter_map(|x| x.trim().parse().ok()).collect();
             if r_nums.len() >= 2 && !s_nums.is_empty() {
-                parsed.push((r_nums[0], r_nums[1], s_nums[0], now));
+                parsed.push((r_nums[0], r_nums[1], s_nums[0].max(0), now));
+                if s_nums.len() >= 3 && s_nums[2] > 0 {
+                    self.record_block_secs(s_nums[2] as u64);
+                }
             }
         }
         if !parsed.is_empty() {
@@ -355,12 +386,18 @@ pub fn validate_poe_external_url(raw: &str) -> Result<String, String> {
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err("External URL must not include credentials".to_string());
     }
+    if parsed.port().is_some() {
+        return Err("External URL must use the default HTTPS port".to_string());
+    }
     let host = parsed
         .host_str()
         .ok_or_else(|| "Missing host".to_string())?
         .to_ascii_lowercase();
     if !ALLOWED_EXTERNAL_HOSTS.contains(&host.as_str()) {
         return Err(format!("External host '{host}' is not on the PoE allowlist"));
+    }
+    if host == "steamcommunity.com" && !parsed.path().starts_with("/games/2694490/announcements/detail/") {
+        return Err("Only official PoE2 Steam announcement URLs are permitted".to_string());
     }
     if host == "github.com" {
         let p = parsed.path();
@@ -751,14 +788,22 @@ pub async fn capture_poe2_item_clipboard() -> Result<Option<String>, String> {
 
     tokio::task::spawn_blocking(|| {
         let in_game = is_poe2_foreground();
-        let prev = read_clipboard_text().unwrap_or_default();
+        let prev_res = read_clipboard_text();
+        let prev = prev_res.as_ref().ok().cloned();
 
         if !in_game {
-            if is_poe2_item_text(&prev) {
-                return Ok(Some(prev));
+            if let Some(ref p) = prev {
+                if is_poe2_item_text(p) {
+                    return Ok(Some(p.clone()));
+                }
             }
             return Ok(None);
         }
+        // Refuse to overwrite non-text or >64KB clipboard contents that cannot be restored safely
+        if prev_res.is_err() {
+            return Ok(None);
+        }
+        let prev_str = prev.unwrap_or_default();
 
         let _ = write_clipboard_text(CAPTURE_SENTINEL);
         // Primary: Ctrl+Alt+C captures full Prefix/Suffix + Tiers + Roll ranges
@@ -779,12 +824,9 @@ pub async fn capture_poe2_item_clipboard() -> Result<Option<String>, String> {
             }
         }
 
-        // Restore user's previous clipboard synchronously before releasing single-flight guard:
-        // - Always restore non-item text (URLs, chat, notes)
-        // - Always restore previous PoE2 item if capture missed (never wipe with "")
-        // - Only clear sentinel if previous clipboard was empty and nothing was captured
-        if prev != CAPTURE_SENTINEL && (!is_poe2_item_text(&prev) || captured.is_none()) {
-            let _ = write_clipboard_text(&prev);
+        // Restore user's previous clipboard synchronously before releasing single-flight guard
+        if prev_str != CAPTURE_SENTINEL && (!is_poe2_item_text(&prev_str) || captured.is_none()) {
+            let _ = write_clipboard_text(&prev_str);
         } else if captured.is_none() {
             let _ = write_clipboard_text("");
         }
@@ -989,7 +1031,7 @@ pub fn parse_rate_limit_headers(headers: &HeaderMap) -> Option<RateLimitSnapshot
             let max_hits = r_nums[0];
             let window = r_nums[1];
             let used_hits = s_nums[0];
-            let rem = (max_hits - used_hits).max(0);
+            let rem = max_hits.saturating_sub(used_hits).max(0);
             if rem < min_remaining {
                 min_remaining = rem;
                 active_max = max_hits;
@@ -1116,10 +1158,10 @@ async fn execute_trade2_search_with_retry(
     allow_alt_host: bool,
     body_str: &str,
 ) -> Result<ResilientSearchOutcome, String> {
-    let alt_host = if primary_host == TRADE2_HOST_FR {
-        TRADE2_HOST_EN
-    } else {
+    let alt_host = if primary_host == TRADE2_HOST_EN {
         TRADE2_HOST_FR
+    } else {
+        TRADE2_HOST_EN
     };
     let backoff_ms: [u64; 2] = [450, 1050];
     let mut last_net_err: Option<String> = None;
@@ -1241,8 +1283,9 @@ pub async fn query_trade2_price_check(
         }
     }
 
-    // 1b) Enforce 50% soft GGG rate-limit reserve (leaves >= 50% free for the user's browser!)
-    if let Ok(mut budget) = rate_budget.lock() {
+    // 1b) Enforce 50% soft GGG rate-limit reserve (fail-closed on lock poison via recovery)
+    {
+        let mut budget = rate_budget.lock().unwrap_or_else(|e| e.into_inner());
         if let Err(wait_secs) = budget.check_budget(respect_half_rate_limit) {
             if let Ok(mut guard) = cache.lock() {
                 if let Some(mut stale) = guard.get_stale(&cache_key) {
@@ -1355,6 +1398,10 @@ pub async fn query_trade2_price_check(
                         {
                             if !res2.superseded {
                                 status = res2.status;
+                                if let Some(ref rl2) = res2.rate_limit {
+                                    let mut budget = rate_budget.lock().unwrap_or_else(|e| e.into_inner());
+                                    budget.update_from_snapshot(rl2);
+                                }
                                 rate_limit = res2.rate_limit.or(rate_limit);
                                 retry_after = res2.retry_after;
                                 bytes = res2.bytes;
@@ -1372,6 +1419,10 @@ pub async fn query_trade2_price_check(
 
     if status == 429 {
         let retry = retry_after.unwrap_or_else(|| "60".to_string());
+        if let Ok(secs) = retry.trim().parse::<u64>() {
+            let mut budget = rate_budget.lock().unwrap_or_else(|e| e.into_inner());
+            budget.record_block_secs(secs);
+        }
         return Err(format!("GGG Trade2 rate limit reached — retry after {retry}s"));
     }
     if !(200..300).contains(&status) {
@@ -1489,9 +1540,10 @@ pub async fn query_trade2_price_check(
     );
 
     let t_fetch = Instant::now();
+    let encoded_ids: Vec<String> = ids.iter().map(|id| urlencoding::encode(id).into_owned()).collect();
     let fetch_url = format!(
         "{active_host}/api/trade2/fetch/{}?query={}&realm=poe2",
-        ids.join(","),
+        encoded_ids.join(","),
         urlencoding::encode(query_id)
     );
 
@@ -1802,17 +1854,17 @@ mod tests {
         cache.insert("k2".to_string(), serde_json::json!({ "total": 20 }));
         assert_eq!(cache.get("k1").unwrap()["total"], 10);
 
-        // Inserting k3 evicts oldest (k1)
+        // True LRU: k1 was just accessed, so inserting k3 evicts least-recently-used (k2)
         cache.insert("k3".to_string(), serde_json::json!({ "total": 30 }));
-        assert!(cache.get("k1").is_none());
-        assert_eq!(cache.get("k2").unwrap()["total"], 20);
+        assert!(cache.get("k2").is_none());
+        assert_eq!(cache.get("k1").unwrap()["total"], 10);
         assert_eq!(cache.get("k3").unwrap()["total"], 30);
 
         // TTL expiration hides fresh hits, while stale fallback still serves recent prices during GGG 502 spikes
         std::thread::sleep(Duration::from_millis(65));
-        assert!(cache.get("k2").is_none());
+        assert!(cache.get("k1").is_none());
         assert!(cache.get("k3").is_none());
-        assert_eq!(cache.get_stale("k2").unwrap()["total"], 20);
+        assert_eq!(cache.get_stale("k1").unwrap()["total"], 10);
         assert_eq!(cache.get_stale("k3").unwrap()["total"], 30);
 
         // Gateway status & locale-agnostic failover helpers

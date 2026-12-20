@@ -354,7 +354,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
             loading="lazy"
           />
         ) : (
-          <span className="inline-block h-2 w-2 rotate-45 bg-[#c94a38]" />
+          <span className="inline-block h-2 w-2 rotate-45 bg-zinc-600" />
         )}
         <span className="truncate font-medium text-zinc-100">{label}</span>
       </span>
@@ -722,7 +722,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                                 loading="lazy"
                               />
                             ) : (
-                              <span className="inline-block h-2 w-2 rotate-45 bg-[#c94a38]" />
+                              <span className="inline-block h-2 w-2 rotate-45 bg-zinc-600" />
                             )}
                             <span className="truncate font-medium text-zinc-100">
                               {getLocalizedItemName(item, locale)}

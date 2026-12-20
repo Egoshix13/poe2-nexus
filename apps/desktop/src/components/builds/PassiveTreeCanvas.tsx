@@ -321,7 +321,7 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(({
       ) {
         ctx.font =
           n.kind === 'keystone'
-            ? '600 10px Cinzel, serif'
+            ? '600 10px Inter, sans-serif'
             : '500 9px Inter, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = alloc ? '#f7e5b7' : isMatch ? '#6ee7b7' : 'rgba(214, 211, 209, 0.85)';

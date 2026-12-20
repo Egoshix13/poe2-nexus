@@ -113,7 +113,13 @@ export function computeAccountLeaderboard(castles: CastleRecord[]): AccountLeade
       };
       byAccount.set(key, entry);
     }
-    entry.factionCounts[c.faction] = (entry.factionCounts[c.faction] || 0) + 1;
+    if (
+      c.faction === 'Ezomyte' ||
+      c.faction === 'Maraketh' ||
+      c.faction === 'Karui'
+    ) {
+      entry.factionCounts[c.faction] += 1;
+    }
     entry.castles.push(c);
   }
 
@@ -123,9 +129,15 @@ export function computeAccountLeaderboard(castles: CastleRecord[]): AccountLeade
       (a, b) => b[1] - a[1]
     )[0][0];
 
-    const totalCommanders = group.castles.reduce((sum, c) => sum + c.commanders, 0);
+    const totalCommanders = group.castles.reduce(
+      (sum, c) => sum + (Number.isFinite(c.commanders) ? c.commanders : 0),
+      0
+    );
     const avgStrength =
-      group.castles.reduce((sum, c) => sum + c.relative_strength, 0) / group.castles.length;
+      group.castles.reduce(
+        (sum, c) => sum + (Number.isFinite(c.relative_strength) ? c.relative_strength : 0),
+        0
+      ) / group.castles.length;
     const strongest = [...group.castles].sort(
       (a, b) => b.commanders - a.commanders || b.relative_strength - a.relative_strength
     )[0];

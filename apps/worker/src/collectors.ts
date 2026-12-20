@@ -26,13 +26,19 @@ export async function fetchCastlesFromGGG(league: CoWLeague): Promise<CastlesSna
     signal: AbortSignal.timeout(15000),
   });
   if (!res.ok) {
+    void res.body?.cancel();
     throw new Error(`GGG Castles API HTTP ${res.status} for ${league}`);
   }
-  const body = (await res.json()) as { data: CastleRecord[]; meta: { last_update: string } };
+  const body = (await res.json()) as { data?: unknown; meta?: { last_update?: string } };
+  const data = Array.isArray(body?.data) ? (body.data as CastleRecord[]) : [];
+  const lastUpdate =
+    typeof body?.meta?.last_update === 'string' && body.meta.last_update
+      ? body.meta.last_update
+      : new Date().toISOString();
   return {
     league,
-    data: body.data || [],
-    meta: body.meta || { last_update: new Date().toISOString() },
+    data,
+    meta: { last_update: lastUpdate },
     fetchedAt: new Date().toISOString(),
     source: 'worker',
   };
@@ -92,10 +98,35 @@ export async function syncCastlesForLeague(
 
   let events: CastleEvent[] = [];
   if (prevRow?.castles_json) {
-    const prevCastles = JSON.parse(prevRow.castles_json) as CastleRecord[];
-    events = diffCastleSnapshots(league, prevCastles, snap.data, nowIso);
-    for (const ev of events) {
-      statements.push(
+    let prevCastles: CastleRecord[] = [];
+    try {
+      const parsed = JSON.parse(prevRow.castles_json) as unknown;
+      if (Array.isArray(parsed)) prevCastles = parsed as CastleRecord[];
+    } catch {
+      prevCastles = [];
+    }
+    // Use snapshot lastUpdate (deterministic across concurrent cron/manual runs) instead of wall-clock nowIso
+    events = diffCastleSnapshots(league, prevCastles, snap.data, lastUpdate);
+  }
+  const eventsCount = events.length;
+
+  const snapBatch = await db.batch([
+    statements[0],
+    db
+      .prepare(`INSERT OR REPLACE INTO sync_state (key, value, updated_at) VALUES (?, ?, ?)`)
+      .bind(`castles:${league}`, lastUpdate, nowIso),
+  ]);
+  const insertedChanges = Number(snapBatch[0]?.meta?.changes ?? 1);
+  if (insertedChanges === 0) {
+    return { inserted: false, eventsCount: 0, lastUpdate };
+  }
+
+  // Insert castle_events in chunks of 50 to avoid D1 batch statement limits
+  const EVENT_CHUNK = 50;
+  for (let i = 0; i < events.length; i += EVENT_CHUNK) {
+    const slice = events.slice(i, i + EVENT_CHUNK);
+    await db.batch(
+      slice.map((ev) =>
         db
           .prepare(
             `INSERT OR IGNORE INTO castle_events
@@ -113,20 +144,10 @@ export async function syncCastlesForLeague(
             ev.newAccount ?? null,
             ev.timestamp
           )
-      );
-    }
-  }
-  const eventsCount = events.length;
-
-  statements.push(
-    db
-      .prepare(
-        `INSERT OR REPLACE INTO sync_state (key, value, updated_at) VALUES (?, ?, ?)`
       )
-      .bind(`castles:${league}`, lastUpdate, nowIso)
-  );
+    );
+  }
 
-  await db.batch(statements);
   log('info', 'castles_synced', { league, lastUpdate, castles: snap.data.length, eventsCount });
 
   // Optional Discord alert for major Conquerors of Wraeclast updates (only when secret DISCORD_WEBHOOK_URL is set)
@@ -159,9 +180,14 @@ export async function fetchAlvaHourFromGGG(hourTs: number): Promise<RawAlvaHourl
     signal: AbortSignal.timeout(15000),
   });
   if (!res.ok) {
+    void res.body?.cancel();
     throw new Error(`GGG Currency Exchange HTTP ${res.status} for hour ${hourTs}`);
   }
-  return (await res.json()) as RawAlvaHourlyResponse;
+  const parsed = (await res.json()) as Partial<RawAlvaHourlyResponse>;
+  return {
+    next_change_id: parsed.next_change_id ?? hourTs + 3600,
+    markets: Array.isArray(parsed.markets) ? parsed.markets : [],
+  } as RawAlvaHourlyResponse;
 }
 
 export function getLatestCompletedHourTs(): number {
@@ -190,26 +216,7 @@ export async function syncAlvaHour(db: D1Database, hourTs: number): Promise<{
     const overview = buildAlvaOverview(league, [{ hourTs, markets: leagueMarkets }], 'worker');
     leaguesStored++;
 
-    await db
-      .prepare(
-        `INSERT OR REPLACE INTO alva_hourly_digests
-          (hour_ts, league, exalted_per_divine, chaos_per_divine, exalted_per_chaos, market_count, spreads_json, triangular_json, ingested_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .bind(
-        hourTs,
-        league,
-        overview.coreRates.exaltedPerDivine,
-        overview.coreRates.chaosPerDivine,
-        overview.coreRates.exaltedPerChaos,
-        leagueMarkets.length,
-        JSON.stringify(overview.spreads),
-        JSON.stringify(overview.triangular),
-        nowIso
-      )
-      .run();
-
-    // Chunked D1 batch inserts for item time-series
+    // Write item rows FIRST, then digest atomically so readers never see a digest with incomplete items
     const CHUNK = 50;
     for (let i = 0; i < overview.items.length; i += CHUNK) {
       const slice = overview.items.slice(i, i + CHUNK);
@@ -238,12 +245,34 @@ export async function syncAlvaHour(db: D1Database, hourTs: number): Promise<{
       await db.batch(stmts);
       totalItemsStored += slice.length;
     }
+
+    await db
+      .prepare(
+        `INSERT OR REPLACE INTO alva_hourly_digests
+          (hour_ts, league, exalted_per_divine, chaos_per_divine, exalted_per_chaos, market_count, spreads_json, triangular_json, ingested_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        hourTs,
+        league,
+        overview.coreRates.exaltedPerDivine,
+        overview.coreRates.chaosPerDivine,
+        overview.coreRates.exaltedPerChaos,
+        leagueMarkets.length,
+        JSON.stringify(overview.spreads),
+        JSON.stringify(overview.triangular),
+        nowIso
+      )
+      .run();
   }
 
-  await db
-    .prepare(`INSERT OR REPLACE INTO sync_state (key, value, updated_at) VALUES (?, ?, ?)`)
-    .bind('alva:last_hour_ts', String(hourTs), nowIso)
-    .run();
+  // Only advance cursor when at least one tracked league actually had data stored
+  if (leaguesStored > 0) {
+    await db
+      .prepare(`INSERT OR REPLACE INTO sync_state (key, value, updated_at) VALUES (?, ?, ?)`)
+      .bind('alva:last_hour_ts', String(hourTs), nowIso)
+      .run();
+  }
 
   log('info', 'alva_hour_synced', { hourTs, leaguesStored, totalItemsStored });
   return { hourTs, leaguesStored, totalItemsStored };
@@ -255,9 +284,17 @@ export async function syncRecentAlvaHours(db: D1Database, maxCatchupHours = 3) {
     .prepare(`SELECT value FROM sync_state WHERE key = 'alva:last_hour_ts'`)
     .first<{ value: string }>();
 
-  const lastSynced = state ? Number(state.value) : targetHour - maxCatchupHours * 3600;
+  const parsedLast = state ? Number(state.value) : NaN;
+  const lastSynced =
+    Number.isFinite(parsedLast) && parsedLast > 0
+      ? parsedLast
+      : targetHour - maxCatchupHours * 3600;
   const hoursToFetch: number[] = [];
-  let cursor = Math.max(lastSynced + 3600, targetHour - (maxCatchupHours - 1) * 3600);
+  const catchupFloor = targetHour - (maxCatchupHours - 1) * 3600;
+  if (lastSynced + 3600 < catchupFloor) {
+    log('warn', 'alva_catchup_gap_skipped', { lastSynced, catchupFloor, targetHour });
+  }
+  let cursor = Math.max(lastSynced + 3600, catchupFloor);
   while (cursor <= targetHour && hoursToFetch.length < maxCatchupHours) {
     hoursToFetch.push(cursor);
     cursor += 3600;

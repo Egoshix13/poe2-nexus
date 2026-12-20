@@ -289,7 +289,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
       </div>
 
       {banner && (
-        <div className="flex shrink-0 items-center justify-between rounded-[2px] border border-[#c94a38]/30 bg-[#1a160d] px-3.5 py-2 font-mono-num text-[11px] text-[#eceef0]">
+        <div className="flex shrink-0 items-center justify-between rounded-[2px] border border-[#c94a38]/30 bg-[#1a1d21] px-3.5 py-2 font-mono-num text-[11px] text-[#eceef0]">
           <span>{banner}</span>
           <button
             type="button"
@@ -540,7 +540,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
 
           {subTab === 'advisor' && (
             <div className="flex min-h-0 flex-1 flex-col">
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#2a2f35] bg-[#15130f] px-4 py-2.5">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#2a2f35] bg-[#14171a] px-4 py-2.5">
                 <span className="flex items-center gap-2 text-[11px] text-zinc-300">
                   <Sparkles className="h-3.5 w-3.5 text-[#e6e8ea]" />
                   {t.filters.advisorHint}

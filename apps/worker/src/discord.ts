@@ -1,10 +1,16 @@
 import { BRAND, type CastleEvent, type CoWLeague } from '@poe2-nexus/shared/core';
 
-const DISCORD_WEBHOOK_PATH_RE = /^\/api\/webhooks\/\d{15,25}\/[A-Za-z0-9_-]{20,128}$/;
+const DISCORD_WEBHOOK_PATH_RE = /^\/api\/(?:v\d+\/)?webhooks\/\d{15,25}\/[A-Za-z0-9_-]{20,128}$/;
+const DISCORD_HOSTS = new Set([
+  'discord.com',
+  'discordapp.com',
+  'ptb.discord.com',
+  'canary.discord.com',
+]);
 
 /**
  * Strictly validates that a secret `DISCORD_WEBHOOK_URL` points to an official HTTPS
- * Discord webhook endpoint (zero SSRF risk, no credentials, no query/fragment).
+ * Discord webhook endpoint (supports v10 & thread_id, zero SSRF risk, no credentials).
  */
 export function isValidDiscordWebhookUrl(raw: string | undefined): raw is string {
   if (!raw) return false;
@@ -14,9 +20,9 @@ export function isValidDiscordWebhookUrl(raw: string | undefined): raw is string
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'https:') return false;
     if (parsed.username || parsed.password) return false;
-    if (parsed.search || parsed.hash) return false;
-    const host = parsed.hostname.toLowerCase();
-    if (host !== 'discord.com' && host !== 'discordapp.com') return false;
+    if (parsed.hash) return false;
+    if (parsed.search && !/^\?thread_id=\d{15,25}$/.test(parsed.search)) return false;
+    if (!DISCORD_HOSTS.has(parsed.hostname.toLowerCase())) return false;
     return DISCORD_WEBHOOK_PATH_RE.test(parsed.pathname);
   } catch {
     return false;
@@ -25,6 +31,8 @@ export function isValidDiscordWebhookUrl(raw: string | undefined): raw is string
 
 export function sanitizeDiscordText(raw: string, maxLen = 96): string {
   return raw
+    .replace(/[\u0000-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g, ' ')
+    .replace(/:\/\//g, ' ')
     .replace(/[\r\n\t]+/g, ' ')
     .replace(/[@`*_~|<>\[\]()\\]/g, '')
     .trim()
@@ -67,7 +75,7 @@ export function buildWarEventsDiscordPayload(
       {
         title: `War Map — ${sanitizeDiscordText(league, 48)}`,
         description: lines.join('\n'),
-        color: hasBloodMoon ? 0xd94848 : 0xc8a258,
+        color: hasBloodMoon ? 0xd94c3d : 0xc94a38,
         timestamp: new Date().toISOString(),
         footer: {
           text: `${BRAND.displayName} v${BRAND.version} · ${BRAND.discordUrl}`,
@@ -86,7 +94,13 @@ export async function notifyWarEventsDiscord(
   league: CoWLeague,
   events: readonly CastleEvent[]
 ): Promise<boolean> {
-  if (!isValidDiscordWebhookUrl(webhookUrl)) return false;
+  const rawTrimmed = typeof webhookUrl === 'string' ? webhookUrl.trim() : '';
+  if (!isValidDiscordWebhookUrl(webhookUrl)) {
+    if (rawTrimmed) {
+      console.log(JSON.stringify({ ts: new Date().toISOString(), level: 'warn', event: 'discord_webhook_invalid_url', league }));
+    }
+    return false;
+  }
   const payload = buildWarEventsDiscordPayload(league, events);
   if (!payload) return false;
 
@@ -102,6 +116,7 @@ export async function notifyWarEventsDiscord(
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) {
+      void res.body?.cancel();
       console.log(
         JSON.stringify({
           ts: new Date().toISOString(),
@@ -113,15 +128,17 @@ export async function notifyWarEventsDiscord(
       );
       return false;
     }
+    void res.body?.cancel();
     return true;
   } catch (err) {
+    const safeErr = String(err).replace(/https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/[^\s]+/gi, '[REDACTED_WEBHOOK]');
     console.log(
       JSON.stringify({
         ts: new Date().toISOString(),
         level: 'warn',
         event: 'discord_webhook_error',
         league,
-        error: String(err),
+        error: safeErr,
       })
     );
     return false;

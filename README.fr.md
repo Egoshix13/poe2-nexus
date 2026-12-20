@@ -72,7 +72,7 @@
 
 L'application desktop reste **100 % gratuite, open-source GPLv3 et sans pub pour toujours** — aucun paywall sur le Price Check, la War Map, Alva ou le Radar Waystone. Voici la suite :
 
-- **Disponible (`v1.3.0` — Gratuit) :** **Moteur PoB2 Headless natif** en lecture seule (vrais deltas `DPS % · EHP · Vie/ES · Rés.` dans `Ctrl+E` + suivi local `Équipé`), **Notation de stuff par niveau** & conseiller **Acheter / Attendre** (+5 niv.), **Trade2 7 langues** (`EN/FR/DE/ES/RU/PT/KO`) avec plafond doux à 50 %, serveur MCP TypeScript `@poe2-nexus/mcp` (11 outils), Radar Waystone `<1 ms`, War Map 2D + Timelapse, Spreads & Arbitrage Alva, Session `Client.txt` + Mini-HUD Chrono, Regex, Méta Builds 1.0, News PoE2, `.build` & `.filter`, et Auto-Updater SHA-256.
+- **Disponible (`v1.3.1` — Gratuit) :** **Moteur PoB2 Headless natif** en lecture seule (vrais deltas `DPS % · EHP · Vie/ES · Rés.` dans `Ctrl+E` + suivi local `Équipé`), **Notation de stuff par niveau** & conseiller **Acheter / Attendre** (+5 niv.), **Trade2 7 langues** (`EN/FR/DE/ES/RU/PT/KO`) avec plafond doux à 50 %, serveur MCP TypeScript `@poe2-nexus/mcp` (11 outils), Radar Waystone `<1 ms`, War Map 2D + Timelapse, Spreads & Arbitrage Alva, Session `Client.txt` + Mini-HUD Chrono, Regex, Méta Builds 1.0, News PoE2, `.build` & `.filter`, et Auto-Updater SHA-256.
 - **Prochaine MÀJ (Gratuit) :** Connexion **OAuth 2.1 officielle GGG en 1 clic** *(demande envoyée)*, support de clients de jeu supplémentaires (`DE / ES / RU / PT / KO`), et package **WinGet**.
 - **Bientôt — PoE2 Nexus Cloud & Bot Discord de Guilde :**
   - **Alertes Discord DM 24/7 (même PC éteint) :** notification instantanée sur seuil de prix Alva, Lune de Sang ou attaque de forteresse suivie.

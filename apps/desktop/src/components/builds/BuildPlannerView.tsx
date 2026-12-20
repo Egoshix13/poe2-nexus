@@ -33,6 +33,7 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  copyClipboardText,
   deleteLocalBuild,
   fetchPoe2SkillTree,
   listLocalBuilds,
@@ -117,6 +118,19 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
     void loadSkillTree(false);
   }, [refreshBuilds, loadSkillTree]);
 
+  const skillRowSeqRef = useRef(0);
+  const makeSkillRowKey = () => `sk-${++skillRowSeqRef.current}`;
+  const [skillRowKeys, setSkillRowKeys] = useState<string[]>([]);
+  const [supportDrafts, setSupportDrafts] = useState<Record<string, string>>({});
+
+  const resetSkillsDraftState = useCallback((count: number) => {
+    setSkillRowKeys(Array.from({ length: count }, () => makeSkillRowKey()));
+    setSupportDrafts({});
+  }, []);
+
+  // Ensure skillRowKeys stays aligned if skills length changes from any path
+  const getSkillRowKey = (idx: number) => skillRowKeys[idx] ?? `idx-${idx}`;
+
   // Accept character tree export from AccountView
   useEffect(() => {
     if (!externalBuildToImport) return;
@@ -130,7 +144,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
         : `Loaded "${externalBuildToImport.name}" — click Save to install in PoE2.`
     );
     onConsumedExternalBuild?.();
-  }, [externalBuildToImport, onConsumedExternalBuild, locale]);
+  }, [externalBuildToImport, onConsumedExternalBuild, locale, resetSkillsDraftState]);
 
   // Translate numeric GGG OAuth skill hashes (e.g. "52") into official PoE2 PassiveSkills node IDs once tree loads
   useEffect(() => {
@@ -150,19 +164,6 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       setBuild((prev) => ({ ...prev, passives: translated }));
     }
   }, [tree, build.passives]);
-
-  const skillRowSeqRef = useRef(0);
-  const makeSkillRowKey = () => `sk-${++skillRowSeqRef.current}`;
-  const [skillRowKeys, setSkillRowKeys] = useState<string[]>([]);
-  const [supportDrafts, setSupportDrafts] = useState<Record<string, string>>({});
-
-  const resetSkillsDraftState = (count: number) => {
-    setSkillRowKeys(Array.from({ length: count }, () => makeSkillRowKey()));
-    setSupportDrafts({});
-  };
-
-  // Ensure skillRowKeys stays aligned if skills length changes from any path
-  const getSkillRowKey = (idx: number) => skillRowKeys[idx] ?? `idx-${idx}`;
 
   const parseSupportsForSkill = (sk: BuildSkillObject, draft: string) => {
     const existingById = new Map(
@@ -403,7 +404,9 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
           <button
             type="button"
             onClick={() => {
-              setBuild(createBlankBuild());
+              const blank = createBlankBuild();
+              resetSkillsDraftState(blank.skills?.length ?? 0);
+              setBuild(blank);
               setActiveFileName(null);
               setStatusBanner(null);
             }}
@@ -423,7 +426,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
           <button
             type="button"
             onClick={() => {
-              void navigator.clipboard?.writeText(serializedJson);
+              void copyClipboardText(serializedJson).catch(() => {});
               setCopiedJson(true);
               setTimeout(() => setCopiedJson(false), 1500);
             }}
@@ -444,7 +447,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       </div>
 
       {statusBanner && (
-        <div className="flex shrink-0 items-center justify-between rounded-[2px] border border-[#c94a38]/30 bg-[#1a160d] px-3.5 py-2 font-mono-num text-[11px] text-[#eceef0]">
+        <div className="flex shrink-0 items-center justify-between rounded-[2px] border border-[#c94a38]/30 bg-[#1a1d21] px-3.5 py-2 font-mono-num text-[11px] text-[#eceef0]">
           <span>{statusBanner}</span>
           <button
             type="button"
@@ -615,6 +618,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
             <MetaBuildsPanel
               locale={locale}
               onLoadTemplate={(template) => {
+                resetSkillsDraftState(template.skills?.length ?? 0);
                 setBuild(template);
                 setActiveFileName(null);
                 setSubTab('tree');
@@ -628,6 +632,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                 const safeFn = sanitizeBuildFilename(imported.name || srcName);
                 const json = serializeBuildFile(imported);
                 const savedPath = await saveLocalBuild(poe2DocsPath, safeFn, json);
+                resetSkillsDraftState(imported.skills?.length ?? 0);
                 setBuild(imported);
                 setActiveFileName(safeFn);
                 setSubTab('tree');

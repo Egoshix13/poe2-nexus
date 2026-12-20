@@ -90,7 +90,7 @@
       rmTitle: 'Built with the community — 24/7 Guild Bot & Cloud Alerts incoming',
       rmSub:
         'The desktop overlay stays 100% free, GPLv3 open-source, and ad-free forever. Here is what we are shipping next.',
-      rm1Badge: 'LIVE · v1.3.0',
+      rm1Badge: 'LIVE · v1.3.1',
       rmFreeTag: '100% FREE',
       rm1Title: 'Core Command Center & Overlay',
       rm1Li1: 'Ctrl+E Price Check + Read-Only PoB2 Headless DPS/EHP Deltas',
@@ -226,7 +226,7 @@
       rmTitle: 'Construit avec la commu — Bot Guilde & Alertes Discord 24/7 en approche',
       rmSub:
         'L’overlay desktop reste 100 % gratuit, open-source GPLv3 et sans pub pour toujours. Voici ce qui arrive ensuite.',
-      rm1Badge: 'DISPO · v1.3.0',
+      rm1Badge: 'DISPO · v1.3.1',
       rmFreeTag: '100 % GRATUIT',
       rm1Title: 'Command Center & Overlay Natif',
       rm1Li1: 'Price Check Ctrl+E + PoB2 Headless DPS/EHP (lecture seule)',
@@ -649,16 +649,33 @@
       if (!res.ok) return;
       const rel = await res.json();
       const tag = typeof rel.tag_name === 'string' ? rel.tag_name : '';
-      const cleanVer = tag.replace(/^v/i, '');
-      if (!cleanVer) return;
+      const cleanVer = tag.replace(/^v/i, '').trim();
+      if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(cleanVer)) return;
 
       const assets = Array.isArray(rel.assets) ? rel.assets : [];
+      const isTrustedReleaseUrl = (raw) => {
+        if (typeof raw !== 'string') return false;
+        try {
+          const u = new URL(raw);
+          return (
+            u.protocol === 'https:' &&
+            u.hostname === 'github.com' &&
+            !u.username &&
+            !u.password &&
+            !u.search &&
+            !u.hash &&
+            u.pathname.startsWith('/Egoshix13/poe2-nexus/releases/download/') &&
+            !u.pathname.includes('..')
+          );
+        } catch {
+          return false;
+        }
+      };
       const exeAsset = assets.find(
         (a) =>
-          typeof a.name === 'string' &&
+          typeof a?.name === 'string' &&
           a.name.toLowerCase().endsWith('-setup.exe') &&
-          typeof a.browser_download_url === 'string' &&
-          a.browser_download_url.startsWith('https://github.com/Egoshix13/poe2-nexus/releases/download/')
+          isTrustedReleaseUrl(a.browser_download_url)
       );
 
       const navVer = document.getElementById('nav-version');
@@ -668,7 +685,10 @@
       if (footVer) footVer.textContent = `v${cleanVer}`;
 
       if (exeAsset) {
-        const mb = typeof exeAsset.size === 'number' ? (exeAsset.size / (1024 * 1024)).toFixed(1) : '4.7';
+        const mb =
+          typeof exeAsset.size === 'number' && Number.isFinite(exeAsset.size) && exeAsset.size > 0
+            ? (exeAsset.size / (1024 * 1024)).toFixed(1)
+            : '4.7';
         if (heroMeta) heroMeta.textContent = `v${cleanVer} · ${mb} MB`;
         ['nav-download', 'hero-download-btn', 'footer-download-btn'].forEach((id) => {
           const el = document.getElementById(id);

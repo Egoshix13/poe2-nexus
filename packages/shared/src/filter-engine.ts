@@ -446,12 +446,13 @@ function blockAllowsSingleEndgameDrop(b: FilterRuleBlock): boolean {
 
 function blockAllowsAlvaRarity(rarity?: string): boolean {
   if (!rarity) return true;
-  const m = /^(==|=|>=|<=|>|<)?\s*(normal|magic|rare|unique)\b/i.exec(rarity.trim());
+  const m = /^(==|=|!=|>=|<=|>|<)?\s*(normal|magic|rare|unique)\b/i.exec(rarity.trim());
   if (!m) return true;
   const op = m[1] || '==';
   const r = m[2].toLowerCase();
   // Currency Exchange items drop as Normal/Currency rarity (never Magic/Rare/Unique)
   if (op === '==' || op === '=' || op === '>=') return r === 'normal';
+  if (op === '!=') return r !== 'normal';
   if (op === '>') return false;
   if (op === '<') return r !== 'normal';
   if (op === '<=') return true;
@@ -680,15 +681,55 @@ export function generateAlvaOverrideSnippet(
  * instead of stacking duplicate override blocks on repeated clicks.
  */
 export function replaceAlvaOverrideBlock(rawText: string, overrideSnippet: string): string {
-  const cleaned = rawText
-    .replace(
-      /^# BEGIN PoE2 Nexus — Live Alva Economy Override[\s\S]*?^# END PoE2 Nexus — Live Alva Economy Override[ \t]*\r?\n*/gm,
-      ''
-    )
-    .replace(
-      /^# =+\r?\n# PoE2 Nexus — Live Alva Economy Override[\s\S]*?(?=\r?\n(?:Show|Hide|Minimal)(?![ \t]+#[ \t]*PoE2 Nexus Tier\b)|\r?\n# (?:VERSION|TYPE|---|\[\[)|(?![\s\S]))\r?\n*/gm,
-      ''
-    );
+  // Linear marker-based stripping avoids quadratic [\s\S]*? backtracking on unclosed blocks
+  let cleaned = rawText;
+  const beginMarker = '# BEGIN PoE2 Nexus — Live Alva Economy Override';
+  const endMarker = '# END PoE2 Nexus — Live Alva Economy Override';
+  let safety = 0;
+  while (safety < 16) {
+    safety += 1;
+    const bIdx = cleaned.indexOf(beginMarker);
+    if (bIdx === -1) break;
+    const eIdx = cleaned.indexOf(endMarker, bIdx);
+    if (eIdx === -1) break;
+    const lineEnd = cleaned.indexOf('\n', eIdx);
+    const cutEnd = lineEnd === -1 ? cleaned.length : lineEnd + 1;
+    cleaned = cleaned.slice(0, bIdx) + cleaned.slice(cutEnd);
+  }
+
+  // Linearly strip legacy v1.2.1 unmarked override blocks without backtracking regexes
+  const lines = cleaned.split(/\r?\n/);
+  const kept: string[] = [];
+  let inLegacy = false;
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (
+      !inLegacy &&
+      /^# =+$/.test(line) &&
+      i + 1 < lines.length &&
+      lines[i + 1].startsWith('# PoE2 Nexus — Live Alva Economy Override')
+    ) {
+      inLegacy = true;
+      i += 2;
+      continue;
+    }
+    if (inLegacy) {
+      const isBoundary =
+        (/^(?:Show|Hide|Minimal)\b/.test(line) && !/^[A-Za-z]+[ \t]+#[ \t]*PoE2 Nexus Tier\b/.test(line)) ||
+        /^# (?:VERSION|TYPE|---|\[\[)/.test(line);
+      if (isBoundary) {
+        inLegacy = false;
+        kept.push(line);
+      }
+      i += 1;
+      continue;
+    }
+    kept.push(line);
+    i += 1;
+  }
+  cleaned = kept.join('\n');
+
   const snippet = overrideSnippet.trim();
   const rest = cleaned.trimStart();
   if (!snippet) return rest;
