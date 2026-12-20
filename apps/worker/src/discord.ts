@@ -105,7 +105,7 @@ export async function notifyWarEventsDiscord(
   if (!payload) return false;
 
   try {
-    const res = await fetch(webhookUrl, {
+    const res = await fetch(rawTrimmed, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

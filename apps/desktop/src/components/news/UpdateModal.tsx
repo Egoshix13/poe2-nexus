@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Locale } from '@poe2-nexus/shared';
 import {
   ArrowUpCircle,
@@ -38,6 +38,13 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   const [installing, setInstalling] = useState(false);
   const [progress, setProgress] = useState<UpdateProgressEvent | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const unlockTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (unlockTimerRef.current !== null) window.clearTimeout(unlockTimerRef.current);
+    };
+  }, []);
 
   // Reset transient state whenever modal opens/closes or target release changes
   useEffect(() => {
@@ -100,7 +107,11 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       );
       // If the installer launched asynchronously or UAC was cancelled without killing the process,
       // unlock the modal cleanly after a brief pause so the user is never trapped.
-      window.setTimeout(() => setInstalling(false), 3000);
+      if (unlockTimerRef.current !== null) window.clearTimeout(unlockTimerRef.current);
+      unlockTimerRef.current = window.setTimeout(() => {
+        setInstalling(false);
+        unlockTimerRef.current = null;
+      }, 3000);
     } catch (err) {
       setError(String(err));
       setInstalling(false);

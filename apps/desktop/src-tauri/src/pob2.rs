@@ -136,21 +136,13 @@ fn has_unc_or_device_prefix(raw: &str) -> bool {
         || trimmed.starts_with(r"\\.\")
 }
 
+/// Detects symbolic links and NTFS directory junctions without rejecting Windows 10/11
+/// OneDrive Files On-Demand cloud placeholders (non-surrogate `IO_REPARSE_TAG_CLOUD*`).
 fn is_symlink_or_reparse(path: &Path) -> bool {
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return true;
     };
-    if meta.file_type().is_symlink() {
-        return true;
-    }
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if (meta.file_attributes() & 0x0400) != 0 {
-            return true;
-        }
-    }
-    false
+    meta.file_type().is_symlink()
 }
 
 fn normalize_dir_for_check(p: &Path) -> String {
@@ -226,13 +218,14 @@ pub fn validate_pob2_dir_override(raw: &str, require_install_files: bool) -> Res
     }
     let canon = std::fs::canonicalize(&p)
         .map_err(|e| format!("Unable to resolve PoB2 directory: {e}"))?;
-    if is_disallowed_pob2_dir(&canon) {
+    let clean = clean_canonical_path(canon);
+    if is_disallowed_pob2_dir(&clean) {
         return Err("Resolved PoB2 directory path is disallowed".to_string());
     }
-    if !canon.is_dir() {
+    if !clean.is_dir() {
         return Err("PoB2 path must be a directory".to_string());
     }
-    if require_install_files && validate_pob2_install_dir(&canon).is_none() {
+    if require_install_files && validate_pob2_install_dir(&clean).is_none() {
         return Err("Directory must contain Launch.lua, Modules/, and lua51.dll".to_string());
     }
     Ok(())
@@ -468,7 +461,18 @@ pub fn read_safe_pob2_xml(path: &Path) -> Result<String, String> {
     Ok(xml)
 }
 
-fn parse_item_raw_block(raw_xml_body: &str) -> (String, String, String, Option<i64>, Option<i64>, Vec<String>, Vec<String>, String) {
+type ParsedItemRawBlock = (
+    String,
+    String,
+    String,
+    Option<i64>,
+    Option<i64>,
+    Vec<String>,
+    Vec<String>,
+    String,
+);
+
+fn parse_item_raw_block(raw_xml_body: &str) -> ParsedItemRawBlock {
     let mut clean_lines: Vec<String> = Vec::new();
     for line in raw_xml_body.lines() {
         let t = line.trim();
@@ -723,13 +727,26 @@ pub fn parse_pob2_xml_summary(xml: &str, path: &Path) -> Result<Pob2ParsedBuild,
         };
         let open_end = s_start + gt_rel + 1;
         let open_tag = &xml[s_start..open_end];
-        let s_ws = extract_xml_attr(open_tag, "weaponSet").and_then(|s| s.parse().ok());
+        let s_ws = extract_xml_attr(open_tag, "weaponSet")
+            .and_then(|s| s.parse().ok())
+            .or_else(|| {
+                if extract_xml_attr(open_tag, "useSecondWeaponSet").as_deref() == Some("true") {
+                    Some(2)
+                } else {
+                    None
+                }
+            });
         let s_id = extract_xml_attr(open_tag, "id");
-        let s_end = xml[open_end..]
-            .find("</ItemSet>")
-            .map(|e| open_end + e)
-            .unwrap_or(xml.len());
-        let block = &xml[open_end..s_end];
+        let is_self_closing = open_tag.trim_end().ends_with("/>");
+        let (block, next_pos) = if is_self_closing {
+            ("", open_end)
+        } else {
+            let s_end = xml[open_end..]
+                .find("</ItemSet>")
+                .map(|e| open_end + e)
+                .unwrap_or(xml.len());
+            (&xml[open_end..s_end], if s_end < xml.len() { s_end + 10 } else { xml.len() })
+        };
         if first_set_block.is_none() {
             first_set_block = Some((block, s_ws));
         }
@@ -740,7 +757,7 @@ pub fn parse_pob2_xml_summary(xml: &str, path: &Path) -> Result<Pob2ParsedBuild,
             chosen_set_block = Some(block);
             break;
         }
-        set_pos = if s_end < xml.len() { s_end + 10 } else { xml.len() };
+        set_pos = next_pos;
         set_count += 1;
     }
 
@@ -1020,15 +1037,30 @@ pub fn clear_cached_stat_weights(conn: &Connection) -> Result<(), String> {
     db::set_kv(conn, KV_STAT_WEIGHTS, "")
 }
 
+fn build_xml_fingerprint(build_path: &str) -> String {
+    let Ok(meta) = std::fs::metadata(build_path) else {
+        return String::new();
+    };
+    let mtime_ms = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    format!("{}:{}", meta.len(), mtime_ms)
+}
+
 pub fn save_cached_stat_weights(
     conn: &Connection,
     build_path: &str,
     local_changes_count: usize,
     weights: &Value,
 ) -> Result<(), String> {
+    let fingerprint = build_xml_fingerprint(build_path);
     let envelope = serde_json::json!({
         "buildPath": build_path,
         "localChangesCount": local_changes_count,
+        "xmlFingerprint": fingerprint,
         "weights": weights,
     });
     let raw = serde_json::to_string(&envelope).map_err(|e| e.to_string())?;
@@ -1052,6 +1084,13 @@ pub fn load_cached_stat_weights(
     let cached_count = env.get("localChangesCount").and_then(|v| v.as_u64())? as usize;
     if cached_path != build_path || cached_count != local_changes_count {
         return None;
+    }
+    let current_fp = build_xml_fingerprint(build_path);
+    if !current_fp.is_empty() {
+        let cached_fp = env.get("xmlFingerprint").and_then(|v| v.as_str()).unwrap_or("");
+        if !cached_fp.is_empty() && cached_fp != current_fp {
+            return None;
+        }
     }
     env.get("weights").cloned().filter(|v| v.is_object())
 }
@@ -1200,7 +1239,8 @@ fn try_last_opened_build_from_pob2_settings(builds_override: &str) -> Option<Pat
     while let Some(pos) = cursor.find("string=\"") {
         let rest = &cursor[pos + 8..];
         let Some(end_q) = rest.find('"') else { break };
-        let val = rest[..end_q].trim();
+        let val_owned = unescape_xml(rest[..end_q].trim());
+        let val = val_owned.as_str();
         cursor = &rest[end_q + 1..];
         if val.is_empty() || val.eq_ignore_ascii_case("Imported build") {
             continue;
@@ -1320,6 +1360,7 @@ fn is_valid_pob2_slot(slot: &str) -> bool {
             | "Amulet"
             | "Ring 1"
             | "Ring 2"
+            | "Ring 3"
             | "Belt"
     ) || slot.starts_with("Flask ")
         || slot.starts_with("Charm ")
@@ -1362,7 +1403,7 @@ pub fn equip_local_item(
         .map(|i| i.name.clone());
 
     let mut changes = try_load_local_changes(conn)?;
-    changes.retain(|c| c.slot != slot_trim || c.weapon_set != weapon_set);
+    changes.retain(|c| c.slot != slot_trim);
     if changes.len() >= MAX_POB2_LOCAL_CHANGES {
         changes.remove(0);
     }
@@ -1594,7 +1635,7 @@ pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
                 let cname = CString::new($name).unwrap();
                 let ptr = GetProcAddress(hmod, cname.as_ptr() as *const u8);
                 match ptr {
-                    Some(p) => std::mem::transmute::<_, $ty>(p),
+                    Some(p) => std::mem::transmute::<unsafe extern "system" fn() -> isize, $ty>(p),
                     None => {
                         FreeLibrary(hmod);
                         let msg = format!(r#"{{"ok":false,"error":"Missing symbol {} in lua51.dll"}}"#, $name);
@@ -1678,55 +1719,6 @@ pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
 #[cfg(not(target_os = "windows"))]
 pub fn run_pob2_headless_worker(_args: &[String]) -> i32 {
     1
-}
-
-/// High-level compare helper (retained for tests / CLI integration).
-#[allow(dead_code)]
-pub fn compare_item(
-    conn: &Connection,
-    install_override: &str,
-    builds_override: &str,
-    item_text: &str,
-    translated_text: Option<&str>,
-) -> Result<Value, String> {
-    let effective_text = if let Some(tr) = translated_text.filter(|s| !s.trim().is_empty()) {
-        verify_translated_numbers(item_text, tr)?;
-        tr
-    } else {
-        item_text
-    };
-
-    let Some(install_dir) = auto_detect_pob2_install(install_override) else {
-        return Ok(serde_json::json!({
-            "ok": false,
-            "source": "fallback_deterministic",
-            "reason": "Path of Building 2 installation not detected on this PC."
-        }));
-    };
-    let Some((build, changes)) = get_active_pob2_build(conn, builds_override)? else {
-        return Ok(serde_json::json!({
-            "ok": false,
-            "source": "fallback_deterministic",
-            "reason": "No active PoB2 build selected (Build Planner → PoB2 Audit)."
-        }));
-    };
-
-    let xml = read_safe_pob2_xml(Path::new(&build.path))?;
-    let req = serde_json::json!({
-        "action": "compare",
-        "xml": xml,
-        "itemText": effective_text,
-        "localChanges": changes,
-    });
-    let mut resp = execute_pob2_headless(&install_dir, &req)?;
-    if resp.get("ok").and_then(|v| v.as_bool()) == Some(true) {
-        if let Some(obj) = resp.as_object_mut() {
-            obj.insert("source".to_string(), Value::String("pob2_headless".to_string()));
-            obj.insert("buildName".to_string(), Value::String(build.name));
-            obj.insert("buildLevel".to_string(), Value::from(build.level));
-        }
-    }
-    Ok(resp)
 }
 
 #[cfg(test)]
@@ -1957,6 +1949,19 @@ Implicits: 0
         let verbatim_b = format!(r"\\?\{}", path_b.to_string_lossy());
         assert!(validate_build_xml_path(&verbatim_b, &ov).is_ok());
         assert!(validate_build_xml_path(r"\\?\UNC\attacker\share\Beta.xml", &ov).is_err());
+
+        // 5. Custom PoB2 install directory override succeeds on Windows (clean_canonical_path strips \\?\)
+        let fake_pob2 = root.join("PoB2Install");
+        std::fs::create_dir_all(fake_pob2.join("Modules")).unwrap();
+        std::fs::write(fake_pob2.join("Launch.lua"), "-- launch").unwrap();
+        std::fs::write(fake_pob2.join("lua51.dll"), b"MZ").unwrap();
+        assert!(validate_pob2_dir_override(&fake_pob2.to_string_lossy(), true).is_ok());
+
+        // 6. Ritualist 3rd ring slot is accepted and self-closing ItemSet parses cleanly
+        assert!(is_valid_pob2_slot("Ring 3"));
+        let summary = parse_pob2_xml_summary(xml_a, &path_a).unwrap();
+        assert_eq!(summary.name, "Alpha");
+        assert!(summary.items.is_empty());
 
         let _ = std::fs::remove_dir_all(&root);
     }

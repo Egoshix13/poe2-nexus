@@ -13,7 +13,7 @@ export const ToastWindow: React.FC = () => {
       hadToastRef.current = true;
     } else if (hadToastRef.current) {
       hadToastRef.current = false;
-      void hideToastWindow();
+      void hideToastWindow().catch(() => {});
     }
   }, [toasts.length]);
 
@@ -22,16 +22,20 @@ export const ToastWindow: React.FC = () => {
     let soundEnabled = true;
     const timers = new Map<string, number>();
 
-    void loadSettings().then((s) => {
-      if (!disposed) soundEnabled = s.soundEnabled;
-    });
+    void loadSettings()
+      .then((s) => {
+        if (!disposed) soundEnabled = s.soundEnabled;
+      })
+      .catch(() => {});
 
     const unsubs: (() => void)[] = [];
     const register = <T,>(ev: string, fn: (payload: T) => void) => {
-      void subscribeTauriEvent<T>(ev, fn).then((unsub) => {
-        if (disposed) unsub();
-        else unsubs.push(unsub);
-      });
+      void subscribeTauriEvent<T>(ev, fn)
+        .then((unsub) => {
+          if (disposed) unsub();
+          else unsubs.push(unsub);
+        })
+        .catch(() => {});
     };
 
     register<AppSettings>('nexus://settings-updated', (s) => {

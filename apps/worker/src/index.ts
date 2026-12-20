@@ -205,7 +205,10 @@ export default {
 
     if (request.method === 'OPTIONS') {
       if (path === '/api/admin/sync') {
-        return new Response(null, { status: 405, headers: baseSecurityHeaders() });
+        return new Response(null, {
+          status: 405,
+          headers: { ...baseSecurityHeaders(), Allow: 'POST' },
+        });
       }
       return new Response(null, { status: 204, headers: securityHeaders(env, true) });
     }
@@ -408,7 +411,7 @@ export default {
           error: String(err),
         })
       );
-      return jsonResponse({ error: 'Internal server error' }, env, 500);
+      return jsonResponse({ error: 'Internal server error' }, env, 500, 0, {}, path !== '/api/admin/sync');
     }
   },
 

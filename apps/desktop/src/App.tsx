@@ -34,6 +34,7 @@ import {
   fetchCastlesHistory,
   fetchCastlesLatest,
   fetchPoe2News,
+  focusMainWindow,
   getOAuthStatus,
   hideOverlay,
   isTauriRuntime,
@@ -197,6 +198,7 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
     }
   });
   const announcedReleaseRef = useRef<string>('');
+  const browserToastTimerRef = useRef<number | null>(null);
   const [guideOpen, setGuideOpen] = useState<boolean>(() => {
     if (isOverlay) return false;
     try {
@@ -305,8 +307,29 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
     if (!isTauriRuntime() && s.toastsEnabled) {
       if (s.soundEnabled) playAlertChime(notif.severity);
       setBrowserToast(notif);
-      window.setTimeout(() => setBrowserToast((cur) => (cur?.id === notif.id ? null : cur)), 5500);
+      if (browserToastTimerRef.current !== null) {
+        window.clearTimeout(browserToastTimerRef.current);
+      }
+      browserToastTimerRef.current = window.setTimeout(() => {
+        setBrowserToast((cur) => (cur?.id === notif.id ? null : cur));
+        browserToastTimerRef.current = null;
+      }, 5500);
     }
+  }, []);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'poe2nexus:last_seen_news_gid') {
+        setLastSeenNewsGid(e.newValue || '');
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      if (browserToastTimerRef.current !== null) {
+        window.clearTimeout(browserToastTimerRef.current);
+      }
+    };
   }, []);
 
   // Silent automatic release check (4s after launch + every 4h when enabled)
@@ -826,7 +849,13 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
         onToggleHud={() => void handleToggleHudQuick()}
         onOpenGuide={isOverlay ? undefined : () => setGuideOpen(true)}
         releaseInfo={releaseInfo}
-        onOpenUpdateModal={() => setUpdateModalOpen(true)}
+        onOpenUpdateModal={() => {
+          if (isOverlay) {
+            void focusMainWindow('settings').catch(() => {});
+          } else {
+            setUpdateModalOpen(true);
+          }
+        }}
         hasUnreadNews={Boolean(poeNews?.items?.[0]?.gid && poeNews.items[0].gid !== lastSeenNewsGid)}
       />
 
@@ -942,9 +971,9 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
               <div className="flex h-full items-stretch gap-1">
                 {(
                   [
-                    ['session', settings.locale === 'fr' ? 'Session & Maps' : 'Session & Maps'],
+                    ['session', 'Session & Maps'],
                     ['tools', settings.locale === 'fr' ? 'Regex & Antisèches' : 'Regex & Cheat Sheets'],
-                    ['build-planner', settings.locale === 'fr' ? 'Build Planner' : 'Build Planner'],
+                    ['build-planner', 'Build Planner'],
                     ['loot-filters', settings.locale === 'fr' ? 'Filtres de Loot' : 'Loot Filters'],
                   ] as const
                 ).map(([id, label]) => {
@@ -980,7 +1009,7 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
                 <SessionTrackerView
                   clientLogPath={settings.clientLogPath}
                   alvaOverview={alvaOverview}
-                  league={settings.defaultAlvaLeague}
+                  league={alvaLeague}
                   locale={settings.locale}
                   hudEnabled={settings.hud.enabled}
                   onToggleHud={() => void handleToggleHudQuick()}
@@ -1037,7 +1066,13 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
             onSave={handleSaveSettings}
             releaseInfo={releaseInfo}
             onReleaseInfoUpdate={setReleaseInfo}
-            onOpenUpdateModal={() => setUpdateModalOpen(true)}
+            onOpenUpdateModal={() => {
+              if (isOverlay) {
+                void focusMainWindow('settings').catch(() => {});
+              } else {
+                setUpdateModalOpen(true);
+              }
+            }}
           />
         )}
           </Suspense>

@@ -758,7 +758,7 @@ export function replaceAlvaOverrideBlock(rawText: string, overrideSnippet: strin
     kept.push(line);
     i += 1;
   }
-  cleaned = kept.join('\n');
+  cleaned = kept.join('\n').replace(/\n{3,}/g, '\n\n');
 
   const snippet = overrideSnippet.trim();
   const rest = cleaned.trimStart();
@@ -794,12 +794,14 @@ export function generateBuildGearFilterSnippet(
   const safeLvl = Number.isFinite(characterLevel)
     ? Math.max(1, Math.min(100, Math.round(characterLevel)))
     : 80;
-  const minIlvl = Math.max(60, Math.min(82, safeLvl - 2));
+  const minIlvl =
+    safeLvl >= 65 ? Math.max(60, Math.min(82, safeLvl - 2)) : Math.max(1, safeLvl - 4);
 
+  const sortedSlots = [...weakSlots].sort((a, b) => a.scorePct - b.scorePct);
   const seenBases = new Set<string>();
   const recommendations: BuildFilterBaseRecommendation[] = [];
 
-  for (const s of weakSlots) {
+  for (const s of sortedSlots) {
     if (s.skipReason) continue;
     if ((s.rarity || '').toLowerCase() === 'unique') continue;
     if (s.scorePct >= 80) continue;
@@ -875,7 +877,7 @@ export function replaceBuildGearOverrideBlock(rawText: string, buildSnippet: str
     cleaned = cleaned.slice(0, bIdx) + cleaned.slice(cutEnd);
   }
   const snippet = buildSnippet.trim();
-  const rest = cleaned.trimStart();
+  const rest = cleaned.replace(/\n{3,}/g, '\n\n').trimStart();
   if (!snippet) return rest;
   return rest ? `${snippet}\n\n${rest}` : snippet;
 }

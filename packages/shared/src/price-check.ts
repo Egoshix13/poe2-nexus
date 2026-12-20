@@ -652,14 +652,6 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
     baseType = titleLines[0];
   }
 
-  // Strip quality prefix/suffix from Normal item baseType (e.g. "Superior Heavy Crossbow" -> "Heavy Crossbow")
-  if (rarity === 'Normal' && baseType) {
-    baseType = baseType
-      .replace(/^Superior\s+/i, '')
-      .replace(/\s+de qualité supérieure$/i, '')
-      .trim();
-  }
-
   let stackSize: { current: number; max: number } | undefined;
   let itemLevel: number | undefined;
   let areaLevel: number | undefined;
@@ -2028,6 +2020,12 @@ export function matchItemModsToTrade2Stats(
         totalEleRes += rollValue * 3;
         eleResCount += 2;
       } else if (
+        /to (?:fire|cold|lightning) and (?:fire|cold|lightning) resistances/i.test(low) ||
+        /aux r[ée]sistances (?:au feu|au froid|[àa] la foudre) et (?:au feu|au froid|[àa] la foudre)/i.test(low)
+      ) {
+        totalEleRes += rollValue * 2;
+        eleResCount += 2;
+      } else if (
         low.includes('to fire resistance') ||
         low.includes('to cold resistance') ||
         low.includes('to lightning resistance') ||
@@ -2147,17 +2145,15 @@ export function matchAlvaPriceCheck(
 
   const stackCount = Math.max(1, parsed.stackSize?.current ?? 1);
   const baseTargets = [parsed.name, parsed.baseType].filter(Boolean);
-  const targets = [...baseTargets];
+  const leveledTargets: string[] = [];
   if (parsed.gemLevel && parsed.gemLevel >= 1) {
     for (const t of baseTargets) {
       if (!/\((?:Level|Niveau)\s+\d+\)/i.test(t)) {
-        targets.push(`${t} (Level ${parsed.gemLevel})`);
-        targets.push(`${t} (Niveau ${parsed.gemLevel})`);
+        leveledTargets.push(`${t} (Level ${parsed.gemLevel})`);
+        leveledTargets.push(`${t} (Niveau ${parsed.gemLevel})`);
       }
     }
   }
-  const targetLower = targets.map((t) => t.toLowerCase());
-  const targetNorm = targets.map(normalizeLookupName);
 
   const buildResult = (
     item: AlvaItemPrice,
@@ -2171,38 +2167,61 @@ export function matchAlvaPriceCheck(
     matchMethod,
   });
 
-  for (const item of overview.items) {
-    const meta = resolveCatalogItem(item.itemId);
-    const enNames = [item.name, meta.name].filter(Boolean).map((s) => s.toLowerCase());
-    const frNames = [item.nameFr, meta.nameFr].filter((s): s is string => Boolean(s)).map((s) => s.toLowerCase());
-    if (enNames.some((n) => targetLower.includes(n))) return buildResult(item, 'exact_en');
-    if (frNames.some((n) => targetLower.includes(n))) return buildResult(item, 'exact_fr');
-  }
+  const findMatch = (candidateTargets: readonly string[]): AlvaPriceCheckMatch | null => {
+    if (candidateTargets.length === 0) return null;
+    const targetLower = candidateTargets.map((t) => t.toLowerCase());
+    const targetNorm = candidateTargets.map(normalizeLookupName);
 
-  for (const item of overview.items) {
-    const meta = resolveCatalogItem(item.itemId);
-    const allNorm = [item.name, meta.name, item.nameFr, meta.nameFr]
-      .filter((s): s is string => Boolean(s))
-      .map(normalizeLookupName)
-      .filter(Boolean);
-    if (allNorm.some((n) => targetNorm.includes(n))) {
-      return buildResult(item, 'normalized');
+    for (const item of overview.items) {
+      const meta = resolveCatalogItem(item.itemId);
+      const enNames = [item.name, meta.name].filter(Boolean).map((s) => s.toLowerCase());
+      const frNames = [item.nameFr, meta.nameFr]
+        .filter((s): s is string => Boolean(s))
+        .map((s) => s.toLowerCase());
+      if (enNames.some((n) => targetLower.includes(n))) return buildResult(item, 'exact_en');
+      if (frNames.some((n) => targetLower.includes(n))) return buildResult(item, 'exact_fr');
     }
+
+    for (const item of overview.items) {
+      const meta = resolveCatalogItem(item.itemId);
+      const allNorm = [item.name, meta.name, item.nameFr, meta.nameFr]
+        .filter((s): s is string => Boolean(s))
+        .map(normalizeLookupName)
+        .filter(Boolean);
+      if (allNorm.some((n) => targetNorm.includes(n))) {
+        return buildResult(item, 'normalized');
+      }
+    }
+    return null;
+  };
+
+  // Match explicit leveled gems (e.g. "Uncut Skill Gem (Level 20)") BEFORE generic unleveled base fallback
+  if (leveledTargets.length > 0) {
+    const leveledHit = findMatch(leveledTargets);
+    if (leveledHit) return leveledHit;
   }
 
-  return null;
+  return findMatch(baseTargets);
 }
 
 function currencyTagToExalted(
   tag: string,
   coreRates: { exaltedPerDivine: number; chaosPerDivine: number; exaltedPerChaos: number }
 ): number | null {
+  const exPerDiv =
+    Number.isFinite(coreRates.exaltedPerDivine) && coreRates.exaltedPerDivine > 0
+      ? coreRates.exaltedPerDivine
+      : 200;
+  const exPerChaos =
+    Number.isFinite(coreRates.exaltedPerChaos) && coreRates.exaltedPerChaos > 0
+      ? coreRates.exaltedPerChaos
+      : 8;
   const c = tag.toLowerCase();
   if (c === 'exalted' || c === 'ex') return 1;
-  if (c === 'divine' || c === 'div') return coreRates.exaltedPerDivine;
-  if (c === 'chaos' || c === 'c') return coreRates.exaltedPerChaos;
-  if (c === 'mirror') return coreRates.exaltedPerDivine * 800;
-  if (c === 'annul' || c === 'orb-of-annulment') return coreRates.exaltedPerDivine * 0.2;
+  if (c === 'divine' || c === 'div') return exPerDiv;
+  if (c === 'chaos' || c === 'c') return exPerChaos;
+  if (c === 'mirror') return exPerDiv * 800;
+  if (c === 'annul' || c === 'orb-of-annulment') return exPerDiv * 0.2;
   if (c === 'alch' || c === 'alchemy' || c === 'regal' || c === 'vaal') return 0.35;
   if (c === 'chance' || c === 'orb-of-chance') return 0.5;
   if (c === 'aug' || c === 'transmute') return 0.05;

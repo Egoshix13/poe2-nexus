@@ -58,12 +58,12 @@ export function classifyPoe2News(title: string, contents = ''): Poe2NewsCategory
 
 function decodeHtmlEntities(input: string): string {
   return input
-    .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;|&apos;/g, "'")
-    .replace(/&nbsp;/g, ' ');
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&');
 }
 
 function sanitizeSafeHttpsUrl(raw: string): string | null {
@@ -118,6 +118,8 @@ export function parseNewsInlineSpans(raw: string): NewsInlineSpan[] {
       .replace(/\[(?:carousel|img|video|dynamiclink|expand)[^\]]{0,200}\]/gi, '')
       .replace(/\[\/(?:carousel|img|video|dynamiclink|expand|u|strike|spoiler|noparse|color|size)\]/gi, '')
       .replace(/\[(?:u|strike|spoiler|noparse|color|size)(?:=[^\]]{0,80})?\]/gi, '')
+      // Unwrap formatting wrappers around links like `[b][url=...]Text[/url][/b]` so the link renders cleanly
+      .replace(/\[[bi]\](\[url=[^\]]{1,500}\][\s\S]{0,600}?\[\/url\])\[\/[bi]\]/gi, '$1')
   );
 
   const tokenRe =
@@ -169,7 +171,7 @@ export function parseNewsInlineSpans(raw: string): NewsInlineSpan[] {
 
 function stripResidualTags(s: string): string {
   return s
-    .replace(/\[\/?(?:p|h[1-6]|list|olist|quote|\*|b|i|code|table|tr|th|td|hr)(?:\s+[^\]]*)?\]/gi, '')
+    .replace(/\[\/?(?:p|h[1-6]|list|olist|quote|\*|b|i|code|table|tr|th|td|hr|url)(?:[\s=][^\]]*)?\]/gi, '')
     .replace(/\{STEAM_CLAN_IMAGE\}[^\s\[]*/gi, '')
     .replace(/\s+/g, ' ');
 }
@@ -220,6 +222,9 @@ export function parseSteamNewsBlocks(rawContents: string): NewsBlock[] {
     const innerStart = m.index + m[0].length;
     const closeIdx = lowerSrc.indexOf(closeToken, innerStart);
     if (closeIdx === -1) {
+      if (m.index > cursor) {
+        pushPlainChunk(src.slice(cursor, m.index));
+      }
       cursor = innerStart;
       continue;
     }

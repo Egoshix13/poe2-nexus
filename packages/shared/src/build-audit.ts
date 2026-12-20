@@ -827,22 +827,94 @@ export const POE2_WEIGHTED_STAT_DEFS: readonly WeightedStatDef[] = [
 ];
 
 function classifySlotBucket(slotName: string, baseType = ''): SlotBucket | null {
-  const s = `${slotName} ${baseType}`.toLowerCase();
-  if (s.includes('helmet') || s.includes('helm') || s.includes('circlet') || s.includes('hood') || s.includes('crown')) {
-    return 'helmet';
+  const slotLower = slotName.toLowerCase();
+  const baseLower = baseType.toLowerCase();
+
+  // Check explicit PoB2 slot names first so bases like "Crowned Staff" or "Hooded Vest" never misclassify as Helmet
+  if (slotLower) {
+    if (slotLower.includes('helmet') || slotLower.includes('helm')) return 'helmet';
+    if (slotLower.includes('body') || slotLower.includes('chest')) return 'body';
+    if (slotLower.includes('glove')) return 'gloves';
+    if (slotLower.includes('boot')) return 'boots';
+    if (slotLower.includes('belt')) return 'belt';
+    if (slotLower.includes('amulet')) return 'amulet';
+    if (slotLower.includes('ring')) return 'ring';
+    if (slotLower.includes('quiver')) return 'quiver';
+    if (slotLower.includes('focus')) return 'focus';
+    if (slotLower.includes('shield') || slotLower.includes('targe') || slotLower.includes('buckler')) {
+      return 'shield';
+    }
+    if (slotLower.includes('weapon 2') || slotLower.includes('offhand')) {
+      if (baseLower.includes('quiver')) return 'quiver';
+      if (baseLower.includes('focus')) return 'focus';
+      if (baseLower.includes('shield') || baseLower.includes('targe') || baseLower.includes('buckler')) {
+        return 'shield';
+      }
+      return 'weapon';
+    }
+    if (slotLower.includes('weapon')) return 'weapon';
   }
-  if (s.includes('body') || s.includes('chest')) return 'body';
-  if (s.includes('glove')) return 'gloves';
-  if (s.includes('boot')) return 'boots';
-  if (s.includes('belt')) return 'belt';
-  if (s.includes('amulet')) return 'amulet';
-  if (s.includes('ring')) return 'ring';
-  if (s.includes('quiver')) return 'quiver';
-  if (s.includes('focus')) return 'focus';
-  if (s.includes('shield') || s.includes('targe') || s.includes('buckler')) return 'shield';
-  if (s.includes('weapon') || s.includes('bow') || s.includes('wand') || s.includes('staff') || s.includes('sceptre') || s.includes('crossbow') || s.includes('mace') || s.includes('spear') || s.includes('quarterstaff')) {
+
+  // Fallback when slotName is absent or unrecognized: infer from baseType
+  if (baseLower.includes('quiver')) return 'quiver';
+  if (baseLower.includes('focus')) return 'focus';
+  if (baseLower.includes('shield') || baseLower.includes('targe') || baseLower.includes('buckler')) {
+    return 'shield';
+  }
+  if (
+    baseLower.includes('bow') ||
+    baseLower.includes('wand') ||
+    baseLower.includes('staff') ||
+    baseLower.includes('sceptre') ||
+    baseLower.includes('crossbow') ||
+    baseLower.includes('mace') ||
+    baseLower.includes('spear') ||
+    baseLower.includes('quarterstaff') ||
+    baseLower.includes('sword') ||
+    baseLower.includes('axe') ||
+    baseLower.includes('dagger') ||
+    baseLower.includes('claw') ||
+    baseLower.includes('flail') ||
+    baseLower.includes('maul') ||
+    baseLower.includes('greatclub')
+  ) {
     return 'weapon';
   }
+  if (
+    baseLower.includes('body') ||
+    baseLower.includes('chest') ||
+    baseLower.includes('vest') ||
+    baseLower.includes('robe') ||
+    baseLower.includes('armour') ||
+    baseLower.includes('armor') ||
+    baseLower.includes('jacket') ||
+    baseLower.includes('coat') ||
+    baseLower.includes('cuirass') ||
+    baseLower.includes('brigandine') ||
+    baseLower.includes('garb') ||
+    baseLower.includes('raiment') ||
+    baseLower.includes('mantle')
+  ) {
+    return 'body';
+  }
+  if (
+    baseLower.includes('helmet') ||
+    baseLower.includes('helm') ||
+    baseLower.includes('circlet') ||
+    baseLower.includes('hood') ||
+    baseLower.includes('crown')
+  ) {
+    return 'helmet';
+  }
+  if (baseLower.includes('glove') || baseLower.includes('gauntlet') || baseLower.includes('mitt')) {
+    return 'gloves';
+  }
+  if (baseLower.includes('boot') || baseLower.includes('greave') || baseLower.includes('sandal')) {
+    return 'boots';
+  }
+  if (baseLower.includes('belt') || baseLower.includes('sash')) return 'belt';
+  if (baseLower.includes('amulet')) return 'amulet';
+  if (baseLower.includes('ring')) return 'ring';
   return null;
 }
 
@@ -904,10 +976,11 @@ export function deriveHeuristicBuildWeights(
     );
 
   const probes: Record<string, Pob2StatProbeDelta> = {
-    life: { dpsPct: 0, ehpPct: isCi ? 0 : Number((4.5 / Math.max(1000, life) * 100).toFixed(4)), unit: 100 },
+    // Realistic marginal EHP% per 1 flat point (~5.0% EHP per +100 Life at 1800 Life; ~4.8% per +100 ES at 2000 ES)
+    life: { dpsPct: 0, ehpPct: isCi ? 0 : Number((90 / Math.max(1000, life)).toFixed(4)), unit: 100 },
     energyShield: {
       dpsPct: 0,
-      ehpPct: isEsHeavy ? Number((5.2 / Math.max(800, es) * 100).toFixed(4)) : 0.012,
+      ehpPct: isEsHeavy ? Number((95 / Math.max(800, es)).toFixed(4)) : 0.012,
       unit: 100,
     },
     mana: { dpsPct: mana > 1500 ? 0.015 : 0, ehpPct: mana > 1500 ? 0.015 : 0.004, unit: 100 },
@@ -1007,11 +1080,14 @@ export function rankBuildStatWeights(
     const weightPerUnit = dpsPerUnit * dpsMult + ehpPerUnit * ehpMult + bootMsBonus;
     if (weightPerUnit < 0.004) continue;
 
-    const unit = probe.unit > 0 ? probe.unit : def.unit;
+    const unit = Number.isFinite(probe.unit) && probe.unit > 0 ? probe.unit : def.unit;
     const impactScore = weightPerUnit * unit;
+    // Weapons roll Local Attack Speed (`explicit.stat_210067635`), whereas Gloves/Quivers roll Global (`explicit.stat_681332047`)
+    const tradeStatId =
+      def.key === 'attackSpeed' && bucket === 'weapon' ? 'explicit.stat_210067635' : def.tradeStatId;
     ranked.push({
       key: def.key,
-      tradeStatId: def.tradeStatId,
+      tradeStatId,
       labelEn: def.labelEn,
       labelFr: def.labelFr,
       unit,
@@ -1166,10 +1242,15 @@ export function computeItemDecisionVerdict(input: ItemVerdictInput): ItemDecisio
   const { parsed, pob2Result, activeSlot, statWeights } = input;
   if (!parsed) return null;
 
+  const catLow = (parsed.tradeCategory || '').toLowerCase();
   const isEquipment =
     parsed.rarity !== 'Currency' &&
     parsed.rarity !== 'Gem' &&
-    parsed.tradeCategory !== 'map.waystone';
+    !catLow.startsWith('map.') &&
+    !catLow.startsWith('flask') &&
+    catLow !== 'card' &&
+    catLow !== 'sanctum.relic' &&
+    catLow !== 'currency';
 
   const mapped = mapTradeCategoryToSlot(parsed.tradeCategory);
   const targetSlot = activeSlot?.slot ?? mapped?.slot;
@@ -1198,6 +1279,7 @@ export function computeItemDecisionVerdict(input: ItemVerdictInput): ItemDecisio
   const fmtVal = () => {
     if (divVal !== null && divVal >= 0.85) return `~${divVal >= 10 ? divVal.toFixed(0) : divVal.toFixed(1)} Div`;
     if (exVal !== null && exVal >= 1) return `~${Math.round(exVal)} Ex`;
+    if (divVal !== null && divVal >= 0.05) return `~${divVal.toFixed(2)} Div`;
     return null;
   };
   const valTag = fmtVal();
@@ -1290,7 +1372,8 @@ export function computeItemDecisionVerdict(input: ItemVerdictInput): ItemDecisio
   })();
 
   // 1) Major upgrade OR clear upgrade within budget -> EQUIP
-  if (hasPob2 && activeSlot!.verdict === 'upgrade' && pobScore >= 2.0) {
+  const isEquipUpgrade = hasPob2 && activeSlot!.verdict === 'upgrade' && pobScore >= 2.0;
+  if (isEquipUpgrade) {
     if (isJackpot && pobScore < 5.5 && valTag) {
       return {
         action: 'sell',
@@ -1318,7 +1401,7 @@ export function computeItemDecisionVerdict(input: ItemVerdictInput): ItemDecisio
   }
 
   // 2) Not an upgrade for your build, but valuable on Trade2 -> SELL
-  if (isValuable && valTag && (!hasPob2 || pobScore < 2.0)) {
+  if (isValuable && valTag && !isEquipUpgrade) {
     return {
       action: 'sell',
       badgeEn: 'SELL',
@@ -1517,19 +1600,33 @@ export function buildUpgradeAdvice(
   const safeBudget = Number.isFinite(budgetDivine) && budgetDivine > 0 ? budgetDivine : 2;
   const lv = Number.isFinite(characterLevel) ? Math.max(1, Math.min(100, Math.round(characterLevel))) : 80;
   const nextBp = MOD_LEVEL_BREAKPOINTS.find((bp) => bp > lv && bp - lv <= 5);
-  const resDeficits: string[] = [];
-  if ((baseStats.FireResist ?? 75) < RESIST_CAP) {
-    resDeficits.push(`Fire ${Math.round(baseStats.FireResist ?? 0)}/75%`);
+  const safeStat = (k: string, fb: number) => {
+    const v = baseStats[k];
+    return typeof v === 'number' && Number.isFinite(v) ? v : fb;
+  };
+  const fireRes = safeStat('FireResist', 75);
+  const coldRes = safeStat('ColdResist', 75);
+  const lightRes = safeStat('LightningResist', 75);
+  const chaosRes = safeStat('ChaosResist', 0);
+  const resDeficitsEn: string[] = [];
+  const resDeficitsFr: string[] = [];
+  if (fireRes < RESIST_CAP) {
+    resDeficitsEn.push(`Fire ${Math.round(fireRes)}/75%`);
+    resDeficitsFr.push(`Feu ${Math.round(fireRes)}/75%`);
   }
-  if ((baseStats.ColdResist ?? 75) < RESIST_CAP) {
-    resDeficits.push(`Cold ${Math.round(baseStats.ColdResist ?? 0)}/75%`);
+  if (coldRes < RESIST_CAP) {
+    resDeficitsEn.push(`Cold ${Math.round(coldRes)}/75%`);
+    resDeficitsFr.push(`Froid ${Math.round(coldRes)}/75%`);
   }
-  if ((baseStats.LightningResist ?? 75) < RESIST_CAP) {
-    resDeficits.push(`Light ${Math.round(baseStats.LightningResist ?? 0)}/75%`);
+  if (lightRes < RESIST_CAP) {
+    resDeficitsEn.push(`Light ${Math.round(lightRes)}/75%`);
+    resDeficitsFr.push(`Foudre ${Math.round(lightRes)}/75%`);
   }
-  if ((baseStats.ChaosResist ?? 0) < 35) {
-    resDeficits.push(`Chaos ${Math.round(baseStats.ChaosResist ?? 0)}%`);
+  if (chaosRes < 35) {
+    resDeficitsEn.push(`Chaos ${Math.round(chaosRes)}%`);
+    resDeficitsFr.push(`Chaos ${Math.round(chaosRes)}%`);
   }
+  const resDeficits = locale === 'fr' ? resDeficitsFr : resDeficitsEn;
 
   return ratings
     .filter((r) => !r.skipReason)
@@ -1539,9 +1636,7 @@ export function buildUpgradeAdvice(
       const deficitPct = Math.max(0, 100 - slot.scorePct);
       const resUrgency =
         !slotLower.includes('weapon') &&
-        ((baseStats.FireResist ?? 75) < 75 ||
-          (baseStats.ColdResist ?? 75) < 75 ||
-          (baseStats.LightningResist ?? 75) < 75)
+        (fireRes < 75 || coldRes < 75 || lightRes < 75)
           ? 12
           : 0;
       const estimatedGain = Number((deficitPct * 0.28 + resUrgency).toFixed(1));
@@ -1568,10 +1663,16 @@ export function buildUpgradeAdvice(
         : [];
       if (priorityStats.length === 0) {
         if (slotLower.includes('weapon')) {
-          priorityStats.push('DPS / +All Skills', 'Attack/Cast Speed', 'Crit');
+          priorityStats.push(
+            locale === 'fr' ? 'DPS / +Niv. Aptitudes' : 'DPS / +All Skills',
+            locale === 'fr' ? 'Vit. Attaque/Sort' : 'Attack/Cast Speed',
+            'Crit'
+          );
         } else {
-          if (slotLower.includes('boot')) priorityStats.push('Movement Speed');
-          priorityStats.push('Life / ES');
+          if (slotLower.includes('boot')) {
+            priorityStats.push(locale === 'fr' ? 'Vitesse de déplacement' : 'Movement Speed');
+          }
+          priorityStats.push(locale === 'fr' ? 'Vie / Bouclier d’énergie' : 'Life / ES');
           if (resDeficits.length > 0) priorityStats.push(...resDeficits.slice(0, 2));
         }
       }
@@ -1610,14 +1711,14 @@ export function buildUpgradeAdvice(
           : slot.scorePct < 40
             ? `Priority upgrade (${slot.scorePct}% score) — big gain available under ${safeBudget} Div.`
             : resUrgency > 0
-              ? `Uncapped elemental resists (${resDeficits.slice(0, 2).join(', ')}) — upgrade now.`
+              ? `Uncapped elemental resists (${resDeficitsEn.slice(0, 2).join(', ')}) — upgrade now.`
               : `No nearby tier breakpoint — safe to upgrade under ${safeBudget} Div.`,
         reasonFr: shouldWait
           ? `Attends ${waitLevels} niv. pour le palier de mods niv. ${nextBp} (actuel ${slot.scorePct} %).`
           : slot.scorePct < 40
             ? `Upgrade prioritaire (${slot.scorePct} %) — gros gain dispo sous ${safeBudget} Div.`
-            : resDeficits.length > 0 && resUrgency > 0
-              ? `Résistances non capées (${resDeficits.slice(0, 2).join(', ')}) — upgrade immédiat.`
+            : resDeficitsFr.length > 0 && resUrgency > 0
+              ? `Résistances non capées (${resDeficitsFr.slice(0, 2).join(', ')}) — upgrade immédiat.`
               : `Aucun palier proche — upgrade rentable sous ${safeBudget} Div.`,
         tradeQuery,
         tradeSearchUrl,
@@ -1907,6 +2008,14 @@ export function compareClipboardItemDeterministic(
       return sum + (m.rollRange?.value ?? (lm ? Number(lm[1]) : 0));
     }, 0);
 
+  const isTwoHandedWeapon =
+    isWeapon &&
+    (cat.includes('two') ||
+      cat.includes('bow') ||
+      cat.includes('staff') ||
+      cat.includes('quarterstaff') ||
+      cat.includes('warstaff'));
+
   const matchingSlots = equippedItems.filter((eq) => {
     const s = eq.slot.toLowerCase();
     if (isRing) return s.includes('ring');
@@ -1926,7 +2035,14 @@ export function compareClipboardItemDeterministic(
       return (s.includes('weapon 2') || s.includes('offhand') || s.includes('shield') || s.includes('quiver')) && !s.includes('swap');
     }
     if (cat === 'jewel') return s.includes('jewel');
-    if (isWeapon) return s.includes('weapon') && !s.includes('swap');
+    if (isWeapon) {
+      if (!s.includes('weapon') || s.includes('swap')) return false;
+      if (s.includes('weapon 2')) {
+        if (isTwoHandedWeapon) return false;
+        if (/\b(quiver|shield|buckler|targe|focus)\b/i.test(eq.baseType)) return false;
+      }
+      return true;
+    }
     return false;
   });
 
@@ -1959,8 +2075,8 @@ export function compareClipboardItemDeterministic(
         if (Number.isFinite(rate)) eqDps = dmgAvg * rate;
       }
     }
-    const eqEsMatch = eq.rawText.match(/(?:Energy Shield|Bouclier d'[ée]nergie)\s*:\s*([\d, ]+)/i);
-    const eqEs = eqEsMatch ? Number(eqEsMatch[1].replace(/[, ]/g, '')) : 0;
+    const eqEsMatch = eq.rawText.match(/(?:Energy Shield|Bouclier d['’][ée]nergie)\s*:\s*([\d,\s\u00A0\u202F]+)/i);
+    const eqEs = eqEsMatch ? Number(eqEsMatch[1].replace(/[,\s\u00A0\u202F]/g, '')) : 0;
     const eqLife = eq.mods
       .filter((m) => LIFE_LINE_RE.test(m))
       .reduce((sum, m) => {
@@ -1973,7 +2089,8 @@ export function compareClipboardItemDeterministic(
     const esDelta = candidateEs - eqEs;
     const lifeDelta = candidateLife - eqLife;
     const score = (isWeapon ? dpsDeltaPct : 0) + lifeDelta * 0.25 + esDelta * 0.15;
-    const verdict = score > 3 ? 'upgrade' : score < -3 ? 'downgrade' : 'sidegrade';
+    const verdict: Pob2SlotComparison['verdict'] =
+      score > 3 ? 'upgrade' : score < -3 ? 'downgrade' : 'sidegrade';
 
     return {
       slot: eq.slot,
@@ -1993,7 +2110,7 @@ export function compareClipboardItemDeterministic(
       verdict,
       score: Number(score.toFixed(1)),
     };
-  });
+  }).sort((a, b) => b.score - a.score);
 
   return {
     ok: true,

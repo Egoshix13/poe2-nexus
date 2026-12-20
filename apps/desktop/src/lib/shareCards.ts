@@ -220,11 +220,9 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
       ? 'Session Path of Exile 2'
       : 'Path of Exile 2 Session';
 
-  const subtitle = `${league} · ${
-    isFr ? 'Combat' : 'Combat'
-  } ${formatClockDuration(summary.totalMapTimeSec)} · Hideout ${formatClockDuration(
-    summary.totalHideoutTimeSec
-  )}`;
+  const subtitle = `${league} · Combat ${formatClockDuration(
+    summary.totalMapTimeSec
+  )} · Hideout ${formatClockDuration(summary.totalHideoutTimeSec)}`;
 
   drawCardShell(
     ctx,
@@ -277,11 +275,7 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
     kpiW,
     kpiH,
     isFr ? 'Gains estimés / heure' : 'Session earnings / h',
-    profit.totalDivine > 0
-      ? `${profit.divPerHour.toFixed(1)} Div/h`
-      : isFr
-        ? '0.0 Div/h'
-        : '0.0 Div/h',
+    profit.totalDivine > 0 ? `${profit.divPerHour.toFixed(1)} Div/h` : '0.0 Div/h',
     profit.totalDivine > 0
       ? `${profit.totalDivine.toFixed(2)} Div · ${profit.exaltedPerMap} Ex/map`
       : isFr
@@ -339,13 +333,16 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
       chartY + chartH / 2
     );
   } else {
-    const maxSec = Math.max(60, ...bars.map((b) => b.activeDurationSec));
+    const maxSec = Math.max(60, summary.avgMapDurationSec || 0, ...bars.map((b) => b.activeDurationSec));
     const slotW = chartW / bars.length;
     const barW = Math.max(10, Math.min(34, slotW - 8));
 
-    // Average dashed line
+    // Average dashed line (clamped strictly inside chart bounds)
     if (summary.avgMapDurationSec > 0) {
-      const avgY = chartY + chartH - (summary.avgMapDurationSec / maxSec) * chartH;
+      const avgY = Math.max(
+        chartY,
+        Math.min(chartY + chartH, chartY + chartH - (summary.avgMapDurationSec / maxSec) * chartH)
+      );
       ctx.save();
       ctx.setLineDash([6, 5]);
       ctx.strokeStyle = 'rgba(201, 156, 94, 0.55)';
@@ -486,6 +483,7 @@ export function renderBuildAuditShareCard(input: BuildAuditShareCardInput): HTML
   const gap = 16;
   const kpiW = (CARD_W - 88 - gap * 3) / 4;
 
+  const numLoc = isFr ? 'fr-FR' : 'en-US';
   drawKpiBox(
     ctx,
     44,
@@ -493,8 +491,8 @@ export function renderBuildAuditShareCard(input: BuildAuditShareCardInput): HTML
     kpiW,
     kpiH,
     'Total EHP',
-    num('TotalEHP').toLocaleString(),
-    `HP ${num('Life').toLocaleString()} · ES ${num('EnergyShield').toLocaleString()}`,
+    num('TotalEHP').toLocaleString(numLoc),
+    `HP ${num('Life').toLocaleString(numLoc)} · ES ${num('EnergyShield').toLocaleString(numLoc)}`,
     COLORS.ink
   );
 
@@ -533,7 +531,11 @@ export function renderBuildAuditShareCard(input: BuildAuditShareCardInput): HTML
     kpiH,
     isFr ? 'Priorité upgrade #1' : 'Top upgrade priority',
     weakest ? weakest.slot : '—',
-    weakest ? `${isFr ? weakest.tierFr : weakest.tier} · ${weakest.scorePct}%` : 'All geared',
+    weakest
+      ? `${isFr ? weakest.tierFr : weakest.tier} · ${weakest.scorePct}%`
+      : isFr
+        ? 'Équipement complet'
+        : 'All geared',
     COLORS.brassBright
   );
 
@@ -555,27 +557,38 @@ export function renderBuildAuditShareCard(input: BuildAuditShareCardInput): HTML
     lowerY + 30
   );
 
-  topWeights.slice(0, 5).forEach((w, idx) => {
-    const wy = lowerY + 50 + idx * 44;
-    roundRect(ctx, 60, wy, leftW - 32, 36, 6);
-    ctx.fillStyle = COLORS.inset;
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(245, 240, 230, 0.06)';
-    ctx.stroke();
-
-    ctx.fillStyle = COLORS.ink;
+  if (topWeights.length === 0) {
+    ctx.fillStyle = COLORS.inkMuted;
     ctx.font = '500 13px "Inter", "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(truncateText(ctx, isFr ? w.labelFr : w.labelEn, 210), 74, wy + 23);
+    ctx.fillText(
+      isFr ? 'Lance un Audit Live PoB2 pour les poids.' : 'Run Live PoB2 Audit to compute weights.',
+      64,
+      lowerY + 76
+    );
+  } else {
+    topWeights.slice(0, 5).forEach((w, idx) => {
+      const wy = lowerY + 50 + idx * 44;
+      roundRect(ctx, 60, wy, leftW - 32, 36, 6);
+      ctx.fillStyle = COLORS.inset;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(245, 240, 230, 0.06)';
+      ctx.stroke();
 
-    const parts: string[] = [];
-    if (w.dpsPctPerSample >= 0.1) parts.push(`+${w.dpsPctPerSample.toFixed(1)}% DPS`);
-    if (w.ehpPctPerSample >= 0.1) parts.push(`+${w.ehpPctPerSample.toFixed(1)}% EHP`);
-    const rightTxt = parts.join(' · ') || `w ${w.weightPerUnit}`;
-    ctx.font = '600 12.5px "JetBrains Mono", Consolas, monospace';
-    const rw = ctx.measureText(rightTxt).width;
-    ctx.fillStyle = w.dpsPctPerSample >= w.ehpPctPerSample ? COLORS.brassBright : COLORS.emeraldBright;
-    ctx.fillText(rightTxt, 44 + leftW - 30 - rw, wy + 23);
-  });
+      const parts: string[] = [];
+      if (w.dpsPctPerSample >= 0.1) parts.push(`+${w.dpsPctPerSample.toFixed(1)}% DPS`);
+      if (w.ehpPctPerSample >= 0.1) parts.push(`+${w.ehpPctPerSample.toFixed(1)}% EHP`);
+      const rightTxt = parts.join(' · ') || `w ${w.weightPerUnit}`;
+      ctx.font = '600 12.5px "JetBrains Mono", Consolas, monospace';
+      const rw = ctx.measureText(rightTxt).width;
+      ctx.fillStyle = w.dpsPctPerSample >= w.ehpPctPerSample ? COLORS.brassBright : COLORS.emeraldBright;
+      ctx.fillText(rightTxt, 44 + leftW - 30 - rw, wy + 23);
+
+      ctx.fillStyle = COLORS.ink;
+      ctx.font = '500 13px "Inter", "Segoe UI", system-ui, sans-serif';
+      const maxLabelW = Math.max(100, leftW - 72 - rw);
+      ctx.fillText(truncateText(ctx, isFr ? w.labelFr : w.labelEn, maxLabelW), 74, wy + 23);
+    });
+  }
 
   // Right: Gear Slot Ratings Grid (2 columns × 5 rows)
   const rightX = 44 + leftW + 18;
@@ -597,6 +610,15 @@ export function renderBuildAuditShareCard(input: BuildAuditShareCardInput): HTML
   const cols = 2;
   const cellGap = 10;
   const cellW = (rightW - 40 - cellGap) / cols;
+  if (ratedSlots.length === 0) {
+    ctx.fillStyle = COLORS.inkMuted;
+    ctx.font = '500 13px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(
+      isFr ? 'Aucun slot d’équipement détecté dans le XML.' : 'No gear slots detected in build XML.',
+      rightX + 20,
+      lowerY + 76
+    );
+  }
   ratedSlots.slice(0, 10).forEach((slot, idx) => {
     const col = idx % cols;
     const row = Math.floor(idx / cols);

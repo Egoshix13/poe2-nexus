@@ -272,7 +272,9 @@ pub fn save_castle_snapshot_and_diff(
     let now_iso = chrono::Utc::now().to_rfc3339();
     let serialized = serde_json::to_string(castles).map_err(|e| e.to_string())?;
 
-    let inserted = conn
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+
+    let inserted = tx
         .execute(
             "INSERT OR IGNORE INTO local_castle_snapshots (league, last_update, captured_at, ezomyte_count, maraketh_count, karui_count, total_commanders, castles_json)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -371,7 +373,7 @@ pub fn save_castle_snapshot_and_diff(
     }
 
     for ev in &new_events {
-        let _ = conn.execute(
+        let _ = tx.execute(
             "INSERT OR IGNORE INTO local_castle_events (id, league, castle_index, event_type, old_faction, new_faction, old_account, new_account, timestamp)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
@@ -389,15 +391,16 @@ pub fn save_castle_snapshot_and_diff(
     }
 
     // Enforce bounded storage retention per league (~7 days of 5m snapshots + 2000 war events)
-    let _ = conn.execute(
+    let _ = tx.execute(
         "DELETE FROM local_castle_snapshots WHERE league = ?1 AND id NOT IN (SELECT id FROM local_castle_snapshots WHERE league = ?1 ORDER BY captured_at DESC LIMIT 2000)",
         params![league],
     );
-    let _ = conn.execute(
+    let _ = tx.execute(
         "DELETE FROM local_castle_events WHERE id NOT IN (SELECT id FROM local_castle_events ORDER BY timestamp DESC LIMIT 2000)",
         [],
     );
 
+    tx.commit().map_err(|e| e.to_string())?;
     Ok(new_events)
 }
 

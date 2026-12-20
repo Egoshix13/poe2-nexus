@@ -359,6 +359,7 @@ pub async fn start_oauth_login(
             html_body
         );
         let _ = socket.write_all(response.as_bytes()).await;
+        let _ = socket.shutdown().await;
         drop(socket);
         break (returned_error, returned_state, returned_code);
     };

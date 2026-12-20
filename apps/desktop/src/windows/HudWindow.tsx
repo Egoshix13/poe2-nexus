@@ -96,10 +96,12 @@ export const HudWindow: React.FC = () => {
 
     const unsubs: (() => void)[] = [];
     const registerUnsub = (p: Promise<() => void>) => {
-      void p.then((fn) => {
-        if (!active) fn();
-        else unsubs.push(fn);
-      });
+      void p
+        .then((fn) => {
+          if (!active) fn();
+          else unsubs.push(fn);
+        })
+        .catch(() => {});
     };
 
     registerUnsub(
@@ -146,9 +148,11 @@ export const HudWindow: React.FC = () => {
     );
     registerUnsub(
       subscribeTauriEvent<unknown>('nexus://watches-updated', () => {
-        void listWatchedCastles().then((w) => {
-          if (active) setWatchCount(w.length);
-        });
+        void listWatchedCastles()
+          .then((w) => {
+            if (active) setWatchCount(w.length);
+          })
+          .catch(() => {});
       })
     );
 
@@ -166,7 +170,7 @@ export const HudWindow: React.FC = () => {
               ...cur,
               hud: { ...cur.hud, x: payload.x, y: payload.y },
             };
-            void saveHudPosition(payload.x, payload.y);
+            void saveHudPosition(payload.x, payload.y).catch(() => {});
           }, 400);
         })
       );
@@ -211,7 +215,9 @@ export const HudWindow: React.FC = () => {
   );
 
   // Surface the newest unconfirmed incoming trade whisper from the last 5 minutes right on the Mini-HUD
+  const whisperExpiryBucket = Math.floor(liveSessionSec / 30);
   const activeTradeWhisper = useMemo(() => {
+    void whisperExpiryBucket;
     const cutoffMs = Date.now() - 5 * 60 * 1000;
     for (const w of summary.whispers) {
       if (w.direction !== 'in' || !w.isTrade) continue;
@@ -222,7 +228,7 @@ export const HudWindow: React.FC = () => {
       }
     }
     return null;
-  }, [summary.whispers, dismissedWhisperSet, confirmedSaleSet]);
+  }, [summary.whispers, dismissedWhisperSet, confirmedSaleSet, whisperExpiryBucket]);
 
   const handleHudCopy = (tag: string, cmd: string) => {
     void copyClipboardText(cmd).catch(() => {});
@@ -505,7 +511,7 @@ export const HudWindow: React.FC = () => {
                 </span>
               )}
               {activeTradeWhisper.stashTab && (
-                <span className="shrink-0 rounded bg-[#c99c5e]/16 px-1 py-0.2 text-[9px] text-[#e5c799]">
+                <span className="shrink-0 rounded bg-[#c99c5e]/16 px-1 py-0.5 text-[9px] text-[#e5c799]">
                   {activeTradeWhisper.stashTab}
                   {activeTradeWhisper.stashX !== undefined && activeTradeWhisper.stashY !== undefined
                     ? ` (${activeTradeWhisper.stashX},${activeTradeWhisper.stashY})`

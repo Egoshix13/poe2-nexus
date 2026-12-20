@@ -416,31 +416,3 @@ export interface PoeTradeLeague {
   realm: string;
   text: string;
 }
-
-export type AppModuleId =
-  | 'war-map'
-  | 'alva'
-  | 'price-check'
-  | 'build-planner'
-  | 'loot-filters'
-  | 'alerts'
-  | 'oauth-profile'
-  | 'settings';
-
-export interface AppModuleDescriptor {
-  id: AppModuleId;
-  status: 'active' | 'roadmap';
-  versionTag: 'v1' | 'v2';
-  hotkeyKey?: keyof AppSettings['hotkeys'];
-}
-
-export const APP_MODULES: readonly AppModuleDescriptor[] = [
-  { id: 'war-map', status: 'active', versionTag: 'v1', hotkeyKey: 'openWarMap' },
-  { id: 'alva', status: 'active', versionTag: 'v1', hotkeyKey: 'openAlva' },
-  { id: 'price-check', status: 'active', versionTag: 'v2', hotkeyKey: 'priceCheck' },
-  { id: 'build-planner', status: 'active', versionTag: 'v2' },
-  { id: 'loot-filters', status: 'active', versionTag: 'v2' },
-  { id: 'alerts', status: 'active', versionTag: 'v1' },
-  { id: 'oauth-profile', status: 'active', versionTag: 'v2' },
-  { id: 'settings', status: 'active', versionTag: 'v1' },
-] as const;

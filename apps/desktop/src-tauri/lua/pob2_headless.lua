@@ -4,7 +4,6 @@
 -- reads JSON request from NEXUS_REQ_PATH and writes JSON response to NEXUS_RESP_PATH.
 
 local raw_io_open = io.open
-local raw_loadfile = loadfile
 
 local function normalizePath(p)
 	if type(p) ~= "string" then return "" end
@@ -316,7 +315,7 @@ local ok_boot, boot_err = pcall(function()
 		if type(itemText) ~= "string" or itemText == "" then
 			return nil, "Empty item text."
 		end
-		local cleaned = (itemText:gsub("\r\n", "\n"))
+		local cleaned = (itemText:gsub("^\239\187\191", ""):gsub("\r\n", "\n"))
 		local okC, item = pcall(function() return new("Item"):Item(cleaned) end)
 		if not okC then
 			local okOld, itemOld = pcall(function() return new("Item", cleaned) end)
@@ -405,7 +404,7 @@ local ok_boot, boot_err = pcall(function()
 	local ws = activeWeaponSet(build)
 	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
 	local useFullDPS = (calcBase and (calcBase.FullDPS or 0) > 0) or false
-	local baseOutput = useFullDPS and calcFunc({ }, true) or calcBase
+	local baseOutput = calcBase
 	local dpsStat = useFullDPS and "FullDPS" or "CombinedDPS"
 	local baseStats = pickStats(baseOutput)
 
@@ -435,7 +434,7 @@ local ok_boot, boot_err = pcall(function()
 		end
 		local slots = { }
 		for slotName, slot in pairs(build.itemsTab.slots) do
-			if not slot.nodeId and slotAccepts(build, item, slotName, slot) then
+			if not slot.nodeId and not slotName:find("Jewel Socket", 1, true) and slotAccepts(build, item, slotName, slot) then
 				local sel = build.itemsTab.items[slot.selItemId]
 				local okCmp, out = pcall(function()
 					return calcFunc({ repSlotName = slotName, repItem = item }, useFullDPS)
@@ -529,11 +528,26 @@ local ok_boot, boot_err = pcall(function()
 			return table.concat(lines, "\n")
 		end
 
+		-- Prefer a neutral slot that isn't disabled or overridden by ring-disabling/mirroring uniques
+		-- (e.g. Kalandra's Touch mirrors Ring 1; Thief's Torment disables Ring 2).
+		local function slotItemNameLower(slotName)
+			local s = build.itemsTab.slots[slotName]
+			local eq = s and s.selItemId and build.itemsTab.items[s.selItemId]
+			return eq and type(eq.name) == "string" and eq.name:lower() or ""
+		end
+		local ring1Name = slotItemNameLower("Ring 1")
+		local ring2Name = slotItemNameLower("Ring 2")
+		local ring2Disabled = ring1Name:find("thief's torment", 1, true) ~= nil
+			or ring2Name:find("kalandra's touch", 1, true) ~= nil
+		local ring1Disabled = ring2Name:find("thief's torment", 1, true) ~= nil
+			or ring1Name:find("kalandra's touch", 1, true) ~= nil
+
 		local probeSlot = nil
 		local baseRaw = nil
-		for _, cand in ipairs({ "Ring 2", "Belt", "Ring 1" }) do
-			local sl = build.itemsTab.slots[cand]
-			if sl and not sl.nodeId and not sl.inactive then
+		for _, cand in ipairs({ "Belt", "Ring 2", "Ring 1" }) do
+			local skip = (cand == "Ring 2" and ring2Disabled) or (cand == "Ring 1" and ring1Disabled)
+			local sl = not skip and build.itemsTab.slots[cand] or nil
+			if sl and not sl.nodeId and not sl.inactive and (not sl.shown or sl.shown()) then
 				probeSlot = cand
 				local eq = sl.selItemId and build.itemsTab.items[sl.selItemId]
 				if eq and type(eq.raw) == "string" and eq.raw ~= "" then

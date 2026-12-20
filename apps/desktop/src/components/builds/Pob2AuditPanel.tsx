@@ -13,12 +13,9 @@ import {
   type Pob2BuildDetail,
   type Pob2BuildStatWeights,
   type Pob2BuildSummary,
-  type Pob2EquippedItem,
   type Pob2StatSnapshot,
   type Pob2WeightFocus,
-  type SlotRating,
   type Trade2Locale,
-  type WeightedSlotUpgradeQueryResult,
 } from '@poe2-nexus/shared';
 import {
   Activity,
@@ -91,30 +88,6 @@ function resistColor(val: number, cap = 75): string {
   return 'text-[#f0a5a5]';
 }
 
-function buildDirectSlotUpgrade(
-  rating: SlotRating,
-  stats: Pob2StatSnapshot,
-  level: number,
-  league: string,
-  budgetDivine: number,
-  weights: Pob2BuildStatWeights | null,
-  focus: Pob2WeightFocus,
-  tradeLocale: Trade2Locale,
-  equippedItems?: readonly Pob2EquippedItem[]
-): WeightedSlotUpgradeQueryResult {
-  return buildWeightedSlotUpgradeQuery(
-    rating,
-    stats,
-    level,
-    league,
-    budgetDivine,
-    weights,
-    focus,
-    tradeLocale,
-    equippedItems
-  );
-}
-
 function formatWeightSample(key: string, unit: number): string {
   if (key === 'life' || key === 'energyShield' || key === 'mana' || key === 'spirit') {
     return `+${unit}`;
@@ -185,6 +158,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
   const preferredExtraLocaleRef = useRef<Trade2Locale | null>(null);
   const localeRef = useRef(locale);
   localeRef.current = locale;
+  const relevantSettingsKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -214,6 +188,15 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
       const errors: string[] = [];
       if (settingsRes.status === 'fulfilled' && settingsRes.value) {
         const s = settingsRes.value;
+        const extraLocales = Array.isArray(s.tradeStatsLocales) ? s.tradeStatsLocales : [];
+        relevantSettingsKeyRef.current = JSON.stringify([
+          s.pob2InstallDir || '',
+          s.pob2BuildsPath || '',
+          s.defaultAlvaLeague || '',
+          s.workerUrl || '',
+          s.upgradeBudgetDivine ?? '',
+          [...extraLocales].sort().join(','),
+        ]);
         setLeague(s.defaultAlvaLeague || 'Conquerors of Wraeclast');
         if (
           typeof s.upgradeBudgetDivine === 'number' &&
@@ -224,7 +207,6 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
           setBudgetDivine(clamped);
           setBudgetInput(String(clamped));
         }
-        const extraLocales = Array.isArray(s.tradeStatsLocales) ? s.tradeStatsLocales : [];
         const preferred = extraLocales.find(
           (l) => l !== 'en' && l !== 'fr' && l in SUPPORTED_TRADE2_LOCALES
         );
@@ -299,8 +281,30 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
         setStatWeights(weights);
       }
     });
-    register('nexus://settings-updated', () => {
-      if (!disposed) void loadAll();
+    register<{
+      pob2InstallDir?: string;
+      pob2BuildsPath?: string;
+      defaultAlvaLeague?: string;
+      workerUrl?: string;
+      upgradeBudgetDivine?: number;
+      tradeStatsLocales?: string[];
+    }>('nexus://settings-updated', (s) => {
+      if (disposed || !s) return;
+      const extraLocales = Array.isArray(s.tradeStatsLocales) ? s.tradeStatsLocales : [];
+      const nextKey = JSON.stringify([
+        s.pob2InstallDir || '',
+        s.pob2BuildsPath || '',
+        s.defaultAlvaLeague || '',
+        s.workerUrl || '',
+        s.upgradeBudgetDivine ?? '',
+        [...extraLocales].sort().join(','),
+      ]);
+      // Skip full panel reload on unrelated setting events (HUD drag, locale toggle, hotkeys)
+      if (relevantSettingsKeyRef.current !== null && nextKey === relevantSettingsKeyRef.current) {
+        return;
+      }
+      relevantSettingsKeyRef.current = nextKey;
+      void loadAll();
     });
     return () => {
       disposed = true;
@@ -704,7 +708,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
                   )}
                 </div>
                 {weakestSlot && (() => {
-                  const q = buildDirectSlotUpgrade(
+                  const q = buildWeightedSlotUpgradeQuery(
                     weakestSlot,
                     effectiveStats,
                     activeBuild.level,
@@ -856,7 +860,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
                 </h3>
                 {effectiveWeights.source === 'pob2_headless' ? (
                   <span className="rounded-md border border-[#4eae80]/35 bg-[#4eae80]/14 px-2 py-0.5 font-mono-num text-[10px] text-[#7fd1a8]">
-                    {isFr ? 'Live PoB2' : 'Live PoB2'}
+                    Live PoB2
                     {effectiveWeights.probeSlot ? ` · ${effectiveWeights.probeSlot}` : ''}
                   </span>
                 ) : (
@@ -879,9 +883,10 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
                   <button
                     key={key}
                     type="button"
-                    data-active={weightFocus === key}
                     onClick={() => setWeightFocus(key)}
-                    className="px-2.5 py-0.5 text-[10.5px]"
+                    className={`nx-segment-btn !px-2.5 !py-0.5 !text-[10.5px] ${
+                      weightFocus === key ? 'nx-segment-btn-active' : ''
+                    }`}
                   >
                     {label}
                   </button>
@@ -1122,7 +1127,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
                                 {isFr ? 'Situationnel' : 'Situational'}
                               </span>
                             ) : (() => {
-                              const q = buildDirectSlotUpgrade(
+                              const q = buildWeightedSlotUpgradeQuery(
                                 r,
                                 effectiveStats,
                                 activeBuild.level,
@@ -1140,11 +1145,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
                               return (
                                 <button
                                   type="button"
-                                  title={
-                                    isFr
-                                      ? `Trade2 Weighted Sum (${q.usedLiveWeights ? 'Live PoB2' : 'Est.'}) · ${topLabel}`
-                                      : `Trade2 Weighted Sum (${q.usedLiveWeights ? 'Live PoB2' : 'Est.'}) · ${topLabel}`
-                                  }
+                                  title={`Trade2 Weighted Sum (${q.usedLiveWeights ? 'Live PoB2' : 'Est.'}) · ${topLabel}`}
                                   onClick={() =>
                                     void openPoeUrl(q.tradeSearchUrl).catch((err) =>
                                       setError(String(err))
@@ -1152,7 +1153,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({ locale }) => {
                                   }
                                   className="nx-btn inline-flex items-center gap-1 px-2.5 py-1 text-[10.5px]"
                                 >
-                                  {isFr ? 'Weighted' : 'Weighted'}
+                                  Weighted
                                   <ExternalLink className="h-3 w-3" />
                                 </button>
                               );

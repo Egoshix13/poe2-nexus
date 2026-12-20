@@ -124,6 +124,21 @@ pub fn set_hud_state(app: &AppHandle, visible: bool, locked: bool, x: Option<i32
     }
 }
 
+pub fn emit_settings_updated(app: &AppHandle, settings: &serde_json::Value) {
+    for label in ["main", "overlay", "hud", "pricecheck"] {
+        let _ = app.emit_to(label, "nexus://settings-updated", settings);
+    }
+    let sound_enabled = settings
+        .get("soundEnabled")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let _ = app.emit_to(
+        "toast",
+        "nexus://settings-updated",
+        serde_json::json!({ "soundEnabled": sound_enabled }),
+    );
+}
+
 pub fn toggle_hud_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("hud") {
         let was_visible = win.is_visible().unwrap_or(false);
@@ -139,17 +154,24 @@ pub fn toggle_hud_window(app: &AppHandle) {
             let mut updated_settings: Option<serde_json::Value> = None;
             let mut locked = false;
             if let Ok(conn) = state.db.lock() {
-                if let Ok(Some(raw)) = db::get_kv(&conn, "app_settings") {
-                    if let Ok(mut settings) = serde_json::from_str::<serde_json::Value>(&raw) {
-                        if let Some(hud) = settings.get_mut("hud").and_then(|v| v.as_object_mut()) {
-                            hud.insert("enabled".to_string(), serde_json::Value::Bool(next_visible));
-                            locked = hud.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
-                            if let Ok(serialized) = serde_json::to_string(&settings) {
-                                let _ = db::set_kv(&conn, "app_settings", &serialized);
-                            }
-                            updated_settings = Some(settings);
-                        }
+                let mut settings = db::get_kv(&conn, "app_settings")
+                    .ok()
+                    .flatten()
+                    .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+                    .filter(|v| v.is_object())
+                    .unwrap_or_else(|| serde_json::json!({ "hud": {} }));
+                if !settings.get("hud").map(|v| v.is_object()).unwrap_or(false) {
+                    if let Some(obj) = settings.as_object_mut() {
+                        obj.insert("hud".to_string(), serde_json::json!({}));
                     }
+                }
+                if let Some(hud) = settings.get_mut("hud").and_then(|v| v.as_object_mut()) {
+                    hud.insert("enabled".to_string(), serde_json::Value::Bool(next_visible));
+                    locked = hud.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
+                    if let Ok(serialized) = serde_json::to_string(&settings) {
+                        let _ = db::set_kv(&conn, "app_settings", &serialized);
+                    }
+                    updated_settings = Some(settings);
                 }
             }
             let _ = app.emit_to(
@@ -158,7 +180,7 @@ pub fn toggle_hud_window(app: &AppHandle) {
                 serde_json::json!({ "locked": locked, "visible": next_visible }),
             );
             if let Some(settings) = updated_settings {
-                let _ = app.emit("nexus://settings-updated", &settings);
+                emit_settings_updated(app, &settings);
             }
         }
     }
@@ -170,7 +192,7 @@ pub fn show_toast_notification(app: &AppHandle, notification: &serde_json::Value
             let size = monitor.size();
             let pos = monitor.position();
             let scale = monitor.scale_factor().max(1.0);
-            let win_size = win.outer_size().ok();
+            let win_size = win.outer_size().ok().filter(|s| s.width > 0 && s.height > 0);
             let win_w = win_size
                 .map(|s| s.width as i32)
                 .unwrap_or_else(|| (392.0 * scale).round() as i32);
@@ -215,14 +237,13 @@ pub fn show_pricecheck_popup_at(app: &AppHandle, cursor: Option<(i32, i32)>, cli
             .as_ref()
             .map(|m| m.scale_factor().max(1.0))
             .unwrap_or(1.0);
-        let pop_w = win
-            .outer_size()
+        let pop_size = win.outer_size().ok().filter(|s| s.width > 0 && s.height > 0);
+        let pop_w = pop_size
             .map(|s| s.width as i32)
-            .unwrap_or_else(|_| (456.0 * scale).round() as i32);
-        let pop_h = win
-            .outer_size()
+            .unwrap_or_else(|| (456.0 * scale).round() as i32);
+        let pop_h = pop_size
             .map(|s| s.height as i32)
-            .unwrap_or_else(|_| (580.0 * scale).round() as i32);
+            .unwrap_or_else(|| (580.0 * scale).round() as i32);
         let off_x = (22.0 * scale).round() as i32;
         let off_y = (48.0 * scale).round() as i32;
         let margin = (12.0 * scale).round() as i32;

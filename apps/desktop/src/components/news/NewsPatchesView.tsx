@@ -161,7 +161,7 @@ export const NewsPatchesView: React.FC<NewsPatchesViewProps> = ({
                 ['all', isFr ? 'Tout' : 'All'],
                 ['patch_dev', isFr ? 'Patchs & Dev' : 'Patches & Dev'],
                 ['league', isFr ? '1.0 & Ligue' : '1.0 & League'],
-                ['event', isFr ? 'Drops & Events' : 'Drops & Events'],
+                ['event', 'Drops & Events'],
               ] as const
             ).map(([id, label]) => (
               <button

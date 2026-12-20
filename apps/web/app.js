@@ -10,13 +10,13 @@
       navFaq: 'ToS & FAQ',
       navDownload: 'Download',
       heroEyebrow: 'PATH OF EXILE 2 (1.0) · CONQUERORS OF WRAECLAST · GPLv3 OPEN SOURCE',
-      heroTitle: 'The <span class="gold">4.7 MB Native Rust</span> Command Center for Path of Exile 2',
+      heroTitle: 'The <span class="gold">~5 MB Native Rust</span> Command Center for Path of Exile 2',
       heroLead:
         'Zero Overwolf. Zero ads. Zero telemetry. Instant <strong>Ctrl+E</strong> sub-stat price checking, <strong>&lt;1ms Waystone Hazard Radar</strong>, live <strong>Conquerors War Map + Timelapse</strong>, and <strong>Alva Currency Exchange Arbitrage</strong> in one featherweight overlay.',
       heroDownload: 'Download for Windows',
       heroGithub: 'Open Source',
       heroDiscord: 'Join Discord',
-      trustSize: '4.7 MB Native Rust (Tauri v2)',
+      trustSize: '~5 MB Native Rust (Tauri v2)',
       trustAds: 'No Overwolf · No Ads',
       trustTos: 'GGG ToS Read-Only',
       trustBilingual: 'Dual EN + FR (18,897 stats)',
@@ -55,7 +55,7 @@
       cmpColFeature: 'Capability',
       cmpColOthers: 'Typical Electron / Overwolf Overlays',
       cmpRow1: 'Installer & Memory Footprint',
-      cmpRow1Nexus: '~4.7 MB native Rust (Tauri v2)',
+      cmpRow1Nexus: '~5.1 MB native Rust (Tauri v2)',
       cmpRow1Other: '90–150 MB Electron / Overwolf',
       cmpRow2: 'Ads, Overwolf, Paid Tiers, Telemetry',
       cmpRow2Nexus: 'Zero — 100% Free & GPLv3 Open Source',
@@ -146,13 +146,13 @@
       navFaq: 'ToS & FAQ',
       navDownload: 'Télécharger',
       heroEyebrow: 'PATH OF EXILE 2 (1.0) · CONQUERORS OF WRAECLAST · OPEN SOURCE GPLv3',
-      heroTitle: 'Le Command Center <span class="gold">Natif Rust 4,7 Mo</span> pour Path of Exile 2',
+      heroTitle: 'Le Command Center <span class="gold">Natif Rust ~5 Mo</span> pour Path of Exile 2',
       heroLead:
         'Zéro Overwolf. Zéro pub. Zéro tracking. Price Check <strong>Ctrl+E</strong> avec sous-stats Min/Max, <strong>Radar Waystone &lt;1ms</strong>, <strong>War Map Conquerors + Timelapse</strong> et <strong>Arbitrage Alva</strong> dans un seul overlay ultra-léger.',
       heroDownload: 'Télécharger pour Windows',
       heroGithub: 'Code Open Source',
       heroDiscord: 'Rejoindre Discord',
-      trustSize: '4,7 Mo Natif Rust (Tauri v2)',
+      trustSize: '~5 Mo Natif Rust (Tauri v2)',
       trustAds: 'Sans Overwolf · Sans Pub',
       trustTos: 'Conforme ToS GGG (Lecture seule)',
       trustBilingual: 'Double Dico EN + FR (18 897 stats)',
@@ -191,7 +191,7 @@
       cmpColFeature: 'Fonctionnalité',
       cmpColOthers: 'Overlays Electron / Overwolf classiques',
       cmpRow1: 'Taille installateur & empreinte RAM',
-      cmpRow1Nexus: '~4,7 Mo natif Rust (Tauri v2)',
+      cmpRow1Nexus: '~5,1 Mo natif Rust (Tauri v2)',
       cmpRow1Other: '90–150 Mo Electron / Overwolf',
       cmpRow2: 'Pubs, Overwolf, Abonnements, Tracking',
       cmpRow2Nexus: 'Zéro — 100 % Gratuit & Open Source GPLv3',
@@ -315,7 +315,7 @@
     price: {
       en: {
         title: 'Surgical Sub-Stat Price Checking at Cursor Speed',
-        desc: 'Press Ctrl+E over any item in Path of Exile 2. PoE2 Nexus captures Advanced Mods (Ctrl+Alt+C), highlights Prefix/Suffix tiers & open affixes, and queries live Trade2 over HTTP/2 + Brotli with a 45s repeat cache.',
+        desc: 'Press Ctrl+E over any item in Path of Exile 2. PoE2 Nexus captures Advanced Mods (Ctrl+Alt+C), highlights Prefix/Suffix tiers & open affixes, and queries live Trade2 over HTTP/2 + Brotli with a 3 min repeat cache.',
         bullets: [
           'Click anywhere on a mod row to toggle ON/OFF with immediate Trade2 re-query.',
           'Editable Min & Max roll bounds (right-click to clear) + Auto / All / None / -15% ↔ Exact buttons.',
@@ -328,12 +328,12 @@
 <div>2. Dual EN+FR 3-Stage Stat Matcher <span style="color:#3db885;">(18,897 stats)</span></div>
 <div>3. Instant Alva Check <span style="color:#3db885;">(&lt;1ms local)</span></div>
 <div>4. Trade2 Search + Progressive Stream <span style="color:#e4c580;">(~110ms)</span></div>
-<div>5. 45s LRU Cache on Filter Toggle <span style="color:#5bb8e8;">(&lt;1ms repeat)</span></div>
+<div>5. 3 min LRU Cache on Filter Toggle <span style="color:#5bb8e8;">(&lt;1ms repeat)</span></div>
 </div>`,
       },
       fr: {
         title: 'Price Check chirurgical par sous-stats au curseur',
-        desc: 'Appuyez sur Ctrl+E sur un objet en jeu. PoE2 Nexus capture les mods avancés (Ctrl+Alt+C), affiche les tiers Préfixe/Suffixe et affixes ouverts, puis interroge Trade2 en direct (HTTP/2 + Brotli + cache 45s).',
+        desc: 'Appuyez sur Ctrl+E sur un objet en jeu. PoE2 Nexus capture les mods avancés (Ctrl+Alt+C), affiche les tiers Préfixe/Suffixe et affixes ouverts, puis interroge Trade2 en direct (HTTP/2 + Brotli + cache 3 min).',
         bullets: [
           'Cliquez n’importe où sur une ligne de mod pour l’inclure/exclure avec re-recherche live.',
           'Bornes Min ET Max éditables (clic droit pour vider) + boutons Auto / Tout / Aucun / -15% ↔ Exact.',
@@ -346,7 +346,7 @@
 <div>2. Matcher 3 niveaux EN+FR <span style="color:#3db885;">(18 897 stats)</span></div>
 <div>3. Prix Alva Instantané <span style="color:#3db885;">(&lt;1ms local)</span></div>
 <div>4. Recherche Trade2 + Streaming <span style="color:#e4c580;">(~110ms)</span></div>
-<div>5. Cache LRU 45s sur bascule <span style="color:#5bb8e8;">(&lt;1ms)</span></div>
+<div>5. Cache LRU 3 min sur bascule <span style="color:#5bb8e8;">(&lt;1ms)</span></div>
 </div>`,
       },
     },
@@ -688,7 +688,7 @@
         const mb =
           typeof exeAsset.size === 'number' && Number.isFinite(exeAsset.size) && exeAsset.size > 0
             ? (exeAsset.size / (1024 * 1024)).toFixed(1)
-            : '4.7';
+            : '5.1';
         if (heroMeta) heroMeta.textContent = `v${cleanVer} · ${mb} MB`;
         ['nav-download', 'hero-download-btn', 'footer-download-btn'].forEach((id) => {
           const el = document.getElementById(id);
@@ -756,6 +756,5 @@
 
   applyTranslations();
   renderRareDemo();
-  renderWaystoneDemo();
   void hydrateLatestGitHubRelease();
 })();

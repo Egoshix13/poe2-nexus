@@ -207,33 +207,45 @@ pub fn save_settings(
             }
         }
     }
-    if let Some(pob_dir) = settings.get("pob2InstallDir").and_then(|v| v.as_str()) {
-        pob2::validate_pob2_dir_override(pob_dir, true)?;
-    }
-    if let Some(builds_dir) = settings.get("pob2BuildsPath").and_then(|v| v.as_str()) {
-        pob2::validate_pob2_dir_override(builds_dir, false)?;
-    }
-
     let raw = serde_json::to_string(&settings).map_err(|e| e.to_string())?;
     if raw.len() > MAX_SETTINGS_BYTES {
         return Err("Settings payload exceeds size limit".to_string());
     }
 
-    {
+    // Load existing settings first so we can enforce main-window-only path override locks
+    // and only re-validate PoB2 directory overrides when they actually change.
+    let existing = {
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
-        // Restrict sensitive filesystem path override changes strictly to main window
-        if window.label() != "main" {
-            let existing = db::get_kv(&conn, "app_settings")?
-                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-                .unwrap_or_else(|| serde_json::json!({}));
-            for key in ["pob2InstallDir", "pob2BuildsPath", "poe2DocsPath", "clientLogPath"] {
-                let prev = existing.get(key).and_then(|v| v.as_str()).unwrap_or("");
-                let next = settings.get(key).and_then(|v| v.as_str()).unwrap_or("");
-                if prev != next {
-                    return Err(format!("Path override '{key}' can only be changed from main window"));
-                }
+        db::get_kv(&conn, "app_settings")?
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            .unwrap_or_else(|| serde_json::json!({}))
+    };
+
+    if window.label() != "main" {
+        for key in ["pob2InstallDir", "pob2BuildsPath", "poe2DocsPath", "clientLogPath"] {
+            let prev = existing.get(key).and_then(|v| v.as_str()).unwrap_or("");
+            let next = settings.get(key).and_then(|v| v.as_str()).unwrap_or("");
+            if prev != next {
+                return Err(format!("Path override '{key}' can only be changed from main window"));
             }
         }
+    }
+
+    if let Some(pob_dir) = settings.get("pob2InstallDir").and_then(|v| v.as_str()) {
+        let prev = existing.get("pob2InstallDir").and_then(|v| v.as_str()).unwrap_or("");
+        if !pob_dir.is_empty() && pob_dir != prev {
+            pob2::validate_pob2_dir_override(pob_dir, true)?;
+        }
+    }
+    if let Some(builds_dir) = settings.get("pob2BuildsPath").and_then(|v| v.as_str()) {
+        let prev = existing.get("pob2BuildsPath").and_then(|v| v.as_str()).unwrap_or("");
+        if !builds_dir.is_empty() && builds_dir != prev {
+            pob2::validate_pob2_dir_override(builds_dir, false)?;
+        }
+    }
+
+    {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
         db::set_kv(&conn, "app_settings", &raw)?;
     }
 
@@ -258,7 +270,7 @@ pub fn save_settings(
         overlay::set_hud_state(&app, enabled, locked, x, y);
     }
 
-    let _ = app.emit("nexus://settings-updated", &settings);
+    overlay::emit_settings_updated(&app, &settings);
     Ok(warnings)
 }
 
@@ -456,25 +468,6 @@ pub fn hide_overlay(window: WebviewWindow, app: AppHandle) -> Result<(), String>
 }
 
 #[tauri::command]
-pub fn toggle_overlay(window: WebviewWindow, app: AppHandle) -> Result<(), String> {
-    require_window(&window, &["main", "overlay"])?;
-    overlay::toggle_overlay_window(&app);
-    Ok(())
-}
-
-#[tauri::command]
-pub fn set_hud_visible(
-    window: WebviewWindow,
-    app: AppHandle,
-    visible: bool,
-    locked: bool,
-) -> Result<(), String> {
-    require_window(&window, &["main", "overlay"])?;
-    overlay::set_hud_state(&app, visible, locked, None, None);
-    Ok(())
-}
-
-#[tauri::command]
 pub fn save_hud_position(
     window: WebviewWindow,
     state: State<'_, AppState>,
@@ -488,22 +481,29 @@ pub fn save_hud_position(
 
     let updated_settings = {
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
-        let Some(raw) = db::get_kv(&conn, "app_settings")? else {
+        let mut settings: Value = db::get_kv(&conn, "app_settings")?
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            .filter(|v| v.is_object())
+            .unwrap_or_else(|| serde_json::json!({}));
+        let Some(root) = settings.as_object_mut() else {
             return Ok(());
         };
-        let mut settings: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-        if let Some(hud) = settings.get_mut("hud").and_then(|v| v.as_object_mut()) {
+        let hud_entry = root
+            .entry("hud".to_string())
+            .or_insert_with(|| serde_json::json!({ "enabled": true, "locked": false }));
+        if !hud_entry.is_object() {
+            *hud_entry = serde_json::json!({ "enabled": true, "locked": false });
+        }
+        if let Some(hud) = hud_entry.as_object_mut() {
             hud.insert("x".to_string(), Value::from(safe_x));
             hud.insert("y".to_string(), Value::from(safe_y));
-        } else {
-            return Ok(());
         }
         let serialized = serde_json::to_string(&settings).map_err(|e| e.to_string())?;
         db::set_kv(&conn, "app_settings", &serialized)?;
         settings
     };
 
-    let _ = app.emit("nexus://settings-updated", &updated_settings);
+    overlay::emit_settings_updated(&app, &updated_settings);
     Ok(())
 }
 
@@ -653,15 +653,6 @@ pub fn save_local_filter(
 }
 
 #[tauri::command]
-pub fn read_client_log_tail(
-    window: WebviewWindow,
-    log_override: String,
-) -> Result<poe2_fs::ClientLogTailPayload, String> {
-    require_window(&window, &["main", "overlay"])?;
-    poe2_fs::read_client_log_tail(&log_override)
-}
-
-#[tauri::command]
 pub fn read_client_log_tail_if_changed(
     window: WebviewWindow,
     state: State<'_, AppState>,
@@ -753,6 +744,7 @@ pub async fn fetch_trade2_leagues(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn query_trade2_price_check(
     window: WebviewWindow,
     app: AppHandle,
@@ -1050,7 +1042,14 @@ pub async fn compare_item_with_pob2(
         return Err("Translated item text exceeds 32 KB limit".to_string());
     }
     let (install_ov, builds_ov) = load_pob2_overrides(&state);
-    let (xml_and_changes, reason_err): (Option<(std::path::PathBuf, String, String, i64, Vec<pob2::Pob2LocalEquipChange>)>, Option<String>) = {
+    type Pob2ComparePayload = (
+        std::path::PathBuf,
+        String,
+        String,
+        i64,
+        Vec<pob2::Pob2LocalEquipChange>,
+    );
+    let (xml_and_changes, reason_err): (Option<Pob2ComparePayload>, Option<String>) = {
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
         if let Some(ref tr) = translated_text {
             if !tr.trim().is_empty() {
@@ -1141,16 +1140,29 @@ pub async fn audit_pob2_build_items(
 
     if result.get("ok").and_then(|v| v.as_bool()) == Some(true) {
         if let Some(weights) = result.get("statWeights").filter(|v| v.is_object()) {
+            let mut still_active = false;
             if let Ok(conn) = state.db.lock() {
-                let _ = pob2::save_cached_stat_weights(
-                    &conn,
-                    &build_path_for_cache,
-                    changes_len_for_cache,
-                    weights,
+                // Re-verify active build + local change count so a concurrent build switch
+                // or equip during headless evaluation never overwrites the newly active build's cache.
+                still_active = matches!(
+                    pob2::get_active_pob2_build(&conn, &builds_ov),
+                    Ok(Some((ref cur_build, ref cur_changes)))
+                        if cur_build.path == build_path_for_cache
+                            && cur_changes.len() == changes_len_for_cache
                 );
+                if still_active {
+                    let _ = pob2::save_cached_stat_weights(
+                        &conn,
+                        &build_path_for_cache,
+                        changes_len_for_cache,
+                        weights,
+                    );
+                }
             }
-            for label in ["main", "overlay", "pricecheck"] {
-                let _ = app.emit_to(label, "nexus://pob2-weights-updated", weights);
+            if still_active {
+                for label in ["main", "overlay", "pricecheck"] {
+                    let _ = app.emit_to(label, "nexus://pob2-weights-updated", weights);
+                }
             }
         }
     }

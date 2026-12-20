@@ -174,30 +174,32 @@ pub async fn load_or_fetch_poe2_news(
 ) -> Result<Value, String> {
     let mut stale_cache: Option<Value> = None;
 
-    if let Ok(conn) = db_mutex.lock() {
-        if let Ok(Some(raw)) = db::get_kv(&conn, NEWS_CACHE_KEY) {
-            if let Ok(val) = serde_json::from_str::<Value>(&raw) {
-                let has_items = val
-                    .get("items")
-                    .and_then(|v| v.as_array())
-                    .map(|a| !a.is_empty())
+    let raw_cached = db_mutex
+        .lock()
+        .ok()
+        .and_then(|conn| db::get_kv(&conn, NEWS_CACHE_KEY).ok().flatten());
+    if let Some(raw) = raw_cached {
+        if let Ok(val) = serde_json::from_str::<Value>(&raw) {
+            let has_items = val
+                .get("items")
+                .and_then(|v| v.as_array())
+                .map(|a| !a.is_empty())
+                .unwrap_or(false);
+            if has_items {
+                let fresh = val
+                    .get("fetchedAtTs")
+                    .and_then(|v| v.as_i64())
+                    .map(|ts| Utc::now().timestamp() - ts < NEWS_CACHE_TTL_SECS)
                     .unwrap_or(false);
-                if has_items {
-                    let fresh = val
-                        .get("fetchedAtTs")
-                        .and_then(|v| v.as_i64())
-                        .map(|ts| Utc::now().timestamp() - ts < NEWS_CACHE_TTL_SECS)
-                        .unwrap_or(false);
-                    if !force_refresh && fresh {
-                        let mut cached = val;
-                        if let Some(obj) = cached.as_object_mut() {
-                            obj.insert("source".to_string(), Value::String("cache".to_string()));
-                            obj.insert("stale".to_string(), Value::Bool(false));
-                        }
-                        return Ok(cached);
+                if !force_refresh && fresh {
+                    let mut cached = val;
+                    if let Some(obj) = cached.as_object_mut() {
+                        obj.insert("source".to_string(), Value::String("cache".to_string()));
+                        obj.insert("stale".to_string(), Value::Bool(false));
                     }
-                    stale_cache = Some(val);
+                    return Ok(cached);
                 }
+                stale_cache = Some(val);
             }
         }
     }

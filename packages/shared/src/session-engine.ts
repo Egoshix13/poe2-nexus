@@ -147,10 +147,10 @@ export function normalizeTradeCurrency(raw: string): TradeCurrencyKind {
     .replace(/[\u0300-\u036f]/g, '')
     .trim();
   if (!s) return 'other';
-  if (/\b(divine|divin|div|gottlich|divina|божествен)/.test(s)) return 'divine';
-  if (/\b(exalted|exalte|exalt|ex|erhaben|возвышен)/.test(s)) return 'exalted';
-  if (/\b(chaos|caos|хаос)/.test(s)) return 'chaos';
-  if (/\b(mirror|miroir|spiegel|espejo|зеркал)/.test(s)) return 'mirror';
+  if (/\b(?:divine|divin|div|gottlich|divina)|божествен/.test(s)) return 'divine';
+  if (/\b(?:exalted|exalte|exalt|ex|erhaben)|возвышен/.test(s)) return 'exalted';
+  if (/\b(?:chaos|caos)|хаос/.test(s)) return 'chaos';
+  if (/\b(?:mirror|miroir|spiegel|espejo)|зеркал/.test(s)) return 'mirror';
   if (/\b(alch|alchemy|alchimie)/.test(s)) return 'alchemy';
   if (/\b(regal|royal)/.test(s)) return 'regal';
   if (/\b(vaal)/.test(s)) return 'vaal';
@@ -216,7 +216,8 @@ export function computeSessionProfitSummary(
   summary: Pick<
     ClientSessionSummary,
     'totalMapTimeSec' | 'totalHideoutTimeSec' | 'sessionDurationSec' | 'totalMapsRun' | 'whispers'
-  >,
+  > &
+    Partial<Pick<ClientSessionSummary, 'recentZones'>>,
   confirmedSaleWhisperIds: ReadonlySet<string>,
   manualEntries: readonly SessionLootEntry[],
   rates?: SessionProfitRates | null,
@@ -277,8 +278,11 @@ export function computeSessionProfitSummary(
   const totalDivine = salesDivine + dropsDivine;
   const totalExalted = totalDivine * exPerDiv;
 
-  // Prefer actual active map+hideout time; fall back to live session elapsed so early sales still yield a realistic rate
-  const trackedActiveSec = summary.totalMapTimeSec + summary.totalHideoutTimeSec;
+  // Prefer actual active map+hideout time (including ongoing non-AFK zone time capped at 1h);
+  // fall back to live session elapsed so early sales still yield a realistic rate
+  const ongoingZone = summary.recentZones?.[0]?.isOngoing ? summary.recentZones[0] : null;
+  const ongoingActiveSec = ongoingZone ? Math.min(3600, Math.max(0, ongoingZone.activeDurationSec)) : 0;
+  const trackedActiveSec = summary.totalMapTimeSec + summary.totalHideoutTimeSec + ongoingActiveSec;
   const elapsedFallbackSec = Math.max(0, liveSessionSec ?? summary.sessionDurationSec ?? 0);
   const effectiveSec = trackedActiveSec >= 60 ? trackedActiveSec : elapsedFallbackSec;
   const activeHours = effectiveSec > 0 ? effectiveSec / 3600 : 0;
@@ -367,7 +371,7 @@ const LOG_PREFIX_RE =
 const GEN_AREA_RE = /^Generating level (\d+) area "([^"]+)" with seed (\d+)/i;
 const SCENE_SOURCE_RE = /^\[SCENE\]\s+Set Source \[([^\]]+)\]/i;
 const LOAD_SCREEN_RE = /^\[LOADING SCREEN\]\s+\(([^)]+)\)\s+Duration\s*=\s*([0-9.]+)\s+seconds/i;
-const WHISPER_RE = /^@(From|To|De|À)\s+(?:<[^>]+>\s+)?([^:]+):\s*(.*)$/;
+const WHISPER_RE = /^@(From|To|De|À|Von|An|Para|От кого|Кому)\s+(?:<[^>]+>\s+)?([^:]+):\s*(.*)$/i;
 const SLAIN_RE = /^:\s+(.+?)\s+(?:has been slain|a été tuée?|est morte?|a péri)[.!]?$/i;
 const LEVEL_UP_RE = /^:\s+(.+?)\s+\(([^)]+)\)\s+(?:is now level|a atteint le niveau)\s+(\d+)/i;
 const AFK_ON_RE = /^:\s+(?:AFK mode is now ON|Le mode AFK est maintenant ACTIV)/i;
@@ -486,9 +490,13 @@ function parseTradePriceParts(rawPrice?: string): {
   tradeCurrency?: TradeCurrencyKind;
 } {
   if (!rawPrice) return {};
-  const pm = /^\s*([0-9]+(?:[.,][0-9]+)?)\s+(.+?)\s*$/.exec(rawPrice);
+  const pm = /^\s*([0-9]+(?:[.,][0-9]+)*)\s+(.+?)\s*$/.exec(rawPrice);
   if (!pm) return {};
-  const amount = Number(pm[1].replace(',', '.'));
+  let numToken = pm[1];
+  while (/(\d),(\d{3})(?!\d)/.test(numToken)) {
+    numToken = numToken.replace(/(\d),(\d{3})(?!\d)/g, '$1$2');
+  }
+  const amount = Number(numToken.replace(',', '.'));
   if (!Number.isFinite(amount) || amount <= 0) return {};
   return {
     tradeAmount: amount,
@@ -504,8 +512,9 @@ function parseStashLocation(bounded: string): {
   // EN: (stash tab "Sell 1"; position: left 5, top 8)
   // FR: (onglet de réserve "Vente" ; position : gauche 5, haut 8)
   // DE: (Truhenfach "Verkauf"; Position: links 5, oben 8)
+  // RU: (вкладка "Торг"; позиция: слева 5, сверху 8)
   const tabMatch =
-    /(?:stash tab|onglet de r[ée]serve|truhenfach|pesta[ñn]a de alijo|aba do ba[úu])\s+["«„]([^"»“\r\n]{1,64})["»“]/i.exec(
+    /(?:stash tab|onglet de r[ée]serve|truhenfach|pesta[ñn]a de alijo|aba do ba[úu]|вкладка(?:\s+сундука)?)\s+["«„“]([^"»“”\r\n]{1,64})["»“”]/i.exec(
       bounded
     );
   const posMatch =
@@ -537,7 +546,7 @@ function parseTradeWhisperMeta(msg: string): {
   const stash = parseStashLocation(bounded);
 
   const m =
-    /(?:would like|['’]d like)\s+to buy your\s+([^\r\n]{1,120}?)\s+listed for\s+([0-9.,]+\s+[A-Za-z ]{1,40}?)(?:\s+in\s+([^(\r\n]{1,64}?))?(?:\s*\(|$)/i.exec(
+    /(?:would like|['’]d like)\s+to buy your\s+([^\r\n]{1,120}?)\s+listed for\s+([0-9.,]+\s+[A-Za-z'’\- ]{1,40}?)(?:\s+in\s+([^(\r\n]{1,64}?))?(?:\s*\(|$)/i.exec(
       bounded
     );
   if (m) {
@@ -552,7 +561,7 @@ function parseTradeWhisperMeta(msg: string): {
   }
 
   const mFr =
-    /acheter votre\s+([^\r\n]{1,120}?)\s+(?:affich[ée]|list[ée])\s+pour\s+([0-9.,]+\s+[A-Za-zÀ-ÿ ]{1,40}?)(?:\s+dans\s+([^(\r\n]{1,64}?))?(?:\s*\(|$)/i.exec(
+    /acheter votre\s+([^\r\n]{1,120}?)\s+(?:affich[ée]|list[ée])\s+pour\s+([0-9.,]+\s+[A-Za-zÀ-ÿ'’\- ]{1,40}?)(?:\s+dans\s+([^(\r\n]{1,64}?))?(?:\s*\(|$)/i.exec(
       bounded
     );
   if (mFr) {
@@ -568,7 +577,7 @@ function parseTradeWhisperMeta(msg: string): {
 
   // Bulk exchange whisper: "Hi, I'd like to buy your 1 Divine Orb for my 220 Exalted Orb in ..."
   const mBulk =
-    /(?:would like|['’]d like)\s+to buy your\s+([0-9.,]+\s+[^\r\n]{1,80}?)\s+for my\s+([0-9.,]+\s+[A-Za-z ]{1,40}?)(?:\s+in\s+([^(\r\n]{1,64}?))?(?:\s*\(|$)/i.exec(
+    /(?:would like|['’]d like)\s+to buy your\s+([0-9.,]+\s+[^\r\n]{1,80}?)\s+for my\s+([0-9.,]+\s+[A-Za-z'’\- ]{1,40}?)(?:\s+in\s+([^(\r\n]{1,64}?))?(?:\s*\(|$)/i.exec(
       bounded
     );
   if (mBulk) {
@@ -589,15 +598,34 @@ function isTradeMessage(msg: string): boolean {
   const m = msg.toLowerCase();
   return (
     m.includes('would like to buy') ||
+    m.includes("'d like to buy") ||
+    m.includes('’d like to buy') ||
     m.includes('listed for') ||
+    m.includes('for my ') ||
     m.includes('stash tab') ||
     m.includes('want to buy') ||
     m.includes('wtb') ||
     m.includes('acheter votre') ||
     m.includes('affiché pour') ||
     m.includes('listé pour') ||
-    m.includes('onglet de réserve')
+    m.includes('onglet de réserve') ||
+    m.includes('kaufen') ||
+    m.includes('truhenfach') ||
+    m.includes('comprar') ||
+    m.includes('pestaña de alijo') ||
+    m.includes('aba do baú') ||
+    m.includes('купить') ||
+    m.includes('вкладка')
   );
+}
+
+function fnv1aHex(input: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(36);
 }
 
 export function formatClockDuration(totalSec: number): string {
@@ -650,6 +678,13 @@ export function parseClientLogLines(
   const allZones: InternalZone[] = [];
   const allWhispers: (ClientWhisper & { tsMs: number; sessionIdx: number })[] = [];
   const allMilestones: (ClientMilestone & { tsMs: number; sessionIdx: number })[] = [];
+  const seenIdCounts = new Map<string, number>();
+  const makeStableId = (prefix: string, contentKey: string): string => {
+    const base = `${prefix}:${contentKey}`;
+    const occ = seenIdCounts.get(base) ?? 0;
+    seenIdCounts.set(base, occ + 1);
+    return occ === 0 ? base : `${base}:${occ}`;
+  };
 
   let currentSessionIdx = 0;
   let lastPid: string | null = null;
@@ -726,7 +761,7 @@ export function parseClientLogLines(
 
       closeActiveZoneAt(tsMs, isoTs);
       allZones.push({
-        id: `zone:${i}:${tsMs}`,
+        id: makeStableId('zone', `${tsMs}:${fnv1aHex(`${areaId}:${areaSeed}`)}`),
         zoneName: fallbackName,
         areaId,
         areaSeed,
@@ -780,7 +815,7 @@ export function parseClientLogLines(
       closeActiveZoneAt(tsMs, isoTs);
       const kind = classifyZoneKind(zoneName);
       allZones.push({
-        id: `zone:${i}:${tsMs}`,
+        id: makeStableId('zone', `${tsMs}:${fnv1aHex(zoneName)}`),
         zoneName,
         kind,
         clientPid,
@@ -821,17 +856,20 @@ export function parseClientLogLines(
       continue;
     }
 
-    // 5) Whispers (EN & FR)
+    // 5) Whispers (EN / FR / DE / ES / PT / RU)
     const wh = WHISPER_RE.exec(body);
     if (wh) {
       const dirTok = wh[1].toLowerCase();
-      const direction = dirTok === 'from' || dirTok === 'de' ? 'in' : 'out';
+      const direction =
+        dirTok === 'from' || dirTok === 'de' || dirTok === 'von' || dirTok === 'от кого'
+          ? 'in'
+          : 'out';
       const player = wh[2].trim();
       const message = wh[3].trim();
       const isTrade = isTradeMessage(message);
       const tradeMeta = isTrade ? parseTradeWhisperMeta(message) : {};
       allWhispers.push({
-        id: `wh:${i}:${tsMs}`,
+        id: makeStableId('wh', `${tsMs}:${direction}:${fnv1aHex(`${player}\0${message}`)}`),
         direction,
         player,
         message,
@@ -856,7 +894,7 @@ export function parseClientLogLines(
       }
       if (isPlayerDeath) {
         allMilestones.push({
-          id: `death:${i}:${tsMs}`,
+          id: makeStableId('death', `${tsMs}:${fnv1aHex(charName)}`),
           kind: 'death',
           character: charName,
           detail: curZone ? `Slain in ${curZone.zoneName}` : 'Slain',
@@ -877,7 +915,7 @@ export function parseClientLogLines(
       characterLevel = Number(lvl[3]);
       const curZone = allZones[allZones.length - 1];
       allMilestones.push({
-        id: `lvl:${i}:${tsMs}`,
+        id: makeStableId('lvl', `${tsMs}:${characterLevel}:${fnv1aHex(characterName)}`),
         kind: 'level_up',
         character: characterName,
         detail: `${characterAscendancy} → Lv ${characterLevel}`,
@@ -894,10 +932,10 @@ export function parseClientLogLines(
   const sessionCountInLog = latestSessionIdx + 1;
 
   // Update the ongoing (last) zone elapsed duration
+  const ongoingAfk =
+    isAfk && afkStartMs !== null ? Math.max(0, Math.round((nowMs - afkStartMs) / 1000)) : 0;
   const lastOverall = allZones[allZones.length - 1];
   if (lastOverall && !lastOverall.leftAt) {
-    const ongoingAfk =
-      isAfk && afkStartMs !== null ? Math.max(0, Math.round((nowMs - afkStartMs) / 1000)) : 0;
     lastOverall.durationSec = Math.max(0, Math.round((nowMs - lastOverall.enteredMs) / 1000));
     lastOverall.activeDurationSec = Math.max(
       0,
@@ -1038,7 +1076,9 @@ export function parseClientLogLines(
     .filter((z) => z.isHideoutOrTown && z.leftAt && z.activeDurationSec <= 3600)
     .reduce((acc, z) => acc + z.activeDurationSec, 0);
 
-  const totalAfkTimeSec = zones.reduce((acc, z) => acc + z.afkSec, 0);
+  const totalAfkTimeSec =
+    zones.reduce((acc, z) => acc + z.afkSec, 0) +
+    (activeZone && !activeZone.leftAt ? ongoingAfk : 0);
   const activeTimeTotal = totalMapTimeSec + totalHideoutTimeSec;
   const hideoutRatioPct =
     activeTimeTotal > 0 ? Math.round((totalHideoutTimeSec / activeTimeTotal) * 100) : 0;

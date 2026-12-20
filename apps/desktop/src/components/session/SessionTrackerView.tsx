@@ -200,6 +200,7 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
   const [customDropAmount, setCustomDropAmount] = useState('1');
   const [customDropCurrency, setCustomDropCurrency] = useState<TradeCurrencyKind>('divine');
   const [cardStatus, setCardStatus] = useState<'idle' | 'copied' | 'downloaded'>('idle');
+  const [coarseNowMs, setCoarseNowMs] = useState(() => Date.now());
   const copyTimerRef = useRef<number | null>(null);
   const cardTimerRef = useRef<number | null>(null);
 
@@ -212,6 +213,25 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
     };
   }, []);
 
+  // Coarse 15s clock tick so Div/h stays synced with Mini-HUD during early sessions before 60s of closed maps
+  const hasLoggedEarnings =
+    ledger.confirmedWhisperIds.length > 0 || ledger.manualDrops.length > 0;
+  useEffect(() => {
+    if (!hasLoggedEarnings || !summary.sessionStartedAt) return;
+    setCoarseNowMs(Date.now());
+    const id = window.setInterval(() => {
+      if (!document.hidden) setCoarseNowMs(Date.now());
+    }, 15_000);
+    return () => window.clearInterval(id);
+  }, [hasLoggedEarnings, summary.sessionStartedAt]);
+
+  const liveSessionSec = useMemo(() => {
+    if (!summary.sessionStartedAt) return summary.sessionDurationSec;
+    const startMs = Date.parse(summary.sessionStartedAt);
+    if (!Number.isFinite(startMs)) return summary.sessionDurationSec;
+    return Math.max(summary.sessionDurationSec, Math.floor((coarseNowMs - startMs) / 1000));
+  }, [summary.sessionStartedAt, summary.sessionDurationSec, coarseNowMs]);
+
   const confirmedSaleSet = useMemo(
     () => new Set(ledger.confirmedWhisperIds),
     [ledger.confirmedWhisperIds]
@@ -223,9 +243,10 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
         summary,
         confirmedSaleSet,
         ledger.manualDrops,
-        alvaOverview?.coreRates
+        alvaOverview?.coreRates,
+        liveSessionSec
       ),
-    [summary, confirmedSaleSet, ledger.manualDrops, alvaOverview]
+    [summary, confirmedSaleSet, ledger.manualDrops, alvaOverview, liveSessionSec]
   );
 
   const handleShareCard = async (mode: 'copy' | 'download') => {
@@ -655,7 +676,7 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
             )}
           </div>
           <div className="mt-1 font-mono-num text-[10.5px] text-[#747068]">
-            {isFr ? 'Combat' : 'Combat'}: {formatClockDuration(summary.totalMapTimeSec)}
+            Combat: {formatClockDuration(summary.totalMapTimeSec)}
           </div>
         </div>
 

@@ -384,23 +384,21 @@ mod tests {
         );
         assert_eq!(parse_sha256sums_for_asset(&sums, "other.exe"), None);
 
-        let spaced_sums = format!(
-            "D38CD817475FD10E76D8250B676FDE75BFF0BB615D15D61816C93860B0DAB926  PoE2 Nexus_1.3.1_x64-setup.exe\n\
-             E9885DA18460F93B2140D5DB73D1F3D1A6B08CF55140288FDFD959E2928BA84A *PoE2 Nexus_1.3.1_x64_en-US.msi\n"
-        );
+        let spaced_sums = "D38CD817475FD10E76D8250B676FDE75BFF0BB615D15D61816C93860B0DAB926  PoE2 Nexus_1.3.1_x64-setup.exe\n\
+             E9885DA18460F93B2140D5DB73D1F3D1A6B08CF55140288FDFD959E2928BA84A *PoE2 Nexus_1.3.1_x64_en-US.msi\n";
         assert_eq!(
-            parse_sha256sums_for_asset(&spaced_sums, "PoE2.Nexus_1.3.1_x64-setup.exe"),
+            parse_sha256sums_for_asset(spaced_sums, "PoE2.Nexus_1.3.1_x64-setup.exe"),
             Some("d38cd817475fd10e76d8250b676fde75bff0bb615d15d61816c93860b0dab926".to_string())
         );
         assert_eq!(
-            parse_sha256sums_for_asset(&spaced_sums, "PoE2.Nexus_1.3.1_x64_en-US.msi"),
+            parse_sha256sums_for_asset(spaced_sums, "PoE2.Nexus_1.3.1_x64_en-US.msi"),
             Some("e9885da18460f93b2140d5db73d1f3d1a6b08cf55140288fdfd959e2928ba84a".to_string())
         );
-        assert_eq!(parse_sha256sums_for_asset(&spaced_sums, "PoE2"), None);
-        assert_eq!(parse_sha256sums_for_asset(&spaced_sums, ""), None);
-        assert_eq!(parse_sha256sums_for_asset(&spaced_sums, "*"), None);
+        assert_eq!(parse_sha256sums_for_asset(spaced_sums, "PoE2"), None);
+        assert_eq!(parse_sha256sums_for_asset(spaced_sums, ""), None);
+        assert_eq!(parse_sha256sums_for_asset(spaced_sums, "*"), None);
         assert_eq!(
-            parse_sha256sums_for_asset(&spaced_sums, "PoE2.Nexus_1.3.1_x64-setup.exe.sig"),
+            parse_sha256sums_for_asset(spaced_sums, "PoE2.Nexus_1.3.1_x64-setup.exe.sig"),
             None
         );
     }

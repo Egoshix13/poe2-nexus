@@ -57,21 +57,38 @@ pub struct DetectedPoe2Paths {
     pub client_log_path: Option<String>,
 }
 
+fn strip_win_drive_verbatim_fs(raw: &str) -> &str {
+    let bytes = raw.as_bytes();
+    if bytes.len() >= 7
+        && &bytes[0..4] == br"\\?\"
+        && bytes[4].is_ascii_alphabetic()
+        && bytes[5] == b':'
+        && (bytes[6] == b'\\' || bytes[6] == b'/')
+    {
+        &raw[4..]
+    } else {
+        raw
+    }
+}
+
+fn clean_canonical_path_fs(p: PathBuf) -> PathBuf {
+    let s = p.to_string_lossy();
+    let stripped = strip_win_drive_verbatim_fs(&s);
+    if stripped.len() != s.len() {
+        PathBuf::from(stripped)
+    } else {
+        p
+    }
+}
+
+/// Detects symbolic links and NTFS directory junctions without rejecting Windows 10/11
+/// OneDrive Files On-Demand cloud placeholders (which set `FILE_ATTRIBUTE_REPARSE_POINT`
+/// with a non-surrogate Cloud Filter reparse tag).
 fn is_symlink_or_reparse_fs(path: &Path) -> bool {
     let Ok(meta) = fs::symlink_metadata(path) else {
         return false;
     };
-    if meta.file_type().is_symlink() {
-        return true;
-    }
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if (meta.file_attributes() & 0x0400) != 0 {
-            return true;
-        }
-    }
-    false
+    meta.file_type().is_symlink()
 }
 
 fn is_disallowed_override_dir(path: &str) -> bool {
@@ -231,6 +248,10 @@ fn ensure_confined_child(parent: &Path, safe_file_name: &str) -> Result<PathBuf,
     let canonical_parent = parent
         .canonicalize()
         .map_err(|e| format!("Directory unavailable: {e}"))?;
+    let clean_parent = clean_canonical_path_fs(canonical_parent.clone());
+    if is_disallowed_override_dir(&clean_parent.to_string_lossy()) {
+        return Err("Resolved directory path is disallowed".to_string());
+    }
     let target = canonical_parent.join(safe_file_name);
     if target.exists() {
         let canonical_target = target
@@ -239,12 +260,12 @@ fn ensure_confined_child(parent: &Path, safe_file_name: &str) -> Result<PathBuf,
         if !canonical_target.starts_with(&canonical_parent) {
             return Err("Path escapes allowed PoE2 directory".to_string());
         }
-        return Ok(canonical_target);
+        return Ok(clean_canonical_path_fs(canonical_target));
     }
     if target.parent() != Some(canonical_parent.as_path()) {
         return Err("Invalid nested target path".to_string());
     }
-    Ok(target)
+    Ok(clean_parent.join(safe_file_name))
 }
 
 fn system_time_iso(meta: &fs::Metadata) -> String {
@@ -288,8 +309,9 @@ pub fn auto_detect_client_log(override_path: &str) -> Option<PathBuf> {
                     .unwrap_or(false);
                 if exact_name {
                     if let Ok(canon) = p.canonicalize() {
-                        if !is_disallowed_override_dir(&canon.to_string_lossy()) && canon.is_file() {
-                            return Some(canon);
+                        let clean = clean_canonical_path_fs(canon);
+                        if !is_disallowed_override_dir(&clean.to_string_lossy()) && clean.is_file() {
+                            return Some(clean);
                         }
                     }
                 }
@@ -358,7 +380,7 @@ pub fn list_local_builds(docs_override: &str) -> Result<Vec<LocalBuildSummary>, 
     let entries = fs::read_dir(&bp_dir).map_err(|e| format!("Failed to read BuildPlanner dir: {e}"))?;
     for entry in entries.flatten() {
         let path = entry.path();
-        if !path.is_file() {
+        if is_symlink_or_reparse_fs(&path) || !path.is_file() {
             continue;
         }
         let Some(name_os) = path.file_name() else { continue };
@@ -474,7 +496,7 @@ pub fn list_local_filters(docs_override: &str) -> Result<Vec<LocalFilterSummary>
     let entries = fs::read_dir(&docs_dir).map_err(|e| format!("Failed to scan PoE2 dir: {e}"))?;
     for entry in entries.flatten() {
         let path = entry.path();
-        if !path.is_file() {
+        if is_symlink_or_reparse_fs(&path) || !path.is_file() {
             continue;
         }
         let Some(name_os) = path.file_name() else { continue };
@@ -549,6 +571,9 @@ fn collect_sound_files_recursive(
     let Ok(entries) = fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let p = entry.path();
+        if is_symlink_or_reparse_fs(&p) {
+            continue;
+        }
         let Some(name) = p.file_name().map(|n| n.to_string_lossy().to_string()) else {
             continue;
         };
@@ -654,10 +679,6 @@ pub fn save_local_filter(
 // ============================================================
 // Client.txt Read-Only Tail
 // ============================================================
-
-pub fn read_client_log_tail(log_override: &str) -> Result<ClientLogTailPayload, String> {
-    read_client_log_tail_if_changed(log_override, None, None)
-}
 
 /// Metadata-gated read-only tail reader: checks `fs::metadata()` first so 2s live polling
 /// does zero disk reads when PoE2 hasn't appended new lines to `Client.txt`.

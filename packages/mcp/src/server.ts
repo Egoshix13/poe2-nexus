@@ -3,7 +3,6 @@ import {
   COW_LEAGUES,
   ALVA_LEAGUES,
   SUPPORTED_TRADE2_LOCALES,
-  analyzeFilterAgainstAlva,
   buildSlotUpgradeTradeQuery,
   buildUpgradeAdvice,
   buildWaystoneRegex,
@@ -18,13 +17,6 @@ import {
   type Pob2EquippedItem,
   type Pob2StatSnapshot,
 } from '@poe2-nexus/shared';
-
-export interface JsonRpcRequest {
-  jsonrpc: '2.0';
-  id?: string | number | null;
-  method: string;
-  params?: Record<string, unknown>;
-}
 
 export interface JsonRpcResponse {
   jsonrpc: '2.0';
@@ -127,7 +119,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   },
   {
     name: 'poe2_filter_lint',
-    description: 'Parse a PoE2 .filter file and report syntax/lint diagnostics (optionally checked against empty Alva baseline).',
+    description: 'Parse a PoE2 .filter file and report syntax/lint diagnostics.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -211,7 +203,7 @@ function getWorkerBase(): string {
 
   const extraOrigins = (process.env.POE2_NEXUS_ALLOWED_WORKER_ORIGINS || '')
     .split(',')
-    .map((s) => s.trim())
+    .map((s) => s.trim().replace(/\/+$/, ''))
     .filter(Boolean);
   const allowedOrigins = new Set<string>([defaultOrigin, ...extraOrigins]);
   const allowLocal = process.env.POE2_NEXUS_ALLOW_LOCALHOST === '1';
@@ -274,7 +266,11 @@ async function fetchJsonBounded(url: string, parentSignal?: AbortSignal): Promis
     reader.releaseLock();
   }
   const raw = Buffer.concat(chunks, total).toString('utf8');
-  return { ok: true, status: res.status, data: JSON.parse(raw) };
+  try {
+    return { ok: true, status: res.status, data: JSON.parse(raw) };
+  } catch {
+    return { ok: false, status: res.status, error: 'Malformed JSON response from Worker' };
+  }
 }
 
 function readRequiredString(args: Record<string, unknown>, key: string, maxLen: number): string | null {
@@ -426,7 +422,7 @@ export async function callMcpTool(
         implicits: [],
       };
       const rating = rateEquippedItem(item, lv);
-      const advice = buildUpgradeAdvice([rating], stats, lv, league, budget, null, locale);
+      const advice = buildUpgradeAdvice([rating], stats, lv, league, budget, null, locale, null, 'balanced', [item]);
       return asTextResult({ ok: true, advice: advice[0] ?? null });
     }
     case 'poe2_verify_translation': {
@@ -441,12 +437,10 @@ export async function callMcpTool(
       const txt = readRequiredString(rawArgs, 'filterText', MAX_DOC_TEXT_BYTES);
       if (!txt) return asTextResult({ ok: false, error: 'filterText is required (<= 2 MB string)' }, true);
       const parsed = parseLootFilter(txt);
-      const advisor = analyzeFilterAgainstAlva(parsed, []);
       return asTextResult({
         ok: true,
         ruleCount: parsed.blocks.length,
         diagnostics: parsed.diagnostics,
-        advisorCount: advisor.length,
       });
     }
     case 'poe2_session_parse': {

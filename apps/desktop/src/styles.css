@@ -101,44 +101,23 @@
     color-scheme: dark;
     /* Warm Obsidian & Burnished Brass — quiet, tactile, crafted dark desktop surface */
     --nx-bg: #111110;
-    --nx-void: #111110;
-    --nx-bar: #161614;
     --nx-surface: #1a1a18;
-    --nx-surface-alt: #1f1f1c;
     --nx-inset: #131311;
     --nx-elevated: #232320;
     --nx-hover: #2b2a26;
 
-    --nx-border-subtle: rgba(245, 240, 230, 0.05);
     --nx-border: rgba(245, 240, 230, 0.085);
     --nx-border-strong: rgba(245, 240, 230, 0.145);
-    --nx-border-accent: rgba(201, 156, 94, 0.38);
 
     /* Restrained warm sand/brass primary accent (distinct from crimson danger!) */
     --nx-accent: #c99c5e;
     --nx-accent-hi: #d8ae73;
-    --nx-accent-soft: rgba(201, 156, 94, 0.13);
     --nx-accent-ink: #151310;
-    /* Legacy token aliases kept synced */
-    --nx-ember: #c99c5e;
-    --nx-ember-hi: #d8ae73;
-    --nx-ember-dim: rgba(201, 156, 94, 0.13);
 
     /* Warm alabaster ink hierarchy */
     --nx-ink: #ece9e2;
     --nx-ink-secondary: #b5b0a6;
     --nx-ink-muted: #938e85;
-    --nx-ink-dim: #747068;
-
-    /* Semantic signals — strictly scoped to meaning */
-    --nx-emerald: #4eae80;
-    --nx-emerald-soft: rgba(78, 174, 128, 0.14);
-    --nx-amber: #d69a47;
-    --nx-amber-soft: rgba(214, 154, 71, 0.14);
-    --nx-crimson: #d85c5c;
-    --nx-crimson-soft: rgba(216, 92, 92, 0.14);
-    --nx-iron: #6b9bc3;
-    --nx-iron-soft: rgba(107, 155, 195, 0.14);
   }
 
   * {
@@ -193,18 +172,6 @@
 }
 
 /* Tactile stone surfaces */
-.nx-surface {
-  background-color: var(--nx-surface);
-  border: 1px solid var(--nx-border);
-  border-radius: 8px;
-}
-
-.nx-panel {
-  background-color: var(--nx-surface);
-  border: 1px solid var(--nx-border);
-  border-radius: 8px;
-}
-
 .nx-card {
   background-color: var(--nx-surface);
   border: 1px solid var(--nx-border-strong);

@@ -345,7 +345,16 @@ export async function queryAlvaOverview(
       const weekStart = weekStartMap.get(itemId);
       const change7dPct =
         weekStart && weekStart > 0 ? ((latestPriceDiv - weekStart) / weekStart) * 100 : null;
-      const topPairs = acc.latestHourTs === latestHourTs ? topPairsByItem.get(itemId) : undefined;
+      const isCurrentHour = acc.latestHourTs === latestHourTs;
+      const topPairs = isCurrentHour ? topPairsByItem.get(itemId) : undefined;
+      const priceInExalted =
+        isCurrentHour || !(latestDigest.exalted_per_divine > 0)
+          ? Number(t[1]) || 0
+          : latestPriceDiv * latestDigest.exalted_per_divine;
+      const priceInChaos =
+        isCurrentHour || !(latestDigest.chaos_per_divine > 0)
+          ? Number(t[2]) || 0
+          : latestPriceDiv * latestDigest.chaos_per_divine;
 
       items.push({
         itemId,
@@ -354,10 +363,10 @@ export async function queryAlvaOverview(
         category: meta.category,
         icon: meta.icon,
         priceInDivine: latestPriceDiv,
-        priceInExalted: Number(t[1]) || 0,
-        priceInChaos: Number(t[2]) || 0,
+        priceInExalted,
+        priceInChaos,
         volume24hDivine: acc.volume24hDivine,
-        volume1hDivine: acc.latestHourTs === latestHourTs ? Number(t[3]) || 0 : 0,
+        volume1hDivine: isCurrentHour ? Number(t[3]) || 0 : 0,
         volumeUnits24h: acc.volumeUnits24h,
         stockHigh: Number(t[5]) || 0,
         stockLow: Number(t[6]) || 0,

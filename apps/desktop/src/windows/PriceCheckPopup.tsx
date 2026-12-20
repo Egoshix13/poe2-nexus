@@ -70,6 +70,7 @@ import {
   subscribeTauriEvent,
 } from '../lib/bridge';
 import {
+  LS_WAYSTONE_PROFILE,
   loadWaystoneProfile,
   saveWaystoneProfile,
   type SavedWaystoneProfile,
@@ -294,6 +295,7 @@ export const PriceCheckPopup: React.FC = () => {
   const copiedListingTimerRef = useRef<number | null>(null);
   const statLocaleKeyRef = useRef('');
   const pob2ReqRef = useRef(0);
+  const ownEquipUntilRef = useRef(0);
   const pob2BuildRef = useRef<Pob2BuildDetail | null>(null);
   pob2BuildRef.current = pob2ActiveBuild;
 
@@ -645,10 +647,12 @@ export const PriceCheckPopup: React.FC = () => {
 
       // Cancel any in-flight PoB2 compare from previous item
       const pob2Seq = ++pob2ReqRef.current;
+      ownEquipUntilRef.current = 0;
       setPob2Result(null);
       setPob2SelectedSlot(null);
       setPob2EquippedFlash(null);
       setPob2EquipError(null);
+      setPob2Equipping(false);
 
       // Instant Alva Match OR Waystone Hazard Radar: skip automatic Trade2 & PoB2 hits (0ms)
       const instantAlva = matchAlvaPriceCheck(nextParsed, alvaRef.current);
@@ -659,14 +663,35 @@ export const PriceCheckPopup: React.FC = () => {
         return;
       }
 
-      // Run PoB2 headless delta comparison in parallel (never blocks Trade2)
+      // Run PoB2 headless delta comparison in parallel (never blocks Trade2).
+      // Use locale-agnostic tradeCategory first so localized Flasks/Tablets/Fragments never spawn PoB2.
+      const tradeCatLow = (nextParsed.tradeCategory || '').toLowerCase();
       const isEquippable =
         nextParsed.rarity !== 'Currency' &&
         nextParsed.rarity !== 'Gem' &&
         !wsCheck.isWaystone &&
-        !['Flask', 'Charm', 'Map', 'Fragment', 'Card', 'Tablet', 'Currency', 'Gem'].some((k) =>
-          (nextParsed.itemClass || '').toLowerCase().includes(k.toLowerCase())
-        );
+        (Boolean(mapTradeCategoryToSlot(nextParsed.tradeCategory)) ||
+          tradeCatLow === 'jewel' ||
+          (!tradeCatLow &&
+            ![
+              'flask',
+              'flacon',
+              'flasche',
+              'frasco',
+              'флакон',
+              'charm',
+              'charme',
+              'map',
+              'carte',
+              'fragment',
+              'card',
+              'tablet',
+              'tablette',
+              'currency',
+              'monnaie',
+              'gem',
+              'gemme',
+            ].some((k) => (nextParsed.itemClass || '').toLowerCase().includes(k))));
       if (isEquippable) {
         setPob2Loading(true);
         void compareItemWithPob2(itemText)
@@ -836,12 +861,16 @@ export const PriceCheckPopup: React.FC = () => {
     });
 
     register<unknown>('nexus://pob2-build-updated', () => {
+      const fromSelfEquip = Date.now() <= ownEquipUntilRef.current;
       void getActivePob2Build()
         .then((res) => {
           if (!disposed) {
             setPob2ActiveBuild(res?.build ?? null);
             setPob2StatWeights(res?.statWeights ?? null);
-            setPob2Result(null);
+            // Keep the current PoB2 strip & "✓ Saved" flash visible when this popup triggered the equip!
+            if (!fromSelfEquip) {
+              setPob2Result(null);
+            }
           }
         })
         .catch(() => {});
@@ -853,7 +882,10 @@ export const PriceCheckPopup: React.FC = () => {
       }
     });
 
-    const onStorage = () => setWaystoneProfile(loadWaystoneProfile());
+    const onStorage = (e: Event) => {
+      if (e instanceof StorageEvent && e.key !== null && e.key !== LS_WAYSTONE_PROFILE) return;
+      setWaystoneProfile(loadWaystoneProfile());
+    };
     window.addEventListener('storage', onStorage);
     window.addEventListener('nexus:waystone-profile-changed', onStorage);
     unsubs.push(() => {
@@ -1318,7 +1350,7 @@ export const PriceCheckPopup: React.FC = () => {
                           className="flex shrink-0 items-center gap-0.5 rounded border border-[#c99c5e]/45 bg-[#111110]/70 px-1.5 py-0.5 font-mono-num text-[9.5px] font-medium text-[#eed49f] transition-colors hover:border-[#c99c5e]/75 hover:bg-[#c99c5e]/16"
                         >
                           <span>
-                            {isFr ? 'Weighted' : 'Weighted'} ≤{slotWeightedUpgrade.budgetDivine}D
+                            Weighted ≤{slotWeightedUpgrade.budgetDivine}D
                           </span>
                           <ArrowUpRight className="h-2.5 w-2.5" />
                         </button>
@@ -1481,6 +1513,7 @@ export const PriceCheckPopup: React.FC = () => {
                               onClick={() => {
                                 const seqSnapshot = pob2ReqRef.current;
                                 const targetSlot = activeSlot.slot;
+                                ownEquipUntilRef.current = Date.now() + 2500;
                                 setPob2EquipError(null);
                                 setPob2Equipping(true);
                                 void equipLocalPob2Item({
@@ -1502,11 +1535,14 @@ export const PriceCheckPopup: React.FC = () => {
                                     }, 1800);
                                   })
                                   .catch((err) => {
+                                    ownEquipUntilRef.current = 0;
                                     if (mountedRef.current && seqSnapshot === pob2ReqRef.current)
                                       setPob2EquipError(String(err));
                                   })
                                   .finally(() => {
-                                    if (mountedRef.current) setPob2Equipping(false);
+                                    if (mountedRef.current && seqSnapshot === pob2ReqRef.current) {
+                                      setPob2Equipping(false);
+                                    }
                                   });
                               }}
                               className="flex shrink-0 items-center gap-1 rounded border border-[#c99c5e]/45 bg-[#c99c5e]/14 px-1.5 py-0.5 text-[9.5px] font-medium text-[#e5c799] transition-colors hover:bg-[#c99c5e]/22 disabled:opacity-45"

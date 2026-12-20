@@ -183,8 +183,6 @@ pub struct ParsedRateRule {
     pub rule_name: String,
     pub max_hits: u32,
     pub window_secs: u64,
-    #[allow(dead_code)]
-    pub penalty_secs: u64,
     pub used_hits: u32,
     pub active_penalty_secs: u64,
 }
@@ -211,8 +209,12 @@ impl SlidingWindowRule {
         }
     }
 
+    fn window_duration(&self) -> Duration {
+        Duration::from_secs(self.window_secs).saturating_add(Duration::from_millis(500))
+    }
+
     fn prune(&mut self, now: Instant) {
-        let win = Duration::from_secs(self.window_secs).saturating_add(Duration::from_millis(500));
+        let win = self.window_duration();
         while let Some(front) = self.own_hits.front() {
             if now.saturating_duration_since(*front) >= win {
                 self.own_hits.pop_front();
@@ -266,8 +268,9 @@ impl SlidingWindowRule {
             return 0;
         }
 
-        let win_with_pad =
-            Duration::from_secs(self.window_secs).saturating_add(Duration::from_millis(350));
+        // Must match `prune()` window duration exactly so a waking queued request never lands
+        // in a dead zone between wait-expiry and prune-eviction and falls through to `observed_at`.
+        let win_with_pad = self.window_duration();
 
         // 1) If our own sliding timestamps alone fill the cap, wait precisely until the needed oldest hit expires
         if own >= cap {
@@ -278,6 +281,11 @@ impl SlidingWindowRule {
                 if wait > 0 {
                     return wait;
                 }
+            }
+            if ext == 0 {
+                // `prune()` already kept this hit by sub-millisecond rounding; yield a tiny retry
+                // instead of falling through to the `observed_at` external-hit fallback.
+                return 50;
             }
         }
 
@@ -460,10 +468,6 @@ impl Trade2RateBudget {
         self.bucket_mut(policy).record_block_secs(secs);
     }
 
-    pub fn record_block_secs(&mut self, secs: u64) {
-        self.record_policy_block_secs(RatePolicy::Search, secs);
-    }
-
     /// Checks whether a request under `policy` can proceed immediately, returning `Err((wait_ms, hard_block))` otherwise.
     pub fn check_policy_wait_ms(
         &mut self,
@@ -485,15 +489,6 @@ impl Trade2RateBudget {
         Ok(())
     }
 
-    pub fn check_budget(&mut self, respect_half: bool) -> Result<(), u64> {
-        self.check_policy_wait_ms(RatePolicy::Search, respect_half)
-            .map_err(|(ms, _)| ((ms + 999) / 1000).max(1))
-    }
-
-    pub fn record_search_sent(&mut self) {
-        self.search.record_sent();
-    }
-
     pub fn update_from_headers(&mut self, policy: RatePolicy, headers: &HeaderMap) {
         let rules = parse_all_rate_limit_rules(headers);
         if !rules.is_empty() {
@@ -501,6 +496,13 @@ impl Trade2RateBudget {
         }
     }
 
+    #[cfg(test)]
+    pub fn check_budget(&mut self, respect_half: bool) -> Result<(), u64> {
+        self.check_policy_wait_ms(RatePolicy::Search, respect_half)
+            .map_err(|(ms, _)| ms.div_ceil(1000).max(1))
+    }
+
+    #[cfg(test)]
     pub fn update_from_snapshot(&mut self, snap: &RateLimitSnapshot) {
         let mut parsed = Vec::new();
         for (r_part, s_part) in snap.rule.split(',').zip(snap.state.split(',')) {
@@ -517,7 +519,6 @@ impl Trade2RateBudget {
                     rule_name: "ip".to_string(),
                     max_hits: r_nums[0].max(1) as u32,
                     window_secs: r_nums[1].max(1) as u64,
-                    penalty_secs: r_nums.get(2).copied().unwrap_or(60).max(0) as u64,
                     used_hits: s_nums[0].max(0) as u32,
                     active_penalty_secs: s_nums.get(2).copied().unwrap_or(0).max(0) as u64,
                 });
@@ -872,7 +873,10 @@ pub fn read_clipboard_text() -> Result<String, String> {
                 return Ok(String::new());
             }
             let raw_size = GlobalSize(handle);
-            if raw_size == 0 || raw_size > MAX_CLIPBOARD_BYTES * 2 {
+            if raw_size == 0 {
+                return Ok(String::new());
+            }
+            if raw_size > MAX_CLIPBOARD_BYTES * 2 {
                 return Err("Clipboard text exceeds 64 KB safety limit".to_string());
             }
             let ptr = GlobalLock(handle) as *const u16;
@@ -1389,7 +1393,6 @@ pub fn parse_all_rate_limit_rules(headers: &HeaderMap) -> Vec<ParsedRateRule> {
                     rule_name: rule_name.clone(),
                     max_hits: r_nums[0].max(1) as u32,
                     window_secs: r_nums[1].max(1) as u64,
-                    penalty_secs: r_nums.get(2).copied().unwrap_or(60).max(0) as u64,
                     used_hits: s_nums[0].max(0) as u32,
                     active_penalty_secs: s_nums.get(2).copied().unwrap_or(0).max(0) as u64,
                 });
@@ -1560,7 +1563,7 @@ async fn wait_for_policy_slot(
         match check {
             Ok(()) => return Ok(true),
             Err((wait_ms, hard_block)) => {
-                let wait_secs = ((wait_ms + 999) / 1000).max(1);
+                let wait_secs = wait_ms.div_ceil(1000).max(1);
                 if wait_ms > TRADE2_MAX_AUTO_QUEUE_WAIT_MS || Instant::now() >= queue_deadline {
                     return Err((wait_secs, hard_block));
                 }
@@ -1577,7 +1580,7 @@ async fn wait_for_policy_slot(
                         }),
                     );
                 }
-                let sleep_ms = wait_ms.min(250).max(40);
+                let sleep_ms = wait_ms.clamp(40, 250);
                 tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
             }
         }
@@ -2612,5 +2615,22 @@ mod tests {
         assert_eq!(trade2_host_for_locale(Some("pt")), ("pt", "https://br.pathofexile.com"));
         assert!(is_poe2_item_text("Gegenstandsklasse: Brustpanzer\nSeltenheit: Selten"));
         assert!(is_poe2_item_text("Класс предмета: Нательные доспехи\nРедкость: Редкий"));
+
+        // Regression (HIGH-2): sliding window pad mismatch must never jump from ~0ms to full window_sec
+        let now = Instant::now();
+        let mut sw = SlidingWindowRule::new("Ip", 5, 10);
+        // Simulate 4 own requests aged ~10.42s (inside old [10.35s, 10.50s) dead zone)
+        let aged = now.checked_sub(Duration::from_millis(10_420)).unwrap_or(now);
+        for _ in 0..4 {
+            sw.own_hits.push_back(aged);
+        }
+        sw.observed_at = Some(now);
+        sw.external_hits = 0;
+        let wait = sw.required_wait_ms(now, true);
+        assert!(
+            wait <= 500,
+            "sliding window expiry near boundary must wait <= 500ms, got {}ms",
+            wait
+        );
     }
 }

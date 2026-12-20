@@ -2107,7 +2107,10 @@ test('Phase 1: PoB2 marginal stat weights, Trade2 Weighted Sum queries, and 1-se
   );
   assert.equal(ciSpellWeights.source, 'heuristic_fallback');
   assert.equal(ciSpellWeights.probes.life?.ehpPct, 0); // CI does not value Life
-  assert.ok((ciSpellWeights.probes.energyShield?.ehpPct ?? 0) > 0.05);
+  assert.ok(
+    (ciSpellWeights.probes.energyShield?.ehpPct ?? 0) > 0.01 &&
+      (ciSpellWeights.probes.energyShield?.ehpPct ?? 0) < 0.05
+  ); // Realistic ~1.5% EHP per +100 ES on a 6200 ES build (not 5x inflated!)
   assert.ok((ciSpellWeights.probes.spellSkills?.dpsPct ?? 0) > 5);
   assert.equal(ciSpellWeights.probes.attackSpeed?.dpsPct, 0);
 
@@ -2463,4 +2466,178 @@ test('Phase 2 & 3: Trade Whisper stash locator, Alva Div/h session profit, and P
   const injectedTwice = replaceBuildGearOverrideBlock(injectedOnce, buildFilter.snippet);
   assert.equal(injectedTwice.split(POB2_BUILD_OVERRIDE_BEGIN_MARKER).length - 1, 1);
   assert.equal(injectedTwice.includes('Show # Base'), true);
+});
+
+test('v1.4.1 full-stack bug sweep regressions: stable whisper IDs, localized trades, weapon local IAS, heuristic weights, verdicts, leveled gems, BBCode', () => {
+  // 1. Sliding 768 KB Client.txt tail must preserve identical whisper IDs even when earlier lines are prepended
+  const baseWh =
+    '2026/12/20 19:00:10 100 1a [INFO Client 99] @De JoueurFR: Bonjour, je souhaiterais vous acheter votre Anneau Solaire affiché pour 1,200 Orbe d’exaltation dans Standard (onglet de réserve "Vente" ; position : gauche 4, haut 2)';
+  const bulkWh =
+    "2026/12/20 19:00:20 110 1a [INFO Client 99] @From Trader: Hi, I'd like to buy your 1 Divine Orb for my 220 Exalted Orb in Standard";
+  const ruWh =
+    '2026/12/20 19:00:30 120 1a [INFO Client 99] @От кого Игрок: Здравствуйте, хочу купить вашу вещь (вкладка "Торг"; позиция: слева 3, сверху 7)';
+
+  const chunkA = [baseWh, bulkWh, ruWh].join('\n');
+  const chunkB = [
+    '2026/12/20 18:59:00 50 1a [INFO Client 99] [SCENE] Set Source [Jungle Clearing Hideout]',
+    '2026/12/20 18:59:01 51 1a [INFO Client 99] [SCENE] Set Source [Atlas]',
+    chunkA,
+  ].join('\n');
+  const sumA = parseClientLogLines(chunkA, new Date('2026/12/20 19:01:00').getTime());
+  const sumB = parseClientLogLines(chunkB, new Date('2026/12/20 19:01:00').getTime());
+  assert.equal(sumA.whispers.length, 3);
+  assert.equal(sumB.whispers.length, 3);
+  assert.equal(sumA.whispers[0].id, sumB.whispers[0].id);
+  assert.equal(sumA.whispers[1].id, sumB.whispers[1].id);
+  assert.equal(sumA.whispers[2].id, sumB.whispers[2].id);
+
+  // FR apostrophe currency + thousands comma (1,200 -> 1200)
+  const parsedFrWh = sumA.whispers.find((w) => w.player === 'JoueurFR');
+  assert.ok(parsedFrWh?.isTrade);
+  assert.equal(parsedFrWh.tradeAmount, 1200);
+  assert.equal(parsedFrWh.tradeCurrency, 'exalted');
+
+  // Bulk "'d like to buy ... for my ..." detected as trade
+  const parsedBulkWh = sumA.whispers.find((w) => w.player === 'Trader');
+  assert.ok(parsedBulkWh?.isTrade);
+  assert.equal(parsedBulkWh.tradeAmount, 220);
+  assert.equal(parsedBulkWh.tradeCurrency, 'exalted');
+
+  // Russian @От кого + вкладка + Cyrillic currency stem
+  const parsedRuWh = sumA.whispers.find((w) => w.player === 'Игрок');
+  assert.equal(parsedRuWh?.direction, 'in');
+  assert.equal(parsedRuWh?.isTrade, true);
+  assert.equal(parsedRuWh?.stashTab, 'Торг');
+  assert.equal(parsedRuWh?.stashX, 3);
+  assert.equal(parsedRuWh?.stashY, 7);
+  assert.equal(normalizeTradeCurrency('божественных сфер'), 'divine');
+  assert.equal(normalizeTradeCurrency('сфер возвышения'), 'exalted');
+
+  // 2. Weapon uses LOCAL Attack Speed stat ID, Gloves uses GLOBAL Attack Speed stat ID, and Crowned Quarterstaff / Hooded Vest classify by slot first
+  const heur = deriveHeuristicBuildWeights(
+    { Life: 1800, EnergyShield: 0, FireResist: 75, ColdResist: 75, LightningResist: 75, ChaosResist: 40 },
+    [
+      {
+        slot: 'Weapon 1',
+        id: '1',
+        rarity: 'Rare',
+        name: 'Test',
+        baseType: 'Crowned Quarterstaff',
+        rawText: '',
+        mods: ['20% increased Attack Speed'],
+        implicits: [],
+      },
+    ]
+  );
+  // Realistic Life weight: ~0.05/unit (+5.0% EHP per +100 Life at 1800 Life, NOT inflated +25%)
+  assert.ok(heur.probes.life.ehpPct >= 0.04 && heur.probes.life.ehpPct <= 0.06);
+  const wpnRanks = rankBuildStatWeights(heur, 'dps', 'Weapon 1', 'Crowned Quarterstaff');
+  const wpnIas = wpnRanks.find((w) => w.key === 'attackSpeed');
+  assert.equal(wpnIas?.tradeStatId, 'explicit.stat_210067635'); // Local IAS on Weapon!
+  const gloveRanks = rankBuildStatWeights(heur, 'dps', 'Gloves', 'Intricate Gloves');
+  const gloveIas = gloveRanks.find((w) => w.key === 'attackSpeed');
+  assert.equal(gloveIas?.tradeStatId, 'explicit.stat_681332047'); // Global IAS on Gloves!
+  const bodyRanks = rankBuildStatWeights(heur, 'balanced', 'Body Armour', 'Hooded Vest');
+  assert.equal(bodyRanks.some((w) => w.key === 'minionSkills'), false); // Helmet-only stat must NOT leak onto Hooded Vest!
+
+  // 3. computeItemDecisionVerdict formats 0.5 Div without exVal & routes [2.0, 3.0] sidegrade to SELL
+  const rareRing = parsePoe2ClipboardItem(
+    ['Item Class: Rings', 'Rarity: Rare', 'Sol Loop', 'Gold Ring', '--------', '+40 to maximum Life'].join('\n')
+  );
+  assert.ok(rareRing);
+  const divOnlySell = computeItemDecisionVerdict({
+    parsed: rareRing,
+    pob2Result: { ok: true, source: 'fallback_deterministic', dpsStat: 'CombinedDPS', itemName: 'Sol Loop', unsupportedMods: [], slots: [] },
+    activeSlot: {
+      slot: 'Ring 1',
+      equipped: 'Old Ring',
+      dpsDelta: 0,
+      dpsDeltaPct: 0,
+      ehpDelta: 0,
+      ehpDeltaPct: 0,
+      lifeDelta: 10,
+      esDelta: 0,
+      fireResDelta: 0,
+      coldResDelta: 0,
+      lightningResDelta: 0,
+      chaosResDelta: 0,
+      spiritDelta: 0,
+      stats: {},
+      score: 2.5,
+      verdict: 'sidegrade',
+    },
+    marketMedianDivine: 0.5,
+    marketListingsTotal: 12,
+  });
+  assert.equal(divOnlySell?.action, 'sell');
+  assert.ok(divOnlySell?.headlineEn.includes('~0.50 Div'));
+
+  // 4. Leveled Uncut Skill Gem (Level 20) matches Level 20 Alva item instead of generic unleveled entry
+  const uncut20 = parsePoe2ClipboardItem(
+    ['Item Class: Uncut Skill Gems', 'Rarity: Currency', 'Uncut Skill Gem', '--------', 'Level: 20'].join('\n')
+  );
+  assert.ok(uncut20);
+  const fakeAlvaOverview: AlvaOverviewPayload = {
+    league: 'Standard',
+    latestHourTs: 1700000000,
+    hoursIncluded: 1,
+    coreRates: { exaltedPerDivine: 200, chaosPerDivine: 25, exaltedPerChaos: 8 },
+    items: [
+      {
+        itemId: 'uncut-skill-gem',
+        name: 'Uncut Skill Gem',
+        category: 'uncutgems',
+        priceInDivine: 0.005,
+        priceInExalted: 1,
+        priceInChaos: 0.1,
+        volume24hDivine: 50,
+        volume1hDivine: 5,
+        volumeUnits24h: 1000,
+        stockHigh: 500,
+        stockLow: 100,
+        change24hPct: 0,
+        change7dPct: 0,
+        pairCount: 2,
+        sparkline: [0.005],
+      },
+      {
+        itemId: 'uncut-skill-gem-20',
+        name: 'Uncut Skill Gem (Level 20)',
+        category: 'uncutgems',
+        priceInDivine: 1.5,
+        priceInExalted: 300,
+        priceInChaos: 37.5,
+        volume24hDivine: 80,
+        volume1hDivine: 8,
+        volumeUnits24h: 60,
+        stockHigh: 40,
+        stockLow: 5,
+        change24hPct: 0,
+        change7dPct: 0,
+        pairCount: 2,
+        sparkline: [1.5],
+      },
+    ],
+    spreads: [],
+    triangular: [],
+  };
+  const gemMatch = matchAlvaPriceCheck(uncut20, fakeAlvaOverview);
+  assert.equal(gemMatch?.item.itemId, 'uncut-skill-gem-20');
+  assert.equal(gemMatch?.stackValueDivine, 1.5);
+
+  // 5. News BBCode: `[b][url=...]Text[/url][/b]` renders as link without leaking tags & `&amp;lt;` decodes once
+  const blocks = parseSteamNewsBlocks(
+    '[p]See [b][url=https://pathofexile.com/patch]Patch Notes[/url][/b] &amp;lt;1.4.1&amp;gt;[/p]\nIntro before unclosed [quote=GGG]Trailing note'
+  );
+  assert.equal(blocks.length >= 2, true);
+  assert.equal(blocks[0].kind, 'paragraph');
+  if (blocks[0].kind === 'paragraph') {
+    const linkSpan = blocks[0].spans.find((s) => s.kind === 'link');
+    assert.equal(linkSpan?.text, 'Patch Notes');
+    const fullText = blocks[0].spans.map((s) => s.text).join('');
+    assert.equal(fullText.includes('[url='), false);
+    assert.equal(fullText.includes('&lt;1.4.1&gt;'), true);
+  }
+  const allNewsText = blocks.map((b) => (b.kind === 'paragraph' ? b.spans.map((s) => s.text).join('') : '')).join(' ');
+  assert.equal(allNewsText.includes('Intro before unclosed'), true);
 });

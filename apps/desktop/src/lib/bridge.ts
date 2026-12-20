@@ -240,17 +240,12 @@ export async function fetchAlvaOverview(
     const res = await invoke<
       | { mode: 'worker_overview'; overview: AlvaOverviewPayload }
       | { mode: 'native_overview'; overview: AlvaOverviewPayload }
-      | { mode: 'direct_batches'; league: string; batches: HourlyAlvaBatch[] }
     >('get_alva_data', { league, hours, workerUrl });
 
     if (res.mode === 'worker_overview') {
       return enrichAlvaOverview(res.overview, 'worker');
     }
-    if (res.mode === 'native_overview') {
-      return enrichAlvaOverview(res.overview, 'direct');
-    }
-    directAlvaBatchesCache.set(league, res.batches);
-    return buildAlvaOverview(league, res.batches, 'direct', resolveCatalogItem);
+    return enrichAlvaOverview(res.overview, 'direct');
   }
 
   // Browser dev mode: try worker first, then fetch latest N completed hours via Vite proxy
@@ -320,7 +315,7 @@ export async function fetchAlvaItemHistory(
       return nativeRes.points;
     }
     return [];
-  } else if (!isTauriRuntime() && workerUrl.trim()) {
+  } else if (workerUrl.trim()) {
     try {
       const trimmed = workerUrl.trim().replace(/\/+$/, '');
       const r = await fetch(
@@ -422,9 +417,6 @@ export async function pushAlertNotification(
   }
   const all = readLS<AlertNotification[]>(LS_ALERT_FEED, []).filter((n) => n.id !== notification.id);
   writeLS(LS_ALERT_FEED, [notification, ...all].slice(0, 120));
-  if (showToast) {
-    window.dispatchEvent(new CustomEvent('nexus://browser-toast', { detail: notification }));
-  }
 }
 
 export async function clearAlertFeed(): Promise<void> {
@@ -444,12 +436,6 @@ export async function showOverlay(tab?: string): Promise<void> {
 export async function hideOverlay(): Promise<void> {
   if (isTauriRuntime()) {
     await invoke('hide_overlay');
-  }
-}
-
-export async function setHudVisible(visible: boolean, locked: boolean): Promise<void> {
-  if (isTauriRuntime()) {
-    await invoke('set_hud_visible', { visible, locked });
   }
 }
 
@@ -583,12 +569,12 @@ function buildBrowserPreviewClientLog(): string {
     `${fmt(-779)} 101041 775ae813 [INFO Client 23512] [SCENE] Set Source [Jungle Clearing Hideout]`,
     `${fmt(-710)} 101110 2caa05ff [DEBUG Client 23512] Generating level 79 area "MapPort" with seed 4005247536`,
     `${fmt(-709)} 101111 775ae813 [INFO Client 23512] [SCENE] Set Source [Port]`,
-    `${fmt(-95)} 101300 3ef23181 [INFO Client 23512] @From ExileBuyer: Hi, I would like to buy your Waxed Jacket listed for 4 divine in Conquerors of Wraeclast (stash tab "Sell 4D"; position: left 5, top 8)`,
     `${fmt(-460)} 101360 2caa05ff [DEBUG Client 23512] Generating level 65 area "HideoutBlankJungle" with seed 1`,
     `${fmt(-459)} 101361 775ae813 [INFO Client 23512] [SCENE] Set Source [Jungle Clearing Hideout]`,
     `${fmt(-165)} 101655 2caa05ff [DEBUG Client 23512] Generating level 79 area "MapFrozenFalls" with seed 2795429318`,
     `${fmt(-164)} 101656 775ae813 [INFO Client 23512] [SCENE] Set Source [Frozen Falls]`,
     `${fmt(-161)} 101659 4cba6a99 [INFO Client 23512] [LOADING SCREEN] (Frozen Falls) Duration = 2.84 seconds`,
+    `${fmt(-95)} 101725 3ef23181 [INFO Client 23512] @From ExileBuyer: Hi, I would like to buy your Waxed Jacket listed for 4 divine in Conquerors of Wraeclast (stash tab "Sell 4D"; position: left 5, top 8)`,
   ].join('\n');
 }
 
@@ -809,10 +795,6 @@ export async function saveLocalFilter(
   map[fileName] = { content, modifiedAt: new Date().toISOString() };
   writeLS(LS_FILTERS, map);
   return { savedPath: `browser-preview://${fileName}`, bytes: content.length };
-}
-
-export async function readClientLogTail(logOverride: string): Promise<ClientLogTailPayload> {
-  return readClientLogTailIfChanged(logOverride, null, null);
 }
 
 export async function readClientLogTailIfChanged(

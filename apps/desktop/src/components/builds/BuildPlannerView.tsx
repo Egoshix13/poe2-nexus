@@ -670,6 +670,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                   const safeFn = sanitizeBuildFilename(imported.name || srcName);
                   const json = serializeBuildFile(imported);
                   const savedPath = await saveLocalBuild(poe2DocsPath, safeFn, json);
+                  if (!mountedRef.current) return;
                   resetSkillsDraftState(imported.skills?.length ?? 0);
                   setBuild(imported);
                   setActiveFileName(safeFn);

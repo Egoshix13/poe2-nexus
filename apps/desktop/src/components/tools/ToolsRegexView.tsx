@@ -27,14 +27,11 @@ import {
   LS_WAYSTONE_PROFILE,
   loadWaystoneProfile,
   saveWaystoneProfile,
-  type SavedWaystoneProfile,
 } from '../../lib/waystoneProfile';
 
 const LS_REGEX_PRESETS = 'poe2nexus:regex_presets_v1';
 
-export { loadWaystoneProfile, saveWaystoneProfile, type SavedWaystoneProfile };
-
-export interface SavedRegexPreset {
+interface SavedRegexPreset {
   id: string;
   name: string;
   kind: 'waystone' | 'vendor';
@@ -131,7 +128,13 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
 
   useEffect(() => {
     const syncFromExternal = (ev: Event) => {
-      if (ev instanceof StorageEvent && ev.key !== null && ev.key !== LS_WAYSTONE_PROFILE) return;
+      if (ev instanceof StorageEvent) {
+        if (ev.key === LS_REGEX_PRESETS) {
+          setPresets(loadRegexPresets());
+          return;
+        }
+        if (ev.key !== null && ev.key !== LS_WAYSTONE_PROFILE) return;
+      }
       if (ev instanceof CustomEvent && ev.detail?.source === 'tools') return;
       const p = loadWaystoneProfile();
       setArchetype(p.archetype);
@@ -325,7 +328,7 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
             {(
               [
                 ['waystone', ShieldAlert, isFr ? 'Regex Waystones' : 'Waystone Regex'],
-                ['vendor', Filter, isFr ? 'Vendor & Stash' : 'Vendor & Stash'],
+                ['vendor', Filter, 'Vendor & Stash'],
                 ['cheatsheets', BookOpen, isFr ? 'Antisèches Endgame' : 'Endgame Cheat Sheets'],
               ] as const
             ).map(([id, Icon, label]) => (

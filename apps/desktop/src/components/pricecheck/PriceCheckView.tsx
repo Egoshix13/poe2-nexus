@@ -49,7 +49,7 @@ import {
   triggerQuickPriceCheck,
 } from '../../lib/bridge';
 import { SessionTrackerView } from '../session/SessionTrackerView';
-import { loadWaystoneProfile } from '../../lib/waystoneProfile';
+import { LS_WAYSTONE_PROFILE, loadWaystoneProfile } from '../../lib/waystoneProfile';
 import { formatNumber, formatPrice, formatRelativeTime } from '../../lib/format';
 
 interface PriceCheckViewProps {
@@ -204,7 +204,10 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
         else unsub = fn;
       })
       .catch(() => {});
-    const onWsChange = () => setWsProfileTick((v) => v + 1);
+    const onWsChange = (e: Event) => {
+      if (e instanceof StorageEvent && e.key !== null && e.key !== LS_WAYSTONE_PROFILE) return;
+      setWsProfileTick((v) => v + 1);
+    };
     window.addEventListener('storage', onWsChange);
     window.addEventListener('nexus:waystone-profile-changed', onWsChange);
     return () => {
@@ -227,11 +230,11 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
         .sort()
         .join(',');
       if (key === statLocaleKeyRef.current) return;
-      statLocaleKeyRef.current = key;
       const seq = ++statLoadSeqRef.current;
       void fetchDualTrade2Stats(false, list)
         .then((entries) => {
           if (active && seq === statLoadSeqRef.current && entries.length > 0) {
+            statLocaleKeyRef.current = key;
             setStatsCount(entries.length);
             setStatIndex(buildTrade2StatIndex(entries));
           }
@@ -301,6 +304,14 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
         parsedItem.rarity === 'Normal' ||
         parsedItem.rarity === 'Gem' ||
         parsedItem.rarity === 'Currency'
+    );
+    setIncludeIlvl(Boolean(parsedItem.itemLevel && parsedItem.itemLevel >= 81));
+    setIncludeDef(
+      Boolean(
+        (parsedItem.defenses.energyShield ?? 0) > 120 ||
+          (parsedItem.defenses.evasion ?? 0) > 350 ||
+          (parsedItem.defenses.armour ?? 0) > 350
+      )
     );
     setIncludeDps(plan.useTotalDps);
     setIncludePdps(plan.usePhysicalDps);
@@ -1470,6 +1481,8 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
         <div className="min-h-0 flex-1 overflow-hidden rounded-lg border border-[rgba(245,240,230,0.085)]">
           <SessionTrackerView
             clientLogPath={clientLogPath}
+            alvaOverview={alvaOverview}
+            league={league}
             locale={locale}
             hudEnabled={hudEnabled}
             onToggleHud={onToggleHud}

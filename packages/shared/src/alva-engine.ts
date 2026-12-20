@@ -482,14 +482,14 @@ export function buildAlvaOverview(
   >();
   for (const m of latest.markets) {
     const [a, b] = m.market_pair;
-    const va = m.volume_traded[a] || 0;
-    const vb = m.volume_traded[b] || 0;
+    const va = readFiniteNonNeg(m.volume_traded, a);
+    const vb = readFiniteNonNeg(m.volume_traded, b);
     if (va <= 0 || vb <= 0) continue;
     const pA = latestPriced.get(a)?.priceInDivine;
     const pB = latestPriced.get(b)?.priceInDivine;
     const volDiv = pA !== undefined ? va * pA : pB !== undefined ? vb * pB : 0;
-    const sa = m.highest_stock[a] || 0;
-    const sb = m.highest_stock[b] || 0;
+    const sa = readFiniteNonNeg(m.highest_stock, a);
+    const sb = readFiniteNonNeg(m.highest_stock, b);
 
     const pushPair = (from: string, to: string, rate: number, sFrom: number, sTo: number) => {
       let arr = topPairsMap.get(from);

@@ -1,7 +1,7 @@
 import type { SessionLootEntry, TradeCurrencyKind } from '@poe2-nexus/shared';
 
 const LS_SESSION_LEDGER = 'poe2nexus:session_ledger_v1';
-export const SESSION_LEDGER_EVENT = 'nexus:session-ledger-changed';
+const SESSION_LEDGER_EVENT = 'nexus:session-ledger-changed';
 
 export interface SessionLedgerState {
   confirmedWhisperIds: string[];
@@ -37,7 +37,7 @@ function sanitizeLedger(raw: unknown): SessionLedgerState {
             d.amount > 0 &&
             typeof d.currency === 'string'
         )
-        .slice(-100)
+        .slice(0, 100)
     : [];
   return { confirmedWhisperIds, dismissedHudWhisperIds, manualDrops };
 }
@@ -52,7 +52,7 @@ export function loadSessionLedger(): SessionLedgerState {
   }
 }
 
-export function saveSessionLedger(next: SessionLedgerState): SessionLedgerState {
+function saveSessionLedger(next: SessionLedgerState): SessionLedgerState {
   const clean = sanitizeLedger(next);
   try {
     localStorage.setItem(LS_SESSION_LEDGER, JSON.stringify(clean));

@@ -305,6 +305,7 @@ export function isWaystoneOrTabletItem(parsed: ParsedClipboardItem): boolean {
     parsed.tradeCategory === 'map.tablet' ||
     cls.includes('waystone') ||
     cls.includes('pierre de voie') ||
+    cls.includes('pierres de voie') ||
     cls.includes('pierre de téléportation') ||
     cls.includes('pierres de téléportation') ||
     cls.includes('tablet') ||
@@ -335,15 +336,22 @@ export function evaluateWaystoneItem(
   }
 
   const fatalSet = new Set(customFatalIds ?? getDefaultFatalIdsForArchetype(archetype));
-  const rawLines = parsed.raw
-    .split('\n')
-    .map((l) => l.replace(/[\u2018\u2019]/g, "'").trim());
+  // Split sections once and exclude Note: sections from both juice & hazard extraction
+  const sections = parsed.raw.split(/\n-{5,}\n/);
+  const nonNoteLines = sections.flatMap((s) => {
+    const secLines = s
+      .split('\n')
+      .map((l) => l.replace(/[\u2018\u2019]/g, "'").trim())
+      .filter(Boolean);
+    if (secLines.length === 0 || /^Note\s*:/i.test(secLines[0])) return [];
+    return secLines;
+  });
 
   const juice: WaystoneJuiceStats = {
     tier: parsed.waystoneTier,
   };
 
-  for (const line of rawLines) {
+  for (const line of nonNoteLines) {
     const wsDrop =
       /Waystone Drop Chance:\s*\+?(\d+)%|Chances d'obtention de Pierres de (?:voie|t[ée]l[ée]portation)\s*:\s*\+?(\d+)%/i.exec(
         line
@@ -375,7 +383,6 @@ export function evaluateWaystoneItem(
   const matchedIds = new Set<string>();
 
   // Skip item header & Note/meta sections so titles or player notes never false-trigger hazards!
-  const sections = parsed.raw.split(/\n-{5,}\n/);
   const bodyLines = sections
     .slice(1)
     .flatMap((s) => {

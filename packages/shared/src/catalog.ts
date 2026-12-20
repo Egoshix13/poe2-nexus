@@ -48,10 +48,3 @@ export function getLocalizedItemName(item: Pick<CatalogItem, 'name' | 'nameFr'>,
   }
   return item.name;
 }
-
-export function getCatalogMeta(): { generatedAt: string; count: number } {
-  return {
-    generatedAt: catalogData.generatedAt,
-    count: catalogData.count,
-  };
-}
