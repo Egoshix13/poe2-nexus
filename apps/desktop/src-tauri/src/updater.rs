@@ -38,18 +38,32 @@ pub fn extract_asset_sha256(raw_digest: Option<&str>) -> Option<String> {
     }
 }
 
+fn normalize_github_asset_name(name: &str) -> String {
+    name.trim()
+        .trim_start_matches('*')
+        .trim()
+        .replace(' ', ".")
+        .to_ascii_lowercase()
+}
+
 pub fn parse_sha256sums_for_asset(sums_text: &str, asset_name: &str) -> Option<String> {
-    let target = asset_name.trim().to_ascii_lowercase();
+    let target = normalize_github_asset_name(asset_name);
+    if target.is_empty() {
+        return None;
+    }
     for line in sums_text.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
         }
-        let mut parts = trimmed.split_whitespace();
-        let Some(hash) = parts.next() else { continue };
-        let Some(name) = parts.next() else { continue };
-        let clean_name = name.trim_start_matches('*').to_ascii_lowercase();
-        if clean_name == target && is_valid_sha256_hex(hash) {
+        let Some((hash, rest)) = trimmed.split_once(char::is_whitespace) else {
+            continue;
+        };
+        if !is_valid_sha256_hex(hash) {
+            continue;
+        }
+        let clean_name = normalize_github_asset_name(rest);
+        if clean_name == target {
             return Some(hash.to_ascii_lowercase());
         }
     }
@@ -369,5 +383,25 @@ mod tests {
             Some(valid_hash.to_string())
         );
         assert_eq!(parse_sha256sums_for_asset(&sums, "other.exe"), None);
+
+        let spaced_sums = format!(
+            "D38CD817475FD10E76D8250B676FDE75BFF0BB615D15D61816C93860B0DAB926  PoE2 Nexus_1.3.1_x64-setup.exe\n\
+             E9885DA18460F93B2140D5DB73D1F3D1A6B08CF55140288FDFD959E2928BA84A *PoE2 Nexus_1.3.1_x64_en-US.msi\n"
+        );
+        assert_eq!(
+            parse_sha256sums_for_asset(&spaced_sums, "PoE2.Nexus_1.3.1_x64-setup.exe"),
+            Some("d38cd817475fd10e76d8250b676fde75bff0bb615d15d61816c93860b0dab926".to_string())
+        );
+        assert_eq!(
+            parse_sha256sums_for_asset(&spaced_sums, "PoE2.Nexus_1.3.1_x64_en-US.msi"),
+            Some("e9885da18460f93b2140d5db73d1f3d1a6b08cf55140288fdfd959e2928ba84a".to_string())
+        );
+        assert_eq!(parse_sha256sums_for_asset(&spaced_sums, "PoE2"), None);
+        assert_eq!(parse_sha256sums_for_asset(&spaced_sums, ""), None);
+        assert_eq!(parse_sha256sums_for_asset(&spaced_sums, "*"), None);
+        assert_eq!(
+            parse_sha256sums_for_asset(&spaced_sums, "PoE2.Nexus_1.3.1_x64-setup.exe.sig"),
+            None
+        );
     }
 }
