@@ -25,27 +25,27 @@ const CATEGORY_META: Record<Poe2NewsCategory, { en: string; fr: string; cls: str
   patch: {
     en: 'Patch / Hotfix',
     fr: 'Patch / Hotfix',
-    cls: 'border-[#4eae80]/40 bg-[#4eae80]/14 text-[#7fd1a8]',
+    cls: 'border-gain/40 bg-gain/14 text-gain-hi',
   },
   dev: {
     en: 'Dev Update',
     fr: 'Dev / Équilibrage',
-    cls: 'border-[#c99c5e]/45 bg-[#c99c5e]/15 text-[#eed49f]',
+    cls: 'border-accent/45 bg-accent/15 text-accent-hi',
   },
   league: {
     en: '1.0 & League',
     fr: '1.0 & Ligue',
-    cls: 'border-[#6b9bc3]/40 bg-[#6b9bc3]/14 text-[#9bc4e6]',
+    cls: 'border-info/40 bg-info/14 text-info-hi',
   },
   event: {
     en: 'Event / Drops',
     fr: 'Événement / Drops',
-    cls: 'border-[#9b7bc4]/40 bg-[#9b7bc4]/14 text-[#c7b0e8]',
+    cls: 'border-boss/40 bg-boss/14 text-boss-hi',
   },
   news: {
     en: 'News',
     fr: 'Actu GGG',
-    cls: 'border-[rgba(245,240,230,0.12)] bg-[rgba(245,240,230,0.04)] text-[#b5b0a6]',
+    cls: 'border-line-strong bg-veil text-ink-2',
   },
 };
 
@@ -53,14 +53,14 @@ function renderInlineSpans(spans: NewsInlineSpan[]) {
   return spans.map((sp, idx) => {
     if (sp.kind === 'bold') {
       return (
-        <strong key={idx} className="font-semibold text-[#ece9e2]">
+        <strong key={idx} className="font-semibold text-ink">
           {sp.text}
         </strong>
       );
     }
     if (sp.kind === 'italic') {
       return (
-        <em key={idx} className="italic text-[#ece9e2]">
+        <em key={idx} className="italic text-ink">
           {sp.text}
         </em>
       );
@@ -71,7 +71,7 @@ function renderInlineSpans(spans: NewsInlineSpan[]) {
           key={idx}
           type="button"
           onClick={() => void openPoeUrl(sp.url).catch(() => {})}
-          className="inline text-[#eed49f] underline decoration-[#c99c5e]/50 underline-offset-2 transition-colors hover:text-[#f6e6c5]"
+          className="inline text-accent-hi underline decoration-accent/50 underline-offset-2 transition-colors hover:text-accent-hi"
         >
           {sp.text}
         </button>
@@ -154,13 +154,13 @@ export const NewsPatchesView: React.FC<NewsPatchesViewProps> = ({
   );
 
   return (
-    <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden bg-[#111110] p-4 text-xs text-[#ece9e2]">
+    <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden bg-ground p-4 text-body text-ink">
       {/* Header Bar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] px-4 py-2.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
-            <Newspaper className="h-4 w-4 text-[#c99c5e]" />
-            <h1 className="font-display text-[14px] font-semibold text-[#ece9e2]">
+            <Newspaper className="h-4 w-4 text-accent" />
+            <h1 className="font-display text-title font-semibold text-ink">
               {isFr ? 'Patch notes & annonces PoE2' : 'PoE2 patch notes & official news'}
             </h1>
           </div>
@@ -188,13 +188,13 @@ export const NewsPatchesView: React.FC<NewsPatchesViewProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex items-center">
-            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#747068]" />
+            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-3" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={isFr ? 'Chercher patch, skill…' : 'Search patch, skill…'}
-              className="nx-input h-8 w-44 pr-2.5 pl-8 text-[11.5px]"
+              className="nx-input h-8 w-44 pr-2.5 pl-8 text-body"
             />
           </div>
 
@@ -203,9 +203,9 @@ export const NewsPatchesView: React.FC<NewsPatchesViewProps> = ({
             onClick={() =>
               void openPoeUrl('https://store.steampowered.com/news/app/2694490').catch(() => {})
             }
-            className="nx-btn flex h-8 items-center gap-1.5 px-3 text-[11.5px]"
+            className="nx-btn flex h-8 items-center gap-1.5 px-3 text-body"
           >
-            <BookOpen className="h-3.5 w-3.5 text-[#c99c5e]" />
+            <BookOpen className="h-3.5 w-3.5 text-accent" />
             {isFr ? 'Hub officiel' : 'Official hub'}
             <ExternalLink className="h-3 w-3 opacity-70" />
           </button>
@@ -213,9 +213,9 @@ export const NewsPatchesView: React.FC<NewsPatchesViewProps> = ({
           <button
             type="button"
             onClick={() => void openPoeUrl('https://www.pathofexile.com/forum').catch(() => {})}
-            className="nx-btn flex h-8 items-center gap-1.5 px-3 text-[11.5px]"
+            className="nx-btn flex h-8 items-center gap-1.5 px-3 text-body"
           >
-            <Wrench className="h-3.5 w-3.5 text-[#938e85]" />
+            <Wrench className="h-3.5 w-3.5 text-ink-3" />
             {isFr ? 'Forum GGG' : 'GGG Forum'}
           </button>
 
@@ -223,7 +223,7 @@ export const NewsPatchesView: React.FC<NewsPatchesViewProps> = ({
             type="button"
             onClick={onRefresh}
             disabled={loading}
-            className="nx-btn-primary flex h-8 items-center gap-1.5 px-3 text-[11.5px]"
+            className="nx-btn-primary flex h-8 items-center gap-1.5 px-3 text-body"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             {isFr ? 'Actualiser' : 'Refresh'}
@@ -232,12 +232,12 @@ export const NewsPatchesView: React.FC<NewsPatchesViewProps> = ({
       </div>
 
       {error && (
-        <div className="flex shrink-0 items-center justify-between gap-2 rounded-lg border border-[#d85c5c]/40 bg-[#d85c5c]/10 px-4 py-2 text-[11.5px] text-[#f2b3b3]">
+        <div className="flex shrink-0 items-center justify-between gap-2 rounded-lg border border-loss/40 bg-loss/10 px-4 py-2 text-body text-loss-hi">
           <span className="truncate">{error}</span>
           <button
             type="button"
             onClick={onRefresh}
-            className="nx-btn shrink-0 px-2.5 py-0.5 text-[11px]"
+            className="nx-btn shrink-0 px-2.5 py-0.5 text-body"
           >
             {isFr ? 'Réessayer' : 'Retry'}
           </button>
@@ -247,33 +247,33 @@ export const NewsPatchesView: React.FC<NewsPatchesViewProps> = ({
       {/* Main Split */}
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3.5 overflow-hidden lg:grid-cols-12">
         {/* Left Feed List */}
-        <aside className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] lg:col-span-5 xl:col-span-4">
-          <div className="flex shrink-0 items-center justify-between border-b border-[rgba(245,240,230,0.08)] px-4 py-2.5 text-[11px] text-[#938e85]">
-            <span className="font-medium text-[#ece9e2]">
+        <aside className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-line bg-surface lg:col-span-5 xl:col-span-4">
+          <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-2.5 text-body text-ink-3">
+            <span className="font-medium text-ink">
               {isFr ? 'Flux officiel GGG' : 'Official GGG feed'} ({filtered.length})
             </span>
-            <span className="flex items-center gap-1.5 font-mono-num text-[10px]">
+            <span className="flex items-center gap-1.5 font-mono-num text-small">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  payload?.stale ? 'bg-[#d69a47]' : 'bg-[#4eae80]'
+                  payload?.stale ? 'bg-warn' : 'bg-gain'
                 }`}
               />
               {payload?.stale ? (isFr ? 'Cache' : 'Cached') : isFr ? 'Synchro 30m' : 'Auto 30m'}
             </span>
           </div>
 
-          <div className="min-h-0 flex-1 divide-y divide-[rgba(245,240,230,0.05)] overflow-y-auto">
+          <div className="min-h-0 flex-1 divide-y divide-line overflow-y-auto">
             {loading && items.length === 0 ? (
               <div className="space-y-2 p-4">
                 {[0, 1, 2, 3].map((i) => (
                   <div
                     key={i}
-                    className="h-16 animate-pulse rounded-md bg-[rgba(245,240,230,0.04)]"
+                    className="h-16 animate-pulse rounded-md bg-veil"
                   />
                 ))}
               </div>
             ) : filtered.length === 0 ? (
-              <div className="p-6 text-center text-[#747068]">
+              <div className="p-6 text-center text-ink-3">
                 {isFr ? 'Aucune annonce trouvée.' : 'No official announcements found.'}
               </div>
             ) : (
@@ -287,26 +287,26 @@ export const NewsPatchesView: React.FC<NewsPatchesViewProps> = ({
                     onClick={() => setSelectedGid(item.gid)}
                     className={`block w-full px-4 py-3 text-left transition-colors ${
                       active
-                        ? 'bg-[#c99c5e]/11 shadow-[inset_3px_0_0_#c99c5e]'
-                        : 'hover:bg-[rgba(245,240,230,0.025)]'
+                        ? 'bg-accent/11 shadow-[inset_3px_0_0_#e6d8b8]'
+                        : 'hover:bg-veil'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2 text-[10px]">
+                    <div className="flex items-center justify-between gap-2 text-small">
                       <span className={`rounded border px-1.5 py-0.5 font-medium ${cat.cls}`}>
                         {isFr ? cat.fr : cat.en}
                       </span>
-                      <span className="font-mono-num text-[#747068]">
+                      <span className="font-mono-num text-ink-3">
                         {formatNewsDate(item.dateTs, locale)}
                       </span>
                     </div>
                     <h3
-                      className={`mt-1.5 text-[12.5px] leading-snug font-semibold ${
-                        active ? 'text-[#eed49f]' : 'text-[#ece9e2]'
+                      className={`mt-1.5 text-lead leading-snug font-semibold ${
+                        active ? 'text-accent-hi' : 'text-ink'
                       }`}
                     >
                       {item.title}
                     </h3>
-                    <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[#938e85]">
+                    <p className="mt-1 line-clamp-2 text-body leading-relaxed text-ink-3">
                       {excerptsByGid.get(item.gid)}
                     </p>
                   </button>
@@ -317,18 +317,18 @@ export const NewsPatchesView: React.FC<NewsPatchesViewProps> = ({
         </aside>
 
         {/* Right Formatted Reader */}
-        <section className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] lg:col-span-7 xl:col-span-8">
+        <section className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-line bg-surface lg:col-span-7 xl:col-span-8">
           {!activeItem ? (
-            <div className="flex flex-1 items-center justify-center p-6 text-[#747068]">
+            <div className="flex flex-1 items-center justify-center p-6 text-ink-3">
               {isFr
                 ? 'Sélectionne une annonce à gauche pour lire les détails.'
                 : 'Select an announcement on the left to read full notes.'}
             </div>
           ) : (
             <>
-              <div className="shrink-0 border-b border-[rgba(245,240,230,0.08)] bg-[#161614] px-6 py-4">
+              <div className="shrink-0 border-b border-line bg-bar px-6 py-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2 text-body">
                     <span
                       className={`rounded border px-2 py-0.5 font-medium ${
                         (CATEGORY_META[activeItem.category] ?? CATEGORY_META.news).cls
@@ -338,34 +338,34 @@ export const NewsPatchesView: React.FC<NewsPatchesViewProps> = ({
                         ? (CATEGORY_META[activeItem.category] ?? CATEGORY_META.news).fr
                         : (CATEGORY_META[activeItem.category] ?? CATEGORY_META.news).en}
                     </span>
-                    <span className="font-mono-num text-[#938e85]">
+                    <span className="font-mono-num text-ink-3">
                       {formatNewsDate(activeItem.dateTs, locale)}
                     </span>
-                    <span className="text-[#747068]">·</span>
-                    <span className="text-[#b5b0a6]">{activeItem.author}</span>
+                    <span className="text-ink-3">·</span>
+                    <span className="text-ink-2">{activeItem.author}</span>
                   </div>
 
                   <button
                     type="button"
                     onClick={() => void openPoeUrl(activeItem.url).catch(() => {})}
-                    className="nx-btn flex h-8 items-center gap-1.5 px-3 text-[11px] whitespace-nowrap"
+                    className="nx-btn flex h-8 items-center gap-1.5 px-3 text-body whitespace-nowrap"
                   >
                     {isFr ? 'Lire sur Steam / GGG' : 'Open official post'}
                     <ExternalLink className="h-3 w-3 opacity-80" />
                   </button>
                 </div>
 
-                <h2 className="mt-2.5 font-display text-lg font-semibold text-[#ece9e2]">
+                <h2 className="mt-2.5 font-display text-heading font-semibold text-ink">
                   {activeItem.title}
                 </h2>
               </div>
 
               <div
                 ref={readerScrollRef}
-                className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-6 py-5 text-[13px] leading-relaxed text-[#b5b0a6]"
+                className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-6 py-5 text-title leading-relaxed text-ink-2"
               >
                 {activeBlocks.length === 0 ? (
-                  <p className="text-[#747068]">
+                  <p className="text-ink-3">
                     {isFr
                       ? 'Contenu court ou média uniquement — clique sur « Lire sur Steam / GGG » pour voir les images.'
                       : 'Media-focused announcement — click "Open official post" to view full artwork/video.'}
@@ -376,7 +376,7 @@ export const NewsPatchesView: React.FC<NewsPatchesViewProps> = ({
                       return (
                         <h3
                           key={idx}
-                          className="border-b border-[rgba(245,240,230,0.08)] pt-2 pb-1.5 font-display text-[14.5px] font-semibold text-[#ece9e2]"
+                          className="border-b border-line pt-2 pb-1.5 font-display text-title font-semibold text-ink"
                         >
                           {block.text}
                         </h3>
@@ -386,7 +386,7 @@ export const NewsPatchesView: React.FC<NewsPatchesViewProps> = ({
                       return (
                         <blockquote
                           key={idx}
-                          className="rounded-r-lg border-l-2 border-[#c99c5e]/60 bg-[#c99c5e]/[0.07] px-4 py-2.5 text-[#ece9e2] italic"
+                          className="rounded-r-lg border-l-2 border-accent/60 bg-accent/[0.07] px-4 py-2.5 text-ink italic"
                         >
                           {renderInlineSpans(block.spans)}
                         </blockquote>
@@ -396,8 +396,8 @@ export const NewsPatchesView: React.FC<NewsPatchesViewProps> = ({
                       return (
                         <ul key={idx} className="space-y-1.5 pl-4">
                           {block.items.map((li, liIdx) => (
-                            <li key={liIdx} className="relative pl-3 text-[#d7d3cb]">
-                              <span className="absolute top-[9px] left-0 h-1.5 w-1.5 rounded-full bg-[#c99c5e]" />
+                            <li key={liIdx} className="relative pl-3 text-ink">
+                              <span className="absolute top-[9px] left-0 h-1.5 w-1.5 rounded-full bg-accent" />
                               {renderInlineSpans(li)}
                             </li>
                           ))}
@@ -405,7 +405,7 @@ export const NewsPatchesView: React.FC<NewsPatchesViewProps> = ({
                       );
                     }
                     return (
-                      <p key={idx} className="text-[#c5c0b7]">
+                      <p key={idx} className="text-ink-2">
                         {renderInlineSpans(block.spans)}
                       </p>
                     );

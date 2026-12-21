@@ -285,23 +285,23 @@ export const AccountView: React.FC<AccountViewProps> = ({
   };
 
   return (
-    <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden bg-[#111110] p-4 text-xs text-[#ece9e2]">
+    <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden bg-ground p-4 text-body text-ink">
       {/* Header Bar */}
-      <div className="flex shrink-0 items-center justify-between gap-2 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] px-4 py-2.5">
+      <div className="flex shrink-0 items-center justify-between gap-2 rounded-lg border border-line bg-surface px-4 py-2.5">
         <div className="flex items-center gap-3">
-          <h1 className="font-display text-[14px] font-semibold text-[#ece9e2]">
+          <h1 className="font-display text-title font-semibold text-ink">
             {t.account.title}
           </h1>
           <span
-            className={`flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-[11px] font-medium ${
+            className={`flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-body font-medium ${
               status.connected
-                ? 'border-[#4eae80]/40 bg-[#4eae80]/14 text-[#7fd1a8]'
-                : 'border-[rgba(245,240,230,0.09)] bg-[rgba(245,240,230,0.03)] text-[#938e85]'
+                ? 'border-gain/40 bg-gain/14 text-gain-hi'
+                : 'border-line bg-veil text-ink-3'
             }`}
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
-                status.connected ? 'bg-[#4eae80]' : 'bg-[#747068]'
+                status.connected ? 'bg-gain' : 'bg-ink-3'
               }`}
             />
             {status.connected
@@ -314,7 +314,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
           type="button"
           onClick={() => void refreshAll()}
           disabled={loading}
-          className="nx-btn flex h-8 items-center gap-1.5 px-3 text-[11.5px]"
+          className="nx-btn flex h-8 items-center gap-1.5 px-3 text-body"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
           {t.account.refreshAccount}
@@ -322,12 +322,12 @@ export const AccountView: React.FC<AccountViewProps> = ({
       </div>
 
       {banner && (
-        <div className="flex shrink-0 items-center justify-between rounded-lg border border-[#c99c5e]/35 bg-[#1a1a18] px-4 py-2 text-[11.5px] text-[#eed49f]">
+        <div className="flex shrink-0 items-center justify-between rounded-lg border border-accent/35 bg-surface px-4 py-2 text-body text-accent-hi">
           <span>{banner}</span>
           <button
             type="button"
             onClick={() => setBanner(null)}
-            className="rounded-md px-1.5 text-[#938e85] hover:text-[#ece9e2]"
+            className="rounded-md px-1.5 text-ink-3 hover:text-ink"
           >
             ×
           </button>
@@ -337,25 +337,25 @@ export const AccountView: React.FC<AccountViewProps> = ({
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3.5 overflow-y-auto lg:grid-cols-12">
         {/* Left Column (5/12): OAuth 2.1 PKCE Vault Configuration */}
         <section className="flex flex-col gap-3.5 lg:col-span-5">
-          <div className="space-y-3 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-4">
-            <div className="flex items-center gap-2 font-display text-[13px] font-semibold text-[#ece9e2]">
-              <KeyRound className="h-3.5 w-3.5 text-[#c99c5e]" />
+          <div className="space-y-3 rounded-lg border border-line bg-surface p-4">
+            <div className="flex items-center gap-2 font-display text-title font-semibold text-ink">
+              <KeyRound className="h-3.5 w-3.5 text-accent" />
               GGG OAuth 2.1 (PKCE S256)
             </div>
 
             <label className="block space-y-1">
-              <span className="text-[11px] text-[#938e85]">{t.account.clientIdLabel}</span>
+              <span className="text-body text-ink-3">{t.account.clientIdLabel}</span>
               <input
                 type="text"
                 value={clientId}
                 onChange={(e) => setClientId(e.target.value)}
                 placeholder="e.g. poe2nexus"
-                className="nx-input h-8 w-full px-2.5 font-mono-num text-xs"
+                className="nx-input h-8 w-full px-2.5 font-mono-num text-body"
               />
             </label>
 
             <label className="block space-y-1">
-              <span className="text-[11px] text-[#938e85]">{t.account.redirectPortLabel}</span>
+              <span className="text-body text-ink-3">{t.account.redirectPortLabel}</span>
               <input
                 type="number"
                 min={1024}
@@ -363,13 +363,13 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 value={redirectPortStr}
                 onChange={(e) => setRedirectPortStr(e.target.value)}
                 onBlur={() => setRedirectPortStr(String(redirectPort))}
-                className="nx-input h-8 w-full px-2.5 font-mono-num text-xs"
+                className="nx-input h-8 w-full px-2.5 font-mono-num text-body"
               />
             </label>
 
             <div className="space-y-1">
-              <span className="text-[11px] text-[#747068]">{t.account.redirectUriHelper}</span>
-              <div className="flex items-center gap-1.5 rounded-md border border-[rgba(245,240,230,0.09)] bg-[#131311] px-2.5 py-1.5 font-mono-num text-[11px] text-[#eed49f]">
+              <span className="text-body text-ink-3">{t.account.redirectUriHelper}</span>
+              <div className="flex items-center gap-1.5 rounded-md border border-line bg-inset px-2.5 py-1.5 font-mono-num text-body text-accent-hi">
                 <span className="min-w-0 flex-1 truncate">{redirectUri}</span>
                 <button
                   type="button"
@@ -383,10 +383,10 @@ export const AccountView: React.FC<AccountViewProps> = ({
                       copyTimerRef.current = null;
                     }, 1400);
                   }}
-                  className="text-[#938e85] hover:text-[#ece9e2]"
+                  className="text-ink-3 hover:text-ink"
                 >
                   {copiedUri ? (
-                    <Check className="h-3.5 w-3.5 text-[#4eae80]" />
+                    <Check className="h-3.5 w-3.5 text-gain" />
                   ) : (
                     <Copy className="h-3.5 w-3.5" />
                   )}
@@ -399,7 +399,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 type="button"
                 disabled={connecting}
                 onClick={() => void handleConnect()}
-                className="nx-btn-primary flex h-8 flex-1 items-center justify-center gap-1.5 px-3 text-[11.5px]"
+                className="nx-btn-primary flex h-8 flex-1 items-center justify-center gap-1.5 px-3 text-body"
               >
                 <LogIn className="h-3.5 w-3.5" />
                 {connecting ? t.account.connecting : t.account.connectBtn}
@@ -409,7 +409,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                   type="button"
                   disabled={disconnecting}
                   onClick={() => void handleDisconnect()}
-                  className="flex h-8 items-center gap-1.5 rounded-md border border-[#d85c5c]/45 bg-[#d85c5c]/14 px-3 text-[11.5px] font-medium text-[#f2b3b3] transition-colors hover:bg-[#d85c5c]/22 disabled:opacity-45"
+                  className="flex h-8 items-center gap-1.5 rounded-md border border-loss/45 bg-loss/14 px-3 text-body font-medium text-loss-hi transition-colors hover:bg-loss/22 disabled:opacity-45"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                   {t.account.disconnectBtn}
@@ -419,16 +419,16 @@ export const AccountView: React.FC<AccountViewProps> = ({
           </div>
 
           {/* Windows DPAPI Vault Info */}
-          <div className="rounded-lg border border-[#4eae80]/30 bg-[#4eae80]/[0.07] p-4">
-            <div className="flex items-center gap-2 text-[12px] font-semibold text-[#7fd1a8]">
+          <div className="rounded-lg border border-gain/30 bg-gain/[0.07] p-4">
+            <div className="flex items-center gap-2 text-lead font-semibold text-gain-hi">
               <ShieldCheck className="h-4 w-4 shrink-0" />
               {status.encryptedStorage}
             </div>
-            <p className="mt-1.5 text-[11.5px] leading-relaxed text-[#b5b0a6]">
+            <p className="mt-1.5 text-body leading-relaxed text-ink-2">
               {t.account.vaultNote}
             </p>
             {status.connected && (
-              <div className="mt-2.5 space-y-0.5 border-t border-[#4eae80]/20 pt-2 font-mono-num text-[10.5px] text-[#ece9e2]">
+              <div className="mt-2.5 space-y-0.5 border-t border-gain/20 pt-2 font-mono-num text-small text-ink">
                 <div>
                   {isFr ? 'Compte' : 'Account'}: {status.accountName}
                 </div>
@@ -443,11 +443,11 @@ export const AccountView: React.FC<AccountViewProps> = ({
           </div>
 
           {/* GGG OAuth Setup Guide */}
-          <div className="rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-4">
-            <div className="font-display text-[12.5px] font-semibold text-[#ece9e2]">
+          <div className="rounded-lg border border-line bg-surface p-4">
+            <div className="font-display text-lead font-semibold text-ink">
               {t.account.oauthSetupTitle}
             </div>
-            <p className="mt-1 text-[11.5px] leading-relaxed text-[#938e85]">
+            <p className="mt-1 text-body leading-relaxed text-ink-3">
               {t.account.oauthSetupBody}
             </p>
             <button
@@ -457,7 +457,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                   () => {}
                 )
               }
-              className="nx-btn mt-3 flex items-center gap-1.5 px-3 py-1.5 text-[11px]"
+              className="nx-btn mt-3 flex items-center gap-1.5 px-3 py-1.5 text-body"
             >
               <ExternalLink className="h-3.5 w-3.5" />
               {t.account.openDevDocs}
@@ -466,8 +466,8 @@ export const AccountView: React.FC<AccountViewProps> = ({
         </section>
 
         {/* Right Column (7/12): Characters, Cloud Filters & Live PoE2 1.0 Leagues */}
-        <section className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] lg:col-span-7">
-          <div className="flex shrink-0 items-center justify-between border-b border-[rgba(245,240,230,0.08)] bg-[#161614] px-4 py-2">
+        <section className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-line bg-surface lg:col-span-7">
+          <div className="flex shrink-0 items-center justify-between border-b border-line bg-bar px-4 py-2">
             <div className="nx-segment">
               {(
                 [
@@ -492,31 +492,31 @@ export const AccountView: React.FC<AccountViewProps> = ({
             {subTab === 'characters' && (
               <>
                 {characters.length === 0 ? (
-                  <div className="rounded-lg border border-[rgba(245,240,230,0.07)] bg-[#131311] p-5 text-[#938e85]">
-                    <div className="flex items-center gap-2 font-medium text-[#ece9e2]">
-                      <Users className="h-4 w-4 text-[#c99c5e]" />
+                  <div className="rounded-lg border border-line bg-inset p-5 text-ink-3">
+                    <div className="flex items-center gap-2 font-medium text-ink">
+                      <Users className="h-4 w-4 text-accent" />
                       {t.account.tabCharacters}
                     </div>
-                    <p className="mt-1.5 text-[11.5px] leading-relaxed">
+                    <p className="mt-1.5 text-body leading-relaxed">
                       {t.account.noCharacters}
                     </p>
                   </div>
                 ) : (
-                  <div className="divide-y divide-[rgba(245,240,230,0.06)] overflow-hidden rounded-lg border border-[rgba(245,240,230,0.08)]">
+                  <div className="divide-y divide-line overflow-hidden rounded-lg border border-line">
                     {characters.map((ch) => (
                       <div
                         key={ch.id || ch.name}
-                        className="flex items-center justify-between gap-3 bg-[#131311] px-4 py-3"
+                        className="flex items-center justify-between gap-3 bg-inset px-4 py-3"
                       >
                         <div>
                           <div className="flex items-center gap-2">
-                            <UserCheck className="h-3.5 w-3.5 text-[#c99c5e]" />
-                            <span className="font-semibold text-[#ece9e2]">{ch.name}</span>
-                            <span className="font-mono-num text-[11px] text-[#eed49f]">
+                            <UserCheck className="h-3.5 w-3.5 text-accent" />
+                            <span className="font-semibold text-ink">{ch.name}</span>
+                            <span className="font-mono-num text-body text-accent-hi">
                               Lv {ch.level}
                             </span>
                           </div>
-                          <div className="mt-0.5 text-[11px] text-[#747068]">
+                          <div className="mt-0.5 text-body text-ink-3">
                             {ch.class} · {ch.league}
                           </div>
                         </div>
@@ -524,7 +524,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                           type="button"
                           disabled={exportingChar === ch.name}
                           onClick={() => void handleExportChar(ch)}
-                          className="nx-btn-primary px-3 py-1.5 text-[11px]"
+                          className="nx-btn-primary px-3 py-1.5 text-body"
                         >
                           {t.account.exportToBuild}
                         </button>
@@ -538,27 +538,27 @@ export const AccountView: React.FC<AccountViewProps> = ({
             {subTab === 'cloud-filters' && (
               <>
                 {cloudFilters.length === 0 ? (
-                  <div className="rounded-lg border border-[rgba(245,240,230,0.07)] bg-[#131311] p-5 text-[#938e85]">
-                    <div className="flex items-center gap-2 font-medium text-[#ece9e2]">
-                      <Cloud className="h-4 w-4 text-[#c99c5e]" />
+                  <div className="rounded-lg border border-line bg-inset p-5 text-ink-3">
+                    <div className="flex items-center gap-2 font-medium text-ink">
+                      <Cloud className="h-4 w-4 text-accent" />
                       {t.account.tabCloudFilters}
                     </div>
-                    <p className="mt-1.5 text-[11.5px]">
+                    <p className="mt-1.5 text-body">
                       {isFr
                         ? 'Connecte ton compte via OAuth 2.1 (account:item_filter) pour synchroniser tes filtres cloud Path of Exile 2.'
                         : 'Connect via OAuth 2.1 (account:item_filter) to sync filters with your Path of Exile 2 account.'}
                     </p>
                   </div>
                 ) : (
-                  <div className="divide-y divide-[rgba(245,240,230,0.06)] overflow-hidden rounded-lg border border-[rgba(245,240,230,0.08)]">
+                  <div className="divide-y divide-line overflow-hidden rounded-lg border border-line">
                     {cloudFilters.map((f) => (
                       <div
                         key={f.id}
-                        className="flex items-center justify-between gap-3 bg-[#131311] px-4 py-3"
+                        className="flex items-center justify-between gap-3 bg-inset px-4 py-3"
                       >
                         <div>
-                          <div className="font-semibold text-[#ece9e2]">{f.filter_name}</div>
-                          <div className="font-mono-num text-[10.5px] text-[#747068]">
+                          <div className="font-semibold text-ink">{f.filter_name}</div>
+                          <div className="font-mono-num text-small text-ink-3">
                             {f.realm || 'poe2'} · {f.version || '—'} ·{' '}
                             {f.description || (isFr ? 'Sans description' : 'No description')}
                           </div>
@@ -567,7 +567,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                           type="button"
                           disabled={installingFilterId === f.id}
                           onClick={() => void handleInstallCloudFilter(f)}
-                          className="nx-btn flex items-center gap-1.5 px-3 py-1.5 text-[11px]"
+                          className="nx-btn flex items-center gap-1.5 px-3 py-1.5 text-body"
                         >
                           <Download className="h-3.5 w-3.5" />
                           {t.account.downloadFilter}
@@ -580,15 +580,15 @@ export const AccountView: React.FC<AccountViewProps> = ({
             )}
 
             {subTab === 'leagues' && (
-              <div className="divide-y divide-[rgba(245,240,230,0.06)] overflow-hidden rounded-lg border border-[rgba(245,240,230,0.08)]">
+              <div className="divide-y divide-line overflow-hidden rounded-lg border border-line">
                 {leagues.map((lg) => (
                   <div
                     key={lg.id}
-                    className="flex items-center justify-between bg-[#131311] px-4 py-3"
+                    className="flex items-center justify-between bg-inset px-4 py-3"
                   >
                     <div>
-                      <div className="font-semibold text-[#ece9e2]">{lg.text || lg.id}</div>
-                      <div className="font-mono-num text-[10.5px] text-[#747068]">
+                      <div className="font-semibold text-ink">{lg.text || lg.id}</div>
+                      <div className="font-mono-num text-small text-ink-3">
                         Realm: {lg.realm} ·{' '}
                         {isFr
                           ? 'Ligue officielle GGG Trade2 active'
@@ -602,7 +602,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                           `https://www.pathofexile.com/trade2/search/poe2/${encodeURIComponent(lg.id)}`
                         ).catch(() => {})
                       }
-                      className="nx-btn flex items-center gap-1.5 px-3 py-1 text-[11px]"
+                      className="nx-btn flex items-center gap-1.5 px-3 py-1 text-body"
                     >
                       <ExternalLink className="h-3 w-3" />
                       Trade2

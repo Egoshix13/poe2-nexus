@@ -446,11 +446,11 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
     setBuild((prev) => ({ ...prev, inventory_slots: next }));
 
   return (
-    <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden bg-[#111110] p-4 text-xs text-[#ece9e2]">
+    <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden bg-ground p-4 text-body text-ink">
       {/* Command Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] px-4 py-2.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-lg border border-line bg-surface px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="font-display text-[14px] font-semibold text-[#ece9e2]">
+          <h1 className="font-display text-title font-semibold text-ink">
             {t.builds.title}
           </h1>
           <div className="nx-segment">
@@ -489,7 +489,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
               setActiveFileName(null);
               setStatusBanner(null);
             }}
-            className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-[11.5px]"
+            className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-body"
           >
             <Plus className="h-3.5 w-3.5" />
             {t.builds.newBuild}
@@ -497,7 +497,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
           <button
             type="button"
             onClick={() => setImportOpen((v) => !v)}
-            className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-[11.5px]"
+            className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-body"
           >
             <Upload className="h-3.5 w-3.5" />
             {t.builds.importJson}
@@ -514,10 +514,10 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                 copyTimerRef.current = null;
               }, 1500);
             }}
-            className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-[11.5px]"
+            className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-body"
           >
             {copiedJson ? (
-              <Check className="h-3.5 w-3.5 text-[#4eae80]" />
+              <Check className="h-3.5 w-3.5 text-gain" />
             ) : (
               <Copy className="h-3.5 w-3.5" />
             )}
@@ -527,7 +527,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
             type="button"
             disabled={saving}
             onClick={() => void handleSaveBuild()}
-            className="nx-btn-primary flex h-8 items-center gap-1.5 px-3.5 text-[11.5px]"
+            className="nx-btn-primary flex h-8 items-center gap-1.5 px-3.5 text-body"
           >
             <Save className="h-3.5 w-3.5" />
             {t.builds.saveToGame}
@@ -536,12 +536,12 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       </div>
 
       {statusBanner && (
-        <div className="flex shrink-0 items-center justify-between rounded-lg border border-[#c99c5e]/35 bg-[#1a1a18] px-3.5 py-2 text-[11.5px] text-[#eed49f]">
+        <div className="flex shrink-0 items-center justify-between rounded-lg border border-accent/35 bg-surface px-3.5 py-2 text-body text-accent-hi">
           <span>{statusBanner}</span>
           <button
             type="button"
             onClick={() => setStatusBanner(null)}
-            className="rounded-md px-1.5 text-[#938e85] hover:bg-[rgba(245,240,230,0.06)] hover:text-[#ece9e2]"
+            className="rounded-md px-1.5 text-ink-3 hover:bg-veil-strong hover:text-ink"
           >
             ×
           </button>
@@ -549,15 +549,15 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       )}
 
       {importOpen && (
-        <div className="shrink-0 rounded-lg border border-[#c99c5e]/35 bg-[#1a1a18] p-4">
+        <div className="shrink-0 rounded-lg border border-accent/35 bg-surface p-4">
           <div className="mb-2 flex items-center justify-between">
-            <span className="font-display text-[12.5px] font-semibold text-[#ece9e2]">
+            <span className="font-display text-lead font-semibold text-ink">
               {t.builds.importJson} (GGG PoE2 v1 JSON)
             </span>
             <button
               type="button"
               onClick={() => setImportOpen(false)}
-              className="rounded-md px-1.5 text-[#938e85] hover:bg-[rgba(245,240,230,0.06)] hover:text-[#ece9e2]"
+              className="rounded-md px-1.5 text-ink-3 hover:bg-veil-strong hover:text-ink"
             >
               ×
             </button>
@@ -567,14 +567,14 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
             onChange={(e) => setImportRaw(e.target.value)}
             rows={4}
             placeholder='{"name":"My PoE2 Build","ascendancy":"Master at Arms","passives":["..."]}'
-            className="nx-input w-full p-2.5 font-mono-num text-[11px]"
+            className="nx-input w-full p-2.5 font-mono-num text-body"
           />
-          {importError && <p className="mt-1.5 text-[11px] text-[#f0a5a5]">{importError}</p>}
+          {importError && <p className="mt-1.5 text-body text-loss-hi">{importError}</p>}
           <div className="mt-2.5 flex justify-end">
             <button
               type="button"
               onClick={handleImportSubmit}
-              className="nx-btn-primary px-3.5 py-1.5 text-[11.5px]"
+              className="nx-btn-primary px-3.5 py-1.5 text-body"
             >
               {locale === 'fr' ? 'Charger le build' : 'Load build'}
             </button>
@@ -589,22 +589,22 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
         <div className="flex min-h-0 flex-1 gap-3.5 overflow-hidden">
           {/* Left Sidebar (292px) */}
           <aside className="flex w-[292px] shrink-0 flex-col gap-3.5 overflow-hidden">
-            <div className="space-y-2.5 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-3.5">
+            <div className="space-y-2.5 rounded-lg border border-line bg-surface p-3.5">
               <label className="block space-y-1">
-                <span className="text-[11px] text-[#938e85]">{t.builds.nameLabel}</span>
+                <span className="text-body text-ink-3">{t.builds.nameLabel}</span>
                 <input
                   type="text"
                   value={build.name}
                   onChange={(e) => setBuild((b) => ({ ...b, name: e.target.value }))}
-                  className="nx-input h-8 w-full px-2.5 text-xs"
+                  className="nx-input h-8 w-full px-2.5 text-body"
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-[11px] text-[#938e85]">{t.builds.ascendancyLabel}</span>
+                <span className="text-body text-ink-3">{t.builds.ascendancyLabel}</span>
                 <select
                   value={build.ascendancy || ''}
                   onChange={(e) => setBuild((b) => ({ ...b, ascendancy: e.target.value }))}
-                  className="nx-select h-8 w-full px-2.5 text-[11.5px]"
+                  className="nx-select h-8 w-full px-2.5 text-body"
                 >
                   {classes.map((c) =>
                     c.ascendancies.map((a) => (
@@ -616,36 +616,36 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                 </select>
               </label>
               <label className="block space-y-1">
-                <span className="text-[11px] text-[#938e85]">{t.builds.authorLabel}</span>
+                <span className="text-body text-ink-3">{t.builds.authorLabel}</span>
                 <input
                   type="text"
                   value={build.author || ''}
                   onChange={(e) => setBuild((b) => ({ ...b, author: e.target.value }))}
-                  className="nx-input h-8 w-full px-2.5 text-[11.5px]"
+                  className="nx-input h-8 w-full px-2.5 text-body"
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-[11px] text-[#938e85]">{t.builds.descLabel}</span>
+                <span className="text-body text-ink-3">{t.builds.descLabel}</span>
                 <textarea
                   rows={2}
                   value={build.description || ''}
                   onChange={(e) => setBuild((b) => ({ ...b, description: e.target.value }))}
-                  className="nx-input w-full p-2 text-[11.5px]"
+                  className="nx-input w-full p-2 text-body"
                 />
               </label>
             </div>
 
             {/* Local BuildPlanner/ Library */}
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18]">
-              <div className="flex items-center justify-between border-b border-[rgba(245,240,230,0.08)] px-3.5 py-2.5">
-                <span className="flex items-center gap-1.5 text-[12px] font-medium text-[#ece9e2]">
-                  <FolderOpen className="h-3.5 w-3.5 text-[#c99c5e]" />
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface">
+              <div className="flex items-center justify-between border-b border-line px-3.5 py-2.5">
+                <span className="flex items-center gap-1.5 text-lead font-medium text-ink">
+                  <FolderOpen className="h-3.5 w-3.5 text-accent" />
                   {t.builds.localBuilds} ({localBuilds.length})
                 </span>
                 <button
                   type="button"
                   onClick={() => void refreshBuilds()}
-                  className="rounded-md p-1 text-[#938e85] transition-colors hover:bg-[rgba(245,240,230,0.06)] hover:text-[#ece9e2]"
+                  className="rounded-md p-1 text-ink-3 transition-colors hover:bg-veil-strong hover:text-ink"
                   title="Rescan BuildPlanner/"
                   aria-label="Rescan local builds"
                 >
@@ -655,7 +655,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
 
               <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2.5">
                 {localBuilds.length === 0 ? (
-                  <p className="rounded-md bg-[#131311] p-3 text-[11.5px] leading-relaxed text-[#747068]">
+                  <p className="rounded-md bg-inset p-3 text-body leading-relaxed text-ink-3">
                     {t.builds.noLocalBuilds}
                   </p>
                 ) : (
@@ -666,8 +666,8 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                         key={item.fileName}
                         className={`group flex items-start justify-between gap-2 rounded-md border px-3 py-2 transition-colors ${
                           active
-                            ? 'border-[#c99c5e]/45 bg-[#c99c5e]/12'
-                            : 'border-[rgba(245,240,230,0.06)] bg-[#131311] hover:border-[rgba(245,240,230,0.14)]'
+                            ? 'border-accent/45 bg-accent/12'
+                            : 'border-line bg-inset hover:border-line-strong'
                         }`}
                       >
                         <button
@@ -675,10 +675,10 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                           onClick={() => void handleOpenBuild(item.fileName)}
                           className="min-w-0 flex-1 text-left"
                         >
-                          <div className="truncate font-medium text-[#ece9e2]">{item.name}</div>
-                          <div className="mt-1 flex flex-wrap gap-x-2 font-mono-num text-[10px] text-[#747068]">
+                          <div className="truncate font-medium text-ink">{item.name}</div>
+                          <div className="mt-1 flex flex-wrap gap-x-2 font-mono-num text-small text-ink-3">
                             {item.ascendancy && (
-                              <span className="font-sans text-[#c99c5e]">{item.ascendancy}</span>
+                              <span className="font-sans text-accent">{item.ascendancy}</span>
                             )}
                             <span>{item.passiveCount} pts</span>
                             <span>{item.skillCount} gems</span>
@@ -690,7 +690,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                               type="button"
                               disabled={deletingFile === item.fileName}
                               onClick={() => void handleDeleteBuild(item.fileName)}
-                              className="rounded border border-[#d85c5c]/55 bg-[#d85c5c]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#f2b3b3] hover:bg-[#d85c5c]/30 disabled:opacity-40"
+                              className="rounded border border-loss/55 bg-loss/20 px-1.5 py-0.5 text-small font-semibold text-loss-hi hover:bg-loss/30 disabled:opacity-40"
                             >
                               {isFr ? 'Suppr.' : 'Delete'}
                             </button>
@@ -698,7 +698,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                               type="button"
                               onClick={() => setConfirmDeleteFile(null)}
                               aria-label={isFr ? 'Annuler' : 'Cancel'}
-                              className="rounded px-1 py-0.5 text-[10px] text-[#938e85] hover:text-[#ece9e2]"
+                              className="rounded px-1 py-0.5 text-small text-ink-3 hover:text-ink"
                             >
                               ×
                             </button>
@@ -708,7 +708,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                             type="button"
                             disabled={deletingFile === item.fileName}
                             onClick={() => setConfirmDeleteFile(item.fileName)}
-                            className="rounded-md p-1 text-[#747068] opacity-60 transition-colors hover:bg-[#d85c5c]/14 hover:text-[#f0a5a5] group-hover:opacity-100 disabled:opacity-30"
+                            className="rounded-md p-1 text-ink-3 opacity-60 transition-colors hover:bg-loss/14 hover:text-loss-hi group-hover:opacity-100 disabled:opacity-30"
                             title={t.builds.deleteBuild}
                             aria-label={t.builds.deleteBuild}
                           >
@@ -724,7 +724,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
           </aside>
 
           {/* Right Workspace */}
-          <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18]">
+          <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface">
             {subTab === 'meta' && (
               <MetaBuildsPanel
                 locale={locale}
@@ -761,16 +761,16 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
             {subTab === 'tree' && (
               <>
                 {/* Tree Toolbar */}
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[rgba(245,240,230,0.08)] bg-[#161614] px-3.5 py-2">
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-bar px-3.5 py-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <div className="relative flex items-center">
-                      <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#747068]" />
+                      <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-3" />
                       <input
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         placeholder={t.builds.searchTreePlaceholder}
-                        className="nx-input h-8 w-[280px] pr-2.5 pl-8 text-[11.5px]"
+                        className="nx-input h-8 w-[280px] pr-2.5 pl-8 text-body"
                       />
                     </div>
 
@@ -780,14 +780,14 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                           key={ws}
                           type="button"
                           onClick={() => setWeaponSetBrush(ws)}
-                          className={`rounded-[5px] px-2.5 py-1 text-[10.5px] font-medium transition-colors ${
+                          className={`rounded-[5px] px-2.5 py-1 text-small font-medium transition-colors ${
                             weaponSetBrush === ws
                               ? ws === 1
-                                ? 'bg-[#d85c5c]/22 text-[#f2b3b3]'
+                                ? 'bg-loss/22 text-loss-hi'
                                 : ws === 2
-                                  ? 'bg-[#6b9bc3]/22 text-[#9bc4e6]'
-                                  : 'bg-[#c99c5e]/20 text-[#eed49f]'
-                              : 'text-[#938e85] hover:text-[#ece9e2]'
+                                  ? 'bg-info/22 text-info-hi'
+                                  : 'bg-accent/20 text-accent-hi'
+                              : 'text-ink-3 hover:text-ink'
                           }`}
                         >
                           {ws === 0
@@ -802,9 +802,9 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setAutoPathMode((v) => !v)}
-                      className={`flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-medium transition-colors ${
+                      className={`flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-body font-medium transition-colors ${
                         autoPathMode
-                          ? 'border-[#4eae80]/40 bg-[#4eae80]/14 text-[#7fd1a8]'
+                          ? 'border-gain/40 bg-gain/14 text-gain-hi'
                           : 'nx-btn'
                       }`}
                     >
@@ -817,7 +817,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setBuild((b) => ({ ...b, passives: [] }))}
-                      className="rounded-md px-2.5 py-1 text-[11px] text-[#938e85] transition-colors hover:bg-[#d85c5c]/12 hover:text-[#f0a5a5]"
+                      className="rounded-md px-2.5 py-1 text-body text-ink-3 transition-colors hover:bg-loss/12 hover:text-loss-hi"
                     >
                       {t.builds.clearPassives}
                     </button>
@@ -825,7 +825,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                       type="button"
                       onClick={() => void loadSkillTree(true)}
                       disabled={treeLoading}
-                      className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-[11px]"
+                      className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-body"
                     >
                       <Download className="h-3.5 w-3.5" />
                       {t.builds.syncTree}
@@ -834,7 +834,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                 </div>
 
                 {/* Interactive Canvas */}
-                <div className="relative min-h-0 flex-1 bg-[#111110]">
+                <div className="relative min-h-0 flex-1 bg-ground">
                   {tree ? (
                     <PassiveTreeCanvas
                       tree={tree}
@@ -846,21 +846,21 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                       onClickNode={handleClickTreeNode}
                     />
                   ) : (
-                    <div className="flex h-full flex-col items-center justify-center gap-3 text-[#938e85]">
+                    <div className="flex h-full flex-col items-center justify-center gap-3 text-ink-3">
                       {treeLoading ? (
                         <>
-                          <RefreshCw className="h-5 w-5 animate-spin text-[#c99c5e]" />
-                          <span className="text-xs">{t.builds.treeLoading}</span>
+                          <RefreshCw className="h-5 w-5 animate-spin text-accent" />
+                          <span className="text-body">{t.builds.treeLoading}</span>
                         </>
                       ) : (
                         <>
-                          <p className="text-[#f0a5a5]">
+                          <p className="text-loss-hi">
                             {treeError || 'Passive tree not loaded.'}
                           </p>
                           <button
                             type="button"
                             onClick={() => void loadSkillTree(true)}
-                            className="nx-btn-primary px-3.5 py-1.5 text-[11.5px]"
+                            className="nx-btn-primary px-3.5 py-1.5 text-body"
                           >
                             {t.builds.syncTree}
                           </button>
@@ -870,26 +870,26 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                   )}
 
                   {/* Bottom Floating KPI Pill */}
-                  <div className="nx-glass pointer-events-none absolute bottom-3 left-3 flex flex-wrap items-center gap-3 px-3.5 py-2 font-mono-num text-[11px]">
-                    <span className="text-[#eed49f]">
+                  <div className="nx-glass pointer-events-none absolute bottom-3 left-3 flex flex-wrap items-center gap-3 px-3.5 py-2 font-mono-num text-body">
+                    <span className="text-accent-hi">
                       {t.builds.allocated}: <b>{summary.totalAllocated}</b>
                     </span>
-                    <span className="text-[#938e85]">
+                    <span className="text-ink-3">
                       {t.builds.weaponSetMain}: {summary.mainSetPoints}
                     </span>
-                    <span className="text-[#f0a5a5]">Set I: {summary.weaponSet1Points}</span>
-                    <span className="text-[#9bc4e6]">Set II: {summary.weaponSet2Points}</span>
-                    <span className="text-[#938e85]">
+                    <span className="text-loss-hi">Set I: {summary.weaponSet1Points}</span>
+                    <span className="text-info-hi">Set II: {summary.weaponSet2Points}</span>
+                    <span className="text-ink-3">
                       {t.builds.keystones}: {summary.keystones.length}
                     </span>
-                    <span className="text-[#938e85]">
+                    <span className="text-ink-3">
                       {t.builds.notables}: {summary.notables.length}
                     </span>
-                    <span className="text-[#9bc4e6]">
+                    <span className="text-info-hi">
                       {t.builds.jewels}: {summary.jewelSockets}
                     </span>
                     {tree && (
-                      <span className="text-[#747068]">{tree.nodes.length} nodes</span>
+                      <span className="text-ink-3">{tree.nodes.length} nodes</span>
                     )}
                   </div>
                 </div>
@@ -899,7 +899,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
             {subTab === 'skills' && (
               <div className="min-h-0 flex-1 overflow-y-auto p-4">
                 <div className="mb-3.5 flex items-center justify-between">
-                  <h2 className="font-display text-[13.5px] font-semibold text-[#ece9e2]">
+                  <h2 className="font-display text-title font-semibold text-ink">
                     {t.builds.tabSkills} ({normalizedSkills.length})
                   </h2>
                   <button
@@ -917,14 +917,14 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                         { id: '', additional_text: '', support_skills: [] },
                       ]);
                     }}
-                    className="nx-btn-primary flex items-center gap-1.5 px-3 py-1.5 text-[11.5px]"
+                    className="nx-btn-primary flex items-center gap-1.5 px-3 py-1.5 text-body"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     {t.builds.addSkill}
                   </button>
                 </div>
                 {normalizedSkills.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-[rgba(245,240,230,0.12)] bg-[#131311] p-6 text-center text-[#938e85]">
+                  <div className="rounded-lg border border-dashed border-line-strong bg-inset p-6 text-center text-ink-3">
                     {locale === 'fr'
                       ? 'Aucune gemme configurée. Clique sur « Ajouter » pour lier tes compétences actives et soutiens.'
                       : 'No skill gems configured yet. Click Add to link your active skills and support gems.'}
@@ -936,7 +936,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                       return (
                         <div
                           key={rowKey}
-                          className="rounded-lg border border-[rgba(245,240,230,0.08)] bg-[#131311] p-3.5"
+                          className="rounded-lg border border-line bg-inset p-3.5"
                         >
                           <div className="grid grid-cols-12 gap-2">
                             <input
@@ -952,7 +952,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                                 copy[idx] = { ...sk, id: e.target.value };
                                 updateSkills(copy);
                               }}
-                              className="nx-input col-span-5 h-8 px-2.5 text-xs"
+                              className="nx-input col-span-5 h-8 px-2.5 text-body"
                             />
                             <input
                               type="text"
@@ -967,7 +967,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                                 copy[idx] = { ...sk, additional_text: e.target.value };
                                 updateSkills(copy);
                               }}
-                              className="nx-input col-span-6 h-8 px-2.5 text-xs"
+                              className="nx-input col-span-6 h-8 px-2.5 text-body"
                             />
                             <button
                               type="button"
@@ -982,7 +982,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                                 });
                                 updateSkills(normalizedSkills.filter((_, i) => i !== idx));
                               }}
-                              className="col-span-1 flex items-center justify-center rounded-md border border-[rgba(245,240,230,0.09)] text-[#938e85] transition-colors hover:border-[#d85c5c]/45 hover:bg-[#d85c5c]/12 hover:text-[#f0a5a5]"
+                              className="col-span-1 flex items-center justify-center rounded-md border border-line text-ink-3 transition-colors hover:border-loss/45 hover:bg-loss/12 hover:text-loss-hi"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -1018,7 +1018,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                                   return next;
                                 });
                               }}
-                              className="nx-input h-8 w-full px-2.5 font-mono-num text-[11px] text-[#9bc4e6]"
+                              className="nx-input h-8 w-full px-2.5 font-mono-num text-body text-info-hi"
                             />
                           </div>
                         </div>
@@ -1032,7 +1032,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
             {subTab === 'gear' && (
               <div className="min-h-0 flex-1 overflow-y-auto p-4">
                 <div className="mb-3.5 flex items-center justify-between">
-                  <h2 className="font-display text-[13.5px] font-semibold text-[#ece9e2]">
+                  <h2 className="font-display text-title font-semibold text-ink">
                     {t.builds.tabGear} ({(build.inventory_slots || []).length})
                   </h2>
                   <button
@@ -1051,14 +1051,14 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                         { slot: POE2_INVENTORY_SLOTS[0], item_name: '', notes: '' },
                       ]);
                     }}
-                    className="nx-btn-primary flex items-center gap-1.5 px-3 py-1.5 text-[11.5px]"
+                    className="nx-btn-primary flex items-center gap-1.5 px-3 py-1.5 text-body"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     {t.builds.addSlot}
                   </button>
                 </div>
                 {(build.inventory_slots || []).length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-[rgba(245,240,230,0.12)] bg-[#131311] p-6 text-center text-[#938e85]">
+                  <div className="rounded-lg border border-dashed border-line-strong bg-inset p-6 text-center text-ink-3">
                     {locale === 'fr'
                       ? 'Aucun emplacement d’équipement défini. Ajoute tes pièces clés et priorités de craft.'
                       : 'No gear slots defined yet. Add your target bases, uniques, and stat priorities.'}
@@ -1068,7 +1068,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                     {(build.inventory_slots || []).map((slot, idx) => (
                       <div
                         key={getSlotRowKey(idx)}
-                        className="grid grid-cols-12 gap-2 rounded-lg border border-[rgba(245,240,230,0.08)] bg-[#131311] p-3"
+                        className="grid grid-cols-12 gap-2 rounded-lg border border-line bg-inset p-3"
                       >
                         <select
                           value={slot.slot}
@@ -1077,7 +1077,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                             copy[idx] = { ...slot, slot: e.target.value };
                             updateSlots(copy);
                           }}
-                          className="nx-select col-span-3 h-8 px-2.5 text-[11.5px]"
+                          className="nx-select col-span-3 h-8 px-2.5 text-body"
                         >
                           {POE2_INVENTORY_SLOTS.map((sl) => (
                             <option key={sl} value={sl}>
@@ -1094,7 +1094,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                             copy[idx] = { ...slot, item_name: e.target.value };
                             updateSlots(copy);
                           }}
-                          className="nx-input col-span-3 h-8 px-2.5 text-[11.5px]"
+                          className="nx-input col-span-3 h-8 px-2.5 text-body"
                         />
                         <input
                           type="text"
@@ -1109,7 +1109,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                             copy[idx] = { ...slot, notes: e.target.value };
                             updateSlots(copy);
                           }}
-                          className="nx-input col-span-5 h-8 px-2.5 text-[11.5px]"
+                          className="nx-input col-span-5 h-8 px-2.5 text-body"
                         />
                         <button
                           type="button"
@@ -1118,7 +1118,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                             setSlotRowKeys((prev) => prev.filter((_, i) => i !== idx));
                             updateSlots((build.inventory_slots || []).filter((_, i) => i !== idx));
                           }}
-                          className="col-span-1 flex items-center justify-center rounded-md border border-[rgba(245,240,230,0.09)] text-[#938e85] transition-colors hover:border-[#d85c5c]/45 hover:bg-[#d85c5c]/12 hover:text-[#f0a5a5]"
+                          className="col-span-1 flex items-center justify-center rounded-md border border-line text-ink-3 transition-colors hover:border-loss/45 hover:bg-loss/12 hover:text-loss-hi"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -1132,33 +1132,33 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
             {subTab === 'summary' && (
               <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto p-4 lg:grid-cols-2">
                 <div className="space-y-4">
-                  <h2 className="font-display text-[13.5px] font-semibold text-[#ece9e2]">
+                  <h2 className="font-display text-title font-semibold text-ink">
                     {locale === 'fr'
                       ? 'Bonus cumulés de l’arbre passif'
                       : 'Aggregated passive tree bonuses'}
                   </h2>
                   <div className="grid grid-cols-3 gap-2.5 font-mono-num">
-                    <div className="rounded-lg border border-[#d85c5c]/30 bg-[#d85c5c]/10 p-3 text-center">
-                      <div className="font-sans text-[10.5px] font-medium text-[#f0a5a5]">
+                    <div className="rounded-lg border border-loss/30 bg-loss/10 p-3 text-center">
+                      <div className="font-sans text-small font-medium text-loss-hi">
                         {isFr ? 'Force' : 'Strength'}
                       </div>
-                      <div className="mt-0.5 text-lg font-semibold text-[#ece9e2]">
+                      <div className="mt-0.5 text-heading font-semibold text-ink">
                         +{summary.attributes.str}
                       </div>
                     </div>
-                    <div className="rounded-lg border border-[#4eae80]/30 bg-[#4eae80]/10 p-3 text-center">
-                      <div className="font-sans text-[10.5px] font-medium text-[#7fd1a8]">
+                    <div className="rounded-lg border border-gain/30 bg-gain/10 p-3 text-center">
+                      <div className="font-sans text-small font-medium text-gain-hi">
                         {isFr ? 'Dextérité' : 'Dexterity'}
                       </div>
-                      <div className="mt-0.5 text-lg font-semibold text-[#ece9e2]">
+                      <div className="mt-0.5 text-heading font-semibold text-ink">
                         +{summary.attributes.dex}
                       </div>
                     </div>
-                    <div className="rounded-lg border border-[#6b9bc3]/30 bg-[#6b9bc3]/10 p-3 text-center">
-                      <div className="font-sans text-[10.5px] font-medium text-[#9bc4e6]">
+                    <div className="rounded-lg border border-info/30 bg-info/10 p-3 text-center">
+                      <div className="font-sans text-small font-medium text-info-hi">
                         Intelligence
                       </div>
-                      <div className="mt-0.5 text-lg font-semibold text-[#ece9e2]">
+                      <div className="mt-0.5 text-heading font-semibold text-ink">
                         +{summary.attributes.int}
                       </div>
                     </div>
@@ -1166,12 +1166,12 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
 
                   {summary.keystones.length > 0 && (
                     <div>
-                      <div className="mb-1.5 text-[11px] font-medium text-[#938e85]">Keystones</div>
+                      <div className="mb-1.5 text-body font-medium text-ink-3">Keystones</div>
                       <div className="flex flex-wrap gap-1.5">
                         {summary.keystones.map((k) => (
                           <span
                             key={k}
-                            className="rounded-md border border-[#c99c5e]/40 bg-[#c99c5e]/14 px-2.5 py-0.5 text-[11.5px] font-medium text-[#eed49f]"
+                            className="rounded-md border border-accent/40 bg-accent/14 px-2.5 py-0.5 text-body font-medium text-accent-hi"
                           >
                             {k}
                           </span>
@@ -1181,12 +1181,12 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                   )}
 
                   <div>
-                    <div className="mb-1.5 text-[11px] font-medium text-[#938e85]">
+                    <div className="mb-1.5 text-body font-medium text-ink-3">
                       {locale === 'fr' ? 'Modificateurs principaux' : 'Top modifiers'}
                     </div>
-                    <div className="space-y-1 rounded-lg border border-[rgba(245,240,230,0.08)] bg-[#131311] p-2">
+                    <div className="space-y-1 rounded-lg border border-line bg-inset p-2">
                       {summary.aggregatedStats.length === 0 ? (
-                        <div className="p-2 text-[#747068]">
+                        <div className="p-2 text-ink-3">
                           {locale === 'fr'
                             ? 'Alloue des passifs sur l’arbre pour agréger les stats.'
                             : 'Allocate passives on the tree to aggregate stats.'}
@@ -1195,10 +1195,10 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                         summary.aggregatedStats.map((st, idx) => (
                           <div
                             key={idx}
-                            className="flex justify-between rounded-md px-2.5 py-1.5 text-[11.5px] hover:bg-[rgba(245,240,230,0.03)]"
+                            className="flex justify-between rounded-md px-2.5 py-1.5 text-body hover:bg-veil"
                           >
-                            <span className="text-[#b5b0a6]">{st.label}</span>
-                            <span className="font-mono-num font-semibold text-[#ece9e2]">
+                            <span className="text-ink-2">{st.label}</span>
+                            <span className="font-mono-num font-semibold text-ink">
                               {st.isPercent
                                 ? `${st.value > 0 ? '+' : ''}${st.value}%`
                                 : `+${st.value}`}
@@ -1212,12 +1212,12 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
 
                 <div className="flex min-h-[280px] flex-col">
                   <div className="mb-2 flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-[12px] font-medium text-[#ece9e2]">
-                      <FileCode2 className="h-3.5 w-3.5 text-[#c99c5e]" />
+                    <span className="flex items-center gap-1.5 text-lead font-medium text-ink">
+                      <FileCode2 className="h-3.5 w-3.5 text-accent" />
                       Official PoE2 .build ({sanitizeBuildFilename(build.name)})
                     </span>
                   </div>
-                  <pre className="min-h-0 flex-1 overflow-auto rounded-lg border border-[rgba(245,240,230,0.08)] bg-[#131311] p-3.5 font-mono-num text-[11px] leading-relaxed text-[#b5b0a6]">
+                  <pre className="min-h-0 flex-1 overflow-auto rounded-lg border border-line bg-inset p-3.5 font-mono-num text-body leading-relaxed text-ink-2">
                     {serializedJson}
                   </pre>
                 </div>

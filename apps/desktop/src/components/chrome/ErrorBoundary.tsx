@@ -38,20 +38,20 @@ export class ErrorBoundary extends React.Component<Props, State> {
 
     const msg = `${this.state.error.name}: ${this.state.error.message}`;
     const containerClass = this.props.inline
-      ? 'flex h-full w-full items-center justify-center bg-[#111110] p-6 text-xs text-[#ece9e2]'
-      : 'flex h-screen w-screen items-center justify-center bg-[#111110] p-6 text-xs text-[#ece9e2]';
+      ? 'flex h-full w-full items-center justify-center bg-ground p-6 text-body text-ink'
+      : 'flex h-screen w-screen items-center justify-center bg-ground p-6 text-body text-ink';
     return (
       <div className={containerClass}>
-        <div className="nx-card w-full max-w-lg border-[#d85c5c]/35 p-6">
-          <div className="flex items-center gap-2.5 font-display text-sm font-semibold text-[#ece9e2]">
-            <AlertTriangle className="h-4 w-4 text-[#d85c5c]" />
+        <div className="nx-card w-full max-w-lg border-loss/35 p-6">
+          <div className="flex items-center gap-2.5 font-display text-title font-semibold text-ink">
+            <AlertTriangle className="h-4 w-4 text-loss" />
             {BRAND.displayName} — Recovery Mode
           </div>
-          <p className="mt-2 text-[12px] leading-relaxed text-[#938e85]">
+          <p className="mt-2 text-lead leading-relaxed text-ink-3">
             An unexpected UI error occurred. Your local SQLite data, builds, and loot filters are
             completely safe.
           </p>
-          <pre className="mt-3 max-h-32 overflow-auto rounded-md border border-[var(--nx-border)] bg-[#131311] p-3 font-mono-num text-[11px] text-[#f0b4b4]">
+          <pre className="mt-3 max-h-32 overflow-auto rounded-md border border-line bg-inset p-3 font-mono-num text-body text-loss-hi">
             {msg}
           </pre>
           <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -60,7 +60,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
               onClick={() =>
                 this.props.inline ? this.setState({ error: null, copied: false }) : window.location.reload()
               }
-              className="nx-btn-gold flex h-8 items-center gap-1.5 px-3.5 text-[12px]"
+              className="nx-btn-gold flex h-8 items-center gap-1.5 px-3.5 text-lead"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               {this.props.inline ? 'Retry view' : 'Reload app'}
@@ -71,7 +71,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
                 void copyClipboardText(`${BRAND.displayName} v${BRAND.version} — ${msg}`).catch(() => {});
                 this.setState({ copied: true });
               }}
-              className="nx-btn flex h-8 items-center gap-1.5 px-3 text-[12px]"
+              className="nx-btn flex h-8 items-center gap-1.5 px-3 text-lead"
             >
               <Copy className="h-3.5 w-3.5" />
               {this.state.copied ? 'Copied' : 'Copy error'}
@@ -79,7 +79,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
             <button
               type="button"
               onClick={() => void openPoeUrl(BRAND.discordUrl).catch(() => {})}
-              className="nx-btn flex h-8 items-center gap-1.5 px-3 text-[12px]"
+              className="nx-btn flex h-8 items-center gap-1.5 px-3 text-lead"
             >
               <ExternalLink className="h-3.5 w-3.5" />
               Discord support
@@ -232,9 +232,9 @@ export class SecondaryErrorBoundary extends React.Component<SecondaryProps, Seco
       }
       return (
         <div className="flex h-full w-full items-start justify-start p-1.5 select-none">
-          <div className="flex w-full items-center justify-between gap-2 rounded-[10px] border border-[#d85c5c]/45 bg-[#141412]/95 px-3 py-2 text-[11px] text-[#ece9e2] shadow-xl">
-            <span className="flex min-w-0 items-center gap-1.5 truncate text-[#f0b4b4]">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#d85c5c]" />
+          <div className="flex w-full items-center justify-between gap-2 rounded-[10px] border border-loss/45 bg-inset/95 px-3 py-2 text-body text-ink shadow-xl">
+            <span className="flex min-w-0 items-center gap-1.5 truncate text-loss-hi">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-loss" />
               <span className="truncate">HUD recovering…</span>
             </span>
             <button
@@ -243,7 +243,7 @@ export class SecondaryErrorBoundary extends React.Component<SecondaryProps, Seco
                 this.clearAutoResetTimer();
                 this.setState({ error: null, retryCount: 0, circuitOpen: false });
               }}
-              className="nx-btn shrink-0 px-2 py-0.5 text-[10px]"
+              className="nx-btn shrink-0 px-2 py-0.5 text-small"
             >
               Retry
             </button>
@@ -253,10 +253,10 @@ export class SecondaryErrorBoundary extends React.Component<SecondaryProps, Seco
     }
 
     return (
-      <div className="flex h-screen w-screen flex-col overflow-hidden rounded-[10px] border border-[#d85c5c]/45 bg-[#141412]/98 p-4 text-xs text-[#ece9e2] shadow-2xl">
+      <div className="flex h-screen w-screen flex-col overflow-hidden rounded-[10px] border border-loss/45 bg-inset/98 p-4 text-body text-ink shadow-2xl">
         <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 font-display text-[13px] font-semibold text-[#f0b4b4]">
-            <AlertTriangle className="h-4 w-4 text-[#d85c5c]" />
+          <span className="flex items-center gap-1.5 font-display text-title font-semibold text-loss-hi">
+            <AlertTriangle className="h-4 w-4 text-loss" />
             Price Check Recovery
           </span>
           <button
@@ -266,19 +266,19 @@ export class SecondaryErrorBoundary extends React.Component<SecondaryProps, Seco
               this.setState({ error: null });
               void hidePriceCheckWindow().catch(() => {});
             }}
-            className="rounded-md p-1 text-[#938e85] hover:bg-[#232320] hover:text-[#ece9e2]"
+            className="rounded-md p-1 text-ink-3 hover:bg-raised hover:text-ink"
           >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
-        <pre className="mt-2.5 max-h-28 overflow-auto rounded-md border border-[var(--nx-border)] bg-[#111110] p-2.5 font-mono-num text-[10.5px] text-[#f0b4b4]">
+        <pre className="mt-2.5 max-h-28 overflow-auto rounded-md border border-line bg-ground p-2.5 font-mono-num text-small text-loss-hi">
           {msg}
         </pre>
         <div className="mt-3 flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={() => this.setState({ error: null })}
-            className="nx-btn-gold flex h-7 items-center gap-1.5 px-3 text-[11px]"
+            className="nx-btn-gold flex h-7 items-center gap-1.5 px-3 text-body"
           >
             <RefreshCw className="h-3 w-3" />
             Retry
@@ -289,7 +289,7 @@ export class SecondaryErrorBoundary extends React.Component<SecondaryProps, Seco
               this.setState({ error: null });
               void hidePriceCheckWindow().catch(() => {});
             }}
-            className="nx-btn h-7 px-3 text-[11px]"
+            className="nx-btn h-7 px-3 text-body"
           >
             Close (ESC)
           </button>

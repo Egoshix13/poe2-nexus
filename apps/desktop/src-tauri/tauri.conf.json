@@ -24,7 +24,7 @@
         "decorations": false,
         "transparent": false,
         "shadow": true,
-        "backgroundColor": "#111110"
+        "backgroundColor": "#0f1a1b"
       },
       {
         "label": "overlay",

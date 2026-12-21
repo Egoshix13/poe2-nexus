@@ -172,7 +172,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         category: 'nav',
         title: isFr ? 'Carte de Guerre (Citadelles)' : 'War Map (Citadels)',
         subtitle: isFr ? 'Conquerors of Wraeclast · Factions & Lune de Sang' : 'Conquerors of Wraeclast · Factions & Blood Moon',
-        icon: <Compass className="h-3.5 w-3.5 text-[#c99c5e]" />,
+        icon: <Compass className="h-3.5 w-3.5 text-accent" />,
         keywords: 'war map carte guerre citadels citadelles factions blood moon',
         run: () => onSelectTab('war-map'),
       },
@@ -181,7 +181,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         category: 'nav',
         title: isFr ? 'Marché Alva (Currency Exchange)' : 'Alva Market (Currency Exchange)',
         subtitle: isFr ? 'Prix, spreads & arbitrage triangulaire' : 'Live rates, spreads & triangular arbitrage',
-        icon: <Coins className="h-3.5 w-3.5 text-[#c99c5e]" />,
+        icon: <Coins className="h-3.5 w-3.5 text-accent" />,
         keywords: 'alva market exchange divine exalted chaos arbitrage spread',
         run: () => onSelectTab('alva'),
       },
@@ -190,7 +190,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         category: 'nav',
         title: isFr ? 'Price Check & Trade2' : 'Price Check & Trade2',
         subtitle: isFr ? 'Analyse item, PoB2 delta & Craft Advisor' : 'Item analyzer, PoB2 delta & Craft Advisor',
-        icon: <SearchCheck className="h-3.5 w-3.5 text-[#c99c5e]" />,
+        icon: <SearchCheck className="h-3.5 w-3.5 text-accent" />,
         keywords: 'price check trade2 item clip clipboard craft advisor waystone',
         run: () => onSelectTab('price-check'),
       },
@@ -199,7 +199,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         category: 'nav',
         title: isFr ? 'Session & Maps (Div/h)' : 'Session & Maps (Div/h)',
         subtitle: isFr ? 'Chrono Client.txt, runs, Dump Tab & whispers' : 'Client.txt chrono, runs, Dump Tab & whispers',
-        icon: <Timer className="h-3.5 w-3.5 text-[#7fd1a8]" />,
+        icon: <Timer className="h-3.5 w-3.5 text-gain-hi" />,
         keywords: 'session maps tracker client.txt div/h dump tab loot pace',
         run: () => onSelectTab('session'),
       },
@@ -210,7 +210,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         subtitle: isFr ? 'Analyse DPS/EHP & slots épinglés' : 'DPS/EHP analysis & pinned Trade2 upgrade slots',
         badge: 'PoB2',
         badgeTone: 'emerald',
-        icon: <Crosshair className="h-3.5 w-3.5 text-[#7fd1a8]" />,
+        icon: <Crosshair className="h-3.5 w-3.5 text-gain-hi" />,
         keywords: 'pob2 audit sniper upgrade dps ehp build planner import pobb.in',
         run: () => onOpenPob2Audit(),
       },
@@ -219,7 +219,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         category: 'nav',
         title: 'Build Planner',
         subtitle: isFr ? 'Arbre passif, fichiers .build & Meta' : 'Passive tree, .build files & Meta builds',
-        icon: <Wrench className="h-3.5 w-3.5 text-[#b5b0a6]" />,
+        icon: <Wrench className="h-3.5 w-3.5 text-ink-2" />,
         keywords: 'build planner passive tree meta poe.ninja',
         run: () => onSelectTab('build-planner'),
       },
@@ -228,7 +228,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         category: 'nav',
         title: isFr ? 'Regex Waystone & Antisèches' : 'Waystone Regex & Cheat Sheets',
         subtitle: isFr ? 'Générateur regex coffre, vendor & Waystones' : 'Stash, vendor & Waystone regex generator',
-        icon: <Sparkles className="h-3.5 w-3.5 text-[#c99c5e]" />,
+        icon: <Sparkles className="h-3.5 w-3.5 text-accent" />,
         keywords: 'regex waystone vendor stash cheat sheet antiseche',
         run: () => onSelectTab('tools'),
       },
@@ -237,7 +237,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         category: 'nav',
         title: isFr ? 'Filtres de Loot (.filter)' : 'Loot Filters (.filter)',
         subtitle: isFr ? 'Éditeur, lint, synchronisation Alva & Cloud GGG' : 'Editor, lint, Alva sync & GGG Cloud push',
-        icon: <Filter className="h-3.5 w-3.5 text-[#b5b0a6]" />,
+        icon: <Filter className="h-3.5 w-3.5 text-ink-2" />,
         keywords: 'loot filter neversink filterblade cloud ggg simulate',
         run: () => onSelectTab('loot-filters'),
       },
@@ -246,7 +246,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         category: 'nav',
         title: isFr ? 'Alertes & Surveillance' : 'Alerts & Watches',
         subtitle: isFr ? 'Citadelles suivies, seuils Alva & historique' : 'Watched citadels, Alva thresholds & feed',
-        icon: <Bell className="h-3.5 w-3.5 text-[#b5b0a6]" />,
+        icon: <Bell className="h-3.5 w-3.5 text-ink-2" />,
         keywords: 'alerts watches blood moon notifications',
         run: () => onSelectTab('alerts'),
       },
@@ -254,7 +254,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         id: 'nav:news',
         category: 'nav',
         title: isFr ? 'Patch Notes & Annonces PoE2' : 'PoE2 Patch Notes & News',
-        icon: <Newspaper className="h-3.5 w-3.5 text-[#b5b0a6]" />,
+        icon: <Newspaper className="h-3.5 w-3.5 text-ink-2" />,
         keywords: 'news patch notes ggg announcements',
         run: () => onSelectTab('news'),
       },
@@ -262,7 +262,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         id: 'nav:account',
         category: 'nav',
         title: isFr ? 'Compte GGG (OAuth)' : 'GGG Account (OAuth)',
-        icon: <User className="h-3.5 w-3.5 text-[#b5b0a6]" />,
+        icon: <User className="h-3.5 w-3.5 text-ink-2" />,
         keywords: 'account compte oauth ggg profile stash characters',
         run: () => onSelectTab('oauth-profile'),
       },
@@ -270,7 +270,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         id: 'nav:settings',
         category: 'nav',
         title: isFr ? 'Paramètres & Raccourcis' : 'Settings & Hotkeys',
-        icon: <Settings className="h-3.5 w-3.5 text-[#b5b0a6]" />,
+        icon: <Settings className="h-3.5 w-3.5 text-ink-2" />,
         keywords: 'settings parametres hotkeys raccourcis pob2 tray',
         run: () => onSelectTab('settings'),
       },
@@ -290,7 +290,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         subtitle: isFr ? 'Overlay compact Chrono + Factions + Div/h' : 'Compact Chrono + Factions + Div/h overlay',
         badge: hudEnabled ? 'ON' : 'OFF',
         badgeTone: hudEnabled ? 'emerald' : 'neutral',
-        icon: <LayoutGrid className="h-3.5 w-3.5 text-[#c99c5e]" />,
+        icon: <LayoutGrid className="h-3.5 w-3.5 text-accent" />,
         keywords: 'toggle hud mini-hud overlay chrono',
         run: onToggleHud,
       },
@@ -301,7 +301,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               category: 'action' as const,
               title: isFr ? "Ouvrir l'Overlay en jeu" : 'Open In-Game Overlay',
               subtitle: isFr ? 'Fenêtre translucide au-dessus de PoE2' : 'Translucent command window over PoE2',
-              icon: <Eye className="h-3.5 w-3.5 text-[#c99c5e]" />,
+              icon: <Eye className="h-3.5 w-3.5 text-accent" />,
               keywords: 'open overlay fenetre jeu',
               run: onOpenOverlay,
             },
@@ -312,7 +312,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         category: 'action',
         title: isFr ? 'Tester un Price Check démo' : 'Run Demo Price Check',
         subtitle: isFr ? 'Analyse une épée rare T1 dans Price Check' : 'Inspect a sample T1 rare sword in Price Check',
-        icon: <SearchCheck className="h-3.5 w-3.5 text-[#7fd1a8]" />,
+        icon: <SearchCheck className="h-3.5 w-3.5 text-gain-hi" />,
         keywords: 'demo test price check sample sword',
         run: onTryDemoPriceCheck,
       },
@@ -320,7 +320,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         id: 'act:locale',
         category: 'action',
         title: isFr ? 'Passer en Anglais (EN)' : 'Switch to French (FR)',
-        icon: <Languages className="h-3.5 w-3.5 text-[#b5b0a6]" />,
+        icon: <Languages className="h-3.5 w-3.5 text-ink-2" />,
         keywords: 'language locale langue english francais fr en',
         run: onToggleLocale,
       },
@@ -335,9 +335,9 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       badgeTone: 'brass',
       icon:
         copiedId === p.id ? (
-          <Check className="h-3.5 w-3.5 text-[#7fd1a8]" />
+          <Check className="h-3.5 w-3.5 text-gain-hi" />
         ) : (
-          <Copy className="h-3.5 w-3.5 text-[#c99c5e]" />
+          <Copy className="h-3.5 w-3.5 text-accent" />
         ),
       keywords: `regex preset ${p.kind} ${p.name} ${p.regex}`,
       keepOpenBriefly: true,
@@ -433,11 +433,11 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               badge: bm ? (isFr ? 'Lune de Sang' : 'Blood Moon') : ua ? (isFr ? 'Attaque' : 'Attack') : leagueForJump,
               badgeTone: bm ? 'crimson' : ua ? 'brass' : 'neutral',
               icon: bm ? (
-                <Flame className="h-3.5 w-3.5 text-[#d85c5c]" />
+                <Flame className="h-3.5 w-3.5 text-loss" />
               ) : ua ? (
-                <Swords className="h-3.5 w-3.5 text-[#d69a47]" />
+                <Swords className="h-3.5 w-3.5 text-warn" />
               ) : (
-                <Compass className="h-3.5 w-3.5 text-[#938e85]" />
+                <Compass className="h-3.5 w-3.5 text-ink-3" />
               ),
               keywords: searchText,
               run: () => onJumpToCastle(leagueForJump, c.index),
@@ -530,10 +530,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex w-full max-w-[600px] flex-col overflow-hidden rounded-xl border border-[#c99c5e]/35 bg-[#161614] shadow-2xl">
+      <div className="flex w-full max-w-[600px] flex-col overflow-hidden rounded-xl border border-accent/35 bg-bar shadow-2xl">
         {/* Search Input Header */}
-        <div className="flex items-center gap-2.5 border-b border-[var(--nx-border)] bg-[#131311] px-4 py-3">
-          <Search className="h-4 w-4 shrink-0 text-[#c99c5e]" />
+        <div className="flex items-center gap-2.5 border-b border-line bg-inset px-4 py-3">
+          <Search className="h-4 w-4 shrink-0 text-accent" />
           <input
             ref={inputRef}
             type="text"
@@ -544,19 +544,19 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                 ? 'Rechercher un onglet, un item Alva, une citadelle #18, un preset Regex...'
                 : 'Search tabs, live Alva items, citadel #18, saved Regex presets...'
             }
-            className="w-full bg-transparent text-[13.5px] text-[#ece9e2] placeholder-[#747068] focus:outline-none"
+            className="w-full bg-transparent text-title text-ink placeholder-ink-3 focus:outline-none"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label="Clear search"
-              className="rounded p-1 text-[#747068] hover:bg-white/5 hover:text-[#ece9e2]"
+              className="rounded p-1 text-ink-3 hover:bg-white/5 hover:text-ink"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           )}
-          <kbd className="hidden rounded border border-[var(--nx-border)] bg-[#1a1a18] px-1.5 py-0.5 font-mono-num text-[10px] text-[#938e85] sm:inline">
+          <kbd className="hidden rounded border border-line bg-surface px-1.5 py-0.5 font-mono-num text-small text-ink-3 sm:inline">
             ESC
           </kbd>
         </div>
@@ -564,7 +564,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         {/* Results List */}
         <div ref={listRef} className="max-h-[390px] overflow-y-auto p-2">
           {results.length === 0 ? (
-            <div className="px-4 py-8 text-center text-[12px] text-[#747068]">
+            <div className="px-4 py-8 text-center text-lead text-ink-3">
               {isFr ? 'Aucun résultat pour cette recherche.' : 'No matching commands, items, or citadels.'}
             </div>
           ) : (
@@ -573,12 +573,12 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                 const isSelected = idx === selectedIdx;
                 const badgeClass =
                   entry.badgeTone === 'emerald'
-                    ? 'border-[#4eae80]/40 bg-[#4eae80]/14 text-[#8ed0b1]'
+                    ? 'border-gain/40 bg-gain/14 text-gain-hi'
                     : entry.badgeTone === 'crimson'
-                      ? 'border-[#d85c5c]/40 bg-[#d85c5c]/14 text-[#f0b4b4]'
+                      ? 'border-loss/40 bg-loss/14 text-loss-hi'
                       : entry.badgeTone === 'brass'
-                        ? 'border-[#c99c5e]/35 bg-[#c99c5e]/12 text-[#e5c799]'
-                        : 'border-[var(--nx-border)] bg-[#131311] text-[#938e85]';
+                        ? 'border-accent/35 bg-accent/12 text-accent-hi'
+                        : 'border-line bg-inset text-ink-3';
                 return (
                   <button
                     key={entry.id}
@@ -588,12 +588,12 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                     onClick={() => executeEntry(entry)}
                     className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left transition-colors ${
                       isSelected
-                        ? 'bg-[#c99c5e]/16 text-[#ece9e2] ring-1 ring-[#c99c5e]/40'
-                        : 'text-[#d4cfc4] hover:bg-white/[0.04]'
+                        ? 'bg-accent/16 text-ink ring-1 ring-accent/40'
+                        : 'text-ink-2 hover:bg-white/[0.04]'
                     }`}
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--nx-border)] bg-[#131311]">
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-line bg-inset">
                         {entry.imageUrl ? (
                           <img src={entry.imageUrl} alt="" className="h-4 w-4 object-contain" />
                         ) : (
@@ -601,11 +601,11 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                         )}
                       </span>
                       <div className="min-w-0">
-                        <div className="truncate text-[12.5px] font-medium text-[#ece9e2]">
+                        <div className="truncate text-lead font-medium text-ink">
                           {entry.title}
                         </div>
                         {entry.subtitle && (
-                          <div className="truncate font-mono-num text-[10.5px] text-[#747068]">
+                          <div className="truncate font-mono-num text-small text-ink-3">
                             {entry.subtitle}
                           </div>
                         )}
@@ -614,7 +614,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                     <div className="flex shrink-0 items-center gap-2">
                       {entry.badge && (
                         <span
-                          className={`rounded border px-1.5 py-0.5 font-mono-num text-[10px] font-semibold ${badgeClass}`}
+                          className={`rounded border px-1.5 py-0.5 font-mono-num text-small font-semibold ${badgeClass}`}
                         >
                           {copiedId && entry.id === `regex:${copiedId}`
                             ? isFr
@@ -623,7 +623,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                             : entry.badge}
                         </span>
                       )}
-                      <span className="hidden text-[10px] uppercase tracking-wider text-[#747068] sm:inline">
+                      <span className="hidden text-small text-ink-3 sm:inline">
                         {categoryLabel(entry.category)}
                       </span>
                     </div>
@@ -635,22 +635,22 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         </div>
 
         {/* Footer Hint */}
-        <div className="flex items-center justify-between border-t border-[var(--nx-border)] bg-[#131311] px-4 py-2 text-[10.5px] text-[#747068]">
+        <div className="flex items-center justify-between border-t border-line bg-inset px-4 py-2 text-small text-ink-3">
           <div className="flex items-center gap-3">
             <span>
-              <kbd className="rounded border border-[var(--nx-border)] bg-[#1a1a18] px-1 py-0.5 font-mono-num text-[9.5px] text-[#b5b0a6]">
+              <kbd className="rounded border border-line bg-surface px-1 py-0.5 font-mono-num text-micro text-ink-2">
                 ↑↓
               </kbd>{' '}
               {isFr ? 'Naviguer' : 'Navigate'}
             </span>
             <span>
-              <kbd className="rounded border border-[var(--nx-border)] bg-[#1a1a18] px-1 py-0.5 font-mono-num text-[9.5px] text-[#b5b0a6]">
+              <kbd className="rounded border border-line bg-surface px-1 py-0.5 font-mono-num text-micro text-ink-2">
                 ↵
               </kbd>{' '}
               {isFr ? 'Ouvrir / Copier' : 'Open / Copy'}
             </span>
           </div>
-          <span className="font-mono-num text-[#938e85]">Ctrl+K</span>
+          <span className="font-mono-num text-ink-3">Ctrl+K</span>
         </div>
       </div>
     </div>

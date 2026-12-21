@@ -163,7 +163,7 @@ export const HotkeyRecorderInput: React.FC<HotkeyRecorderInputProps> = ({
   return (
     <div className="flex h-full flex-col justify-between space-y-1">
       <div className="flex items-center justify-between gap-1">
-        <span className="text-[11px] leading-tight text-[#938e85]">{label}</span>
+        <span className="text-body leading-tight text-ink-3">{label}</span>
         {isModifiedFromDefault && (
           <button
             type="button"
@@ -178,7 +178,7 @@ export const HotkeyRecorderInput: React.FC<HotkeyRecorderInputProps> = ({
                 : `Reset to default (${defaultValue})`
             }
             aria-label={isFr ? 'Réinitialiser le raccourci' : 'Reset hotkey'}
-            className="rounded p-0.5 text-[#747068] hover:text-[#eed49f]"
+            className="rounded p-0.5 text-ink-3 hover:text-accent-hi"
           >
             <RotateCcw className="h-2.5 w-2.5" />
           </button>
@@ -193,12 +193,12 @@ export const HotkeyRecorderInput: React.FC<HotkeyRecorderInputProps> = ({
           setRecording((r) => !r);
         }}
         onBlur={() => setRecording(false)}
-        className={`flex h-8 w-full items-center justify-between gap-1.5 rounded-md border px-2.5 font-mono-num text-xs transition-colors ${
+        className={`flex h-8 w-full items-center justify-between gap-1.5 rounded-md border px-2.5 font-mono-num text-body transition-colors ${
           recording
-            ? 'border-[#c99c5e] bg-[#c99c5e]/16 text-[#eed49f] ring-1 ring-[#c99c5e]/45'
+            ? 'border-accent bg-accent/16 text-accent-hi ring-1 ring-accent/45'
             : conflict || hintError
-              ? 'border-[#d85c5c]/60 bg-[#d85c5c]/10 text-[#f0a5a5]'
-              : 'border-[rgba(245,240,230,0.12)] bg-[#131311] text-[#ece9e2] hover:border-[#c99c5e]/45'
+              ? 'border-loss/60 bg-loss/10 text-loss-hi'
+              : 'border-line-strong bg-inset text-ink hover:border-accent/45'
         }`}
       >
         <span className="truncate">
@@ -210,19 +210,19 @@ export const HotkeyRecorderInput: React.FC<HotkeyRecorderInputProps> = ({
         </span>
         <Keyboard
           className={`h-3 w-3 shrink-0 ${
-            recording ? 'animate-pulse text-[#eed49f]' : 'text-[#747068]'
+            recording ? 'animate-pulse text-accent-hi' : 'text-ink-3'
           }`}
         />
       </button>
 
       {hintError ? (
-        <span className="text-[10px] text-[#f0a5a5]">{hintError}</span>
+        <span className="text-small text-loss-hi">{hintError}</span>
       ) : conflict ? (
-        <span className="text-[10px] text-[#f0a5a5]">
+        <span className="text-small text-loss-hi">
           {isFr ? 'Conflit avec un autre raccourci' : 'Duplicate hotkey conflict'}
         </span>
       ) : recording ? (
-        <span className="text-[10px] text-[#938e85]">
+        <span className="text-small text-ink-3">
           {isFr ? 'ESC annuler · Retour désactiver' : 'ESC cancel · Backspace disable'}
         </span>
       ) : null}

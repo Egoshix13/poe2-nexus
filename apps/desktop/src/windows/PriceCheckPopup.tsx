@@ -1211,7 +1211,7 @@ export const PriceCheckPopup: React.FC = () => {
   const isFr = settings.locale === 'fr';
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden rounded-[10px] border border-[rgba(245,240,230,0.14)] bg-[#141412]/98 text-[11.5px] text-[#ece9e2] shadow-[0_24px_64px_rgba(0,0,0,0.82)] select-none">
+    <div className="flex h-screen w-screen flex-col overflow-hidden rounded-[10px] border border-line-strong bg-inset/98 text-body text-ink shadow-[0_24px_64px_rgba(0,0,0,0.82)] select-none">
       {/* 2px subtle rarity hairline */}
       <div className={`h-[2px] w-full shrink-0 ${accent.topBar}`} />
 
@@ -1221,14 +1221,14 @@ export const PriceCheckPopup: React.FC = () => {
           if ((e.target as HTMLElement).closest('button')) return;
           if (e.buttons === 1) void startDraggingCurrentWindow();
         }}
-        className="flex h-9 shrink-0 cursor-move items-center justify-between border-b border-[rgba(245,240,230,0.08)] bg-[#181816] px-3"
+        className="flex h-9 shrink-0 cursor-move items-center justify-between border-b border-line bg-surface px-3"
       >
         <div className="flex min-w-0 items-center gap-2">
           <NexusCrest className="h-3.5 w-3.5 shrink-0" />
-          <span className="font-display text-[12px] font-semibold text-[#ece9e2]">
+          <span className="font-display text-lead font-semibold text-ink">
             Price Check
           </span>
-          <span className="truncate font-mono-num text-[10px] text-[#938e85]">
+          <span className="truncate font-mono-num text-small text-ink-3">
             {settings.defaultAlvaLeague}
           </span>
         </div>
@@ -1243,10 +1243,10 @@ export const PriceCheckPopup: React.FC = () => {
                     : 'Served from 3 min in-memory LRU cache (0 GGG calls)'
                   : `POST /search ${formatLatency(tradeResult.searchMs)} + GET /fetch ${formatLatency(tradeResult.fetchMs)}`
               }
-              className={`rounded-md border px-1.5 py-0.5 font-mono-num text-[10px] ${
+              className={`rounded-md border px-1.5 py-0.5 font-mono-num text-small ${
                 tradeResult.cached
-                  ? 'border-[#4eae80]/35 bg-[#4eae80]/12 text-[#7fd1a8]'
-                  : 'border-[rgba(245,240,230,0.09)] bg-[rgba(245,240,230,0.03)] text-[#938e85]'
+                  ? 'border-gain/35 bg-gain/12 text-gain-hi'
+                  : 'border-line bg-veil text-ink-3'
               }`}
             >
               {tradeResult.cached ? 'Cache <1ms' : formatLatency(tradeResult.elapsedMs)}
@@ -1258,10 +1258,10 @@ export const PriceCheckPopup: React.FC = () => {
               return (
                 <span
                   title={`GGG Trade2 Rate Limit (${rl.rule})`}
-                  className={`rounded-md border px-1.5 py-0.5 font-mono-num text-[10px] ${
+                  className={`rounded-md border px-1.5 py-0.5 font-mono-num text-small ${
                     (rl.remaining ?? 5) <= 1
-                      ? 'border-[#d69a47]/40 bg-[#d69a47]/14 text-[#ecc280]'
-                      : 'border-[rgba(245,240,230,0.09)] bg-[rgba(245,240,230,0.03)] text-[#938e85]'
+                      ? 'border-warn/40 bg-warn/14 text-warn-hi'
+                      : 'border-line bg-veil text-ink-3'
                   }`}
                 >
                   {rl.remaining}/{rl.max}
@@ -1283,8 +1283,8 @@ export const PriceCheckPopup: React.FC = () => {
             aria-label={pinned ? 'Unpin popup' : 'Pin popup'}
             className={`flex h-6 w-6 items-center justify-center rounded-md border transition-colors ${
               pinned
-                ? 'border-[#c99c5e]/50 bg-[#c99c5e]/18 text-[#e5c799]'
-                : 'border-[rgba(245,240,230,0.09)] text-[#938e85] hover:bg-[#232320] hover:text-[#ece9e2]'
+                ? 'border-accent/50 bg-accent/18 text-accent-hi'
+                : 'border-line text-ink-3 hover:bg-raised hover:text-ink'
             }`}
           >
             {pinned ? <Pin className="h-3 w-3" /> : <PinOff className="h-3 w-3" />}
@@ -1294,7 +1294,7 @@ export const PriceCheckPopup: React.FC = () => {
             onClick={() => void hidePriceCheckWindow().catch(() => {})}
             title="Close (ESC)"
             aria-label="Close popup"
-            className="flex h-6 w-6 items-center justify-center rounded-md border border-[rgba(245,240,230,0.09)] text-[#938e85] transition-colors hover:border-[#d85c5c]/45 hover:bg-[#d85c5c]/14 hover:text-[#f0a5a5]"
+            className="flex h-6 w-6 items-center justify-center rounded-md border border-line text-ink-3 transition-colors hover:border-loss/45 hover:bg-loss/14 hover:text-loss-hi"
           >
             <X className="h-3 w-3" />
           </button>
@@ -1303,27 +1303,27 @@ export const PriceCheckPopup: React.FC = () => {
 
       {!parsed ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3.5 p-6 text-center">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-[rgba(245,240,230,0.09)] bg-[#1c1c19] text-[#c99c5e]">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-line bg-surface text-accent">
             {nonPoeClipboardHint ? (
-              <AlertTriangle className="h-4.5 w-4.5 text-[#d69a47]" />
+              <AlertTriangle className="h-4.5 w-4.5 text-warn" />
             ) : (
               <Search className="h-4.5 w-4.5" />
             )}
           </div>
           {nonPoeClipboardHint && (
-            <div className="max-w-[340px] rounded-md border border-[#d69a47]/40 bg-[#d69a47]/10 px-3 py-2 text-[11px] text-[#ecc280]">
+            <div className="max-w-[340px] rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-body text-warn-hi">
               {isFr
                 ? `Le presse-papiers ne contient pas un objet PoE2 valide. Place le curseur sur un objet dans PoE2 avant d'appuyer sur ${settings.hotkeys.priceCheck}.`
                 : `Clipboard text is not a valid PoE2 item. Focus Path of Exile 2 and hover an item before pressing ${settings.hotkeys.priceCheck}.`}
             </div>
           )}
           <div className="space-y-1">
-            <p className="font-display text-[13px] font-semibold text-[#ece9e2]">
+            <p className="font-display text-title font-semibold text-ink">
               {isFr
                 ? `Survole un objet dans PoE2 et appuie sur ${settings.hotkeys.priceCheck}`
                 : `Hover any item in PoE2 and press ${settings.hotkeys.priceCheck}`}
             </p>
-            <p className="text-[11.5px] text-[#938e85]">
+            <p className="text-body text-ink-3">
               {isFr
                 ? 'Prix Alva + Trade2, Tiers T1/T2, affixes libres et Radar Waystone.'
                 : 'Live Alva + Trade2 prices, T1/T2 tiers, open affixes & Waystone Radar.'}
@@ -1333,19 +1333,19 @@ export const PriceCheckPopup: React.FC = () => {
             <button
               type="button"
               onClick={() => evaluateIncomingItemText(POPUP_DEMO_RARE, true)}
-              className="nx-btn-primary px-3 py-1.5 text-[11px]"
+              className="nx-btn-primary px-3 py-1.5 text-body"
             >
               {isFr ? 'Tester Rare T1' : 'Demo Rare T1'}
             </button>
             <button
               type="button"
               onClick={() => evaluateIncomingItemText(POPUP_DEMO_WAYSTONE, true)}
-              className="nx-btn px-3 py-1.5 text-[11px]"
+              className="nx-btn px-3 py-1.5 text-body"
             >
               {isFr ? 'Tester Waystone T15' : 'Demo Waystone T15'}
             </button>
           </div>
-          <p className="font-mono-num text-[10px] text-[#747068]">
+          <p className="font-mono-num text-small text-ink-3">
             {statsCount > 0
               ? isFr
                 ? `${statsCount} stats GGG Trade2 prêtes`
@@ -1361,21 +1361,21 @@ export const PriceCheckPopup: React.FC = () => {
           <div className={`shrink-0 border-b px-3 py-2.5 ${accent.border} ${accent.bg}`}>
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className={`truncate font-display text-[13px] font-semibold ${accent.text}`}>
+                <div className={`truncate font-display text-title font-semibold ${accent.text}`}>
                   {parsed.name}
                 </div>
                 {parsed.baseType && parsed.baseType !== parsed.name && (
-                  <div className="truncate text-[11px] text-[#b5b0a6]">{parsed.baseType}</div>
+                  <div className="truncate text-body text-ink-2">{parsed.baseType}</div>
                 )}
               </div>
-              <div className="flex shrink-0 items-center gap-1 text-[10px]">
+              <div className="flex shrink-0 items-center gap-1 text-small">
                 {researchLinks && (
                   <>
                     <button
                       type="button"
                       onClick={() => void openPoeUrl(researchLinks.poe2dbUrl).catch(() => {})}
                       title="Open on PoE2DB"
-                      className="rounded-md border border-[rgba(245,240,230,0.1)] bg-[rgba(245,240,230,0.03)] px-2 py-0.5 text-[#b5b0a6] transition-colors hover:border-[#c99c5e]/50 hover:text-[#ece9e2]"
+                      className="rounded-md border border-line bg-veil px-2 py-0.5 text-ink-2 transition-colors hover:border-accent/50 hover:text-ink"
                     >
                       DB
                     </button>
@@ -1383,7 +1383,7 @@ export const PriceCheckPopup: React.FC = () => {
                       type="button"
                       onClick={() => void openPoeUrl(researchLinks.wikiUrl).catch(() => {})}
                       title="Open on PoE2Wiki"
-                      className="rounded-md border border-[rgba(245,240,230,0.1)] bg-[rgba(245,240,230,0.03)] px-2 py-0.5 text-[#b5b0a6] transition-colors hover:border-[#c99c5e]/50 hover:text-[#ece9e2]"
+                      className="rounded-md border border-line bg-veil px-2 py-0.5 text-ink-2 transition-colors hover:border-accent/50 hover:text-ink"
                     >
                       Wiki
                     </button>
@@ -1393,7 +1393,7 @@ export const PriceCheckPopup: React.FC = () => {
                         void openPoeUrl(researchLinks.craftOfExileUrl).catch(() => {})
                       }
                       title="Open Craft of Exile 2"
-                      className="rounded-md border border-[rgba(245,240,230,0.1)] bg-[rgba(245,240,230,0.03)] px-2 py-0.5 text-[#b5b0a6] transition-colors hover:border-[#c99c5e]/50 hover:text-[#ece9e2]"
+                      className="rounded-md border border-line bg-veil px-2 py-0.5 text-ink-2 transition-colors hover:border-accent/50 hover:text-ink"
                     >
                       CoE
                     </button>
@@ -1404,28 +1404,28 @@ export const PriceCheckPopup: React.FC = () => {
 
             {/* Affix & Tier Crafting Strip (Ctrl+Alt+C) */}
             {parsed.affixSummary?.hasAdvancedData && (
-              <div className="mt-1.5 flex flex-wrap items-center gap-1 font-mono-num text-[10px]">
-                <span className="rounded-md border border-[rgba(245,240,230,0.1)] bg-[#111110]/70 px-1.5 py-0.5 text-[#b5b0a6]">
+              <div className="mt-1.5 flex flex-wrap items-center gap-1 font-mono-num text-small">
+                <span className="rounded-md border border-line bg-ground/70 px-1.5 py-0.5 text-ink-2">
                   {parsed.affixSummary.prefixes}/{parsed.affixSummary.maxPrefixes}P ·{' '}
                   {parsed.affixSummary.suffixes}/{parsed.affixSummary.maxSuffixes}S
                 </span>
                 {parsed.affixSummary.openPrefixes > 0 && (
-                  <span className="rounded-md border border-[#4eae80]/35 bg-[#4eae80]/12 px-1.5 py-0.5 font-medium text-[#7fd1a8]">
+                  <span className="rounded-md border border-gain/35 bg-gain/12 px-1.5 py-0.5 font-medium text-gain-hi">
                     +{parsed.affixSummary.openPrefixes} Open P
                   </span>
                 )}
                 {parsed.affixSummary.openSuffixes > 0 && (
-                  <span className="rounded-md border border-[#6b9bc3]/35 bg-[#6b9bc3]/12 px-1.5 py-0.5 font-medium text-[#9bc4e6]">
+                  <span className="rounded-md border border-info/35 bg-info/12 px-1.5 py-0.5 font-medium text-info-hi">
                     +{parsed.affixSummary.openSuffixes} Open S
                   </span>
                 )}
                 {parsed.affixSummary.t1Count > 0 && (
-                  <span className="rounded-md border border-[#c99c5e]/45 bg-[#c99c5e]/16 px-1.5 py-0.5 font-semibold text-[#eed49f]">
+                  <span className="rounded-md border border-accent/45 bg-accent/16 px-1.5 py-0.5 font-semibold text-accent-hi">
                     {parsed.affixSummary.t1Count}× T1
                   </span>
                 )}
                 {parsed.affixSummary.t2Count > 0 && (
-                  <span className="rounded-md border border-[#6b9bc3]/30 bg-[#6b9bc3]/10 px-1.5 py-0.5 text-[#9bc4e6]">
+                  <span className="rounded-md border border-info/30 bg-info/10 px-1.5 py-0.5 text-info-hi">
                     {parsed.affixSummary.t2Count}× T2
                   </span>
                 )}
@@ -1464,14 +1464,14 @@ export const PriceCheckPopup: React.FC = () => {
               )}
 
             {/* Interactive Stat Chips */}
-            <div className="mt-2 flex flex-wrap gap-1 font-mono-num text-[10px]">
+            <div className="mt-2 flex flex-wrap gap-1 font-mono-num text-small">
               {parsed.areaLevel !== undefined && (
-                <span className="rounded-md border border-[#c99c5e]/35 bg-[#c99c5e]/12 px-1.5 py-0.5 text-[#e5c799]">
+                <span className="rounded-md border border-accent/35 bg-accent/12 px-1.5 py-0.5 text-accent-hi">
                   Area {parsed.areaLevel}
                 </span>
               )}
               {parsed.unidentified && (
-                <span className="rounded-md border border-[#d85c5c]/40 bg-[#d85c5c]/14 px-1.5 py-0.5 text-[#f0a5a5]">
+                <span className="rounded-md border border-loss/40 bg-loss/14 px-1.5 py-0.5 text-loss-hi">
                   {isFr ? 'Non identifié' : 'Unidentified'}
                 </span>
               )}
@@ -1485,8 +1485,8 @@ export const PriceCheckPopup: React.FC = () => {
                   }}
                   className={`rounded-md border px-1.5 py-0.5 transition-colors ${
                     useBaseType
-                      ? 'border-[#c99c5e]/50 bg-[#c99c5e]/16 text-[#eed49f]'
-                      : 'border-[rgba(245,240,230,0.09)] text-[#938e85] hover:text-[#ece9e2]'
+                      ? 'border-accent/50 bg-accent/16 text-accent-hi'
+                      : 'border-line text-ink-3 hover:text-ink'
                   }`}
                 >
                   {useBaseType
@@ -1508,8 +1508,8 @@ export const PriceCheckPopup: React.FC = () => {
                   }}
                   className={`rounded-md border px-1.5 py-0.5 transition-colors ${
                     includeIlvl
-                      ? 'border-[#c99c5e]/50 bg-[#c99c5e]/16 text-[#eed49f]'
-                      : 'border-[rgba(245,240,230,0.09)] text-[#938e85] hover:text-[#ece9e2]'
+                      ? 'border-accent/50 bg-accent/16 text-accent-hi'
+                      : 'border-line text-ink-3 hover:text-ink'
                   }`}
                 >
                   iLvl {parsed.itemLevel}
@@ -1528,8 +1528,8 @@ export const PriceCheckPopup: React.FC = () => {
                   }
                   className={`rounded-md border px-1.5 py-0.5 capitalize ${
                     weaponArchetype === 'caster'
-                      ? 'border-[#9b7bc4]/35 bg-[#9b7bc4]/12 text-[#c7b0e8]'
-                      : 'border-[#d69a47]/35 bg-[#d69a47]/12 text-[#ecc280]'
+                      ? 'border-boss/35 bg-boss/12 text-boss-hi'
+                      : 'border-warn/35 bg-warn/12 text-warn-hi'
                   }`}
                 >
                   {weaponArchetype}
@@ -1546,8 +1546,8 @@ export const PriceCheckPopup: React.FC = () => {
                   title={isFr ? 'Filtre Total DPS (Q20, -15%)' : 'Total DPS filter (Q20, -15%)'}
                   className={`rounded-md border px-1.5 py-0.5 transition-colors ${
                     includeDps
-                      ? 'border-[#d69a47]/50 bg-[#d69a47]/16 text-[#ecc280]'
-                      : 'border-[rgba(245,240,230,0.09)] text-[#938e85] hover:text-[#ece9e2]'
+                      ? 'border-warn/50 bg-warn/16 text-warn-hi'
+                      : 'border-line text-ink-3 hover:text-ink'
                   }`}
                 >
                   DPS {parsed.offense.q20TotalDps ?? parsed.offense.totalDps}
@@ -1569,8 +1569,8 @@ export const PriceCheckPopup: React.FC = () => {
                   }
                   className={`rounded-md border px-1.5 py-0.5 transition-colors ${
                     includePdps
-                      ? 'border-[#d97b38]/50 bg-[#d97b38]/16 text-[#f0b484]'
-                      : 'border-[rgba(245,240,230,0.09)] text-[#938e85] hover:text-[#ece9e2]'
+                      ? 'border-warn/50 bg-warn/16 text-warn-hi'
+                      : 'border-line text-ink-3 hover:text-ink'
                   }`}
                 >
                   pDPS {parsed.offense.q20PhysicalDps ?? parsed.offense.physicalDps}
@@ -1592,8 +1592,8 @@ export const PriceCheckPopup: React.FC = () => {
                   }
                   className={`rounded-md border px-1.5 py-0.5 transition-colors ${
                     includeEdps
-                      ? 'border-[#6b9bc3]/50 bg-[#6b9bc3]/16 text-[#9bc4e6]'
-                      : 'border-[rgba(245,240,230,0.09)] text-[#938e85] hover:text-[#ece9e2]'
+                      ? 'border-info/50 bg-info/16 text-info-hi'
+                      : 'border-line text-ink-3 hover:text-ink'
                   }`}
                 >
                   eDPS {parsed.offense.elementalDps}
@@ -1611,8 +1611,8 @@ export const PriceCheckPopup: React.FC = () => {
                   }}
                   className={`rounded-md border px-1.5 py-0.5 transition-colors ${
                     includeDef
-                      ? 'border-[#6b9bc3]/50 bg-[#6b9bc3]/16 text-[#9bc4e6]'
-                      : 'border-[rgba(245,240,230,0.09)] text-[#938e85] hover:text-[#ece9e2]'
+                      ? 'border-info/50 bg-info/16 text-info-hi'
+                      : 'border-line text-ink-3 hover:text-ink'
                   }`}
                 >
                   {parsed.defenses.energyShield
@@ -1636,8 +1636,8 @@ export const PriceCheckPopup: React.FC = () => {
                   }}
                   className={`rounded-md border px-1.5 py-0.5 transition-colors ${
                     includeSpirit
-                      ? 'border-[#d69a47]/45 bg-[#d69a47]/15 text-[#ecc280]'
-                      : 'border-[rgba(245,240,230,0.09)] text-[#938e85] hover:text-[#ece9e2]'
+                      ? 'border-warn/45 bg-warn/15 text-warn-hi'
+                      : 'border-line text-ink-3 hover:text-ink'
                   }`}
                 >
                   Spirit {parsed.spirit}
@@ -1653,8 +1653,8 @@ export const PriceCheckPopup: React.FC = () => {
                   }}
                   className={`rounded-md border px-1.5 py-0.5 transition-colors ${
                     includeSockets
-                      ? 'border-[#c99c5e]/50 bg-[#c99c5e]/16 text-[#eed49f]'
-                      : 'border-[rgba(245,240,230,0.09)] text-[#938e85] hover:text-[#ece9e2]'
+                      ? 'border-accent/50 bg-accent/16 text-accent-hi'
+                      : 'border-line text-ink-3 hover:text-ink'
                   }`}
                 >
                   {parsed.sockets}S
@@ -1675,10 +1675,10 @@ export const PriceCheckPopup: React.FC = () => {
                   }}
                   className={`rounded-md border px-1.5 py-0.5 transition-colors ${
                     corruptedFilter === 'yes'
-                      ? 'border-[#d85c5c]/45 bg-[#d85c5c]/15 text-[#f0a5a5]'
+                      ? 'border-loss/45 bg-loss/15 text-loss-hi'
                       : corruptedFilter === 'no'
-                        ? 'border-[#4eae80]/40 bg-[#4eae80]/14 text-[#7fd1a8]'
-                        : 'border-[rgba(245,240,230,0.09)] text-[#938e85] hover:text-[#ece9e2]'
+                        ? 'border-gain/40 bg-gain/14 text-gain-hi'
+                        : 'border-line text-ink-3 hover:text-ink'
                   }`}
                 >
                   {corruptedFilter === 'any'
@@ -1710,10 +1710,10 @@ export const PriceCheckPopup: React.FC = () => {
 
           {/* Instant Alva Exchange Hero Card */}
           {alvaMatch && (
-            <div className="shrink-0 border-b border-[rgba(245,240,230,0.08)] bg-[#191815] px-3 py-2.5">
+            <div className="shrink-0 border-b border-line bg-surface px-3 py-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#e5c799]">
-                  <Coins className="h-3.5 w-3.5 text-[#c99c5e]" />
+                <span className="flex items-center gap-1.5 text-body font-medium text-accent-hi">
+                  <Coins className="h-3.5 w-3.5 text-accent" />
                   Alva Live ·{' '}
                   {getLocalizedItemName(
                     resolveCatalogItem(alvaMatch.item.itemId),
@@ -1723,38 +1723,38 @@ export const PriceCheckPopup: React.FC = () => {
                 <PriceCheckMiniSpark pts={alvaMatch.item.sparkline} />
               </div>
               <div className="mt-2 grid grid-cols-3 gap-2 font-mono-num">
-                <div className="rounded-md border border-[rgba(245,240,230,0.08)] bg-[#131311] px-2.5 py-1.5">
-                  <div className="font-sans text-[10px] text-[#938e85]">
+                <div className="rounded-md border border-line bg-inset px-2.5 py-1.5">
+                  <div className="font-sans text-small text-ink-3">
                     {isFr ? 'Unitaire' : 'Unit'}
                   </div>
-                  <div className="text-[12.5px] font-semibold text-[#ece9e2]">
+                  <div className="text-lead font-semibold text-ink">
                     {formatPrice(alvaMatch.item.priceInDivine)} Div
                   </div>
-                  <div className="text-[10px] text-[#938e85]">
+                  <div className="text-small text-ink-3">
                     {formatPrice(alvaMatch.item.priceInExalted)} Ex
                   </div>
                 </div>
-                <div className="rounded-md border border-[#c99c5e]/35 bg-[#131311] px-2.5 py-1.5">
-                  <div className="font-sans text-[10px] text-[#c99c5e]">
+                <div className="rounded-md border border-accent/35 bg-inset px-2.5 py-1.5">
+                  <div className="font-sans text-small text-accent">
                     Stack ×{alvaMatch.stackCount}
                   </div>
-                  <div className="text-[12.5px] font-semibold text-[#eed49f]">
+                  <div className="text-lead font-semibold text-accent-hi">
                     {formatPrice(alvaMatch.stackValueDivine)} Div
                   </div>
-                  <div className="text-[10px] text-[#938e85]">
+                  <div className="text-small text-ink-3">
                     {formatPrice(alvaMatch.stackValueExalted)} Ex
                   </div>
                 </div>
-                <div className="rounded-md border border-[rgba(245,240,230,0.08)] bg-[#131311] px-2.5 py-1.5">
-                  <div className="font-sans text-[10px] text-[#938e85]">Vol 24h</div>
-                  <div className="text-[12.5px] font-semibold text-[#ece9e2]">
+                <div className="rounded-md border border-line bg-inset px-2.5 py-1.5">
+                  <div className="font-sans text-small text-ink-3">Vol 24h</div>
+                  <div className="text-lead font-semibold text-ink">
                     {formatNumber(alvaMatch.item.volume24hDivine)} Div
                   </div>
                   <div
-                    className={`text-[10px] ${
+                    className={`text-small ${
                       (alvaMatch.item.change24hPct ?? 0) >= 0
-                        ? 'text-[#7fd1a8]'
-                        : 'text-[#f0a5a5]'
+                        ? 'text-gain-hi'
+                        : 'text-loss-hi'
                     }`}
                   >
                     {alvaMatch.item.change24hPct !== null
@@ -1767,7 +1767,7 @@ export const PriceCheckPopup: React.FC = () => {
           )}
 
           {/* Listing Mode + Trade2 Action Bar */}
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[rgba(245,240,230,0.08)] bg-[#161614] px-3 py-1.5">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-bar px-3 py-1.5">
             <div className="nx-segment">
               {(
                 [
@@ -1783,10 +1783,10 @@ export const PriceCheckPopup: React.FC = () => {
                     setListingMode(mode);
                     scheduleRequery(modFilters, { mode });
                   }}
-                  className={`rounded-[5px] px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+                  className={`rounded-[5px] px-2 py-0.5 text-small font-medium transition-colors ${
                     listingMode === mode
-                      ? 'bg-[#252521] text-[#ece9e2]'
-                      : 'text-[#938e85] hover:text-[#ece9e2]'
+                      ? 'bg-raised text-ink'
+                      : 'text-ink-3 hover:text-ink'
                   }`}
                 >
                   {label}
@@ -1801,7 +1801,7 @@ export const PriceCheckPopup: React.FC = () => {
                   onClick={() =>
                     void openPoeUrl((tradeResult?.tradeUrl || progress?.tradeUrl)!).catch(() => {})
                   }
-                  className="nx-btn flex h-6.5 items-center gap-1 px-2 text-[10.5px]"
+                  className="nx-btn flex h-6.5 items-center gap-1 px-2 text-small"
                 >
                   <ExternalLink className="h-3 w-3" />
                   Trade2
@@ -1816,7 +1816,7 @@ export const PriceCheckPopup: React.FC = () => {
                     ? 'Lancer une recherche live immédiate (ignore le cache 3 min)'
                     : 'Run immediate live query (bypass 3 min cache)'
                 }
-                className="nx-btn-primary flex h-6.5 items-center gap-1.5 px-2.5 text-[10.5px]"
+                className="nx-btn-primary flex h-6.5 items-center gap-1.5 px-2.5 text-small"
               >
                 {loading ? (
                   <RefreshCw className="h-3 w-3 animate-spin" />
@@ -1839,7 +1839,7 @@ export const PriceCheckPopup: React.FC = () => {
           </div>
 
           {/* Scrollable Body: Mod Filters + Fair Price Band + Listings */}
-          <div className="min-h-0 flex-1 overflow-y-auto bg-[#121210]">
+          <div className="min-h-0 flex-1 overflow-y-auto bg-ground">
             <ModFilterMatrix
               modFilters={modFilters}
               exactRollMode={exactRollMode}
@@ -1879,8 +1879,8 @@ export const PriceCheckPopup: React.FC = () => {
 
           {/* Recent Check History Strip */}
           {history.length > 1 && (
-            <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-[rgba(245,240,230,0.08)] bg-[#151513] px-2.5 py-1.5 text-[10px]">
-              <History className="h-3 w-3 shrink-0 text-[#747068]" />
+            <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-line bg-bar px-2.5 py-1.5 text-small">
+              <History className="h-3 w-3 shrink-0 text-ink-3" />
               {history.map((h) => (
                 <button
                   key={h.id}
@@ -1888,8 +1888,8 @@ export const PriceCheckPopup: React.FC = () => {
                   onClick={() => evaluateIncomingItemText(h.raw, false)}
                   className={`max-w-[116px] shrink-0 truncate rounded-md border px-2 py-0.5 transition-colors ${
                     h.raw === rawText
-                      ? 'border-[#c99c5e]/50 bg-[#c99c5e]/16 text-[#eed49f]'
-                      : 'border-[rgba(245,240,230,0.08)] text-[#938e85] hover:border-[rgba(245,240,230,0.2)] hover:text-[#ece9e2]'
+                      ? 'border-accent/50 bg-accent/16 text-accent-hi'
+                      : 'border-line text-ink-3 hover:border-line-strong hover:text-ink'
                   }`}
                 >
                   {h.label}
@@ -1899,7 +1899,7 @@ export const PriceCheckPopup: React.FC = () => {
           )}
 
           {/* Compact Footer Hint */}
-          <footer className="flex h-6 shrink-0 items-center justify-between border-t border-[rgba(245,240,230,0.08)] bg-[#181816] px-3 font-mono-num text-[9.5px] text-[#747068]">
+          <footer className="flex h-6 shrink-0 items-center justify-between border-t border-line bg-surface px-3 font-mono-num text-micro text-ink-3">
             <span>
               ESC {isFr ? 'fermer' : 'close'} · {settings.hotkeys.priceCheck} ·{' '}
               {isFr ? 'Clic ligne = whisper' : 'Click row = whisper'}

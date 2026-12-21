@@ -8,34 +8,34 @@ interface CraftAdvisorDrawerProps {
 }
 
 export const CraftAdvisorDrawer: React.FC<CraftAdvisorDrawerProps> = React.memo(
-  ({ craftPlan, isFr, rowBgClass = 'bg-[#111110]/70' }) => {
+  ({ craftPlan, isFr, rowBgClass = 'bg-ground/70' }) => {
     if (craftPlan.steps.length === 0) return null;
     return (
-      <div className="mt-1.5 max-h-[124px] space-y-1 overflow-y-auto border-t border-[rgba(245,240,230,0.08)] pt-1.5 pr-0.5 font-mono-num text-[9.5px]">
+      <div className="mt-1.5 max-h-[124px] space-y-1 overflow-y-auto border-t border-line pt-1.5 pr-0.5 font-mono-num text-micro">
         {(craftPlan.marketCompareEn || craftPlan.marketCompareFr) && (
-          <div className="text-[9.5px] font-medium text-[#eed49f]">
+          <div className="text-micro font-medium text-accent-hi">
             {isFr ? craftPlan.marketCompareFr : craftPlan.marketCompareEn}
           </div>
         )}
         {craftPlan.steps.map((st) => (
           <div
             key={st.id}
-            className={`flex items-start justify-between gap-2 rounded border border-[rgba(245,240,230,0.06)] px-2 py-1 ${rowBgClass}`}
+            className={`flex items-start justify-between gap-2 rounded border border-line px-2 py-1 ${rowBgClass}`}
           >
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 font-sans text-[10px] font-medium text-[#ece9e2]">
+              <div className="flex items-center gap-1.5 font-sans text-small font-medium text-ink">
                 <span className="truncate">{isFr ? st.titleFr : st.titleEn}</span>
                 {st.recommended && (
-                  <span className="shrink-0 rounded bg-[#4eae80]/16 px-1 py-0.2 font-mono-num text-[8.5px] text-[#7fd1a8]">
+                  <span className="shrink-0 rounded bg-gain/16 px-1 py-0.2 font-mono-num text-micro text-gain-hi">
                     {isFr ? 'OK' : 'BEST'}
                   </span>
                 )}
               </div>
-              <div className="truncate font-sans text-[9.5px] text-[#938e85]">
+              <div className="truncate font-sans text-micro text-ink-3">
                 {isFr ? st.detailFr : st.detailEn}
               </div>
             </div>
-            <span className="shrink-0 font-semibold text-[#eed49f]">{st.currencySummary}</span>
+            <span className="shrink-0 font-semibold text-accent-hi">{st.currencySummary}</span>
           </div>
         ))}
       </div>

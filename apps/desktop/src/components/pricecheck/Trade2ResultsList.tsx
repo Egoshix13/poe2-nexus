@@ -54,40 +54,40 @@ export const Trade2ResultsList: React.FC<Trade2ResultsListProps> = React.memo(
       <>
         {/* Error Banner */}
         {error && (
-          <div className="border-b border-[#d85c5c]/35 bg-[#d85c5c]/10 px-3 py-2 text-[11px] text-[#f2b3b3]">
+          <div className="border-b border-loss/35 bg-loss/10 px-3 py-2 text-body text-loss-hi">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 space-y-0.5">
                 {isRateLimitError ? (
                   <>
-                    <div className="font-semibold text-[#ecc280]">
+                    <div className="font-semibold text-warn-hi">
                       {isFr
                         ? 'Limite de requêtes GGG Trade2 atteinte'
                         : 'GGG Trade2 rate limit active'}
                     </div>
-                    <div className="font-mono-num text-[10px] text-[#b5b0a6]">{error}</div>
+                    <div className="font-mono-num text-small text-ink-2">{error}</div>
                   </>
                 ) : isGatewayError ? (
                   <>
-                    <div className="font-semibold text-[#ecc280]">
+                    <div className="font-semibold text-warn-hi">
                       {isFr
                         ? 'Serveurs Trade2 de GGG saturés (502/503)'
                         : 'GGG Trade2 servers temporarily overloaded'}
                     </div>
-                    <div className="text-[10.5px] text-[#b5b0a6]">
+                    <div className="text-small text-ink-2">
                       {isFr
                         ? 'Surcharge temporaire côté Grinding Gear Games.'
                         : 'Temporary gateway spike on Grinding Gear Games.'}
                     </div>
                   </>
                 ) : (
-                  <div className="font-mono-num text-[10.5px]">{error}</div>
+                  <div className="font-mono-num text-small">{error}</div>
                 )}
               </div>
               <button
                 type="button"
                 disabled={loading}
                 onClick={onRetry}
-                className="nx-btn shrink-0 px-2.5 py-1 text-[10.5px]"
+                className="nx-btn shrink-0 px-2.5 py-1 text-small"
               >
                 {isFr ? 'Réessayer' : 'Retry'}
               </button>
@@ -97,13 +97,13 @@ export const Trade2ResultsList: React.FC<Trade2ResultsListProps> = React.memo(
 
         {/* Progressive Streaming / Auto-Queue Banner */}
         {loading && (
-          <div className="border-b border-[rgba(245,240,230,0.08)] bg-[#161614] px-3 py-2">
-            <div className="flex items-center justify-between gap-2 text-[11px]">
-              <span className="flex items-center gap-1.5 text-[#ece9e2]">
+          <div className="border-b border-line bg-bar px-3 py-2">
+            <div className="flex items-center justify-between gap-2 text-body">
+              <span className="flex items-center gap-1.5 text-ink">
                 {progress?.stage === 'queued' ? (
-                  <Clock className="h-3.5 w-3.5 text-[#d69a47]" />
+                  <Clock className="h-3.5 w-3.5 text-warn" />
                 ) : (
-                  <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#c99c5e]" />
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin text-accent" />
                 )}
                 {progress?.stage === 'queued'
                   ? isFr
@@ -123,10 +123,10 @@ export const Trade2ResultsList: React.FC<Trade2ResultsListProps> = React.memo(
               </span>
               {progress && (
                 <span
-                  className={`font-mono-num text-[10px] ${
+                  className={`font-mono-num text-small ${
                     progress.stage === 'queued' || progress.stage === 'retrying'
-                      ? 'text-[#ecc280]'
-                      : 'text-[#7fd1a8]'
+                      ? 'text-warn-hi'
+                      : 'text-gain-hi'
                   }`}
                 >
                   {progress.stage === 'queued'
@@ -142,10 +142,10 @@ export const Trade2ResultsList: React.FC<Trade2ResultsListProps> = React.memo(
                 {[0, 1, 2, 3].map((row) => (
                   <div
                     key={row}
-                    className="flex h-6 items-center justify-between rounded-md bg-[rgba(245,240,230,0.03)] px-2.5 animate-pulse"
+                    className="flex h-6 items-center justify-between rounded-md bg-veil px-2.5 animate-pulse"
                   >
-                    <div className="h-2 w-16 rounded bg-[rgba(245,240,230,0.09)]" />
-                    <div className="h-2 w-24 rounded bg-[rgba(245,240,230,0.05)]" />
+                    <div className="h-2 w-16 rounded bg-veil-strong" />
+                    <div className="h-2 w-24 rounded bg-veil" />
                   </div>
                 ))}
               </div>
@@ -155,16 +155,16 @@ export const Trade2ResultsList: React.FC<Trade2ResultsListProps> = React.memo(
 
         {/* Fallback Notice */}
         {tradeResult?.fallbackNote && !loading && (
-          <div className="border-b border-[#d69a47]/25 bg-[#d69a47]/10 px-3 py-1.5 text-[10.5px] text-[#ecc280]">
+          <div className="border-b border-warn/25 bg-warn/10 px-3 py-1.5 text-small text-warn-hi">
             {formatFallbackNotice(tradeResult, isFr)}
           </div>
         )}
 
         {/* Fair Price Band + 6-Bar Histogram */}
         {analytics && (
-          <div className="flex items-center justify-between gap-3 border-b border-[rgba(245,240,230,0.08)] bg-[#171715] px-3 py-2.5">
+          <div className="flex items-center justify-between gap-3 border-b border-line bg-surface px-3 py-2.5">
             <div>
-              <div className="text-[10.5px] text-[#938e85]">
+              <div className="text-small text-ink-3">
                 {excludedCount > 0
                   ? isFr
                     ? `Prix juste (hors ${excludedCount} fixer${excludedCount > 1 ? 's' : ''})`
@@ -175,10 +175,10 @@ export const Trade2ResultsList: React.FC<Trade2ResultsListProps> = React.memo(
                 · <span className="font-mono-num">{tradeResult?.total ?? 0}</span>
               </div>
               <div className="mt-0.5 flex items-baseline gap-2 font-mono-num">
-                <span className="text-base font-semibold text-[#ece9e2]">
+                <span className="text-heading font-semibold text-ink">
                   {displayMedian} {analytics.displayCurrency === 'divine' ? 'Div' : 'Ex'}
                 </span>
-                <span className="text-[10.5px] text-[#938e85]">
+                <span className="text-small text-ink-3">
                   [{displayQ25} – {displayQ75}]
                 </span>
               </div>
@@ -189,7 +189,7 @@ export const Trade2ResultsList: React.FC<Trade2ResultsListProps> = React.memo(
                       ? 'Des annonces anormalement basses ont été détectées — fiez-vous à la médiane ajustée plutôt qu’au 1er prix.'
                       : 'Unusually low outlier prices detected — trust the fair median rather than the cheapest listing.'
                   }
-                  className="mt-1 flex items-center gap-1 text-[10px] text-[#f0a5a5]"
+                  className="mt-1 flex items-center gap-1 text-small text-loss-hi"
                 >
                   <AlertTriangle className="h-3 w-3 shrink-0" />
                   {isFr
@@ -207,9 +207,9 @@ export const Trade2ResultsList: React.FC<Trade2ResultsListProps> = React.memo(
                       height: `${Math.max(4, Math.round((b.count / maxHistCount) * 26))}px`,
                     }}
                     title={`${b.count} listings (~${b.label} ${analytics.displayCurrency === 'divine' ? 'Div' : 'Ex'})`}
-                    className="w-4 rounded-t-[2px] bg-[#c99c5e]/75"
+                    className="w-4 rounded-t-[2px] bg-accent/75"
                   />
-                  <span className="font-mono-num text-[8.5px] text-[#747068]">{b.label}</span>
+                  <span className="font-mono-num text-micro text-ink-3">{b.label}</span>
                 </div>
               ))}
             </div>
@@ -218,11 +218,11 @@ export const Trade2ResultsList: React.FC<Trade2ResultsListProps> = React.memo(
 
         {/* Live Trade2 Listings */}
         {tradeResult && (
-          <div className="divide-y divide-[rgba(245,240,230,0.05)] font-mono-num text-[11px]">
+          <div className="divide-y divide-line font-mono-num text-body">
             {tradeResult.listings.length === 0 ? (
               tradeResult.fetchError && tradeResult.total > 0 ? (
                 <div className="space-y-2 p-3.5 text-center font-sans">
-                  <div className="text-[11px] font-medium text-[#ecc280]">
+                  <div className="text-body font-medium text-warn-hi">
                     {isFr
                       ? `${tradeResult.total} annonces trouvées, mais /fetch GGG est indisponible (${tradeResult.fetchError})`
                       : `${tradeResult.total} matches found, but GGG /fetch failed (${tradeResult.fetchError})`}
@@ -231,7 +231,7 @@ export const Trade2ResultsList: React.FC<Trade2ResultsListProps> = React.memo(
                     <button
                       type="button"
                       onClick={onRetry}
-                      className="nx-btn-primary px-2.5 py-1 text-[10.5px]"
+                      className="nx-btn-primary px-2.5 py-1 text-small"
                     >
                       {isFr ? 'Réessayer' : 'Retry'}
                     </button>
@@ -239,7 +239,7 @@ export const Trade2ResultsList: React.FC<Trade2ResultsListProps> = React.memo(
                       <button
                         type="button"
                         onClick={() => void openPoeUrl(tradeResult.tradeUrl).catch(() => {})}
-                        className="nx-btn px-2.5 py-1 text-[10.5px]"
+                        className="nx-btn px-2.5 py-1 text-small"
                       >
                         {isFr ? 'Ouvrir sur Trade2' : 'Open on Trade2'}
                       </button>
@@ -247,7 +247,7 @@ export const Trade2ResultsList: React.FC<Trade2ResultsListProps> = React.memo(
                   </div>
                 </div>
               ) : (
-                <div className="p-4 text-center font-sans text-[11.5px] text-[#938e85]">
+                <div className="p-4 text-center font-sans text-body text-ink-3">
                   {isFr
                     ? 'Aucune annonce trouvée — essayez de décocher un mod ou de passer sur « Toute base ».'
                     : 'No listings found — uncheck a mod or switch to "Any Base".'}
@@ -268,73 +268,73 @@ export const Trade2ResultsList: React.FC<Trade2ResultsListProps> = React.memo(
                   }
                   className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left transition-colors ${
                     l.suspectedFixer
-                      ? 'bg-[#d85c5c]/[0.08] opacity-70 hover:bg-[#d85c5c]/[0.13]'
-                      : 'hover:bg-[rgba(245,240,230,0.035)]'
+                      ? 'bg-loss/[0.08] opacity-70 hover:bg-loss/[0.13]'
+                      : 'hover:bg-veil'
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-1.5">
                     {l.isInstantBuyout ? (
                       <Zap
-                        className="h-3 w-3 shrink-0 text-[#4eae80]"
+                        className="h-3 w-3 shrink-0 text-gain"
                         aria-label="Instant Buyout"
                       />
                     ) : (
                       <span
                         className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                           l.sellerStatus === 'offline'
-                            ? 'bg-[#747068]'
+                            ? 'bg-ink-3'
                             : l.sellerStatus === 'afk'
-                              ? 'bg-[#d69a47]'
-                              : 'bg-[#4eae80]'
+                              ? 'bg-warn'
+                              : 'bg-gain'
                         }`}
                       />
                     )}
-                    <span className="font-semibold text-[#ece9e2]">
+                    <span className="font-semibold text-ink">
                       {l.amount} {l.currency}
                     </span>
                     {l.normalizedDivine !== undefined &&
                       l.currency.toLowerCase() !== 'divine' &&
                       l.normalizedDivine >= 0.25 && (
-                        <span className="text-[9.5px] text-[#747068]">
+                        <span className="text-micro text-ink-3">
                           (≈{l.normalizedDivine.toFixed(2)} Div)
                         </span>
                       )}
                     {l.suspectedFixer && (
-                      <span className="rounded bg-[#d85c5c]/20 px-1 py-0.5 text-[8.5px] text-[#f0a5a5]">
+                      <span className="rounded bg-loss/20 px-1 py-0.5 text-micro text-loss-hi">
                         Fixer?
                       </span>
                     )}
                     {l.sellerStatus === 'afk' && (
-                      <span className="rounded bg-[#d69a47]/18 px-1 py-0.5 text-[8.5px] text-[#ecc280]">
+                      <span className="rounded bg-warn/18 px-1 py-0.5 text-micro text-warn-hi">
                         AFK
                       </span>
                     )}
                     {l.sellerStatus === 'offline' && (
-                      <span className="rounded bg-[rgba(245,240,230,0.07)] px-1 py-0.5 text-[8.5px] text-[#938e85]">
+                      <span className="rounded bg-veil-strong px-1 py-0.5 text-micro text-ink-3">
                         Offline
                       </span>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2 text-[10px] text-[#938e85]">
+                  <div className="flex items-center gap-2 text-small text-ink-3">
                     {copiedListingId === l.id ? (
-                      <span className="flex items-center gap-0.5 font-sans font-semibold text-[#7fd1a8]">
+                      <span className="flex items-center gap-0.5 font-sans font-semibold text-gain-hi">
                         <Check className="h-3 w-3" />
                         {isFr ? 'Copié' : 'Copied'}
                       </span>
                     ) : (
                       <>
                         {Boolean(l.itemLevel) && <span>i{l.itemLevel}</span>}
-                        {l.corrupted && <span className="text-[#f0a5a5]">C</span>}
-                        <span className="max-w-[90px] truncate text-[#747068]">{l.account}</span>
-                        <span className="w-11 text-right text-[#747068]">
+                        {l.corrupted && <span className="text-loss-hi">C</span>}
+                        <span className="max-w-[90px] truncate text-ink-3">{l.account}</span>
+                        <span className="w-11 text-right text-ink-3">
                           {l.indexedAt
                             ? formatRelativeTime(l.indexedAt, locale)
                                 .replace(/^il y a /, '')
                                 .replace(/ ago$/, '')
                             : '—'}
                         </span>
-                        <Copy className="h-2.5 w-2.5 text-[#747068]" />
+                        <Copy className="h-2.5 w-2.5 text-ink-3" />
                       </>
                     )}
                   </div>

@@ -93,22 +93,22 @@ interface LiveAuditState {
 function tierBadgeClass(tier: GearRatingTier): string {
   switch (tier) {
     case 'Excellent':
-      return 'border-[#4eae80]/40 bg-[#4eae80]/14 text-[#7fd1a8]';
+      return 'border-gain/40 bg-gain/14 text-gain-hi';
     case 'Good':
-      return 'border-[#6b9bc3]/40 bg-[#6b9bc3]/14 text-[#9bc4e6]';
+      return 'border-info/40 bg-info/14 text-info-hi';
     case 'OK':
-      return 'border-[#d69a47]/40 bg-[#d69a47]/14 text-[#ecc280]';
+      return 'border-warn/40 bg-warn/14 text-warn-hi';
     case 'Weak':
-      return 'border-[#d97b38]/45 bg-[#d97b38]/14 text-[#f0b484]';
+      return 'border-warn/45 bg-warn/14 text-warn-hi';
     case 'Very weak':
-      return 'border-[#d85c5c]/45 bg-[#d85c5c]/16 text-[#f0a5a5]';
+      return 'border-loss/45 bg-loss/16 text-loss-hi';
   }
 }
 
 function resistColor(val: number, cap = 75): string {
-  if (val >= cap) return 'text-[#7fd1a8]';
-  if (val >= cap - 20) return 'text-[#ecc280]';
-  return 'text-[#f0a5a5]';
+  if (val >= cap) return 'text-gain-hi';
+  if (val >= cap - 20) return 'text-warn-hi';
+  return 'text-loss-hi';
 }
 
 function formatWeightSample(key: string, unit: number): string {
@@ -747,8 +747,8 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
 
   if (loading) {
     return (
-      <div className="flex flex-1 items-center justify-center rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-8 text-[#938e85]">
-        <RefreshCw className="mr-2 h-4 w-4 animate-spin text-[#c99c5e]" />
+      <div className="flex flex-1 items-center justify-center rounded-lg border border-line bg-surface p-8 text-ink-3">
+        <RefreshCw className="mr-2 h-4 w-4 animate-spin text-accent" />
         {isFr ? 'Détection de Path of Building 2…' : 'Detecting Path of Building 2…'}
       </div>
     );
@@ -757,13 +757,13 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto pr-0.5">
       {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-line bg-surface px-4 py-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <div
-            className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium ${
+            className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-body font-medium ${
               info?.installed && info?.hasLua51
-                ? 'border-[#4eae80]/40 bg-[#4eae80]/14 text-[#7fd1a8]'
-                : 'border-[#d69a47]/40 bg-[#d69a47]/14 text-[#ecc280]'
+                ? 'border-gain/40 bg-gain/14 text-gain-hi'
+                : 'border-warn/40 bg-warn/14 text-warn-hi'
             }`}
           >
             <Zap className="h-3.5 w-3.5" />
@@ -777,13 +777,13 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
-            <FolderOpen className="h-3.5 w-3.5 text-[#938e85]" />
+            <FolderOpen className="h-3.5 w-3.5 text-ink-3" />
             <select
               aria-label={isFr ? 'Sélectionner un build PoB2' : 'Select PoB2 build'}
               value={activeBuild?.path || ''}
               onChange={(e) => void handleSelectBuild(e.target.value)}
               disabled={builds.length === 0 || selectingPath !== null || importing}
-              className="nx-select h-8 min-w-[220px] px-2.5 text-[11.5px]"
+              className="nx-select h-8 min-w-[220px] px-2.5 text-body"
             >
               <option value="">
                 {builds.length === 0
@@ -811,19 +811,19 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                 ? 'Importer un build PoB2 depuis un lien pobb.in ou un code d’export PoB2'
                 : 'Import a PoB2 build from a pobb.in URL or PoB2 export code'
             }
-            className={`flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-medium transition-colors ${
+            className={`flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-body font-medium transition-colors ${
               importOpen
-                ? 'border-[#c99c5e]/55 bg-[#c99c5e]/16 text-[#eed49f]'
+                ? 'border-accent/55 bg-accent/16 text-accent-hi'
                 : 'nx-btn'
             }`}
           >
-            <Link2 className="h-3.5 w-3.5 text-[#c99c5e]" />
+            <Link2 className="h-3.5 w-3.5 text-accent" />
             {isFr ? 'Importer pobb.in' : 'Import pobb.in'}
           </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1.5 rounded-md border border-[rgba(245,240,230,0.12)] bg-[#131311] px-2.5 py-1 text-[11px] text-[#b5b0a6]">
+          <label className="flex items-center gap-1.5 rounded-md border border-line-strong bg-inset px-2.5 py-1 text-body text-ink-2">
             <span>Budget</span>
             <input
               type="number"
@@ -845,15 +845,15 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                 setBudgetDivine(clamped);
                 setBudgetInput(String(clamped));
               }}
-              className="w-14 bg-transparent text-right font-mono-num font-semibold text-[#ece9e2] outline-none"
+              className="w-14 bg-transparent text-right font-mono-num font-semibold text-ink outline-none"
             />
-            <span className="font-mono-num text-[#c99c5e]">Div</span>
+            <span className="font-mono-num text-accent">Div</span>
           </label>
 
           <button
             type="button"
             onClick={() => void loadAll()}
-            className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-[11.5px]"
+            className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-body"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             {isFr ? 'Actualiser' : 'Refresh'}
@@ -867,12 +867,12 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                 title={
                   isFr
                     ? 'Copier une carte PNG d’Audit PoB2 prête à coller (Ctrl+V) sur Discord / Reddit'
-                    : 'Copy a Warm Obsidian PoB2 Audit PNG card ready to paste (Ctrl+V) into Discord / Reddit'
+                    : 'Copy a PoB2 Audit PNG card ready to paste (Ctrl+V) into Discord / Reddit'
                 }
-                className={`flex h-8 items-center gap-1.5 rounded-l-md border border-r-0 px-2.5 text-[11px] font-medium transition-colors ${
+                className={`flex h-8 items-center gap-1.5 rounded-l-md border border-r-0 px-2.5 text-body font-medium transition-colors ${
                   cardStatus !== 'idle'
-                    ? 'border-[#4eae80]/45 bg-[#4eae80]/16 text-[#7fd1a8]'
-                    : 'border-[#c99c5e]/40 bg-[#c99c5e]/12 text-[#eed49f] hover:bg-[#c99c5e]/20'
+                    ? 'border-gain/45 bg-gain/16 text-gain-hi'
+                    : 'border-accent/40 bg-accent/12 text-accent-hi hover:bg-accent/20'
                 }`}
               >
                 {cardStatus !== 'idle' ? (
@@ -895,7 +895,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                 onClick={() => void handleShareAuditCard('download')}
                 title={isFr ? 'Télécharger en PNG' : 'Download PNG'}
                 aria-label={isFr ? 'Télécharger la carte PNG' : 'Download PNG card'}
-                className="flex h-8 w-7 items-center justify-center rounded-r-md border border-[#c99c5e]/40 bg-[#131311] text-[#c99c5e] transition-colors hover:bg-[#c99c5e]/16 hover:text-[#eed49f]"
+                className="flex h-8 w-7 items-center justify-center rounded-r-md border border-accent/40 bg-inset text-accent transition-colors hover:bg-accent/16 hover:text-accent-hi"
               >
                 <Download className="h-3.5 w-3.5" />
               </button>
@@ -906,7 +906,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
             type="button"
             disabled={!activeBuild || !(info?.installed && info?.hasLua51) || auditing}
             onClick={() => void handleRunLiveAudit()}
-            className="nx-btn-primary flex h-8 items-center gap-1.5 px-3 text-[11.5px]"
+            className="nx-btn-primary flex h-8 items-center gap-1.5 px-3 text-body"
           >
             <Activity className={`h-3.5 w-3.5 ${auditing ? 'animate-pulse' : ''}`} />
             {auditing
@@ -923,9 +923,9 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
       {importOpen && (
         <form
           onSubmit={(e) => void handleImportBuild(e)}
-          className="flex flex-wrap items-center gap-2 rounded-lg border border-[#c99c5e]/35 bg-[#1a1a18] px-4 py-2.5"
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-accent/35 bg-surface px-4 py-2.5"
         >
-          <Link2 className="h-3.5 w-3.5 shrink-0 text-[#c99c5e]" />
+          <Link2 className="h-3.5 w-3.5 shrink-0 text-accent" />
           <input
             type="text"
             value={importInput}
@@ -935,7 +935,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                 ? 'Colle un lien https://pobb.in/... ou un code d’export PoB2'
                 : 'Paste a https://pobb.in/... link or PoB2 export code'
             }
-            className="nx-input h-8 min-w-[260px] flex-1 px-2.5 font-mono-num text-[11px]"
+            className="nx-input h-8 min-w-[260px] flex-1 px-2.5 font-mono-num text-body"
           />
           <input
             type="text"
@@ -943,12 +943,12 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
             onChange={(e) => setImportName(e.target.value)}
             maxLength={48}
             placeholder={isFr ? 'Nom (optionnel)' : 'Name (optional)'}
-            className="nx-input h-8 w-40 px-2.5 text-[11px]"
+            className="nx-input h-8 w-40 px-2.5 text-body"
           />
           <button
             type="submit"
             disabled={importing || selectingPath !== null || !importInput.trim()}
-            className="nx-btn-primary flex h-8 items-center gap-1.5 px-3 text-[11px] disabled:opacity-45"
+            className="nx-btn-primary flex h-8 items-center gap-1.5 px-3 text-body disabled:opacity-45"
           >
             <RefreshCw className={`h-3 w-3 ${importing ? 'animate-spin' : 'hidden'}`} />
             {importing
@@ -962,7 +962,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
           <button
             type="button"
             onClick={() => setImportOpen(false)}
-            className="px-1.5 text-[11px] text-[#938e85] hover:text-[#ece9e2]"
+            className="px-1.5 text-body text-ink-3 hover:text-ink"
             aria-label={isFr ? 'Fermer' : 'Close'}
           >
             ✕
@@ -973,16 +973,16 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
       {error && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-2 rounded-lg border border-[#d69a47]/40 bg-[#d69a47]/12 px-3.5 py-2 text-[11.5px] text-[#ecc280]"
+          className="flex items-center justify-between gap-2 rounded-lg border border-warn/40 bg-warn/12 px-3.5 py-2 text-body text-warn-hi"
         >
           <div className="flex items-center gap-2">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#d69a47]" />
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warn" />
             <span>{error}</span>
           </div>
           <button
             type="button"
             onClick={() => setError(null)}
-            className="text-[11px] text-[#ecc280]/80 hover:text-[#ece9e2]"
+            className="text-body text-warn-hi/80 hover:text-ink"
             aria-label={isFr ? 'Fermer' : 'Dismiss'}
           >
             ✕
@@ -991,19 +991,19 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
       )}
 
       {!activeBuild ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-[rgba(245,240,230,0.12)] bg-[#1a1a18]/70 px-6 py-12 text-center">
-          <Shield className="h-8 w-8 text-[#c99c5e]/80" />
+        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-line-strong bg-surface/70 px-6 py-12 text-center">
+          <Shield className="h-8 w-8 text-accent/80" />
           <div className="max-w-md space-y-1">
-            <h2 className="font-display text-[14.5px] font-semibold text-[#ece9e2]">
+            <h2 className="font-display text-title font-semibold text-ink">
               {isFr ? 'Connecte un build Path of Building 2' : 'Connect a Path of Building 2 build'}
             </h2>
-            <p className="text-[12px] leading-relaxed text-[#938e85]">
+            <p className="text-lead leading-relaxed text-ink-3">
               {isFr
                 ? 'PoE2 Nexus lit tes builds XML en lecture seule et exécute le moteur officiel lua51.dll de PoB2 dans un processus isolé pour afficher les vrais deltas DPS / EHP / Résistances dans Ctrl+E.'
                 : 'PoE2 Nexus reads your XML builds read-only and executes PoB2’s shipped lua51.dll in an isolated process to display real DPS / EHP / Resist deltas right inside Ctrl+E.'}
             </p>
             {info?.buildsDir && (
-              <p className="font-mono-num text-[10.5px] text-[#747068]">
+              <p className="font-mono-num text-small text-ink-3">
                 {isFr ? 'Dossier scanné' : 'Scanned folder'}: {info.buildsDir}
               </p>
             )}
@@ -1011,7 +1011,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setImportOpen(true)}
-                className="nx-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[11.5px]"
+                className="nx-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-body"
               >
                 <Link2 className="h-3.5 w-3.5" />
                 {isFr ? 'Importer via pobb.in ou code PoB2' : 'Import from pobb.in or PoB2 code'}
@@ -1023,21 +1023,21 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
         <>
           {/* Active Build Snapshot + Local Changes Diff */}
           <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-3">
-            <div className="rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-4 lg:col-span-2">
+            <div className="rounded-lg border border-line bg-surface p-4 lg:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-display text-[15px] font-semibold text-[#ece9e2]">
+                  <h2 className="font-display text-heading font-semibold text-ink">
                     {activeBuild.name}
                   </h2>
-                  <span className="rounded-md border border-[rgba(245,240,230,0.1)] bg-[#131311] px-2 py-0.5 font-mono-num text-[10.5px] text-[#b5b0a6]">
+                  <span className="rounded-md border border-line bg-inset px-2 py-0.5 font-mono-num text-small text-ink-2">
                     Lv {activeBuild.level} · {activeBuild.ascendancy || activeBuild.className}
                   </span>
-                  <span className="flex items-center gap-1 rounded-md border border-[#c99c5e]/35 bg-[#c99c5e]/12 px-2 py-0.5 font-mono-num text-[10.5px] font-medium text-[#eed49f]">
+                  <span className="flex items-center gap-1 rounded-md border border-accent/35 bg-accent/12 px-2 py-0.5 font-mono-num text-small font-medium text-accent-hi">
                     <Swords className="h-3 w-3" />
                     Weapon Set {weaponSetLabel}
                   </span>
                   {liveAudit?.ok && (
-                    <span className="rounded-md border border-[#4eae80]/35 bg-[#4eae80]/14 px-2 py-0.5 font-mono-num text-[10.5px] text-[#7fd1a8]">
+                    <span className="rounded-md border border-gain/35 bg-gain/14 px-2 py-0.5 font-mono-num text-small text-gain-hi">
                       {isFr ? 'Calcul Live PoB2' : 'Live PoB2 Calc'}
                     </span>
                   )}
@@ -1060,7 +1060,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                       onClick={() =>
                         void openPoeUrl(q.tradeSearchUrl).catch((err) => setError(String(err)))
                       }
-                      className="nx-btn-primary flex items-center gap-1.5 px-2.5 py-1 text-[11px]"
+                      className="nx-btn-primary flex items-center gap-1.5 px-2.5 py-1 text-body"
                     >
                       <span>
                         {isFr
@@ -1074,41 +1074,41 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
               </div>
 
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
-                <div className="rounded-md border border-[rgba(245,240,230,0.06)] bg-[#131311] px-3 py-2">
-                  <div className="text-[10px] text-[#938e85]">EHP</div>
-                  <div className="font-mono-num text-sm font-semibold text-[#ece9e2]">
+                <div className="rounded-md border border-line bg-inset px-3 py-2">
+                  <div className="text-small text-ink-3">EHP</div>
+                  <div className="font-mono-num text-title font-semibold text-ink">
                     {Math.round(safeFinite(effectiveStats.TotalEHP)).toLocaleString()}
                   </div>
                 </div>
-                <div className="rounded-md border border-[rgba(245,240,230,0.06)] bg-[#131311] px-3 py-2">
-                  <div className="text-[10px] text-[#938e85]">{isFr ? 'Vie' : 'Life'}</div>
-                  <div className="font-mono-num text-sm font-semibold text-[#f0a5a5]">
+                <div className="rounded-md border border-line bg-inset px-3 py-2">
+                  <div className="text-small text-ink-3">{isFr ? 'Vie' : 'Life'}</div>
+                  <div className="font-mono-num text-title font-semibold text-loss-hi">
                     {Math.round(safeFinite(effectiveStats.Life)).toLocaleString()}
                   </div>
                 </div>
-                <div className="rounded-md border border-[rgba(245,240,230,0.06)] bg-[#131311] px-3 py-2">
-                  <div className="text-[10px] text-[#938e85]">ES</div>
-                  <div className="font-mono-num text-sm font-semibold text-[#9bc4e6]">
+                <div className="rounded-md border border-line bg-inset px-3 py-2">
+                  <div className="text-small text-ink-3">ES</div>
+                  <div className="font-mono-num text-title font-semibold text-info-hi">
                     {Math.round(safeFinite(effectiveStats.EnergyShield)).toLocaleString()}
                   </div>
                 </div>
-                <div className="rounded-md border border-[rgba(245,240,230,0.06)] bg-[#131311] px-3 py-2">
-                  <div className="text-[10px] text-[#938e85]">Fire</div>
-                  <div className={`font-mono-num text-sm font-semibold ${resistColor(fireRes)}`}>
+                <div className="rounded-md border border-line bg-inset px-3 py-2">
+                  <div className="text-small text-ink-3">Fire</div>
+                  <div className={`font-mono-num text-title font-semibold ${resistColor(fireRes)}`}>
                     {Math.round(fireRes)}%
                   </div>
                 </div>
-                <div className="rounded-md border border-[rgba(245,240,230,0.06)] bg-[#131311] px-3 py-2">
-                  <div className="text-[10px] text-[#938e85]">Cold</div>
-                  <div className={`font-mono-num text-sm font-semibold ${resistColor(coldRes)}`}>
+                <div className="rounded-md border border-line bg-inset px-3 py-2">
+                  <div className="text-small text-ink-3">Cold</div>
+                  <div className={`font-mono-num text-title font-semibold ${resistColor(coldRes)}`}>
                     {Math.round(coldRes)}%
                   </div>
                 </div>
-                <div className="rounded-md border border-[rgba(245,240,230,0.06)] bg-[#131311] px-3 py-2">
-                  <div className="text-[10px] text-[#938e85]">Light / Chaos</div>
-                  <div className="font-mono-num text-[12.5px] font-semibold">
+                <div className="rounded-md border border-line bg-inset px-3 py-2">
+                  <div className="text-small text-ink-3">Light / Chaos</div>
+                  <div className="font-mono-num text-lead font-semibold">
                     <span className={resistColor(lightRes)}>{Math.round(lightRes)}%</span>
-                    <span className="text-[#747068]"> / </span>
+                    <span className="text-ink-3"> / </span>
                     <span className={resistColor(chaosRes, 35)}>{Math.round(chaosRes)}%</span>
                   </div>
                 </div>
@@ -1116,11 +1116,11 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
             </div>
 
             {/* Local changes diff tracker */}
-            <div className="flex flex-col justify-between rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-4">
+            <div className="flex flex-col justify-between rounded-lg border border-line bg-surface p-4">
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 font-display text-[12.5px] font-semibold text-[#ece9e2]">
-                    <History className="h-3.5 w-3.5 text-[#c99c5e]" />
+                  <div className="flex items-center gap-1.5 font-display text-lead font-semibold text-ink">
+                    <History className="h-3.5 w-3.5 text-accent" />
                     {isFr
                       ? `Modifs locales (${localChanges.length})`
                       : `Local changes (${localChanges.length})`}
@@ -1129,7 +1129,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleUndo()}
-                      className="flex items-center gap-1 rounded-md border border-[#d85c5c]/40 bg-[#d85c5c]/14 px-2 py-0.5 text-[10.5px] text-[#f0a5a5] hover:bg-[#d85c5c]/22"
+                      className="flex items-center gap-1 rounded-md border border-loss/40 bg-loss/14 px-2 py-0.5 text-small text-loss-hi hover:bg-loss/22"
                     >
                       <Undo2 className="h-2.5 w-2.5" />
                       {isFr ? 'Tout annuler' : 'Undo all'}
@@ -1138,7 +1138,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                 </div>
 
                 {localChanges.length === 0 ? (
-                  <p className="text-[11.5px] leading-relaxed text-[#747068]">
+                  <p className="text-body leading-relaxed text-ink-3">
                     {isFr
                       ? 'Clique sur « Équiper » dans le popup Ctrl+E pour simuler un upgrade localement sans jamais modifier ton XML PoB2.'
                       : 'Click "Equip" in the Ctrl+E popup to track upgrades locally in SQLite without ever touching your PoB2 XML.'}
@@ -1148,18 +1148,18 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                     {localChanges.map((ch) => (
                       <div
                         key={ch.id}
-                        className="flex items-center justify-between rounded-md border border-[#c99c5e]/25 bg-[#131311] px-2.5 py-1 text-[11px]"
+                        className="flex items-center justify-between rounded-md border border-accent/25 bg-inset px-2.5 py-1 text-body"
                       >
                         <div className="min-w-0 truncate">
-                          <span className="font-mono-num text-[#c99c5e]">{ch.slot}:</span>{' '}
-                          <span className="text-[#ece9e2]">{ch.itemName}</span>
+                          <span className="font-mono-num text-accent">{ch.slot}:</span>{' '}
+                          <span className="text-ink">{ch.itemName}</span>
                         </div>
                         <button
                           type="button"
                           onClick={() => void handleUndo(ch.slot)}
                           title={isFr ? 'Annuler ce slot' : 'Revert this slot'}
                           aria-label={isFr ? 'Annuler ce slot' : 'Revert slot'}
-                          className="ml-2 shrink-0 rounded p-0.5 text-[#938e85] hover:bg-[rgba(245,240,230,0.08)] hover:text-[#f0a5a5]"
+                          className="ml-2 shrink-0 rounded p-0.5 text-ink-3 hover:bg-veil-strong hover:text-loss-hi"
                         >
                           <Undo2 className="h-3 w-3" />
                         </button>
@@ -1168,29 +1168,29 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                   </div>
                 )}
               </div>
-              <div className="mt-2 font-mono-num text-[10px] text-[#747068]">
+              <div className="mt-2 font-mono-num text-small text-ink-3">
                 {isFr ? 'XML source intact · lecture seule' : 'Source XML untouched · read-only'}
               </div>
             </div>
           </div>
 
           {/* PoB2 Stat Weights -> Trade2 Weighted Sum */}
-          <section className="rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] px-4 py-3">
+          <section className="rounded-lg border border-line bg-surface px-4 py-3">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <Scale className="h-3.5 w-3.5 text-[#c99c5e]" />
-                <h3 className="font-display text-[12.5px] font-semibold text-[#ece9e2]">
+                <Scale className="h-3.5 w-3.5 text-accent" />
+                <h3 className="font-display text-lead font-semibold text-ink">
                   {isFr
                     ? 'Poids PoB2 → Trade2 Weighted Sum'
                     : 'PoB2 Stat Weights → Trade2 Weighted Sum'}
                 </h3>
                 {effectiveWeights.source === 'pob2_headless' ? (
-                  <span className="rounded-md border border-[#4eae80]/35 bg-[#4eae80]/14 px-2 py-0.5 font-mono-num text-[10px] text-[#7fd1a8]">
+                  <span className="rounded-md border border-gain/35 bg-gain/14 px-2 py-0.5 font-mono-num text-small text-gain-hi">
                     Live PoB2
                     {effectiveWeights.probeSlot ? ` · ${effectiveWeights.probeSlot}` : ''}
                   </span>
                 ) : (
-                  <span className="rounded-md border border-[rgba(245,240,230,0.1)] bg-[#131311] px-2 py-0.5 font-mono-num text-[10px] text-[#938e85]">
+                  <span className="rounded-md border border-line bg-inset px-2 py-0.5 font-mono-num text-small text-ink-3">
                     {isFr
                       ? 'Estimation XML — lance « Audit Live PoB2 » pour les vrais %'
                       : 'XML estimate — run "Live PoB2 Audit" for exact %'}
@@ -1210,7 +1210,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                     key={key}
                     type="button"
                     onClick={() => setWeightFocus(key)}
-                    className={`nx-segment-btn !px-2.5 !py-0.5 !text-[10.5px] ${
+                    className={`nx-segment-btn !px-2.5 !py-0.5 !text-small ${
                       weightFocus === key ? 'nx-segment-btn-active' : ''
                     }`}
                   >
@@ -1225,29 +1225,29 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                 {topBuildWeights.map((w) => (
                   <div
                     key={w.key}
-                    className="flex flex-col justify-between rounded-md border border-[rgba(245,240,230,0.06)] bg-[#131311] px-2.5 py-1.5"
+                    className="flex flex-col justify-between rounded-md border border-line bg-inset px-2.5 py-1.5"
                   >
-                    <div className="flex items-center justify-between gap-1 text-[10.5px]">
-                      <span className="truncate font-medium text-[#ece9e2]">
+                    <div className="flex items-center justify-between gap-1 text-small">
+                      <span className="truncate font-medium text-ink">
                         {isFr ? w.labelFr : w.labelEn}
                       </span>
-                      <span className="shrink-0 font-mono-num text-[9.5px] text-[#747068]">
+                      <span className="shrink-0 font-mono-num text-micro text-ink-3">
                         {formatWeightSample(w.key, w.unit)}
                       </span>
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-2 font-mono-num text-[10.5px]">
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 font-mono-num text-small">
                       {w.dpsPctPerSample >= 0.1 && (
-                        <span className="font-semibold text-[#eed49f]">
+                        <span className="font-semibold text-accent-hi">
                           +{w.dpsPctPerSample.toFixed(1)}% DPS
                         </span>
                       )}
                       {w.ehpPctPerSample >= 0.1 && (
-                        <span className="font-semibold text-[#7fd1a8]">
+                        <span className="font-semibold text-gain-hi">
                           +{w.ehpPctPerSample.toFixed(1)}% EHP
                         </span>
                       )}
                       {w.dpsPctPerSample < 0.1 && w.ehpPctPerSample < 0.1 && (
-                        <span className="text-[#938e85]">w {w.weightPerUnit}</span>
+                        <span className="text-ink-3">w {w.weightPerUnit}</span>
                       )}
                     </div>
                   </div>
@@ -1258,16 +1258,16 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
 
           {/* PoB2-Scored Trade2 Upgrade Sniper (Cross-build pin manager + background monitor) */}
           {sniperPins.length > 0 && (
-            <section className="rounded-lg border border-[#c99c5e]/28 bg-[#1a1a18] p-4">
+            <section className="rounded-lg border border-accent/28 bg-surface p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Crosshair className="h-4 w-4 text-[#c99c5e]" />
-                  <h3 className="font-display text-[13px] font-semibold text-[#ece9e2]">
+                  <Crosshair className="h-4 w-4 text-accent" />
+                  <h3 className="font-display text-title font-semibold text-ink">
                     {isFr
                       ? `Upgrade Sniper Trade2 scoré PoB2 (${sniperPins.length}/${MAX_SNIPER_PINS})`
                       : `PoB2-scored Trade2 Upgrade Sniper (${sniperPins.length}/${MAX_SNIPER_PINS})`}
                   </h3>
-                  <span className="rounded border border-[rgba(245,240,230,0.09)] bg-[#131311] px-2 py-0.5 font-mono-num text-[10px] text-[#938e85]">
+                  <span className="rounded border border-line bg-inset px-2 py-0.5 font-mono-num text-small text-ink-3">
                     {isFr
                       ? 'Auto-scan tant que PoE2 est ouvert, même fenêtre masquée'
                       : 'Auto-scans while PoE2 is running, even with this window hidden'}
@@ -1277,10 +1277,10 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowAllBuildPins((v) => !v)}
-                    className={`rounded-md border px-2.5 py-1 text-[10.5px] font-medium transition-colors ${
+                    className={`rounded-md border px-2.5 py-1 text-small font-medium transition-colors ${
                       showAllBuildPins
-                        ? 'border-[#c99c5e]/55 bg-[#c99c5e]/16 text-[#eed49f]'
-                        : 'border-[rgba(245,240,230,0.12)] bg-[#131311] text-[#b5b0a6] hover:text-[#ece9e2]'
+                        ? 'border-accent/55 bg-accent/16 text-accent-hi'
+                        : 'border-line-strong bg-inset text-ink-2 hover:text-ink'
                     }`}
                   >
                     {showAllBuildPins
@@ -1295,7 +1295,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
               </div>
 
               {displayedSniperPins.length === 0 ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed border-[rgba(245,240,230,0.1)] bg-[#131311] px-3 py-2.5 text-[11px] text-[#938e85]">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed border-line bg-inset px-3 py-2.5 text-body text-ink-3">
                   <span>
                     {isFr
                       ? `Aucun slot épinglé sur ce build, mais ${otherBuildSniperPins.length}/${MAX_SNIPER_PINS} slot(s) sont épinglés sur d'autres builds.`
@@ -1304,7 +1304,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowAllBuildPins(true)}
-                    className="nx-btn px-2.5 py-1 text-[10.5px]"
+                    className="nx-btn px-2.5 py-1 text-small"
                   >
                     {isFr ? 'Gérer tous les pins' : 'Manage all pins'}
                   </button>
@@ -1317,27 +1317,27 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                   return (
                     <div
                       key={pin.id}
-                      className={`flex flex-col justify-between gap-2 rounded-lg border bg-[#131311] p-3 ${
+                      className={`flex flex-col justify-between gap-2 rounded-lg border bg-inset p-3 ${
                         isOtherBuild
-                          ? 'border-[rgba(245,240,230,0.06)] opacity-85'
-                          : 'border-[rgba(245,240,230,0.08)]'
+                          ? 'border-line opacity-85'
+                          : 'border-line'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                          <span className="truncate font-semibold text-[#ece9e2]">{pin.slot}</span>
+                          <span className="truncate font-semibold text-ink">{pin.slot}</span>
                           {isOtherBuild && (
                             <span
                               title={pin.buildPath}
-                              className="max-w-[100px] truncate rounded border border-[#6b9bc3]/35 bg-[#6b9bc3]/12 px-1.5 py-0.5 text-[9px] text-[#9bc4e6]"
+                              className="max-w-[100px] truncate rounded border border-info/35 bg-info/12 px-1.5 py-0.5 text-micro text-info-hi"
                             >
                               {buildLabelForPath(pin.buildPath)}
                             </span>
                           )}
-                          <span className="rounded border border-[#c99c5e]/35 bg-[#c99c5e]/12 px-1.5 py-0.5 font-mono-num text-[9.5px] text-[#eed49f]">
+                          <span className="rounded border border-accent/35 bg-accent/12 px-1.5 py-0.5 font-mono-num text-micro text-accent-hi">
                             ≤{pin.budgetDivine}D
                           </span>
-                          <span className="rounded border border-[rgba(245,240,230,0.08)] px-1.5 py-0.5 font-mono-num text-[9.5px] uppercase text-[#938e85]">
+                          <span className="rounded border border-line px-1.5 py-0.5 font-mono-num text-micro text-ink-3">
                             {pin.focus}
                           </span>
                         </div>
@@ -1352,10 +1352,10 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                                     ? 'Scan auto toutes les 5 min tant que PoE2 est ouvert, même fenêtre masquée'
                                     : 'Auto scan every 5 min while PoE2 is running, even with this window hidden'
                                 }
-                                className={`rounded border px-1.5 py-0.5 font-mono-num text-[9.5px] transition-colors ${
+                                className={`rounded border px-1.5 py-0.5 font-mono-num text-micro transition-colors ${
                                   pin.autoScanEnabled
-                                    ? 'border-[#4eae80]/45 bg-[#4eae80]/15 text-[#7fd1a8]'
-                                    : 'border-[rgba(245,240,230,0.1)] text-[#938e85] hover:text-[#ece9e2]'
+                                    ? 'border-gain/45 bg-gain/15 text-gain-hi'
+                                    : 'border-line text-ink-3 hover:text-ink'
                                 }`}
                               >
                                 {pin.autoScanEnabled ? 'Auto 5m' : 'Auto'}
@@ -1364,7 +1364,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                                 type="button"
                                 disabled={scanningPinId !== null}
                                 onClick={() => void scanSniperPin(pin, true)}
-                                className="nx-btn-primary flex items-center gap-1 px-2 py-0.5 text-[10px] disabled:opacity-45"
+                                className="nx-btn-primary flex items-center gap-1 px-2 py-0.5 text-small disabled:opacity-45"
                               >
                                 <RefreshCw className={`h-2.5 w-2.5 ${isScanning ? 'animate-spin' : ''}`} />
                                 {isScanning ? 'Scan…' : 'Scan'}
@@ -1375,7 +1375,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                             type="button"
                             onClick={() => handleRemovePin(pin.id)}
                             aria-label={isFr ? 'Retirer du Sniper' : 'Unpin Sniper slot'}
-                            className="rounded p-1 text-[#747068] hover:text-[#f0a5a5]"
+                            className="rounded p-1 text-ink-3 hover:text-loss-hi"
                           >
                             <Trash2 className="h-3 w-3" />
                           </button>
@@ -1383,7 +1383,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                       </div>
 
                       {pin.candidates.length === 0 ? (
-                        <div className="rounded border border-dashed border-[rgba(245,240,230,0.07)] px-2.5 py-3 text-center text-[10.5px] text-[#747068]">
+                        <div className="rounded border border-dashed border-line px-2.5 py-3 text-center text-small text-ink-3">
                           {pin.lastScannedAt
                             ? isFr
                               ? `Aucun candidat scoré (${pin.lastTotalMatches ?? 0} annonces). Essaie d’ajuster le budget.`
@@ -1400,24 +1400,24 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                             return (
                               <div
                                 key={cand.id}
-                                className="rounded-md border border-[rgba(245,240,230,0.07)] bg-[#1a1a18] px-2.5 py-1.5"
+                                className="rounded-md border border-line bg-surface px-2.5 py-1.5"
                               >
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="truncate text-[11px] font-medium text-[#ece9e2]">
+                                  <span className="truncate text-body font-medium text-ink">
                                     {cand.itemName}
                                   </span>
-                                  <span className="shrink-0 font-mono-num text-[10.5px] font-semibold text-[#eed49f]">
+                                  <span className="shrink-0 font-mono-num text-small font-semibold text-accent-hi">
                                     {cand.priceAmount} {cand.priceCurrency}
                                   </span>
                                 </div>
-                                <div className="mt-1 flex flex-wrap items-center justify-between gap-1.5 font-mono-num text-[10px]">
+                                <div className="mt-1 flex flex-wrap items-center justify-between gap-1.5 font-mono-num text-small">
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     {Math.abs(cand.dpsDeltaPct) >= 0.1 && (
                                       <span
                                         className={
                                           cand.dpsDeltaPct > 0
-                                            ? 'font-semibold text-[#7fd1a8]'
-                                            : 'text-[#f0a5a5]'
+                                            ? 'font-semibold text-gain-hi'
+                                            : 'text-loss-hi'
                                         }
                                       >
                                         {cand.dpsDeltaPct > 0 ? '+' : ''}
@@ -1428,8 +1428,8 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                                       <span
                                         className={
                                           cand.ehpDeltaPct > 0
-                                            ? 'font-semibold text-[#9bc4e6]'
-                                            : 'text-[#f0a5a5]'
+                                            ? 'font-semibold text-info-hi'
+                                            : 'text-loss-hi'
                                         }
                                       >
                                         {cand.ehpDeltaPct > 0 ? '+' : ''}
@@ -1438,13 +1438,13 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                                     )}
                                     {Math.abs(cand.dpsDeltaPct) < 0.1 &&
                                       Math.abs(cand.ehpDeltaPct) < 0.1 && (
-                                        <span className={isUpgrade ? 'text-[#7fd1a8]' : 'text-[#938e85]'}>
+                                        <span className={isUpgrade ? 'text-gain-hi' : 'text-ink-3'}>
                                           {cand.score > 0 ? '+' : ''}
                                           {cand.score} pts
                                         </span>
                                       )}
                                     {cand.gainPerDiv > 0 && (
-                                      <span className="text-[#747068]">
+                                      <span className="text-ink-3">
                                         ({cand.gainPerDiv}/D)
                                       </span>
                                     )}
@@ -1453,10 +1453,10 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => handleCopySniperWhisper(wKey, cand.whisper!)}
-                                      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9.5px] transition-colors ${
+                                      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-micro transition-colors ${
                                         copiedWhisperId === wKey
-                                          ? 'border-[#4eae80]/45 bg-[#4eae80]/16 text-[#7fd1a8]'
-                                          : 'border-[rgba(245,240,230,0.1)] text-[#b5b0a6] hover:border-[#c99c5e]/50 hover:text-[#ece9e2]'
+                                          ? 'border-gain/45 bg-gain/16 text-gain-hi'
+                                          : 'border-line text-ink-2 hover:border-accent/50 hover:text-ink'
                                       }`}
                                     >
                                       {copiedWhisperId === wKey ? (
@@ -1479,7 +1479,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                         </div>
                       )}
 
-                      <div className="flex items-center justify-between font-mono-num text-[9.5px] text-[#747068]">
+                      <div className="flex items-center justify-between font-mono-num text-micro text-ink-3">
                         <span>
                           {pin.lastScannedAt
                             ? `${isFr ? 'Scanné' : 'Scanned'} ${new Date(pin.lastScannedAt).toLocaleTimeString()}`
@@ -1491,7 +1491,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                             onClick={() =>
                               void openPoeUrl(pin.tradeUrl!).catch((err) => setError(String(err)))
                             }
-                            className="inline-flex items-center gap-0.5 text-[#c99c5e] hover:text-[#eed49f]"
+                            className="inline-flex items-center gap-0.5 text-accent hover:text-accent-hi"
                           >
                             Trade2 <ArrowUpRight className="h-2.5 w-2.5" />
                           </button>
@@ -1506,10 +1506,10 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
           )}
 
           {/* Buy Now vs Wait Upgrade Advisor */}
-          <section className="rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-4">
+          <section className="rounded-lg border border-line bg-surface p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 font-display text-[13px] font-semibold text-[#ece9e2]">
-                <Clock className="h-4 w-4 text-[#c99c5e]" />
+              <div className="flex items-center gap-2 font-display text-title font-semibold text-ink">
+                <Clock className="h-4 w-4 text-accent" />
                 {isFr
                   ? 'Conseiller « Acheter ou attendre » (+5 niveaux)'
                   : '"Buy now vs wait" upgrade advisor (+5 levels)'}
@@ -1517,7 +1517,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
               {alvaOverview?.coreRates &&
                 Number.isFinite(alvaOverview.coreRates.exaltedPerDivine) &&
                 Number.isFinite(alvaOverview.coreRates.chaosPerDivine) && (
-                  <div className="font-mono-num text-[11px] text-[#938e85]">
+                  <div className="font-mono-num text-body text-ink-3">
                     {budgetDivine} Div ≈{' '}
                     {Math.round(safeFinite(budgetDivine * alvaOverview.coreRates.exaltedPerDivine))}{' '}
                     Ex ·{' '}
@@ -1531,16 +1531,16 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
               {adviceList.map((adv) => (
                 <div
                   key={adv.slot}
-                  className="flex flex-col justify-between gap-2 rounded-lg border border-[rgba(245,240,230,0.07)] bg-[#131311] p-3"
+                  className="flex flex-col justify-between gap-2 rounded-lg border border-line bg-inset p-3"
                 >
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-[#ece9e2]">{adv.slot}</span>
+                      <span className="font-semibold text-ink">{adv.slot}</span>
                       <span
-                        className={`rounded border px-2 py-0.5 font-mono-num text-[10px] font-semibold ${
+                        className={`rounded border px-2 py-0.5 font-mono-num text-small font-semibold ${
                           adv.verdict === 'buy_now'
-                            ? 'border-[#4eae80]/40 bg-[#4eae80]/14 text-[#7fd1a8]'
-                            : 'border-[#d69a47]/40 bg-[#d69a47]/14 text-[#ecc280]'
+                            ? 'border-gain/40 bg-gain/14 text-gain-hi'
+                            : 'border-warn/40 bg-warn/14 text-warn-hi'
                         }`}
                       >
                         {adv.verdict === 'buy_now'
@@ -1552,24 +1552,24 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                             : `Wait ${adv.waitLevels} lvl`}
                       </span>
                     </div>
-                    <p className="text-[11px] leading-snug text-[#938e85]">
+                    <p className="text-body leading-snug text-ink-3">
                       {isFr ? adv.reasonFr : adv.reasonEn}
                     </p>
                     <div className="flex flex-wrap gap-1 pt-0.5">
                       {adv.priorityStats.map((stat) => (
                         <span
                           key={stat}
-                          className="rounded border border-[rgba(245,240,230,0.09)] bg-[rgba(245,240,230,0.03)] px-1.5 py-0.5 font-mono-num text-[10px] text-[#b5b0a6]"
+                          className="rounded border border-line bg-veil px-1.5 py-0.5 font-mono-num text-small text-ink-2"
                         >
                           {stat}
                         </span>
                       ))}
                     </div>
                   </div>
-                  <div className="flex items-center justify-between border-t border-[rgba(245,240,230,0.07)] pt-2">
-                    <span className="font-mono-num text-[10.5px] text-[#938e85]">
+                  <div className="flex items-center justify-between border-t border-line pt-2">
+                    <span className="font-mono-num text-small text-ink-3">
                       {adv.currentRating.scorePct}% →{' '}
-                      <span className="text-[#eed49f]">+{adv.estimatedScoreGain} pts</span>
+                      <span className="text-accent-hi">+{adv.estimatedScoreGain} pts</span>
                     </span>
                     <div className="flex items-center gap-1.5">
                       {(() => {
@@ -1593,10 +1593,10 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                                   ? 'Épingler dans l’Upgrade Sniper scoré PoB2'
                                   : 'Pin to PoB2-scored Upgrade Sniper'
                             }
-                            className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] transition-colors ${
+                            className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-small transition-colors ${
                               isPinned
-                                ? 'border-[#c99c5e]/55 bg-[#c99c5e]/16 text-[#eed49f]'
-                                : 'border-[rgba(245,240,230,0.1)] text-[#938e85] hover:border-[#c99c5e]/45 hover:text-[#ece9e2]'
+                                ? 'border-accent/55 bg-accent/16 text-accent-hi'
+                                : 'border-line text-ink-3 hover:border-accent/45 hover:text-ink'
                             }`}
                           >
                             <Crosshair className="h-3 w-3" />
@@ -1616,7 +1616,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                         onClick={() =>
                           void openPoeUrl(adv.tradeSearchUrl).catch((err) => setError(String(err)))
                         }
-                        className="nx-btn flex items-center gap-1 px-2 py-0.5 text-[10.5px]"
+                        className="nx-btn flex items-center gap-1 px-2 py-0.5 text-small"
                       >
                         {adv.usedWeightedSum ? 'Weighted' : 'Trade2'}
                         <ArrowUpRight className="h-3 w-3" />
@@ -1629,14 +1629,14 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
           </section>
 
           {/* Level-Aware Gear Ratings Table */}
-          <section className="rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-4">
+          <section className="rounded-lg border border-line bg-surface p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-display text-[13px] font-semibold text-[#ece9e2]">
+              <h3 className="font-display text-title font-semibold text-ink">
                 {isFr
                   ? `Notation de l’équipement (Lv ${activeBuild.level})`
                   : `Level-aware gear ratings (Lv ${activeBuild.level})`}
               </h3>
-              <span className="font-mono-num text-[10.5px] text-[#747068]">
+              <span className="font-mono-num text-small text-ink-3">
                 {isFr
                   ? 'Cible progressive : 4 mods ≤ Lv40 → 6 mods ≥ Lv80'
                   : 'Progressive target: 4 mods ≤ Lv40 → 6 mods ≥ Lv80'}
@@ -1644,8 +1644,8 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-[11.5px]">
-                <thead className="border-b border-[rgba(245,240,230,0.08)] text-[10.5px] text-[#938e85]">
+              <table className="w-full text-left text-body">
+                <thead className="border-b border-line text-small text-ink-3">
                   <tr>
                     <th className="py-2 pr-3 font-medium">Slot</th>
                     <th className="py-2 pr-3 font-medium">{isFr ? 'Objet' : 'Item'}</th>
@@ -1657,7 +1657,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                     <th className="py-2 text-right font-medium">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[rgba(245,240,230,0.05)]">
+                <tbody className="divide-y divide-line">
                   {ratings.map((r) => {
                     const without = liveAudit?.withoutSlot?.[r.slot];
                     const ehpLoss =
@@ -1676,10 +1676,10 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                     return (
                       <React.Fragment key={r.slot}>
                         <tr
-                          className="cursor-pointer hover:bg-[rgba(245,240,230,0.025)]"
+                          className="cursor-pointer hover:bg-veil"
                           onClick={() => setExpandedSlot(isOpen ? null : r.slot)}
                         >
-                          <td className="py-2.5 pr-3 font-mono-num font-medium text-[#ece9e2]">
+                          <td className="py-2.5 pr-3 font-mono-num font-medium text-ink">
                             <button
                               type="button"
                               aria-expanded={isOpen}
@@ -1687,52 +1687,52 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                                 e.stopPropagation();
                                 setExpandedSlot(isOpen ? null : r.slot);
                               }}
-                              className="inline-flex items-center gap-1.5 text-left hover:text-[#eed49f] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#c99c5e]"
+                              className="inline-flex items-center gap-1.5 text-left hover:text-accent-hi focus:outline-none focus-visible:ring-1 focus-visible:ring-accent"
                             >
                               <span>{r.slot}</span>
                             </button>
                             {isLocalOverride && (
-                              <span className="ml-1.5 rounded bg-[#c99c5e]/18 px-1.5 py-0.5 text-[9px] text-[#eed49f]">
+                              <span className="ml-1.5 rounded bg-accent/18 px-1.5 py-0.5 text-micro text-accent-hi">
                                 Local
                               </span>
                             )}
                           </td>
                           <td className="py-2.5 pr-3">
-                            <div className="font-medium text-[#ece9e2]">{r.itemName}</div>
-                            <div className="text-[10.5px] text-[#747068]">{r.baseType}</div>
+                            <div className="font-medium text-ink">{r.itemName}</div>
+                            <div className="text-small text-ink-3">{r.baseType}</div>
                           </td>
                           <td className="py-2.5 pr-3">
                             <span
-                              className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono-num text-[10.5px] font-semibold ${tierBadgeClass(
+                              className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono-num text-small font-semibold ${tierBadgeClass(
                                 r.tier
                               )}`}
                             >
                               {isFr ? r.tierFr : r.tier} · {r.scorePct}%
                             </span>
                           </td>
-                          <td className="py-2.5 pr-3 font-mono-num text-[#b5b0a6]">
+                          <td className="py-2.5 pr-3 font-mono-num text-ink-2">
                             {r.effectiveGoodMods.toFixed(1)} / {r.targetGoodMods}
                             {r.unmeasuredCount > 0 && (
-                              <span className="ml-1 text-[10px] text-[#ecc280]">
+                              <span className="ml-1 text-small text-warn-hi">
                                 ({r.unmeasuredCount}?)
                               </span>
                             )}
                           </td>
-                          <td className="py-2.5 pr-3 font-mono-num text-[11px]">
+                          <td className="py-2.5 pr-3 font-mono-num text-body">
                             {ehpLoss !== null ? (
-                              <span className={ehpLoss < -50 ? 'text-[#f0a5a5]' : 'text-[#938e85]'}>
+                              <span className={ehpLoss < -50 ? 'text-loss-hi' : 'text-ink-3'}>
                                 {formatSigned(ehpLoss, ' EHP')}
                                 {lifeLoss !== null && Math.round(lifeLoss) !== 0
                                   ? ` · ${formatSigned(lifeLoss, ' HP')}`
                                   : ''}
                               </span>
                             ) : (
-                              <span className="text-[#747068]">—</span>
+                              <span className="text-ink-3">—</span>
                             )}
                           </td>
                           <td className="py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
                             {r.skipReason ? (
-                              <span className="text-[10.5px] text-[#747068]">
+                              <span className="text-small text-ink-3">
                                 {isFr ? 'Situationnel' : 'Situational'}
                               </span>
                             ) : (() => {
@@ -1751,7 +1751,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                                       setError(String(err))
                                     )
                                   }
-                                  className="nx-btn inline-flex items-center gap-1 px-2.5 py-1 text-[10.5px]"
+                                  className="nx-btn inline-flex items-center gap-1 px-2.5 py-1 text-small"
                                 >
                                   Weighted
                                   <ExternalLink className="h-3 w-3" />
@@ -1761,10 +1761,10 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                           </td>
                         </tr>
                         {isOpen && (
-                          <tr className="bg-[#131311]">
+                          <tr className="bg-inset">
                             <td colSpan={6} className="px-4 py-3">
                               {r.skipReason ? (
-                                <p className="text-[11px] text-[#938e85]">{r.skipReason}</p>
+                                <p className="text-body text-ink-3">{r.skipReason}</p>
                               ) : (
                                 <div className="space-y-2">
                                   {r.missingNotes.length > 0 && (
@@ -1772,7 +1772,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                                       {r.missingNotes.map((n, i) => (
                                         <span
                                           key={i}
-                                          className="rounded border border-[#d69a47]/35 bg-[#d69a47]/12 px-2 py-0.5 text-[10.5px] text-[#ecc280]"
+                                          className="rounded border border-warn/35 bg-warn/12 px-2 py-0.5 text-small text-warn-hi"
                                         >
                                           {n}
                                         </span>
@@ -1783,12 +1783,12 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                                     {r.modBreakdown.map((m, i) => (
                                       <div
                                         key={i}
-                                        className="flex items-center justify-between gap-2 rounded-md border border-[rgba(245,240,230,0.06)] bg-[#1a1a18] px-2.5 py-1.5 text-[11px]"
+                                        className="flex items-center justify-between gap-2 rounded-md border border-line bg-surface px-2.5 py-1.5 text-body"
                                       >
-                                        <span className="text-[#b5b0a6]">{m.line}</span>
+                                        <span className="text-ink-2">{m.line}</span>
                                         <span
-                                          className={`shrink-0 font-mono-num text-[10px] ${
-                                            m.measurable ? 'text-[#ece9e2]' : 'text-[#ecc280]'
+                                          className={`shrink-0 font-mono-num text-small ${
+                                            m.measurable ? 'text-ink' : 'text-warn-hi'
                                           }`}
                                         >
                                           {m.measurable ? m.score.toFixed(2) : '0.25?'}

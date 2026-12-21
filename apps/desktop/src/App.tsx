@@ -24,6 +24,8 @@ import {
 import { Flame, ShieldAlert, TrendingUp } from 'lucide-react';
 import { ErrorBoundary, SecondaryErrorBoundary } from './components/chrome/ErrorBoundary';
 import { TopBar, type PrimaryTab } from './components/chrome/TopBar';
+import { NavRail } from './components/chrome/NavRail';
+import { WarFront } from './components/chrome/WarFront';
 import { useUpgradeSniperMonitor } from './hooks/useUpgradeSniperMonitor';
 import { ONBOARDING_STORAGE_KEY } from './lib/constants';
 import { WarMapView } from './components/war/WarMapView';
@@ -115,8 +117,8 @@ const ToastWindow = lazy(() =>
 );
 
 const ViewFallback: React.FC = () => (
-  <div className="flex h-full w-full items-center justify-center bg-[#111110]">
-    <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#c99c5e]/25 border-t-[#c99c5e]" />
+  <div className="flex h-full w-full items-center justify-center bg-ground">
+    <div className="h-5 w-5 animate-spin rounded-full border-2 border-accent/25 border-t-accent" />
   </div>
 );
 
@@ -1060,17 +1062,13 @@ Adds 28(25-32) to 54(48-60) Physical Damage
 
   return (
     <div
-      className={`flex h-screen w-screen flex-col overflow-hidden border border-[var(--nx-border)] ${
-        isOverlay ? 'rounded-[10px] bg-[#111110]/94 shadow-2xl backdrop-blur-xl' : 'bg-[#111110]'
+      className={`flex h-screen w-screen flex-col overflow-hidden border border-line ${
+        isOverlay ? 'rounded-xl bg-ground/95 shadow-2xl backdrop-blur-xl' : 'bg-ground'
       }`}
     >
       <TopBar
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        alertCount={watches.length + priceAlerts.length}
         alvaOverview={alvaOverview}
         sourceMode={activeSource}
-        oauthConnected={oauthStatus.connected}
         settings={settings}
         locale={settings.locale}
         isOverlay={isOverlay}
@@ -1089,148 +1087,110 @@ Adds 28(25-32) to 54(48-60) Physical Damage
             setUpdateModalOpen(true);
           }
         }}
-        hasUnreadNews={Boolean(poeNews?.items?.[0]?.gid && poeNews.items[0].gid !== lastSeenNewsGid)}
       />
+      <WarFront snapshot={castlesSnap} locale={settings.locale} onOpen={() => setActiveTab('war-map')} />
 
-      <main className="relative min-h-0 flex-1 overflow-hidden">
-        <ErrorBoundary key={activeTab} inline>
-          <Suspense fallback={<ViewFallback />}>
-        {activeTab === 'war-map' && (
-          <WarMapView
-            league={warLeague}
-            onLeagueChange={setWarLeague}
-            snapshot={castlesSnap}
-            frames={warFrames}
-            events={warEvents}
-            factionTimeline={factionTimeline}
-            loading={warLoading}
-            error={warError}
-            onRefresh={() => void loadWarData(warLeague, settings.workerUrl)}
-            watches={watches}
-            onToggleWatchCastle={(l, idx) => void handleToggleWatchCastle(l, idx)}
-            onToggleWatchAccount={(l, acc) => void handleToggleWatchAccount(l, acc)}
-            locale={settings.locale}
-            externalFocusCastleIndex={externalFocusCastle}
-            onConsumedExternalFocus={() => setExternalFocusCastle(null)}
-          />
-        )}
+      <div className="flex min-h-0 flex-1">
+        <NavRail
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          locale={settings.locale}
+          hotkeys={settings.hotkeys}
+          alertCount={watches.length + priceAlerts.length}
+          sniperUnreadCount={sniperUnreadCount}
+          hasUnreadNews={Boolean(poeNews?.items?.[0]?.gid && poeNews.items[0].gid !== lastSeenNewsGid)}
+          oauthConnected={oauthStatus.connected}
+        />
+        <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+          <ErrorBoundary key={activeTab} inline>
+            <Suspense fallback={<ViewFallback />}>
+              {activeTab === 'war-map' && (
+                <WarMapView
+                  league={warLeague}
+                  onLeagueChange={setWarLeague}
+                  snapshot={castlesSnap}
+                  frames={warFrames}
+                  events={warEvents}
+                  factionTimeline={factionTimeline}
+                  loading={warLoading}
+                  error={warError}
+                  onRefresh={() => void loadWarData(warLeague, settings.workerUrl)}
+                  watches={watches}
+                  onToggleWatchCastle={(l, idx) => void handleToggleWatchCastle(l, idx)}
+                  onToggleWatchAccount={(l, acc) => void handleToggleWatchAccount(l, acc)}
+                  locale={settings.locale}
+                  externalFocusCastleIndex={externalFocusCastle}
+                  onConsumedExternalFocus={() => setExternalFocusCastle(null)}
+                />
+              )}
 
-        {activeTab === 'alva' && (
-          <AlvaView
-            league={alvaLeague}
-            onLeagueChange={setAlvaLeague}
-            refCurrency={refCurrency}
-            onRefCurrencyChange={setRefCurrency}
-            hoursWindow={alvaHours}
-            onHoursWindowChange={setAlvaHours}
-            overview={alvaOverview}
-            loading={alvaLoading}
-            error={alvaError}
-            onRefresh={() => void loadAlvaData(alvaLeague, alvaHours, settings.workerUrl)}
-            onLoadItemHistory={handleLoadItemHistory}
-            priceAlerts={priceAlerts}
-            onCreatePriceAlert={handleCreatePriceAlert}
-            onRemovePriceAlert={(id) => void handleRemovePriceAlert(id)}
-            externalSelectedItem={externalAlvaItem}
-            onConsumedExternalItem={() => setExternalAlvaItem(null)}
-            locale={settings.locale}
-          />
-        )}
+              {activeTab === 'alva' && (
+                <AlvaView
+                  league={alvaLeague}
+                  onLeagueChange={setAlvaLeague}
+                  refCurrency={refCurrency}
+                  onRefCurrencyChange={setRefCurrency}
+                  hoursWindow={alvaHours}
+                  onHoursWindowChange={setAlvaHours}
+                  overview={alvaOverview}
+                  loading={alvaLoading}
+                  error={alvaError}
+                  onRefresh={() => void loadAlvaData(alvaLeague, alvaHours, settings.workerUrl)}
+                  onLoadItemHistory={handleLoadItemHistory}
+                  priceAlerts={priceAlerts}
+                  onCreatePriceAlert={handleCreatePriceAlert}
+                  onRemovePriceAlert={(id) => void handleRemovePriceAlert(id)}
+                  externalSelectedItem={externalAlvaItem}
+                  onConsumedExternalItem={() => setExternalAlvaItem(null)}
+                  locale={settings.locale}
+                />
+              )}
 
-        {activeTab === 'alerts' && (
-          <AlertsView
-            watches={watches}
-            priceAlerts={priceAlerts}
-            feed={alertFeed}
-            onUpdateWatch={(w) => void handleUpdateWatch(w)}
-            onRemoveWatch={(id) => void handleRemoveWatch(id)}
-            onJumpToCastle={handleJumpToCastle}
-            onTogglePriceAlert={(alert) => void handleTogglePriceAlert(alert)}
-            onRemovePriceAlert={(id) => void handleRemovePriceAlert(id)}
-            onClearFeed={() => void handleClearAlertFeed()}
-            onTestToast={() => {
-              void emitNotification({
-                id: `test:${Date.now()}`,
-                kind: 'blood_moon',
-                severity: 'critical',
-                title:
-                  settings.locale === 'fr'
-                    ? 'LUNE DE SANG — CITADELLE #18 (TEST)'
-                    : 'BLOOD MOON — CITADEL #18 (TEST)',
-                message:
-                  settings.locale === 'fr'
-                    ? 'Alerte overlay active — Conquerors of Wraeclast'
-                    : 'In-game overlay alert active — Conquerors of Wraeclast',
-                league: warLeague,
-                timestamp: new Date().toISOString(),
-              });
-            }}
-            locale={settings.locale}
-          />
-        )}
+              {activeTab === 'alerts' && (
+                <AlertsView
+                  watches={watches}
+                  priceAlerts={priceAlerts}
+                  feed={alertFeed}
+                  onUpdateWatch={(w) => void handleUpdateWatch(w)}
+                  onRemoveWatch={(id) => void handleRemoveWatch(id)}
+                  onJumpToCastle={handleJumpToCastle}
+                  onTogglePriceAlert={(alert) => void handleTogglePriceAlert(alert)}
+                  onRemovePriceAlert={(id) => void handleRemovePriceAlert(id)}
+                  onClearFeed={() => void handleClearAlertFeed()}
+                  onTestToast={() => {
+                    void emitNotification({
+                      id: `test:${Date.now()}`,
+                      kind: 'blood_moon',
+                      severity: 'critical',
+                      title:
+                        settings.locale === 'fr'
+                          ? 'LUNE DE SANG — CITADELLE #18 (TEST)'
+                          : 'BLOOD MOON — CITADEL #18 (TEST)',
+                      message:
+                        settings.locale === 'fr'
+                          ? 'Alerte overlay active — Conquerors of Wraeclast'
+                          : 'In-game overlay alert active — Conquerors of Wraeclast',
+                      league: warLeague,
+                      timestamp: new Date().toISOString(),
+                    });
+                  }}
+                  locale={settings.locale}
+                />
+              )}
 
-        {activeTab === 'price-check' && (
-          <PriceCheckView
-            league={alvaLeague}
-            onLeagueChange={setAlvaLeague}
-            alvaOverview={alvaOverview}
-            incomingClipboard={incomingClipboard}
-            locale={settings.locale}
-            priceCheckHotkey={settings.hotkeys.priceCheck}
-            onOpenSession={() => setActiveTab('session')}
-            onOpenSettings={() => setActiveTab('settings')}
-          />
-        )}
+              {activeTab === 'price-check' && (
+                <PriceCheckView
+                  league={alvaLeague}
+                  onLeagueChange={setAlvaLeague}
+                  alvaOverview={alvaOverview}
+                  incomingClipboard={incomingClipboard}
+                  locale={settings.locale}
+                  priceCheckHotkey={settings.hotkeys.priceCheck}
+                  onOpenSession={() => setActiveTab('session')}
+                  onOpenSettings={() => setActiveTab('settings')}
+                />
+              )}
 
-        {(activeTab === 'session' ||
-          activeTab === 'tools' ||
-          activeTab === 'build-planner' ||
-          activeTab === 'loot-filters') && (
-          <div className="flex h-full w-full flex-col overflow-hidden bg-[#111110]">
-            {/* Clean Hairline Tools Sub-Navigation */}
-            <div className="flex h-10 shrink-0 items-center justify-between border-b border-[var(--nx-border)] bg-[#161614] px-5">
-              <div className="flex h-full items-stretch gap-1">
-                {(
-                  [
-                    ['session', 'Session & Maps'],
-                    ['tools', settings.locale === 'fr' ? 'Regex & Antisèches' : 'Regex & Cheat Sheets'],
-                    ['build-planner', 'Build Planner'],
-                    ['loot-filters', settings.locale === 'fr' ? 'Filtres de Loot' : 'Loot Filters'],
-                  ] as const
-                ).map(([id, label]) => {
-                  const active = activeTab === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setActiveTab(id)}
-                      className={`relative flex items-center px-3 text-[12px] font-medium transition-colors duration-150 ${
-                        active
-                          ? 'text-[#ece9e2]'
-                          : 'text-[#938e85] hover:text-[#ece9e2]'
-                      }`}
-                    >
-                      {label}
-                      {id === 'build-planner' && sniperUnreadCount > 0 && (
-                        <span className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#4eae80] px-1 font-mono-num text-[9px] font-semibold text-[#111110]">
-                          {sniperUnreadCount > 9 ? '9+' : sniperUnreadCount}
-                        </span>
-                      )}
-                      {active && (
-                        <span className="absolute right-2 bottom-0 left-2 h-[2px] rounded-t-full bg-[#c99c5e]" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-              <span className="hidden text-[11px] text-[#747068] md:inline">
-                {settings.locale === 'fr'
-                  ? 'Outils locaux en lecture seule · non affilié à Grinding Gear Games'
-                  : 'Read-only local companion tools · not affiliated with Grinding Gear Games'}
-              </span>
-            </div>
-
-            <div className="min-h-0 flex-1 overflow-hidden">
               {activeTab === 'session' && (
                 <SessionTrackerView
                   clientLogPath={settings.clientLogPath}
@@ -1269,126 +1229,124 @@ Adds 28(25-32) to 54(48-60) Physical Damage
                   locale={settings.locale}
                 />
               )}
-            </div>
-          </div>
-        )}
 
-        {activeTab === 'oauth-profile' && (
-          <AccountView
-            settings={settings}
-            onSaveSettings={handleSaveSettings}
-            onOAuthStatusChanged={setOAuthStatus}
-            onExportCharacterToBuild={(b) => {
-              setExternalBuildToImport(b);
-              setActiveTab('build-planner');
-            }}
-            locale={settings.locale}
-          />
-        )}
-
-        {activeTab === 'news' && (
-          <NewsPatchesView
-            payload={poeNews}
-            loading={newsLoading}
-            error={newsError}
-            onRefresh={() => void loadPoe2News(true)}
-            locale={settings.locale}
-          />
-        )}
-
-        {activeTab === 'settings' && (
-          <SettingsView
-            settings={settings}
-            onSave={handleSaveSettings}
-            releaseInfo={releaseInfo}
-            onReleaseInfoUpdate={setReleaseInfo}
-            onOpenUpdateModal={() => {
-              if (isOverlay) {
-                void focusMainWindow('settings').catch(() => {});
-              } else {
-                setUpdateModalOpen(true);
-              }
-            }}
-          />
-        )}
-          </Suspense>
-        </ErrorBoundary>
-
-        <Suspense fallback={null}>
-        {updateModalOpen && (
-          <UpdateModal
-            open={updateModalOpen}
-            releaseInfo={releaseInfo}
-            locale={settings.locale}
-            onClose={handleCloseUpdateModal}
-          />
-        )}
-
-        {browserToast && (
-          <div
-            role="status"
-            aria-live="polite"
-            className={`fixed right-4 bottom-6 z-50 w-80 rounded-lg border border-[var(--nx-border-strong)] border-l-2 bg-[#1a1a18]/96 px-3.5 py-2.5 text-xs shadow-2xl backdrop-blur-md ${
-              browserToast.severity === 'critical'
-                ? 'border-l-[#d85c5c]'
-                : browserToast.severity === 'profit'
-                  ? 'border-l-[#4eae80]'
-                  : browserToast.severity === 'warning'
-                    ? 'border-l-[#d69a47]'
-                    : 'border-l-[#c99c5e]'
-            }`}
-          >
-            <div className="flex items-center gap-2 text-[12px] font-semibold text-[#ece9e2]">
-              {browserToast.kind === 'blood_moon' ? (
-                <Flame className="h-3.5 w-3.5 shrink-0 text-[#d85c5c]" />
-              ) : browserToast.kind === 'price_alert' ? (
-                <TrendingUp className="h-3.5 w-3.5 shrink-0 text-[#4eae80]" />
-              ) : (
-                <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#c99c5e]" />
+              {activeTab === 'oauth-profile' && (
+                <AccountView
+                  settings={settings}
+                  onSaveSettings={handleSaveSettings}
+                  onOAuthStatusChanged={setOAuthStatus}
+                  onExportCharacterToBuild={(b) => {
+                    setExternalBuildToImport(b);
+                    setActiveTab('build-planner');
+                  }}
+                  locale={settings.locale}
+                />
               )}
-              <span>{browserToast.title}</span>
-            </div>
-            <p className="mt-1 text-[11.5px] leading-relaxed text-[#b5b0a6]">{browserToast.message}</p>
-          </div>
-        )}
 
-        {paletteOpen && (
-          <CommandPaletteModal
-            open={paletteOpen}
-            onClose={() => setPaletteOpen(false)}
-            locale={settings.locale}
-            isOverlay={isOverlay}
-            hudEnabled={settings.hud.enabled}
-            alvaOverview={alvaOverview}
-            castlesSnap={castlesSnap}
-            warLeague={warLeague}
-            onSelectTab={setActiveTab}
-            onSelectAlvaItem={handleSelectAlvaItemFromPalette}
-            onJumpToCastle={handleJumpToCastle}
-            onOpenPob2Audit={handleOpenPob2Audit}
-            onToggleHud={() => void handleToggleHudQuick()}
-            onOpenOverlay={() => void showOverlay(activeTab)}
-            onToggleLocale={() => void handleQuickLocaleToggle()}
-            onTryDemoPriceCheck={handleTryDemoPriceCheck}
-          />
-        )}
+              {activeTab === 'news' && (
+                <NewsPatchesView
+                  payload={poeNews}
+                  loading={newsLoading}
+                  error={newsError}
+                  onRefresh={() => void loadPoe2News(true)}
+                  locale={settings.locale}
+                />
+              )}
 
-        {guideOpen && (
-          <WelcomeGuideModal
-            open={guideOpen}
-            settings={settings}
-            onClose={() => setGuideOpen(false)}
-            onUpdateSettings={async (next) => {
-              await handleSaveSettings(next);
-              setAlvaLeague(next.defaultAlvaLeague);
-              setWarLeague(next.defaultWarLeague);
-            }}
-            onJumpToTab={(tab) => setActiveTab(tab)}
-            onTryDemoPriceCheck={handleTryDemoPriceCheck}
-          />
-        )}
-        </Suspense>
-      </main>
+              {activeTab === 'settings' && (
+                <SettingsView
+                  settings={settings}
+                  onSave={handleSaveSettings}
+                  releaseInfo={releaseInfo}
+                  onReleaseInfoUpdate={setReleaseInfo}
+                  onOpenUpdateModal={() => {
+                    if (isOverlay) {
+                      void focusMainWindow('settings').catch(() => {});
+                    } else {
+                      setUpdateModalOpen(true);
+                    }
+                  }}
+                />
+              )}
+            </Suspense>
+          </ErrorBoundary>
+
+          <Suspense fallback={null}>
+            {updateModalOpen && (
+              <UpdateModal
+                open={updateModalOpen}
+                releaseInfo={releaseInfo}
+                locale={settings.locale}
+                onClose={handleCloseUpdateModal}
+              />
+            )}
+
+            {browserToast && (
+              <div
+                role="status"
+                aria-live="polite"
+                className={`fixed right-4 bottom-6 z-50 w-80 rounded-lg border border-line-strong border-l-2 bg-surface/96 px-3.5 py-2.5 text-body shadow-2xl backdrop-blur-md ${
+                  browserToast.severity === 'critical'
+                    ? 'border-l-loss'
+                    : browserToast.severity === 'profit'
+                      ? 'border-l-gain'
+                      : browserToast.severity === 'warning'
+                        ? 'border-l-warn'
+                        : 'border-l-accent'
+                }`}
+              >
+                <div className="flex items-center gap-2 text-lead font-semibold text-ink">
+                  {browserToast.kind === 'blood_moon' ? (
+                    <Flame className="h-3.5 w-3.5 shrink-0 text-loss" />
+                  ) : browserToast.kind === 'price_alert' ? (
+                    <TrendingUp className="h-3.5 w-3.5 shrink-0 text-gain" />
+                  ) : (
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-accent" />
+                  )}
+                  <span>{browserToast.title}</span>
+                </div>
+                <p className="mt-1 text-body leading-relaxed text-ink-2">{browserToast.message}</p>
+              </div>
+            )}
+
+            {paletteOpen && (
+              <CommandPaletteModal
+                open={paletteOpen}
+                onClose={() => setPaletteOpen(false)}
+                locale={settings.locale}
+                isOverlay={isOverlay}
+                hudEnabled={settings.hud.enabled}
+                alvaOverview={alvaOverview}
+                castlesSnap={castlesSnap}
+                warLeague={warLeague}
+                onSelectTab={setActiveTab}
+                onSelectAlvaItem={handleSelectAlvaItemFromPalette}
+                onJumpToCastle={handleJumpToCastle}
+                onOpenPob2Audit={handleOpenPob2Audit}
+                onToggleHud={() => void handleToggleHudQuick()}
+                onOpenOverlay={() => void showOverlay(activeTab)}
+                onToggleLocale={() => void handleQuickLocaleToggle()}
+                onTryDemoPriceCheck={handleTryDemoPriceCheck}
+              />
+            )}
+
+            {guideOpen && (
+              <WelcomeGuideModal
+                open={guideOpen}
+                settings={settings}
+                onClose={() => setGuideOpen(false)}
+                onUpdateSettings={async (next) => {
+                  await handleSaveSettings(next);
+                  setAlvaLeague(next.defaultAlvaLeague);
+                  setWarLeague(next.defaultWarLeague);
+                }}
+                onJumpToTab={(tab) => setActiveTab(tab)}
+                onTryDemoPriceCheck={handleTryDemoPriceCheck}
+              />
+            )}
+          </Suspense>
+        </main>
+      </div>
     </div>
   );
 };

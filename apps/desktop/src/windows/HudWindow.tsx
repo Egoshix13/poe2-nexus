@@ -366,64 +366,64 @@ export const HudWindow: React.FC = () => {
   const zoneVisual = useMemo(() => {
     if (!gameStatusReady) {
       return {
-        dot: 'bg-[#747068]',
-        pill: 'bg-white/[0.04] text-[#938e85] ring-1 ring-white/10',
-        chrono: 'text-[#938e85]',
+        dot: 'bg-ink-3',
+        pill: 'bg-white/[0.04] text-ink-3 ring-1 ring-white/10',
+        chrono: 'text-ink-3',
         tag: settings.locale === 'fr' ? 'SYNCHRO...' : 'SYNCING...',
       };
     }
     if (!gameRunning) {
       return {
-        dot: 'bg-[#747068]',
-        pill: 'bg-white/[0.05] text-[#938e85] ring-1 ring-white/10',
-        chrono: 'text-[#938e85]',
+        dot: 'bg-ink-3',
+        pill: 'bg-white/[0.05] text-ink-3 ring-1 ring-white/10',
+        chrono: 'text-ink-3',
         tag: t.hud.gameClosed,
       };
     }
     if (awaitingFreshLog) {
       return {
-        dot: 'bg-[#c99c5e]',
-        pill: 'bg-[#c99c5e]/14 text-[#e5c799] ring-1 ring-[#c99c5e]/35',
-        chrono: 'text-[#b5b0a6]',
+        dot: 'bg-accent',
+        pill: 'bg-accent/14 text-accent-hi ring-1 ring-accent/35',
+        chrono: 'text-ink-2',
         tag: settings.locale === 'fr' ? 'LANCÉ' : 'LAUNCHED',
       };
     }
     if (summary.isAfk) {
       return {
-        dot: 'bg-[#d69a47]',
-        pill: 'bg-[#d69a47]/16 text-[#ebd09f] ring-1 ring-[#d69a47]/35',
-        chrono: 'text-[#ebd09f]',
+        dot: 'bg-warn',
+        pill: 'bg-warn/16 text-accent-hi ring-1 ring-warn/35',
+        chrono: 'text-accent-hi',
         tag: t.hud.afk,
       };
     }
     if (summary.currentZoneKind === 'boss') {
       return {
-        dot: 'bg-[#c482d8] animate-pulse',
-        pill: 'bg-[#c482d8]/16 text-[#e4c6ef] ring-1 ring-[#c482d8]/35',
-        chrono: 'text-[#e4c6ef]',
+        dot: 'bg-boss animate-pulse',
+        pill: 'bg-boss/16 text-boss-hi ring-1 ring-boss/35',
+        chrono: 'text-boss-hi',
         tag: summary.currentZoneWaystoneTier ? `BOSS T${summary.currentZoneWaystoneTier}` : t.hud.inBoss,
       };
     }
     if (summary.currentZoneKind === 'map') {
       return {
-        dot: 'bg-[#4eae80] animate-pulse',
-        pill: 'bg-[#4eae80]/16 text-[#9fdcb9] ring-1 ring-[#4eae80]/35',
-        chrono: 'text-[#9fdcb9]',
+        dot: 'bg-gain animate-pulse',
+        pill: 'bg-gain/16 text-gain-hi ring-1 ring-gain/35',
+        chrono: 'text-gain-hi',
         tag: summary.currentZoneWaystoneTier ? `T${summary.currentZoneWaystoneTier}` : t.hud.inMap,
       };
     }
     if (summary.currentZoneKind === 'campaign') {
       return {
-        dot: 'bg-[#6b9bc3] animate-pulse',
-        pill: 'bg-[#6b9bc3]/16 text-[#b3d1e9] ring-1 ring-[#6b9bc3]/35',
-        chrono: 'text-[#b3d1e9]',
+        dot: 'bg-info animate-pulse',
+        pill: 'bg-info/16 text-info-hi ring-1 ring-info/35',
+        chrono: 'text-info-hi',
         tag: summary.currentZoneLevel ? `Lv ${summary.currentZoneLevel}` : t.hud.inCampaign,
       };
     }
     return {
-      dot: 'bg-[#938e85]',
-      pill: 'bg-white/[0.06] text-[#ece9e2] ring-1 ring-white/10',
-      chrono: 'text-[#ece9e2]',
+      dot: 'bg-ink-3',
+      pill: 'bg-white/[0.06] text-ink ring-1 ring-white/10',
+      chrono: 'text-ink',
       tag: summary.currentZoneKind === 'town' ? t.hud.inTown : t.hud.inHideout,
     };
   }, [
@@ -440,10 +440,10 @@ export const HudWindow: React.FC = () => {
 
   const hideoutColor =
     summary.hideoutRatioPct <= 20
-      ? 'text-[#4eae80]'
+      ? 'text-gain'
       : summary.hideoutRatioPct <= 35
-        ? 'text-[#ece9e2]'
-        : 'text-[#d85c5c]';
+        ? 'text-ink'
+        : 'text-loss';
 
   const inTauri = isTauriRuntime();
 
@@ -452,47 +452,47 @@ export const HudWindow: React.FC = () => {
       className={
         inTauri
           ? 'flex h-full w-full flex-col justify-start p-1.5 select-none'
-          : 'flex h-full w-full items-start justify-start bg-[#111110] p-6 select-none'
+          : 'flex h-full w-full items-start justify-start bg-ground p-6 select-none'
       }
       style={{ opacity: settings.hud.opacity }}
     >
       <div
-        className={`flex flex-col justify-between gap-1.5 rounded-[10px] border border-[var(--nx-border-strong)] bg-[#141412]/94 px-3 py-2 shadow-2xl backdrop-blur-md ${
+        className={`flex flex-col justify-between gap-1.5 rounded-[10px] border border-line-strong bg-inset/94 px-3 py-2 shadow-2xl backdrop-blur-md ${
           inTauri ? 'w-full' : 'w-[424px]'
         }`}
       >
         {/* Top Header Strip (Draggable when unlocked) */}
-        <div className="flex items-center justify-between gap-2 text-[11px]">
+        <div className="flex items-center justify-between gap-2 text-body">
           <div
             onMouseDown={() => {
               if (!locked) void startDraggingCurrentWindow();
             }}
-            className={`flex min-w-0 items-center gap-1.5 font-display font-semibold text-[#ece9e2] ${
+            className={`flex min-w-0 items-center gap-1.5 font-display font-semibold text-ink ${
               locked ? 'cursor-default' : 'cursor-move'
             }`}
           >
             {locked ? (
-              <Lock className="h-3 w-3 shrink-0 text-[#747068]" />
+              <Lock className="h-3 w-3 shrink-0 text-ink-3" />
             ) : (
-              <GripHorizontal className="h-3.5 w-3.5 shrink-0 text-[#938e85]" />
+              <GripHorizontal className="h-3.5 w-3.5 shrink-0 text-ink-3" />
             )}
             <span className="truncate">{snapshot?.league || settings.defaultWarLeague}</span>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 font-mono-num">
             {bloodMoons > 0 && (
-              <span className="animate-blood-pulse flex items-center gap-0.5 rounded-md bg-[#d85c5c]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#f0b4b4] ring-1 ring-[#d85c5c]/50">
+              <span className="animate-blood-pulse flex items-center gap-0.5 rounded-md bg-loss/20 px-1.5 py-0.5 text-small font-semibold text-loss-hi ring-1 ring-loss/50">
                 <Flame className="h-2.5 w-2.5" /> {bloodMoons}
               </span>
             )}
             {attacks > 0 && (
-              <span className="flex items-center gap-0.5 rounded-md bg-[#d69a47]/18 px-1.5 py-0.5 text-[10px] font-semibold text-[#ebd09f] ring-1 ring-[#d69a47]/45">
+              <span className="flex items-center gap-0.5 rounded-md bg-warn/18 px-1.5 py-0.5 text-small font-semibold text-accent-hi ring-1 ring-warn/45">
                 <Swords className="h-2.5 w-2.5" /> {attacks}
               </span>
             )}
             {settings.hud.showWatchedCount && (
-              <span className="text-[10px] text-[#938e85]">
-                {t.hud.watched} <strong className="text-[#ece9e2]">{watchCount}</strong>
+              <span className="text-small text-ink-3">
+                {t.hud.watched} <strong className="text-ink">{watchCount}</strong>
               </span>
             )}
             {!locked && (
@@ -506,7 +506,7 @@ export const HudWindow: React.FC = () => {
                         void resetSession();
                       }}
                       title={t.hud.resetSession}
-                      className="rounded-md p-1 text-[#938e85] transition-colors hover:bg-white/10 hover:text-[#ece9e2]"
+                      className="rounded-md p-1 text-ink-3 transition-colors hover:bg-white/10 hover:text-ink"
                     >
                       <RotateCcw className="h-3 w-3" />
                     </button>
@@ -514,7 +514,7 @@ export const HudWindow: React.FC = () => {
                       type="button"
                       onClick={() => void focusMainWindow('session')}
                       title={t.hud.openSession}
-                      className="rounded-md p-1 text-[#938e85] transition-colors hover:bg-white/10 hover:text-[#7fd1a8]"
+                      className="rounded-md p-1 text-ink-3 transition-colors hover:bg-white/10 hover:text-gain-hi"
                     >
                       <Timer className="h-3 w-3" />
                     </button>
@@ -524,7 +524,7 @@ export const HudWindow: React.FC = () => {
                   type="button"
                   onClick={() => void focusMainWindow()}
                   title={t.hud.openCommand}
-                  className="rounded-md p-1 text-[#938e85] transition-colors hover:bg-white/10 hover:text-[#ece9e2]"
+                  className="rounded-md p-1 text-ink-3 transition-colors hover:bg-white/10 hover:text-ink"
                 >
                   <ExternalLink className="h-3 w-3" />
                 </button>
@@ -535,11 +535,11 @@ export const HudWindow: React.FC = () => {
 
         {/* Middle Strip: Live Map & Session Chrono (Client.txt) */}
         {showSessionTimer && (
-          <div className="rounded-md border border-[var(--nx-border)] bg-[#1a1a18]/90 px-2.5 py-1.5">
+          <div className="rounded-md border border-line bg-surface/90 px-2.5 py-1.5">
             {!logFound ? (
-              <div className="flex items-center justify-between font-mono-num text-[10.5px] text-[#747068]">
+              <div className="flex items-center justify-between font-mono-num text-small text-ink-3">
                 <span className="flex items-center gap-1.5">
-                  <Timer className="h-3 w-3 text-[#938e85]" />
+                  <Timer className="h-3 w-3 text-ink-3" />
                   {t.hud.noClientLog}
                 </span>
                 <span>00:00</span>
@@ -550,48 +550,48 @@ export const HudWindow: React.FC = () => {
                   <div className="flex min-w-0 items-center gap-1.5">
                     <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${zoneVisual.dot}`} />
                     <span
-                      className={`shrink-0 rounded-md px-1.5 py-0.5 font-mono-num text-[9.5px] font-semibold uppercase ${zoneVisual.pill}`}
+                      className={`shrink-0 rounded-md px-1.5 py-0.5 font-mono-num text-micro font-semibold uppercase ${zoneVisual.pill}`}
                     >
                       {zoneVisual.tag}
                     </span>
-                    <span className="truncate text-[11.5px] font-medium text-[#ece9e2]">
+                    <span className="truncate text-body font-medium text-ink">
                       {summary.currentZone || '—'}
                     </span>
                     {!summary.currentZoneIsHideout && summary.currentZonePortals > 1 && (
-                      <span className="shrink-0 font-mono-num text-[9.5px] text-[#8db9dd]">
+                      <span className="shrink-0 font-mono-num text-micro text-info-hi">
                         ×{summary.currentZonePortals}P
                       </span>
                     )}
                   </div>
                   <span
-                    className={`shrink-0 font-mono-num text-sm font-semibold tracking-tight tabular-nums ${zoneVisual.chrono}`}
+                    className={`shrink-0 font-mono-num text-title font-semibold tracking-tight tabular-nums ${zoneVisual.chrono}`}
                   >
                     {formatClockDuration(liveZoneSec)}
                   </span>
                 </div>
 
-                <div className="mt-1 flex items-center justify-between gap-2 font-mono-num text-[10px] text-[#938e85]">
+                <div className="mt-1 flex items-center justify-between gap-2 font-mono-num text-small text-ink-3">
                   <div className="flex items-center gap-2.5">
                     <span>
-                      {t.hud.maps} <strong className="text-[#ece9e2]">{summary.totalMapsRun}</strong>
+                      {t.hud.maps} <strong className="text-ink">{summary.totalMapsRun}</strong>
                     </span>
                     <span>
                       {t.hud.avg}{' '}
-                      <strong className="text-[#7fd1a8]">
+                      <strong className="text-gain-hi">
                         {summary.avgMapDurationSec > 0
                           ? formatClockDuration(summary.avgMapDurationSec)
                           : '—'}
                       </strong>
                     </span>
-                    <span className="text-[#ece9e2]">
+                    <span className="text-ink">
                       {summary.mapsPerHour > 0 ? `${summary.mapsPerHour.toFixed(1)}${t.hud.perHour}` : '—'}
                     </span>
                     {profit.totalDivine > 0 && (
                       <span
                         title={`${profit.totalDivine.toFixed(2)} Div · ${profit.exaltedPerMap} Ex/map`}
-                        className="inline-flex items-center gap-0.5 font-semibold text-[#eed49f]"
+                        className="inline-flex items-center gap-0.5 font-semibold text-accent-hi"
                       >
-                        <Coins className="h-2.5 w-2.5 text-[#c99c5e]" />
+                        <Coins className="h-2.5 w-2.5 text-accent" />
                         {profit.divPerHour.toFixed(1)} D/h
                       </span>
                     )}
@@ -602,7 +602,7 @@ export const HudWindow: React.FC = () => {
                       <strong className={hideoutColor}>{summary.hideoutRatioPct}%</strong>
                     </span>
                     {summary.deathsCount > 0 && (
-                      <span className="inline-flex items-center gap-0.5 font-semibold text-[#d85c5c]">
+                      <span className="inline-flex items-center gap-0.5 font-semibold text-loss">
                         <Skull className="h-2.5 w-2.5" />
                         {summary.deathsCount}
                       </span>
@@ -617,12 +617,12 @@ export const HudWindow: React.FC = () => {
         {/* Bottom Strip: War Map Faction Counts & Bar */}
         {showFactions && (
           <div className="space-y-1">
-            <div className="flex items-center justify-between gap-2 text-[11px]">
+            <div className="flex items-center justify-between gap-2 text-body">
               {summaries.map((fs) => (
                 <div key={fs.faction} className="flex items-center gap-1.5">
                   <FactionSigil faction={fs.faction} className="h-3 w-3" />
-                  <span className="text-[10.5px] font-medium text-[#b5b0a6]">{fs.faction}</span>
-                  <span className="font-mono-num font-semibold text-[#ece9e2]">{fs.castles}</span>
+                  <span className="text-small font-medium text-ink-2">{fs.faction}</span>
+                  <span className="font-mono-num font-semibold text-ink">{fs.castles}</span>
                 </div>
               ))}
             </div>
@@ -644,19 +644,19 @@ export const HudWindow: React.FC = () => {
 
         {/* Incoming Trade Whisper Companion Strip (ToS-safe clipboard replies + Stash Coords) */}
         {showSessionTimer && activeTradeWhisper && (
-          <div className="flex items-center justify-between gap-2 rounded-md border border-[#c99c5e]/40 bg-[#1a1814]/95 px-2.5 py-1 text-[10px]">
+          <div className="flex items-center justify-between gap-2 rounded-md border border-accent/40 bg-surface/95 px-2.5 py-1 text-small">
             <div className="flex min-w-0 items-center gap-1.5 font-mono-num">
-              <MessageSquare className="h-3 w-3 shrink-0 text-[#c99c5e]" />
-              <span className="truncate font-sans font-semibold text-[#ece9e2]">
+              <MessageSquare className="h-3 w-3 shrink-0 text-accent" />
+              <span className="truncate font-sans font-semibold text-ink">
                 {activeTradeWhisper.tradeItem || activeTradeWhisper.player}
               </span>
               {activeTradeWhisper.tradePrice && (
-                <span className="shrink-0 font-semibold text-[#eed49f]">
+                <span className="shrink-0 font-semibold text-accent-hi">
                   {activeTradeWhisper.tradePrice}
                 </span>
               )}
               {activeTradeWhisper.stashTab && (
-                <span className="shrink-0 rounded bg-[#c99c5e]/16 px-1 py-0.5 text-[9px] text-[#e5c799]">
+                <span className="shrink-0 rounded bg-accent/16 px-1 py-0.5 text-micro text-accent-hi">
                   {activeTradeWhisper.stashTab}
                   {activeTradeWhisper.stashX !== undefined && activeTradeWhisper.stashY !== undefined
                     ? ` (${activeTradeWhisper.stashX},${activeTradeWhisper.stashY})`
@@ -665,18 +665,18 @@ export const HudWindow: React.FC = () => {
               )}
             </div>
             {!locked && (
-              <div className="flex shrink-0 items-center gap-1 font-mono-num text-[9.5px]">
+              <div className="flex shrink-0 items-center gap-1 font-mono-num text-micro">
                 <button
                   type="button"
                   onClick={() => handleHudCopy('inv', `/invite ${activeTradeWhisper.player}`)}
-                  className="rounded border border-[rgba(245,240,230,0.12)] bg-[#131311] px-1.5 py-0.5 text-[#ece9e2] hover:border-[#c99c5e]/55"
+                  className="rounded border border-line-strong bg-inset px-1.5 py-0.5 text-ink hover:border-accent/55"
                 >
                   {hudCopied === 'inv' ? '✓' : 'Inv'}
                 </button>
                 <button
                   type="button"
                   onClick={() => handleHudCopy('trd', `/tradewith ${activeTradeWhisper.player}`)}
-                  className="rounded border border-[rgba(245,240,230,0.12)] bg-[#131311] px-1.5 py-0.5 text-[#b5b0a6] hover:border-[#c99c5e]/55 hover:text-[#ece9e2]"
+                  className="rounded border border-line-strong bg-inset px-1.5 py-0.5 text-ink-2 hover:border-accent/55 hover:text-ink"
                 >
                   {hudCopied === 'trd' ? '✓' : 'Trd'}
                 </button>
@@ -684,7 +684,7 @@ export const HudWindow: React.FC = () => {
                   type="button"
                   onClick={() => toggleConfirmedSaleWhisper(activeTradeWhisper.id)}
                   title={settings.locale === 'fr' ? 'Marquer vendu (+Div/h)' : 'Mark sold (+Div/h)'}
-                  className="inline-flex items-center gap-0.5 rounded border border-[#4eae80]/45 bg-[#4eae80]/16 px-1.5 py-0.5 font-semibold text-[#7fd1a8] hover:bg-[#4eae80]/25"
+                  className="inline-flex items-center gap-0.5 rounded border border-gain/45 bg-gain/16 px-1.5 py-0.5 font-semibold text-gain-hi hover:bg-gain/25"
                 >
                   <Check className="h-2.5 w-2.5" />
                 </button>
@@ -692,7 +692,7 @@ export const HudWindow: React.FC = () => {
                   type="button"
                   onClick={() => dismissHudWhisper(activeTradeWhisper.id)}
                   aria-label="Dismiss whisper"
-                  className="rounded p-0.5 text-[#747068] hover:text-[#ece9e2]"
+                  className="rounded p-0.5 text-ink-3 hover:text-ink"
                 >
                   <X className="h-2.5 w-2.5" />
                 </button>

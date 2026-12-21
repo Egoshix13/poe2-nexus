@@ -378,20 +378,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-[#111110] text-xs text-[#ece9e2]">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-ground text-body text-ink">
       {/* Header Bar */}
-      <div className="flex h-[54px] shrink-0 items-center justify-between border-b border-[rgba(245,240,230,0.08)] bg-[#161614] px-6">
+      <div className="flex h-[54px] shrink-0 items-center justify-between border-b border-line bg-bar px-6">
         <div className="flex items-center gap-3">
-          <h1 className="font-display text-[15px] font-semibold text-[#ece9e2]">
+          <h1 className="font-display text-heading font-semibold text-ink">
             {t.settings.title}
           </h1>
-          <span className="hidden text-[12px] text-[#938e85] md:inline">{t.settings.subtitle}</span>
+          <span className="hidden text-lead text-ink-3 md:inline">{t.settings.subtitle}</span>
         </div>
         <button
           type="button"
           disabled={saving}
           onClick={() => void handleSave()}
-          className="nx-btn-primary flex h-8 items-center gap-1.5 px-4 text-[12px] disabled:opacity-50"
+          className="nx-btn-primary flex h-8 items-center gap-1.5 px-4 text-lead disabled:opacity-50"
         >
           {savedFlash ? <Check className="h-3.5 w-3.5" /> : <Save className="h-3.5 w-3.5" />}
           {savedFlash ? t.settings.saved : t.settings.save}
@@ -399,10 +399,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </div>
 
       {saveWarnings.length > 0 && (
-        <div className="mx-auto mt-3 w-full max-w-5xl rounded-lg border border-[#d69a47]/40 bg-[#d69a47]/12 px-4 py-2.5 text-[11.5px] text-[#ecc280]">
+        <div className="mx-auto mt-3 w-full max-w-5xl rounded-lg border border-warn/40 bg-warn/12 px-4 py-2.5 text-body text-warn-hi">
           {saveWarnings.map((w, idx) => (
             <div key={idx} className="flex items-center gap-2">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#d69a47]" />
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warn" />
               <span>{w}</span>
             </div>
           ))}
@@ -412,18 +412,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         <div className="mx-auto grid max-w-5xl grid-cols-1 gap-4 lg:grid-cols-2">
           {/* General & Defaults */}
-          <section className="space-y-4 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-5">
-            <h2 className="font-display text-[13.5px] font-semibold text-[#ece9e2]">
+          <section className="space-y-4 rounded-lg border border-line bg-surface p-5">
+            <h2 className="font-display text-title font-semibold text-ink">
               {t.settings.general}
             </h2>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block space-y-1">
-                <span className="text-[11px] text-[#938e85]">{t.settings.language}</span>
+                <span className="text-body text-ink-3">{t.settings.language}</span>
                 <select
                   value={draft.locale}
                   onChange={(e) => setDraft({ ...draft, locale: e.target.value as Locale })}
-                  className="nx-select h-8 w-full px-2.5 text-xs"
+                  className="nx-select h-8 w-full px-2.5 text-body"
                 >
                   <option value="en">English (Default)</option>
                   <option value="fr">Français</option>
@@ -431,13 +431,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </label>
 
               <label className="block space-y-1">
-                <span className="text-[11px] text-[#938e85]">{t.settings.defaultCurrency}</span>
+                <span className="text-body text-ink-3">{t.settings.defaultCurrency}</span>
                 <select
                   value={draft.defaultCurrencyRef}
                   onChange={(e) =>
                     setDraft({ ...draft, defaultCurrencyRef: e.target.value as CurrencyRef })
                   }
-                  className="nx-select h-8 w-full px-2.5 text-xs"
+                  className="nx-select h-8 w-full px-2.5 text-body"
                 >
                   <option value="divine">Divine Orb</option>
                   <option value="exalted">Exalted Orb</option>
@@ -446,13 +446,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </label>
 
               <label className="block space-y-1">
-                <span className="text-[11px] text-[#938e85]">{t.settings.defaultWarLeague}</span>
+                <span className="text-body text-ink-3">{t.settings.defaultWarLeague}</span>
                 <select
                   value={draft.defaultWarLeague}
                   onChange={(e) =>
                     setDraft({ ...draft, defaultWarLeague: e.target.value as CoWLeague })
                   }
-                  className="nx-select h-8 w-full px-2.5 text-xs"
+                  className="nx-select h-8 w-full px-2.5 text-body"
                 >
                   {COW_LEAGUES.map((l) => (
                     <option key={l} value={l}>
@@ -463,13 +463,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </label>
 
               <label className="block space-y-1">
-                <span className="text-[11px] text-[#938e85]">{t.settings.defaultAlvaLeague}</span>
+                <span className="text-body text-ink-3">{t.settings.defaultAlvaLeague}</span>
                 <select
                   value={draft.defaultAlvaLeague}
                   onChange={(e) =>
                     setDraft({ ...draft, defaultAlvaLeague: e.target.value as AlvaLeague })
                   }
-                  className="nx-select h-8 w-full px-2.5 text-xs"
+                  className="nx-select h-8 w-full px-2.5 text-body"
                 >
                   {ALVA_LEAGUES.map((l) => (
                     <option key={l} value={l}>
@@ -482,25 +482,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </section>
 
           {/* Cloudflare Worker Collector & Trade2 */}
-          <section className="space-y-4 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-5">
-            <h2 className="font-display text-[13.5px] font-semibold text-[#ece9e2]">
+          <section className="space-y-4 rounded-lg border border-line bg-surface p-5">
+            <h2 className="font-display text-title font-semibold text-ink">
               {t.settings.cloudSection}
             </h2>
 
             <label className="block space-y-1">
-              <span className="text-[11px] text-[#938e85]">{t.settings.workerUrlLabel}</span>
+              <span className="text-body text-ink-3">{t.settings.workerUrlLabel}</span>
               <div className="flex gap-1.5">
                 <input
                   type="url"
                   value={draft.workerUrl}
                   onChange={(e) => setDraft({ ...draft, workerUrl: e.target.value })}
                   placeholder={t.settings.workerUrlPlaceholder}
-                  className="nx-input h-8 flex-1 px-2.5 font-mono-num text-[11px] placeholder:text-[#747068]"
+                  className="nx-input h-8 flex-1 px-2.5 font-mono-num text-body placeholder:text-ink-3"
                 />
                 <button
                   type="button"
                   onClick={() => void handleTestWorker()}
-                  className="nx-btn-primary h-8 px-3 text-[11px]"
+                  className="nx-btn-primary h-8 px-3 text-body"
                 >
                   {t.settings.testWorker}
                 </button>
@@ -508,19 +508,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </label>
 
             {urlValidationError && (
-              <div className="rounded-md border border-[#d85c5c]/35 bg-[#d85c5c]/10 px-3 py-1.5 font-mono-num text-[11px] text-[#f2b3b3]">
+              <div className="rounded-md border border-loss/35 bg-loss/10 px-3 py-1.5 font-mono-num text-body text-loss-hi">
                 {urlValidationError}
               </div>
             )}
 
             {workerTest.status !== 'idle' && (
               <div
-                className={`rounded-md border px-3 py-2 font-mono-num text-[11px] ${
+                className={`rounded-md border px-3 py-2 font-mono-num text-body ${
                   workerTest.status === 'ok'
-                    ? 'border-[#4eae80]/35 bg-[#4eae80]/10 text-[#7fd1a8]'
+                    ? 'border-gain/35 bg-gain/10 text-gain-hi'
                     : workerTest.status === 'testing'
-                      ? 'border-[rgba(245,240,230,0.1)] bg-[rgba(245,240,230,0.04)] text-[#b5b0a6]'
-                      : 'border-[#d85c5c]/35 bg-[#d85c5c]/12 text-[#f2b3b3]'
+                      ? 'border-line bg-veil text-ink-2'
+                      : 'border-loss/35 bg-loss/12 text-loss-hi'
                 }`}
               >
                 {workerTest.status === 'testing'
@@ -531,20 +531,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             )}
 
-            <div className="rounded-md border border-[#4eae80]/25 bg-[#4eae80]/[0.07] p-3.5">
-              <div className="flex items-center gap-2 text-[11.5px] font-semibold text-[#7fd1a8]">
+            <div className="rounded-md border border-gain/25 bg-gain/[0.07] p-3.5">
+              <div className="flex items-center gap-2 text-body font-semibold text-gain-hi">
                 <ShieldCheck className="h-3.5 w-3.5" />
                 {t.settings.tosTitle}
               </div>
-              <p className="mt-1 text-[11.5px] leading-relaxed text-[#b5b0a6]">
+              <p className="mt-1 text-body leading-relaxed text-ink-2">
                 {t.settings.tosBody}
               </p>
             </div>
 
             {/* Smart Trade2 Sliding-Window Headroom, Upgrade Budget & Locales */}
-            <div className="space-y-3 rounded-md border border-[rgba(245,240,230,0.07)] bg-[#131311] p-3.5">
+            <div className="space-y-3 rounded-md border border-line bg-inset p-3.5">
               <label className="flex cursor-pointer items-center justify-between gap-3">
-                <span className="text-[11.5px] text-[#ece9e2]">
+                <span className="text-body text-ink">
                   {draft.locale === 'fr'
                     ? 'Marge intelligente Trade2 (garde ~25 % libre pour le navigateur avec file auto)'
                     : 'Smart Trade2 browser headroom (reserves ~25% quota with automatic queuing)'}
@@ -555,17 +555,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onChange={(e) =>
                     setDraft({ ...draft, respectHalfRateLimit: e.target.checked })
                   }
-                  className="h-3.5 w-3.5 shrink-0 accent-[#c99c5e]"
+                  className="h-3.5 w-3.5 shrink-0 accent-accent"
                 />
               </label>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11.5px] text-[#b5b0a6]">
+                <span className="text-body text-ink-2">
                   {draft.locale === 'fr'
                     ? 'Budget upgrade par défaut (Build Planner / Alva)'
                     : 'Default upgrade budget (Build Planner / Alva)'}
                 </span>
-                <label className="flex items-center gap-1.5 rounded-md border border-[rgba(245,240,230,0.12)] bg-[#1a1a18] px-2.5 py-1 font-mono-num text-[11.5px]">
+                <label className="flex items-center gap-1.5 rounded-md border border-line-strong bg-surface px-2.5 py-1 font-mono-num text-body">
                   <input
                     type="number"
                     min={0.1}
@@ -587,14 +587,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       setBudgetDraftStr(String(clamped));
                       setDraft({ ...draft, upgradeBudgetDivine: clamped });
                     }}
-                    className="w-14 bg-transparent text-right font-semibold text-[#ece9e2] outline-none"
+                    className="w-14 bg-transparent text-right font-semibold text-ink outline-none"
                   />
-                  <span className="text-[#c99c5e]">Div</span>
+                  <span className="text-accent">Div</span>
                 </label>
               </div>
 
               <div className="space-y-1.5">
-                <span className="block text-[11px] text-[#938e85]">
+                <span className="block text-body text-ink-3">
                   {draft.locale === 'fr'
                     ? 'Langues client Trade2 supplémentaires (EN + FR toujours actifs)'
                     : 'Extra Trade2 client stat languages (EN + FR always active)'}
@@ -614,10 +614,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             ? cfg.statsUrl
                             : 'Routes to EN host (ko regional host unreachable on global DNS)'
                         }
-                        className={`flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono-num text-[10.5px] transition-colors ${
+                        className={`flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono-num text-small transition-colors ${
                           checked
-                            ? 'border-[#c99c5e]/50 bg-[#c99c5e]/15 text-[#eed49f]'
-                            : 'border-[rgba(245,240,230,0.09)] text-[#938e85] hover:text-[#ece9e2]'
+                            ? 'border-accent/50 bg-accent/15 text-accent-hi'
+                            : 'border-line text-ink-3 hover:text-ink'
                         }`}
                       >
                         <input
@@ -633,11 +633,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             else next.delete(loc);
                             setDraft({ ...draft, tradeStatsLocales: Array.from(next) });
                           }}
-                          className="h-3 w-3 accent-[#c99c5e]"
+                          className="h-3 w-3 accent-accent"
                         />
                         <span className="uppercase">{loc}</span>
                         {!cfg.regionalHostVerified && (
-                          <span className="text-[9px] text-[#ecc280]">(EN)</span>
+                          <span className="text-micro text-warn-hi">(EN)</span>
                         )}
                       </label>
                     );
@@ -648,13 +648,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </section>
 
           {/* Hotkeys & Overlay */}
-          <section className="space-y-4 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-5 lg:col-span-2">
+          <section className="space-y-4 rounded-lg border border-line bg-surface p-5 lg:col-span-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-[13.5px] font-semibold text-[#ece9e2]">
+              <h2 className="font-display text-title font-semibold text-ink">
                 {t.settings.overlaySection}
               </h2>
               <div className="flex items-center gap-2.5">
-                <span className="text-[11px] text-[#747068]">
+                <span className="text-body text-ink-3">
                   {isFr
                     ? 'Clique sur un champ puis appuie sur ta combinaison'
                     : 'Click any shortcut to record keys'}
@@ -664,7 +664,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onClick={() =>
                     setDraft({ ...draft, hotkeys: { ...DEFAULT_SETTINGS.hotkeys } })
                   }
-                  className="nx-btn flex h-7 items-center gap-1 px-2 text-[10.5px]"
+                  className="nx-btn flex h-7 items-center gap-1 px-2 text-small"
                 >
                   <RotateCcw className="h-3 w-3" />
                   {isFr ? 'Par défaut' : 'Reset defaults'}
@@ -700,31 +700,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             <div className="grid grid-cols-1 gap-4 pt-1 md:grid-cols-2">
-              <div className="space-y-3 rounded-md border border-[rgba(245,240,230,0.07)] bg-[#131311] p-4">
+              <div className="space-y-3 rounded-md border border-line bg-inset p-4">
                 <label className="flex cursor-pointer items-center justify-between">
-                  <span className="text-[#ece9e2]">{t.settings.hudEnabled}</span>
+                  <span className="text-ink">{t.settings.hudEnabled}</span>
                   <input
                     type="checkbox"
                     checked={draft.hud.enabled}
                     onChange={(e) =>
                       setDraft({ ...draft, hud: { ...draft.hud, enabled: e.target.checked } })
                     }
-                    className="h-3.5 w-3.5 accent-[#c99c5e]"
+                    className="h-3.5 w-3.5 accent-accent"
                   />
                 </label>
                 <label className="flex cursor-pointer items-center justify-between">
-                  <span className="text-[#ece9e2]">{t.settings.hudLocked}</span>
+                  <span className="text-ink">{t.settings.hudLocked}</span>
                   <input
                     type="checkbox"
                     checked={draft.hud.locked}
                     onChange={(e) =>
                       setDraft({ ...draft, hud: { ...draft.hud, locked: e.target.checked } })
                     }
-                    className="h-3.5 w-3.5 accent-[#c99c5e]"
+                    className="h-3.5 w-3.5 accent-accent"
                   />
                 </label>
                 <label className="flex cursor-pointer items-center justify-between">
-                  <span className="text-[#ece9e2]">{t.settings.hudShowSessionTimer}</span>
+                  <span className="text-ink">{t.settings.hudShowSessionTimer}</span>
                   <input
                     type="checkbox"
                     checked={draft.hud.showSessionTimer ?? true}
@@ -734,11 +734,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         hud: { ...draft.hud, showSessionTimer: e.target.checked },
                       })
                     }
-                    className="h-3.5 w-3.5 accent-[#c99c5e]"
+                    className="h-3.5 w-3.5 accent-accent"
                   />
                 </label>
                 <label className="flex cursor-pointer items-center justify-between">
-                  <span className="text-[#ece9e2]">{t.settings.hudShowFactions}</span>
+                  <span className="text-ink">{t.settings.hudShowFactions}</span>
                   <input
                     type="checkbox"
                     checked={draft.hud.showFactions ?? true}
@@ -748,13 +748,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         hud: { ...draft.hud, showFactions: e.target.checked },
                       })
                     }
-                    className="h-3.5 w-3.5 accent-[#c99c5e]"
+                    className="h-3.5 w-3.5 accent-accent"
                   />
                 </label>
                 <label className="block space-y-1.5 pt-1">
-                  <div className="flex justify-between font-mono-num text-[11px] text-[#938e85]">
+                  <div className="flex justify-between font-mono-num text-body text-ink-3">
                     <span className="font-sans">{t.settings.hudOpacity}</span>
-                    <span className="text-[#ece9e2]">{Math.round(draft.hud.opacity * 100)}%</span>
+                    <span className="text-ink">{Math.round(draft.hud.opacity * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -773,27 +773,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </label>
               </div>
 
-              <div className="space-y-3 rounded-md border border-[rgba(245,240,230,0.07)] bg-[#131311] p-4">
+              <div className="space-y-3 rounded-md border border-line bg-inset p-4">
                 <label className="flex cursor-pointer items-center justify-between">
-                  <span className="text-[#ece9e2]">{t.settings.toastsEnabled}</span>
+                  <span className="text-ink">{t.settings.toastsEnabled}</span>
                   <input
                     type="checkbox"
                     checked={draft.toastsEnabled}
                     onChange={(e) => setDraft({ ...draft, toastsEnabled: e.target.checked })}
-                    className="h-3.5 w-3.5 accent-[#c99c5e]"
+                    className="h-3.5 w-3.5 accent-accent"
                   />
                 </label>
                 <label className="flex cursor-pointer items-center justify-between">
-                  <span className="text-[#ece9e2]">{t.settings.soundEnabled}</span>
+                  <span className="text-ink">{t.settings.soundEnabled}</span>
                   <input
                     type="checkbox"
                     checked={draft.soundEnabled}
                     onChange={(e) => setDraft({ ...draft, soundEnabled: e.target.checked })}
-                    className="h-3.5 w-3.5 accent-[#c99c5e]"
+                    className="h-3.5 w-3.5 accent-accent"
                   />
                 </label>
                 <label className="flex cursor-pointer items-center justify-between">
-                  <span className="text-[#ece9e2]">
+                  <span className="text-ink">
                     {isFr
                       ? 'Vérifier les mises à jour PoE2 Nexus automatiquement'
                       : 'Automatically check for PoE2 Nexus updates'}
@@ -804,11 +804,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onChange={(e) =>
                       setDraft({ ...draft, autoCheckUpdates: e.target.checked })
                     }
-                    className="h-3.5 w-3.5 accent-[#c99c5e]"
+                    className="h-3.5 w-3.5 accent-accent"
                   />
                 </label>
                 <label className="flex cursor-pointer items-center justify-between gap-3">
-                  <span className="text-[#ece9e2]">
+                  <span className="text-ink">
                     {isFr
                       ? 'Minimiser dans la zone de notification (Tray) à la fermeture'
                       : 'Minimize to system tray when closing window'}
@@ -819,11 +819,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onChange={(e) =>
                       setDraft({ ...draft, minimizeToTray: e.target.checked })
                     }
-                    className="h-3.5 w-3.5 shrink-0 accent-[#c99c5e]"
+                    className="h-3.5 w-3.5 shrink-0 accent-accent"
                   />
                 </label>
                 <label className="flex cursor-pointer items-center justify-between gap-3">
-                  <span className="text-[#ece9e2]">
+                  <span className="text-ink">
                     {isFr
                       ? `Déclencher ${draft.hotkeys.priceCheck || 'Price Check'} uniquement dans PoE2`
                       : `Only trigger ${draft.hotkeys.priceCheck || 'Price Check'} while PoE2 is focused`}
@@ -834,7 +834,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onChange={(e) =>
                       setDraft({ ...draft, priceCheckOnlyInGame: e.target.checked })
                     }
-                    className="h-3.5 w-3.5 shrink-0 accent-[#c99c5e]"
+                    className="h-3.5 w-3.5 shrink-0 accent-accent"
                   />
                 </label>
               </div>
@@ -842,23 +842,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </section>
 
           {/* Local PoE2 Paths */}
-          <section className="space-y-4 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-5 lg:col-span-2">
-            <h2 className="flex items-center gap-2 font-display text-[13.5px] font-semibold text-[#ece9e2]">
-              <FolderSearch className="h-4 w-4 text-[#c99c5e]" />
+          <section className="space-y-4 rounded-lg border border-line bg-surface p-5 lg:col-span-2">
+            <h2 className="flex items-center gap-2 font-display text-title font-semibold text-ink">
+              <FolderSearch className="h-4 w-4 text-accent" />
               {t.settings.localPathsSection}
             </h2>
             <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
               <label className="block space-y-1">
-                <span className="text-[11px] text-[#938e85]">{t.settings.poe2DocsPathLabel}</span>
+                <span className="text-body text-ink-3">{t.settings.poe2DocsPathLabel}</span>
                 <input
                   type="text"
                   value={draft.poe2DocsPath}
                   onChange={(e) => setDraft({ ...draft, poe2DocsPath: e.target.value })}
                   placeholder={detectedPaths?.poe2DocsDir || 'Documents\\My Games\\Path of Exile 2'}
-                  className="nx-input h-8 w-full px-2.5 font-mono-num text-[11px]"
+                  className="nx-input h-8 w-full px-2.5 font-mono-num text-body"
                 />
                 {detectedPaths && (
-                  <div className="font-mono-num text-[10px] text-[#747068]">
+                  <div className="font-mono-num text-small text-ink-3">
                     {isFr ? 'Détecté' : 'Detected'}: {detectedPaths.poe2DocsDir} (
                     {detectedPaths.docsExists
                       ? isFr
@@ -873,7 +873,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </label>
 
               <label className="block space-y-1">
-                <span className="text-[11px] text-[#938e85]">{t.settings.clientLogPathLabel}</span>
+                <span className="text-body text-ink-3">{t.settings.clientLogPathLabel}</span>
                 <input
                   type="text"
                   value={draft.clientLogPath}
@@ -881,10 +881,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   placeholder={
                     detectedPaths?.clientLogPath || 'Auto-detect Steam / GGG Client.txt'
                   }
-                  className="nx-input h-8 w-full px-2.5 font-mono-num text-[11px]"
+                  className="nx-input h-8 w-full px-2.5 font-mono-num text-body"
                 />
                 {detectedPaths && (
-                  <div className="font-mono-num text-[10px] text-[#747068]">
+                  <div className="font-mono-num text-small text-ink-3">
                     {isFr ? 'Détecté' : 'Detected'}:{' '}
                     {detectedPaths.clientLogPath || (isFr ? 'Non détecté' : 'Not detected')}
                   </div>
@@ -892,7 +892,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </label>
 
               <label className="block space-y-1">
-                <span className="text-[11px] text-[#938e85]">
+                <span className="text-body text-ink-3">
                   {isFr
                     ? 'Dossier Path of Building 2 (optionnel, auto-détecté)'
                     : 'Path of Building 2 install folder (optional, auto-detected)'}
@@ -904,10 +904,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   placeholder={
                     detectedPob2?.installDir || '%APPDATA%\\Path of Building Community (PoE2)'
                   }
-                  className="nx-input h-8 w-full px-2.5 font-mono-num text-[11px]"
+                  className="nx-input h-8 w-full px-2.5 font-mono-num text-body"
                 />
                 {detectedPob2 && (
-                  <div className="font-mono-num text-[10px] text-[#747068]">
+                  <div className="font-mono-num text-small text-ink-3">
                     {detectedPob2.installed && detectedPob2.hasLua51
                       ? `✓ ${isFr ? 'Prêt' : 'Ready'} (${detectedPob2.installDir})`
                       : isFr
@@ -918,7 +918,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </label>
 
               <label className="block space-y-1">
-                <span className="text-[11px] text-[#938e85]">
+                <span className="text-body text-ink-3">
                   {isFr
                     ? 'Dossier Builds XML PoB2 (optionnel, auto-détecté)'
                     : 'PoB2 Builds XML folder (optional, auto-detected)'}
@@ -930,10 +930,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   placeholder={
                     detectedPob2?.buildsDir || 'Documents\\Path of Building (PoE2)\\Builds'
                   }
-                  className="nx-input h-8 w-full px-2.5 font-mono-num text-[11px]"
+                  className="nx-input h-8 w-full px-2.5 font-mono-num text-body"
                 />
                 {detectedPob2 && (
-                  <div className="font-mono-num text-[10px] text-[#747068]">
+                  <div className="font-mono-num text-small text-ink-3">
                     {isFr ? 'Détecté' : 'Detected'}:{' '}
                     {detectedPob2.buildsDir || (isFr ? 'Non détecté' : 'Not detected')} (
                     {detectedPob2.localChangesCount}{' '}
@@ -945,12 +945,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </section>
 
           {/* About, Updates & Community */}
-          <section className="space-y-3 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-5 lg:col-span-2">
+          <section className="space-y-3 rounded-lg border border-line bg-surface p-5 lg:col-span-2">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-[#ece9e2]">
+                <div className="flex flex-wrap items-center gap-2 text-title font-semibold text-ink">
                   <span className="font-display">{t.settings.aboutSection}</span>
-                  <span className="rounded-md border border-[rgba(245,240,230,0.09)] bg-[#131311] px-2 py-0.5 font-mono-num text-[10.5px] font-normal text-[#938e85]">
+                  <span className="rounded-md border border-line bg-inset px-2 py-0.5 font-mono-num text-small font-normal text-ink-3">
                     {BRAND.displayName} v{BRAND.version}
                   </span>
                   {updateCheckState.status === 'ok' &&
@@ -962,25 +962,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           if (onOpenUpdateModal) onOpenUpdateModal();
                           else void openPoeUrl(updateCheckState.info!.releaseUrl).catch(() => {});
                         }}
-                        className="flex items-center gap-1 rounded-md border border-[#4eae80]/45 bg-[#4eae80]/14 px-2.5 py-0.5 text-[11px] font-medium text-[#7fd1a8] hover:bg-[#4eae80]/22"
+                        className="flex items-center gap-1 rounded-md border border-gain/45 bg-gain/14 px-2.5 py-0.5 text-body font-medium text-gain-hi hover:bg-gain/22"
                       >
                         <ArrowUpCircle className="h-3.5 w-3.5" />
                         {t.settings.updateAvailable}: v{updateCheckState.info.latestVersion} ·{' '}
                         {draft.locale === 'fr' ? 'Installer' : t.settings.downloadUpdate}
                       </button>
                     ) : (
-                      <span className="rounded-md border border-[#4eae80]/30 bg-[#4eae80]/10 px-2 py-0.5 text-[11px] font-medium text-[#7fd1a8]">
+                      <span className="rounded-md border border-gain/30 bg-gain/10 px-2 py-0.5 text-body font-medium text-gain-hi">
                         ✓ {t.settings.upToDate}
                       </span>
                     ))}
                   {updateCheckState.status === 'err' && (
-                    <span className="text-[11px] font-normal text-[#747068]">
+                    <span className="text-body font-normal text-ink-3">
                       {t.settings.updateCheckFailed}
                     </span>
                   )}
                 </div>
-                <p className="text-[11.5px] text-[#938e85]">{t.settings.aboutDesc}</p>
-                <p className="text-[11px] text-[#938e85]">{t.settings.gggNotice}</p>
+                <p className="text-body text-ink-3">{t.settings.aboutDesc}</p>
+                <p className="text-body text-ink-3">{t.settings.gggNotice}</p>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
@@ -988,7 +988,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="button"
                   onClick={() => void handleCheckUpdates()}
                   disabled={updateCheckState.status === 'checking'}
-                  className="nx-btn flex h-8 items-center gap-1.5 px-3 text-[11px]"
+                  className="nx-btn flex h-8 items-center gap-1.5 px-3 text-body"
                 >
                   <RefreshCw
                     className={`h-3.5 w-3.5 ${updateCheckState.status === 'checking' ? 'animate-spin' : ''}`}
@@ -1003,10 +1003,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleCopyDiagnostics()}
-                  className="nx-btn flex h-8 items-center gap-1.5 px-3 text-[11px]"
+                  className="nx-btn flex h-8 items-center gap-1.5 px-3 text-body"
                 >
                   {diagCopied ? (
-                    <Check className="h-3.5 w-3.5 text-[#4eae80]" />
+                    <Check className="h-3.5 w-3.5 text-gain" />
                   ) : (
                     <Copy className="h-3.5 w-3.5" />
                   )}
@@ -1019,9 +1019,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="button"
                   onClick={() => void openPoeUrl(bugReportUrl).catch(() => {})}
                   title={bugReportUrl}
-                  className="nx-btn flex h-8 items-center gap-1.5 px-3 text-[11px]"
+                  className="nx-btn flex h-8 items-center gap-1.5 px-3 text-body"
                 >
-                  <Bug className="h-3.5 w-3.5 text-[#d69a47]" />
+                  <Bug className="h-3.5 w-3.5 text-warn" />
                   <span>{t.settings.reportBugButton}</span>
                   <ExternalLink className="h-3 w-3 opacity-60" />
                 </button>
@@ -1030,7 +1030,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="button"
                   onClick={() => void openPoeUrl(BRAND.githubUrl).catch(() => {})}
                   title={BRAND.githubUrl}
-                  className="nx-btn flex h-8 items-center gap-1.5 px-3 text-[11px]"
+                  className="nx-btn flex h-8 items-center gap-1.5 px-3 text-body"
                 >
                   <svg viewBox="0 0 24 24" aria-hidden="true" className="h-3.5 w-3.5 fill-current">
                     <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.09 3.29 9.4 7.86 10.92.58.11.79-.25.79-.55 0-.27-.01-1.18-.02-2.14-3.2.69-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.69 5.4-5.25 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.67.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
@@ -1043,9 +1043,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="button"
                   onClick={() => void openPoeUrl(BRAND.kofiUrl).catch(() => {})}
                   title={`${BRAND.kofiUrl} — Help fund Windows SmartScreen signing & Cloud Bot`}
-                  className="flex h-8 items-center gap-1.5 rounded-md border border-[#c99c5e]/40 bg-[#c99c5e]/12 px-3 text-[11px] font-medium text-[#eed49f] transition-colors hover:bg-[#c99c5e]/20"
+                  className="flex h-8 items-center gap-1.5 rounded-md border border-accent/40 bg-accent/12 px-3 text-body font-medium text-accent-hi transition-colors hover:bg-accent/20"
                 >
-                  <Heart className="h-3.5 w-3.5 text-[#c99c5e]" />
+                  <Heart className="h-3.5 w-3.5 text-accent" />
                   <span>{t.settings.supportButton}</span>
                   <ExternalLink className="h-3 w-3 opacity-60" />
                 </button>
@@ -1054,9 +1054,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="button"
                   onClick={() => void openPoeUrl(BRAND.githubSponsorsUrl).catch(() => {})}
                   title={BRAND.githubSponsorsUrl}
-                  className="nx-btn flex h-8 items-center gap-1.5 px-3 text-[11px]"
+                  className="nx-btn flex h-8 items-center gap-1.5 px-3 text-body"
                 >
-                  <Heart className="h-3.5 w-3.5 text-[#d85c5c]" />
+                  <Heart className="h-3.5 w-3.5 text-loss" />
                   <span>Sponsors</span>
                   <ExternalLink className="h-3 w-3 opacity-60" />
                 </button>
@@ -1065,7 +1065,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="button"
                   onClick={() => void openPoeUrl(BRAND.discordUrl).catch(() => {})}
                   title={BRAND.discordUrl}
-                  className="nx-btn flex h-8 items-center gap-1.5 px-3 text-[11px]"
+                  className="nx-btn flex h-8 items-center gap-1.5 px-3 text-body"
                 >
                   <svg
                     viewBox="0 0 24 24"
@@ -1085,9 +1085,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* Sticky Unsaved Changes Bar */}
       {isDirty && (
-        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-[#c99c5e]/40 bg-[#1a1814] px-6 py-2.5 shadow-[0_-8px_24px_rgba(0,0,0,0.4)]">
-          <div className="flex items-center gap-2 text-[12px] font-medium text-[#eed49f]">
-            <span className="h-2 w-2 rounded-full bg-[#c99c5e]" />
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-accent/40 bg-surface px-6 py-2.5 shadow-[0_-8px_24px_rgba(0,0,0,0.4)]">
+          <div className="flex items-center gap-2 text-lead font-medium text-accent-hi">
+            <span className="h-2 w-2 rounded-full bg-accent" />
             <span>
               {isFr ? 'Modifications non sauvegardées' : 'You have unsaved changes'}
             </span>
@@ -1097,7 +1097,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               type="button"
               disabled={saving}
               onClick={handleDiscard}
-              className="nx-btn h-8 px-3 text-[11.5px]"
+              className="nx-btn h-8 px-3 text-body"
             >
               {isFr ? 'Annuler' : 'Discard'}
             </button>
@@ -1105,7 +1105,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               type="button"
               disabled={saving}
               onClick={() => void handleSave()}
-              className="nx-btn-gold flex h-8 items-center gap-1.5 px-4 text-[11.5px] disabled:opacity-50"
+              className="nx-btn-gold flex h-8 items-center gap-1.5 px-4 text-body disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" />
               {t.settings.save}

@@ -14,7 +14,8 @@
     "tauri:build": "tauri build"
   },
   "dependencies": {
-    "@fontsource/inter": "^5.3.2",
+    "@fontsource/fira-sans-condensed": "^5.3.1",
+    "@fontsource/grenze": "^5.3.1",
     "@fontsource/jetbrains-mono": "^5.3.1",
     "@poe2-nexus/shared": "*",
     "@tauri-apps/api": "^2.2.0",

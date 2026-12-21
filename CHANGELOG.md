@@ -12,6 +12,9 @@ All notable changes to **PoE2 Nexus** are documented in this file.
 - **Price Check:** One `Ctrl+E` press now sends a single `Ctrl+Alt+C` copy. The automatic second `Ctrl+C` attempt was removed to follow GGG's one-action-per-key-press rule.
 
 ### Changed
+- **New interface:** Every screen is now one click away in a left rail, with labels, instead of being split between the title bar and a "Tools" sub-menu. The title bar keeps the search (`Ctrl+K`), the Divine rate, the overlay and the HUD.
+- **War front strip:** A thin bar under the title bar shows the live share of citadels held by each faction. Click it to open the War Map.
+- **Colours and type:** Dark petrol base with bone-coloured controls; strong colours are kept for game data (gains, losses, factions, rarity). Fira Sans Condensed for the interface, Grenze for titles, JetBrains Mono for regex and code only. Small text is larger (11 px minimum) and all windows, share cards and canvases follow the same palette.
 - README, website, SECURITY.md and in-app texts no longer describe the trade website endpoints as an official GGG API, and the non-affiliation notice is now shown in the app (Settings and Welcome Guide).
 
 ## [1.6.0] — 2026-12-21 — Persistent Warm PoB2 Daemon (~31 ms), PoE2 Auto-Pause, Global `Ctrl+K` Palette, MCP v2 (17 Tools), 6-Locale Parity & Full-Stack Hardening

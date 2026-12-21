@@ -130,7 +130,7 @@ export const DICTIONARIES = {
       setBtn: 'Set',
     },
     alerts: {
-      title: 'Watchlist & In-Game Alerts',
+      title: 'Watchlist and alerts',
       subtitle: 'Overlay notifications for watched strongholds, Blood Moon flags & Alva price thresholds',
       watchedStrongholds: 'Watched Citadels & Accounts',
       priceAlerts: 'Alva Price Alerts',
@@ -151,7 +151,7 @@ export const DICTIONARIES = {
       ruleBloodMoon: 'Blood Moon',
     },
     settings: {
-      title: 'Command Center Settings',
+      title: 'Settings',
       subtitle: 'Configure language, overlay hotkeys, Mini-HUD and resilient Cloudflare Worker sync',
       general: 'General & Localization',
       language: 'Interface Language',
@@ -220,7 +220,7 @@ export const DICTIONARIES = {
       openSession: 'Open Session Tracker',
     },
     builds: {
-      title: 'Native Build Planner (.build)',
+      title: 'Build Planner',
       subtitle: 'Official PoE2 1.0 Passive Skill Tree + 1-click install into Documents/My Games/Path of Exile 2/BuildPlanner',
       newBuild: 'New Build',
       saveToGame: 'Save to PoE2',
@@ -254,7 +254,7 @@ export const DICTIONARIES = {
       jewels: 'Jewels',
     },
     filters: {
-      title: 'Loot Filters & Alva Economy Advisor',
+      title: 'Loot filters',
       subtitle: 'Inspect, lint, preview and enrich local PoE2 .filter files with live Alva market prices',
       localFilters: 'Local .filter Files',
       noFilters: 'No .filter files found in Documents/My Games/Path of Exile 2/.',
@@ -283,7 +283,7 @@ export const DICTIONARIES = {
       cloudSync: 'Push to GGG Cloud',
     },
     priceCheck: {
-      title: 'Price Check & Live Client.txt Session',
+      title: 'Price Check',
       subtitle: 'Instant Ctrl+C valuation (Alva + Official Trade2) & read-only map/whisper session tracker',
       tabPrice: 'Item Price Check',
       tabSession: 'Client.txt Session',
@@ -306,7 +306,7 @@ export const DICTIONARIES = {
       copied: 'Copied',
     },
     account: {
-      title: 'PoE2 Account (OAuth 2.1 PKCE) & Leagues',
+      title: 'PoE2 account',
       subtitle: 'Secure loopback PKCE sign-in with Windows DPAPI encrypted vault, Characters & Cloud Filters',
       statusConnected: 'Connected via OAuth 2.1 PKCE',
       statusDisconnected: 'Not Connected (Public Mode Active)',
@@ -458,7 +458,7 @@ export const DICTIONARIES = {
       setBtn: 'Créer',
     },
     alerts: {
-      title: 'Watchlist & Alertes In-Game',
+      title: 'Suivi et alertes',
       subtitle: 'Notifications overlay en temps réel pour vos citadelles suivies, Lune de Sang et seuils Alva',
       watchedStrongholds: 'Citadelles & Comptes suivis',
       priceAlerts: 'Alertes de prix Alva',
@@ -479,7 +479,7 @@ export const DICTIONARIES = {
       ruleBloodMoon: 'Lune de Sang',
     },
     settings: {
-      title: 'Paramètres du Command Center',
+      title: 'Paramètres',
       subtitle: 'Langue, raccourcis overlay, Mini-HUD et synchronisation Cloudflare Worker',
       general: 'Général & Langue',
       language: 'Langue de l’interface',
@@ -548,7 +548,7 @@ export const DICTIONARIES = {
       openSession: 'Ouvrir le Tracker de Session',
     },
     builds: {
-      title: 'Build Planner Natif (.build)',
+      title: 'Build Planner',
       subtitle: 'Arbre passif officiel PoE2 1.0 + installation 1-clic dans Documents/My Games/Path of Exile 2/BuildPlanner',
       newBuild: 'Nouveau Build',
       saveToGame: 'Installer en jeu',
@@ -582,7 +582,7 @@ export const DICTIONARIES = {
       jewels: 'Joyaux',
     },
     filters: {
-      title: 'Filtres de Loot & Conseiller Alva',
+      title: 'Filtres de loot',
       subtitle: 'Inspectez, validez, prévisualisez et enrichissez vos fichiers .filter PoE2 avec les prix Alva en direct',
       localFilters: 'Fichiers .filter locaux',
       noFilters: 'Aucun fichier .filter trouvé dans Documents/My Games/Path of Exile 2/.',
@@ -611,7 +611,7 @@ export const DICTIONARIES = {
       cloudSync: 'Envoyer sur Cloud GGG',
     },
     priceCheck: {
-      title: 'Price Check & Session Client.txt',
+      title: 'Price Check',
       subtitle: 'Estimation instantanée Ctrl+C (Alva + Trade2 officiel) et suivi de session read-only sur Client.txt',
       tabPrice: 'Price Check Objet',
       tabSession: 'Session Client.txt',
@@ -634,7 +634,7 @@ export const DICTIONARIES = {
       copied: 'Copié',
     },
     account: {
-      title: 'Compte PoE2 (OAuth 2.1 PKCE) & Ligues',
+      title: 'Compte PoE2',
       subtitle: 'Connexion PKCE loopback sécurisée avec coffre chiffré Windows DPAPI, Personnages et Filtres Cloud',
       statusConnected: 'Connecté via OAuth 2.1 PKCE',
       statusDisconnected: 'Non connecté (Mode Public actif)',

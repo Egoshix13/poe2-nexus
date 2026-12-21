@@ -128,22 +128,22 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label={isFr ? 'Bienvenue sur PoE2 Nexus' : 'Welcome to PoE2 Nexus'}
-        className="nx-card relative flex max-h-[90vh] w-full max-w-[780px] flex-col overflow-hidden bg-[#161614]"
+        className="nx-card relative flex max-h-[90vh] w-full max-w-[780px] flex-col overflow-hidden bg-bar"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[var(--nx-border)] bg-[#1a1a18] px-5 py-4">
+        <div className="flex items-center justify-between border-b border-line bg-surface px-5 py-4">
           <div className="flex items-center gap-3">
             <NexusCrest className="h-7 w-7 shrink-0" />
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="font-display text-[15px] font-semibold text-[#ece9e2]">
+                <h2 className="font-display text-heading font-semibold text-ink">
                   {isFr ? 'Bienvenue sur PoE2 Nexus' : 'Welcome to PoE2 Nexus'}
                 </h2>
-                <span className="rounded-md border border-[#c99c5e]/30 bg-[#c99c5e]/12 px-1.5 py-0.5 font-mono-num text-[10px] font-medium text-[#d8ae73]">
+                <span className="rounded-md border border-accent/30 bg-accent/12 px-1.5 py-0.5 font-mono-num text-small font-medium text-accent-hi">
                   v{BRAND.version}
                 </span>
               </div>
-              <p className="mt-0.5 text-[12px] text-[#938e85]">
+              <p className="mt-0.5 text-lead text-ink-3">
                 {isFr
                   ? 'Votre compagnon natif Path of Exile 2 (1.0) sans Alt+Tab — rapide, clair et en lecture seule.'
                   : 'Your native Path of Exile 2 (1.0) companion without Alt+Tab — fast, clear, and read-only.'}
@@ -155,23 +155,23 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
             type="button"
             onClick={handleDismiss}
             aria-label="Close guide"
-            className="flex h-7 w-7 items-center justify-center rounded-md text-[#938e85] transition-colors hover:bg-[#232320] hover:text-[#ece9e2]"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-raised hover:text-ink"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Scrollable Body */}
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 text-xs">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 text-body">
           {/* Quick Setup */}
-          <div className="rounded-lg border border-[var(--nx-border)] bg-[#1a1a18] p-4">
-            <div className="mb-3 flex items-center gap-2 text-[12px] font-semibold text-[#ece9e2]">
-              <SlidersHorizontal className="h-3.5 w-3.5 text-[#c99c5e]" />
+          <div className="rounded-lg border border-line bg-surface p-4">
+            <div className="mb-3 flex items-center gap-2 text-lead font-semibold text-ink">
+              <SlidersHorizontal className="h-3.5 w-3.5 text-accent" />
               {isFr ? 'Configuration rapide' : 'Quick setup'}
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="space-y-1.5">
-                <span className="text-[11px] font-medium text-[#938e85]">
+                <span className="text-body font-medium text-ink-3">
                   {isFr ? 'Langue' : 'Language'}
                 </span>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -180,10 +180,10 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
                       key={loc}
                       type="button"
                       onClick={() => handleLocale(loc)}
-                      className={`h-8 rounded-md border text-[11.5px] font-medium transition-colors ${
+                      className={`h-8 rounded-md border text-body font-medium transition-colors ${
                         settings.locale === loc
-                          ? 'border-[#c99c5e]/50 bg-[#c99c5e]/15 text-[#ece9e2]'
-                          : 'border-[var(--nx-border)] bg-[#131311] text-[#938e85] hover:text-[#ece9e2]'
+                          ? 'border-accent/50 bg-accent/15 text-ink'
+                          : 'border-line bg-inset text-ink-3 hover:text-ink'
                       }`}
                     >
                       {loc === 'fr' ? 'Français' : 'English'}
@@ -193,13 +193,13 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
               </div>
 
               <label className="space-y-1.5">
-                <span className="text-[11px] font-medium text-[#938e85]">
+                <span className="text-body font-medium text-ink-3">
                   {isFr ? 'Ligue PoE2' : 'PoE2 League'}
                 </span>
                 <select
                   value={settings.defaultAlvaLeague}
                   onChange={(e) => handleLeague(e.target.value as AlvaLeague)}
-                  className="nx-select h-8 w-full px-2.5 text-[12px]"
+                  className="nx-select h-8 w-full px-2.5 text-lead"
                 >
                   {ALVA_LEAGUES.map((l) => (
                     <option key={l} value={l}>
@@ -210,13 +210,13 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
               </label>
 
               <label className="space-y-1.5">
-                <span className="text-[11px] font-medium text-[#938e85]">
+                <span className="text-body font-medium text-ink-3">
                   {isFr ? 'Défense du build' : 'Build defense'}
                 </span>
                 <select
                   value={wsProfile.archetype}
                   onChange={(e) => handleArchetype(e.target.value as BuildArchetypeId)}
-                  className="nx-select h-8 w-full px-2.5 text-[12px]"
+                  className="nx-select h-8 w-full px-2.5 text-lead"
                 >
                   {BUILD_ARCHETYPES.map((a) => (
                     <option key={a.id} value={a.id}>
@@ -230,16 +230,16 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
 
           {/* 4 Core Features */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="flex flex-col justify-between rounded-lg border border-[var(--nx-border)] bg-[#1a1a18] p-4 transition-colors hover:border-[var(--nx-border-strong)]">
+            <div className="flex flex-col justify-between rounded-lg border border-line bg-surface p-4 transition-colors hover:border-line-strong">
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-2 text-[12.5px] font-semibold text-[#ece9e2]">
-                    <Zap className="h-3.5 w-3.5 text-[#c99c5e]" />
+                  <span className="flex items-center gap-2 text-lead font-semibold text-ink">
+                    <Zap className="h-3.5 w-3.5 text-accent" />
                     {isFr ? 'Estimer un objet en jeu' : 'Instant in-game price check'}
                   </span>
                   <kbd className="nx-kbd">{settings.hotkeys.priceCheck}</kbd>
                 </div>
-                <p className="mt-2 text-[12px] leading-relaxed text-[#938e85]">
+                <p className="mt-2 text-lead leading-relaxed text-ink-3">
                   {isFr
                     ? `Survolez un objet, une devise ou une Waystone dans PoE2 et appuyez sur ${settings.hotkeys.priceCheck} pour voir le prix réel, les paliers T1/T2 et les mods dangereux.`
                     : `Hover any item, currency, or Waystone in PoE2 and press ${settings.hotkeys.priceCheck} to see live prices, T1/T2 tiers, open affixes, and map hazards.`}
@@ -251,23 +251,23 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
                   handleDismiss();
                   onTryDemoPriceCheck();
                 }}
-                className="mt-3 flex items-center gap-1.5 text-[11.5px] font-medium text-[#d8ae73] transition-colors hover:text-[#ece9e2]"
+                className="mt-3 flex items-center gap-1.5 text-body font-medium text-accent-hi transition-colors hover:text-ink"
               >
                 {isFr ? 'Essayer un exemple' : 'Try a live demo item'}
                 <ArrowRight className="h-3 w-3" />
               </button>
             </div>
 
-            <div className="flex flex-col justify-between rounded-lg border border-[var(--nx-border)] bg-[#1a1a18] p-4 transition-colors hover:border-[var(--nx-border-strong)]">
+            <div className="flex flex-col justify-between rounded-lg border border-line bg-surface p-4 transition-colors hover:border-line-strong">
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-2 text-[12.5px] font-semibold text-[#ece9e2]">
-                    <Coins className="h-3.5 w-3.5 text-[#4eae80]" />
+                  <span className="flex items-center gap-2 text-lead font-semibold text-ink">
+                    <Coins className="h-3.5 w-3.5 text-gain" />
                     {isFr ? 'Économie Alva & 24h' : 'Alva prices & 24h movers'}
                   </span>
                   <kbd className="nx-kbd">{settings.hotkeys.openAlva}</kbd>
                 </div>
-                <p className="mt-2 text-[12px] leading-relaxed text-[#938e85]">
+                <p className="mt-2 text-lead leading-relaxed text-ink-3">
                   {isFr
                     ? 'Suivez les taux Divine / Exalted / Chaos, les plus fortes hausses 24h, les spreads et les boucles d’arbitrage sur 3 300+ marchés officiels.'
                     : 'Track live Divine / Exalted / Chaos rates, 24h movers, clean trading spreads, and triangular arbitrage across 3,300+ official markets.'}
@@ -279,23 +279,23 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
                   handleDismiss();
                   onJumpToTab('alva');
                 }}
-                className="mt-3 flex items-center gap-1.5 text-[11.5px] font-medium text-[#7fd1a8] transition-colors hover:text-[#ece9e2]"
+                className="mt-3 flex items-center gap-1.5 text-body font-medium text-gain-hi transition-colors hover:text-ink"
               >
                 {isFr ? 'Ouvrir Économie Alva' : 'Open Alva Economy'}
                 <ArrowRight className="h-3 w-3" />
               </button>
             </div>
 
-            <div className="flex flex-col justify-between rounded-lg border border-[var(--nx-border)] bg-[#1a1a18] p-4 transition-colors hover:border-[var(--nx-border-strong)]">
+            <div className="flex flex-col justify-between rounded-lg border border-line bg-surface p-4 transition-colors hover:border-line-strong">
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-2 text-[12.5px] font-semibold text-[#ece9e2]">
-                    <Filter className="h-3.5 w-3.5 text-[#6b9bc3]" />
+                  <span className="flex items-center gap-2 text-lead font-semibold text-ink">
+                    <Filter className="h-3.5 w-3.5 text-info" />
                     {isFr ? 'Regex & Antisèches' : 'Waystone regex & guides'}
                   </span>
                   <kbd className="nx-kbd">Ctrl+F</kbd>
                 </div>
-                <p className="mt-2 text-[12px] leading-relaxed text-[#938e85]">
+                <p className="mt-2 text-lead leading-relaxed text-ink-3">
                   {isFr
                     ? 'Générez votre regex anti-mort en 2 clics pour le coffre et les marchands PoE2, plus nos antisèches Sekhemas, Chaos et paliers iLvl.'
                     : 'Build safe Waystone & vendor regex filters in 2 clicks to paste into PoE2, plus built-in Sekhemas, Chaos Trials, and crafting cheat sheets.'}
@@ -307,23 +307,23 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
                   handleDismiss();
                   onJumpToTab('tools');
                 }}
-                className="mt-3 flex items-center gap-1.5 text-[11.5px] font-medium text-[#8db9dd] transition-colors hover:text-[#ece9e2]"
+                className="mt-3 flex items-center gap-1.5 text-body font-medium text-info-hi transition-colors hover:text-ink"
               >
                 {isFr ? 'Ouvrir Regex & Outils' : 'Open Regex & Tools'}
                 <ArrowRight className="h-3 w-3" />
               </button>
             </div>
 
-            <div className="flex flex-col justify-between rounded-lg border border-[var(--nx-border)] bg-[#1a1a18] p-4 transition-colors hover:border-[var(--nx-border-strong)]">
+            <div className="flex flex-col justify-between rounded-lg border border-line bg-surface p-4 transition-colors hover:border-line-strong">
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-2 text-[12.5px] font-semibold text-[#ece9e2]">
-                    <MapIcon className="h-3.5 w-3.5 text-[#d85c5c]" />
+                  <span className="flex items-center gap-2 text-lead font-semibold text-ink">
+                    <MapIcon className="h-3.5 w-3.5 text-loss" />
                     {isFr ? 'War Map, Overlay & Builds' : 'War Map, overlay & builds'}
                   </span>
                   <kbd className="nx-kbd">{settings.hotkeys.toggleOverlay}</kbd>
                 </div>
-                <p className="mt-2 text-[12px] leading-relaxed text-[#938e85]">
+                <p className="mt-2 text-lead leading-relaxed text-ink-3">
                   {isFr
                     ? `Ouvrez l’overlay au-dessus de PoE2 (${settings.hotkeys.toggleOverlay}, Échap pour fermer), suivez les Lunes de Sang, vos builds PoB2 et vos filtres.`
                     : `Pop open the overlay over PoE2 (${settings.hotkeys.toggleOverlay}, ESC to hide), track Blood Moons, inspect PoB2 builds, and audit loot filters.`}
@@ -335,7 +335,7 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
                   handleDismiss();
                   onJumpToTab('war-map');
                 }}
-                className="mt-3 flex items-center gap-1.5 text-[11.5px] font-medium text-[#e69494] transition-colors hover:text-[#ece9e2]"
+                className="mt-3 flex items-center gap-1.5 text-body font-medium text-loss-hi transition-colors hover:text-ink"
               >
                 {isFr ? 'Explorer la War Map' : 'Explore War Map'}
                 <ArrowRight className="h-3 w-3" />
@@ -344,8 +344,8 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
           </div>
 
           {/* Hotkey Cheat Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--nx-border)] bg-[#131311] px-3.5 py-2.5 text-[11px] text-[#938e85]">
-            <span className="flex items-center gap-1.5 text-[#7fd1a8]">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-inset px-3.5 py-2.5 text-body text-ink-3">
+            <span className="flex items-center gap-1.5 text-gain-hi">
               <ShieldCheck className="h-3.5 w-3.5" />
               {isFr
                 ? '100 % gratuit · Zéro Overwolf · Non affilié à Grinding Gear Games'
@@ -369,11 +369,11 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-[var(--nx-border)] bg-[#1a1a18] px-5 py-3">
+        <div className="flex items-center justify-between border-t border-line bg-surface px-5 py-3">
           <button
             type="button"
             onClick={() => void openPoeUrl(BRAND.discordUrl).catch(() => {})}
-            className="nx-btn flex h-8 items-center gap-1.5 px-3 text-[11.5px]"
+            className="nx-btn flex h-8 items-center gap-1.5 px-3 text-body"
           >
             <span>{isFr ? 'Rejoindre le Discord' : 'Join Discord'}</span>
             <ExternalLink className="h-3 w-3 opacity-70" />
@@ -382,7 +382,7 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
           <button
             type="button"
             onClick={handleDismiss}
-            className="nx-btn-gold flex h-8 items-center gap-1.5 px-4 text-[12px]"
+            className="nx-btn-gold flex h-8 items-center gap-1.5 px-4 text-lead"
           >
             {isFr ? 'Commencer' : 'Get started'}
             <ArrowRight className="h-3.5 w-3.5" />

@@ -157,7 +157,7 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Warm Obsidian radial backdrop
+      // Radial backdrop
       if (!bgGradRef.current || bgGradRef.current.w !== s.width || bgGradRef.current.h !== s.height) {
         const grad = ctx.createRadialGradient(
           s.width * 0.5,
@@ -167,8 +167,8 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
           s.height * 0.5,
           Math.max(s.width, s.height) * 0.72
         );
-        grad.addColorStop(0, '#161614');
-        grad.addColorStop(1, '#0d0d0c');
+        grad.addColorStop(0, '#122021');
+        grad.addColorStop(1, '#0a1314');
         bgGradRef.current = { w: s.width, h: s.height, grad };
       }
       ctx.fillStyle = bgGradRef.current.grad;
@@ -181,7 +181,7 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
 
       // 1) Base edges + color-batched active edges
       ctx.lineWidth = Math.max(0.85, Math.min(2.2, zoom * 24));
-      ctx.strokeStyle = 'rgba(176, 168, 154, 0.28)';
+      ctx.strokeStyle = 'rgba(150, 168, 162, 0.28)';
       ctx.beginPath();
       const brassEdges: number[] = [];
       const set1Edges: number[] = [];
@@ -217,9 +217,9 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
 
       ctx.lineWidth = Math.max(1.8, Math.min(4, zoom * 42));
       for (const [col, arr] of [
-        ['#c99c5e', brassEdges],
-        ['#d85c5c', set1Edges],
-        ['#6b9bc3', set2Edges],
+        ['#e6d8b8', brassEdges],
+        ['#ec6a55', set1Edges],
+        ['#62acdf', set2Edges],
       ] as const) {
         if (arr.length === 0) continue;
         ctx.strokeStyle = col;
@@ -257,39 +257,39 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
         if (isMatch) {
           ctx.beginPath();
           ctx.arc(sx, sy, r + 5, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(78, 174, 128, 0.24)';
+          ctx.fillStyle = 'rgba(139, 202, 106, 0.24)';
           ctx.fill();
-          ctx.strokeStyle = '#4eae80';
+          ctx.strokeStyle = '#8bca6a';
           ctx.lineWidth = 1.5;
           ctx.stroke();
         }
 
-        let fill = '#1d1d1a';
-        let stroke = 'rgba(181, 176, 166, 0.38)';
+        let fill = '#1b2b2c';
+        let stroke = 'rgba(150, 168, 162, 0.38)';
         if (n.kind === 'keystone') {
-          fill = '#251e14';
-          stroke = '#c99c5e';
+          fill = '#26302b';
+          stroke = '#e6d8b8';
         } else if (n.kind === 'notable') {
-          fill = '#201c16';
-          stroke = '#9f7f4f';
+          fill = '#1c2a29';
+          stroke = '#8f9484';
         } else if (n.kind === 'jewel') {
-          fill = '#151d24';
-          stroke = '#6b9bc3';
+          fill = '#14262f';
+          stroke = '#62acdf';
         } else if (n.kind === 'classStart' || n.kind === 'ascStart') {
-          fill = '#282115';
-          stroke = '#e5c799';
+          fill = '#2d3730';
+          stroke = '#f7eed8';
         }
 
         if (alloc) {
           if (alloc.weaponSet === 1) {
-            fill = '#d85c5c';
-            stroke = '#f5b8b8';
+            fill = '#ec6a55';
+            stroke = '#f9ac9a';
           } else if (alloc.weaponSet === 2) {
-            fill = '#5a8cb8';
-            stroke = '#b6d5f0';
+            fill = '#62acdf';
+            stroke = '#a8d4f3';
           } else {
-            fill = '#c99c5e';
-            stroke = '#f3e1bf';
+            fill = '#e6d8b8';
+            stroke = '#ffffff';
           }
         }
 
@@ -316,13 +316,13 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
           isMatch
         ) {
           ctx.font =
-            n.kind === 'keystone' ? '600 10px Inter, sans-serif' : '500 9px Inter, sans-serif';
+            n.kind === 'keystone' ? '600 12px "Fira Sans Condensed", sans-serif' : '500 11px "Fira Sans Condensed", sans-serif';
           ctx.textAlign = 'center';
           ctx.fillStyle = alloc
-            ? '#eed49f'
+            ? '#f7eed8'
             : isMatch
-              ? '#7fd1a8'
-              : 'rgba(236, 233, 226, 0.82)';
+              ? '#b5e29c'
+              : 'rgba(240, 232, 214, 0.82)';
           ctx.fillText(n.name, sx, sy + r + 11);
         }
       }
@@ -546,7 +546,7 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
     };
 
     return (
-      <div ref={containerRef} className="relative h-full w-full overflow-hidden bg-[#111110]">
+      <div ref={containerRef} className="relative h-full w-full overflow-hidden bg-ground">
         <canvas
           ref={canvasRef}
           onMouseDown={handleMouseDown}
@@ -567,7 +567,7 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
           <button
             type="button"
             onClick={() => adjustZoom(1.25)}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-[#b5b0a6] hover:bg-[rgba(245,240,230,0.07)] hover:text-[#ece9e2]"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-veil-strong hover:text-ink"
             title={isFr ? 'Zoom avant' : 'Zoom In'}
             aria-label={isFr ? 'Zoom avant' : 'Zoom In'}
           >
@@ -576,7 +576,7 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
           <button
             type="button"
             onClick={() => adjustZoom(0.8)}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-[#b5b0a6] hover:bg-[rgba(245,240,230,0.07)] hover:text-[#ece9e2]"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-veil-strong hover:text-ink"
             title={isFr ? 'Zoom arrière' : 'Zoom Out'}
             aria-label={isFr ? 'Zoom arrière' : 'Zoom Out'}
           >
@@ -585,7 +585,7 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
           <button
             type="button"
             onClick={resetCamera}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-[#b5b0a6] hover:bg-[rgba(245,240,230,0.07)] hover:text-[#ece9e2]"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-veil-strong hover:text-ink"
             title={isFr ? 'Réinitialiser la vue' : 'Reset View'}
             aria-label={isFr ? 'Réinitialiser la vue' : 'Reset View'}
           >
@@ -600,31 +600,31 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
             style={{
               transform: `translate3d(${hovered.screenX}px, ${hovered.screenY}px, 0)`,
             }}
-            className="pointer-events-none absolute top-0 left-0 z-20 w-[296px] rounded-lg border border-[#c99c5e]/45 bg-[#181816]/96 px-3.5 py-2.5 text-[11.5px] shadow-[0_16px_40px_rgba(0,0,0,0.65)] will-change-transform"
+            className="pointer-events-none absolute top-0 left-0 z-20 w-[296px] rounded-lg border border-accent/45 bg-surface/96 px-3.5 py-2.5 text-body shadow-[0_16px_40px_rgba(0,0,0,0.65)] will-change-transform"
           >
-            <div className="flex items-center justify-between gap-2 border-b border-[rgba(245,240,230,0.08)] pb-1.5">
-              <span className="font-display text-[12.5px] font-semibold text-[#eed49f]">
+            <div className="flex items-center justify-between gap-2 border-b border-line pb-1.5">
+              <span className="font-display text-lead font-semibold text-accent-hi">
                 {hovered.node.name}
               </span>
-              <span className="rounded bg-[#c99c5e]/15 px-1.5 py-0.5 font-mono-num text-[9.5px] text-[#e5c799] capitalize">
+              <span className="rounded bg-accent/15 px-1.5 py-0.5 font-mono-num text-micro text-accent-hi capitalize">
                 {hovered.node.kind}
               </span>
             </div>
             {hovered.node.stats.length > 0 ? (
-              <ul className="mt-1.5 space-y-0.5 text-[#9bc4e6]">
+              <ul className="mt-1.5 space-y-0.5 text-info-hi">
                 {hovered.node.stats.map((s, idx) => (
                   <li key={idx}>{cleanPassiveStatText(s)}</li>
                 ))}
               </ul>
             ) : (
-              <p className="mt-1 text-[#747068]">
+              <p className="mt-1 text-ink-3">
                 {isFr ? 'ID nœud' : 'Node ID'}: {hovered.node.id}
               </p>
             )}
-            <div className="mt-2 flex items-center justify-between border-t border-[rgba(245,240,230,0.08)] pt-1.5 font-mono-num text-[9.5px] text-[#747068]">
+            <div className="mt-2 flex items-center justify-between border-t border-line pt-1.5 font-mono-num text-micro text-ink-3">
               <span>ID: {hovered.node.id}</span>
               {allocatedMap.has(hovered.node.id) && (
-                <span className="font-medium text-[#eed49f]">
+                <span className="font-medium text-accent-hi">
                   {isFr ? 'Alloué' : 'Allocated'}
                   {allocatedMap.get(hovered.node.id)?.weaponSet
                     ? ` · Set ${allocatedMap.get(hovered.node.id)?.weaponSet}`

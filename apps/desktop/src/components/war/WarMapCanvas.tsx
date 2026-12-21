@@ -132,8 +132,8 @@ function drawFlatCartoMountain(
   const sp1Y = tipY + hPx * 0.48;
   const sp2X = cx + skew * halfW * 0.12;
 
-  // 1) Matte dark obsidian base fill so overlapping peaks mask the ones behind cleanly
-  ctx.fillStyle = '#141412';
+  // 1) Matte dark base fill so overlapping peaks mask the ones behind cleanly
+  ctx.fillStyle = '#0c1617';
   ctx.beginPath();
   ctx.moveTo(lx, baseY);
   ctx.lineTo(lMidX, lMidY);
@@ -144,7 +144,7 @@ function drawFlatCartoMountain(
   ctx.fill();
 
   // 2) Subtle flat matte fill on the lit left slope (flat 2-tone ink, NO 3D gradient!)
-  ctx.fillStyle = tall ? 'rgba(176, 168, 152, 0.095)' : 'rgba(164, 156, 142, 0.07)';
+  ctx.fillStyle = tall ? 'rgba(150, 186, 178, 0.095)' : 'rgba(140, 174, 166, 0.07)';
   ctx.beginPath();
   ctx.moveTo(lx, baseY);
   ctx.lineTo(lMidX, lMidY);
@@ -155,7 +155,7 @@ function drawFlatCartoMountain(
   ctx.fill();
 
   // 3) Flat inked shadow fill on the right slope
-  ctx.fillStyle = 'rgba(8, 8, 7, 0.54)';
+  ctx.fillStyle = 'rgba(4, 10, 11, 0.54)';
   ctx.beginPath();
   ctx.moveTo(tipX, tipY);
   ctx.lineTo(rMidX, rMidY);
@@ -166,7 +166,7 @@ function drawFlatCartoMountain(
   ctx.fill();
 
   // 4) Flat cartographic pen-hatch strokes on the shaded flank
-  ctx.strokeStyle = 'rgba(168, 160, 146, 0.16)';
+  ctx.strokeStyle = 'rgba(140, 174, 166, 0.16)';
   ctx.lineWidth = Math.max(0.7, Math.min(1.15, wPx * 0.022));
   ctx.beginPath();
   const hatches = tall ? 3 : 2;
@@ -183,7 +183,7 @@ function drawFlatCartoMountain(
 
   // 5) Crisp flat snow-crest ink cap on tall peaks (minimal flat 2D wedge)
   if (tall && hPx >= 11) {
-    ctx.fillStyle = 'rgba(226, 220, 208, 0.12)';
+    ctx.fillStyle = 'rgba(206, 226, 220, 0.12)';
     ctx.beginPath();
     ctx.moveTo(tipX, tipY);
     ctx.lineTo(tipX - halfW * 0.28, tipY + hPx * 0.30);
@@ -194,7 +194,7 @@ function drawFlatCartoMountain(
   }
 
   // 6) Clean hand-drawn ink outer ridge outline & central spine
-  ctx.strokeStyle = tall ? 'rgba(186, 178, 164, 0.34)' : 'rgba(166, 158, 144, 0.25)';
+  ctx.strokeStyle = tall ? 'rgba(150, 186, 178, 0.34)' : 'rgba(132, 164, 157, 0.25)';
   ctx.lineWidth = Math.max(0.85, Math.min(1.45, wPx * 0.026));
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
@@ -206,7 +206,7 @@ function drawFlatCartoMountain(
   ctx.lineTo(rx, baseY);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(166, 158, 144, 0.20)';
+  ctx.strokeStyle = 'rgba(132, 164, 157, 0.20)';
   ctx.lineWidth = Math.max(0.75, Math.min(1.15, wPx * 0.02));
   ctx.beginPath();
   ctx.moveTo(tipX, tipY);
@@ -222,8 +222,8 @@ function drawFlatCartoPine(
   hPx: number
 ) {
   const halfW = hPx * 0.42;
-  ctx.strokeStyle = 'rgba(152, 148, 136, 0.22)';
-  ctx.fillStyle = 'rgba(22, 22, 19, 0.65)';
+  ctx.strokeStyle = 'rgba(126, 158, 150, 0.22)';
+  ctx.fillStyle = 'rgba(15, 28, 29, 0.65)';
   ctx.lineWidth = Math.max(0.7, Math.min(1.1, hPx * 0.09));
   ctx.beginPath();
   ctx.moveTo(cx, baseY - hPx);
@@ -485,9 +485,9 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
         const grad = Math.max(0.0022, Math.hypot(dhx, dhy));
 
         const grain = (hash2i(px * 3 + 5, py * 3 + 11) - 0.5) * 2.8;
-        let r = 18 + grain;
-        let g = 18 + grain;
-        let b = 17 + grain;
+        let r = 14 + grain;
+        let g = 26 + grain;
+        let b = 27 + grain;
 
         if (h > 0.62) {
           r += 4.5;
@@ -503,9 +503,9 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
           const pxDist = Math.abs(h - lvl) / grad;
           if (pxDist < 0.85) {
             const ink = (1 - pxDist / 0.85) * (lvl === 0.58 ? 0.13 : 0.08);
-            r = r * (1 - ink) + 176 * ink;
-            g = g * (1 - ink) + 168 * ink;
-            b = b * (1 - ink) + 152 * ink;
+            r = r * (1 - ink) + 150 * ink;
+            g = g * (1 - ink) + 186 * ink;
+            b = b * (1 - ink) + 178 * ink;
           }
         }
 
@@ -639,9 +639,9 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
           const border = (1 - margin / 0.22) * near * 0.42;
           const outA = alpha + border * (1 - alpha);
           if (outA > 0) {
-            r = (r * alpha * (1 - border) + 216 * border) / outA;
-            g = (g * alpha * (1 - border) + 178 * border) / outA;
-            b = (b * alpha * (1 - border) + 112 * border) / outA;
+            r = (r * alpha * (1 - border) + 230 * border) / outA;
+            g = (g * alpha * (1 - border) + 216 * border) / outA;
+            b = (b * alpha * (1 - border) + 184 * border) / outA;
             alpha = outA;
           }
         }
@@ -1014,8 +1014,8 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // 1) Matte Warm Obsidian War-Table Surface
-      ctx.fillStyle = '#111110';
+      // 1) Matte oxidised-bronze war table
+      ctx.fillStyle = '#0f1a1b';
       ctx.fillRect(0, 0, s.size.width, s.size.height);
 
       // 2) World-Space Static Flat 2D Topographic Contour Ink + Dynamic Matte Faction Territory Wash
@@ -1089,10 +1089,10 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
         ctx.moveTo(pax, pay);
         ctx.quadraticCurveTo(cpx, cpy, pbx, pby);
         ctx.strokeStyle = isSelEdge
-          ? 'rgba(240, 196, 110, 0.24)'
+          ? 'rgba(247, 238, 216, 0.24)'
           : edge.isFrontline
             ? 'rgba(220, 62, 26, 0.22)'
-            : 'rgba(6, 5, 6, 0.6)';
+            : 'rgba(4, 10, 11, 0.6)';
         ctx.lineWidth = isSelEdge ? 6.5 : edge.isFrontline ? 6 : 2.5;
         ctx.stroke();
 
@@ -1100,7 +1100,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
         ctx.moveTo(pax, pay);
         ctx.quadraticCurveTo(cpx, cpy, pbx, pby);
         if (isSelEdge) {
-          ctx.strokeStyle = '#f5d78e';
+          ctx.strokeStyle = '#f7eed8';
           ctx.lineWidth = 2.2;
           ctx.stroke();
         } else if (edge.isFrontline) {
@@ -1121,7 +1121,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
             ctx.globalAlpha = 1;
           }
           drawDiamond(ctx, midX, midY, 2.4);
-          ctx.fillStyle = '#ffe2a6';
+          ctx.fillStyle = '#f7eed8';
           ctx.fill();
         } else {
           const [fr, fg, fb] = FACTION_RGB[edge.fromFaction];
@@ -1239,14 +1239,14 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
             -Math.PI / 2,
             -Math.PI / 2 + Math.PI * 2 * Math.max(0.05, c.relative_strength)
           );
-          ctx.strokeStyle = isSelected ? '#e4c580' : 'rgba(228, 197, 128, 0.5)';
+          ctx.strokeStyle = isSelected ? '#f7eed8' : 'rgba(247, 238, 216, 0.5)';
           ctx.lineWidth = 1.35;
           ctx.stroke();
         }
 
         if (tier === 3) {
           drawOctagon(ctx, px, py, r);
-          ctx.fillStyle = '#09090b';
+          ctx.fillStyle = '#081011';
           ctx.fill();
           ctx.strokeStyle = isHovered ? '#ffffff' : fillColor;
           ctx.lineWidth = 2;
@@ -1256,7 +1256,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
           ctx.fill();
         } else if (tier === 2) {
           drawDiamond(ctx, px, py, r);
-          ctx.fillStyle = '#09090b';
+          ctx.fillStyle = '#081011';
           ctx.fill();
           ctx.strokeStyle = isHovered ? '#ffffff' : fillColor;
           ctx.lineWidth = 1.6;
@@ -1268,19 +1268,19 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
           drawDiamond(ctx, px, py, r);
           ctx.fillStyle = fillColor;
           ctx.fill();
-          ctx.strokeStyle = isHovered ? '#ffffff' : '#070708';
+          ctx.strokeStyle = isHovered ? '#ffffff' : '#081011';
           ctx.lineWidth = isHovered ? 1.4 : 1;
           ctx.stroke();
         }
 
         if (isSelected) {
-          drawReticle(ctx, px, py, r + 8.5, '#c99c5e');
+          drawReticle(ctx, px, py, r + 8.5, '#e6d8b8');
         } else if (isSearchMatch) {
-          drawReticle(ctx, px, py, r + 6.5, '#ece9e2');
+          drawReticle(ctx, px, py, r + 6.5, '#f0e8d6');
         }
 
         if (isWatched) {
-          ctx.fillStyle = '#c99c5e';
+          ctx.fillStyle = '#e6d8b8';
           ctx.beginPath();
           ctx.moveTo(px, py - r - 9);
           ctx.lineTo(px + 3.5, py - r - 4);
@@ -1341,7 +1341,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
             item.tier === 3 && vp.scale < 1.35
               ? `#${item.index} · ${formatNumber(item.commanders)}`
               : `#${item.index}`;
-          ctx.font = `${item.isSelected || item.tier === 3 ? '600 ' : ''}10px "JetBrains Mono", monospace`;
+          ctx.font = `${item.isSelected || item.tier === 3 ? '600 ' : ''}12px "Fira Sans Condensed", sans-serif`;
           const tw = ctx.measureText(tag).width + 8;
           const bx1 = item.px - tw * 0.5;
           const bx2 = item.px + tw * 0.5;
@@ -1365,9 +1365,9 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
             placedLabels.push({ x1: bx1, y1: chosenY1, x2: bx2, y2: chosenY1 + 12 });
             ctx.globalAlpha = item.isSearchDimmed ? 0.25 : 1;
             ctx.lineWidth = 3;
-            ctx.strokeStyle = 'rgba(13, 13, 12, 0.88)';
+            ctx.strokeStyle = 'rgba(8, 16, 17, 0.88)';
             ctx.strokeText(tag, item.px, chosenY1 + 9);
-            ctx.fillStyle = item.isSelected ? '#fff4d6' : 'rgba(236, 233, 226, 0.92)';
+            ctx.fillStyle = item.isSelected ? '#ffffff' : 'rgba(240, 232, 214, 0.92)';
             ctx.fillText(tag, item.px, chosenY1 + 9);
           }
         }
@@ -1385,8 +1385,8 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
           halfH,
           Math.max(s.size.width, s.size.height) * 0.78
         );
-        vig.addColorStop(0, 'rgba(14, 14, 13, 0)');
-        vig.addColorStop(1, 'rgba(8, 8, 7, 0.56)');
+        vig.addColorStop(0, 'rgba(10, 20, 21, 0)');
+        vig.addColorStop(1, 'rgba(4, 10, 11, 0.56)');
         vigCacheRef.current = { w: s.size.width, h: s.size.height, grad: vig };
       }
       ctx.fillStyle = vigCacheRef.current.grad;
@@ -1634,7 +1634,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
   };
 
   return (
-    <div ref={containerRef} className="relative h-full w-full overflow-hidden bg-[#111110] select-none">
+    <div ref={containerRef} className="relative h-full w-full overflow-hidden bg-ground select-none">
       <canvas
         ref={canvasRef}
         onMouseDown={handleMouseDown}
@@ -1653,23 +1653,23 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
 
       {/* Heatmap Gradient Pill (only displayed when a gradient heatmap is active) */}
       {heatmap !== 'factions' && (
-        <div className="pointer-events-none absolute top-16 left-3.5 z-10 flex items-center gap-2 rounded-lg border border-[rgba(245,240,230,0.1)] bg-[#181816]/95 px-3 py-1.5 font-mono-num text-[10px] text-[#b5b0a6] shadow-lg">
+        <div className="pointer-events-none absolute top-16 left-3.5 z-10 flex items-center gap-2 rounded-lg border border-line bg-surface/95 px-3 py-1.5 font-mono-num text-small text-ink-2 shadow-lg">
           {heatmap === 'commanders' ? (
             <>
               <span>{t.war.legendLow}</span>
-              <span className="h-1.5 w-24 rounded-full bg-gradient-to-r from-[#3a3936] via-[#c99c5e] to-[#f4e9d3]" />
+              <span className="h-1.5 w-24 rounded-full bg-gradient-to-r from-hover via-accent to-accent-hi" />
               <span>{t.war.legendHigh}</span>
             </>
           ) : heatmap === 'strength' ? (
             <>
               <span>{t.war.legendWeak}</span>
-              <span className="h-1.5 w-24 rounded-full bg-gradient-to-r from-[#d85c5c] via-[#d69a47] to-[#4eae80]" />
+              <span className="h-1.5 w-24 rounded-full bg-gradient-to-r from-loss via-warn to-gain" />
               <span>{t.war.legendStrong}</span>
             </>
           ) : (
             <>
               <span>{t.war.legendSafe}</span>
-              <span className="h-1.5 w-24 rounded-full bg-gradient-to-r from-[#57544e] via-[#d69a47] to-[#d85c5c]" />
+              <span className="h-1.5 w-24 rounded-full bg-gradient-to-r from-hover via-warn to-loss" />
               <span>{t.war.legendExposed}</span>
             </>
           )}
@@ -1679,17 +1679,17 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
       {hoveredCastle && (
         <div
           ref={tooltipRef}
-          className="pointer-events-none absolute top-0 left-0 z-30 w-56 rounded-lg border border-[rgba(245,240,230,0.14)] bg-[#181816]/96 px-3.5 py-2.5 text-[11.5px] shadow-[0_14px_34px_rgba(0,0,0,0.6)] will-change-transform"
+          className="pointer-events-none absolute top-0 left-0 z-30 w-56 rounded-lg border border-line-strong bg-surface/96 px-3.5 py-2.5 text-body shadow-[0_14px_34px_rgba(0,0,0,0.6)] will-change-transform"
           style={{
             transform: `translate3d(${hoveredCastle.x}px, ${hoveredCastle.y}px, 0)`,
           }}
         >
           <div className="flex items-center justify-between gap-2 pb-1">
-            <span className="font-display text-[12px] font-semibold text-[#ece9e2]">
+            <span className="font-display text-lead font-semibold text-ink">
               {t.war.citadel} #{hoveredCastle.castle.index}
             </span>
             <span
-              className="rounded-md px-1.5 py-0.5 font-mono-num text-[10px] font-medium"
+              className="rounded-md px-1.5 py-0.5 font-mono-num text-small font-medium"
               style={{
                 backgroundColor: FACTION_COLORS[hoveredCastle.castle.faction].bg,
                 color: FACTION_COLORS[hoveredCastle.castle.faction].primary,
@@ -1698,18 +1698,18 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
               {hoveredCastle.castle.faction}
             </span>
           </div>
-          <div className="truncate font-medium text-[#ece9e2]">{hoveredCastle.castle.account}</div>
-          <div className="mt-2 grid grid-cols-3 gap-2 border-t border-[rgba(245,240,230,0.08)] pt-1.5 font-mono-num text-[10px] text-[#938e85]">
+          <div className="truncate font-medium text-ink">{hoveredCastle.castle.account}</div>
+          <div className="mt-2 grid grid-cols-3 gap-2 border-t border-line pt-1.5 font-mono-num text-small text-ink-3">
             <span>
-              CMD <strong className="text-[#ece9e2]">{formatNumber(hoveredCastle.castle.commanders)}</strong>
+              CMD <strong className="text-ink">{formatNumber(hoveredCastle.castle.commanders)}</strong>
             </span>
             <span>
               STR{' '}
-              <strong className="text-[#4eae80]">
+              <strong className="text-gain">
                 {Math.round(hoveredCastle.castle.relative_strength * 100)}%
               </strong>
             </span>
-            <span className="text-right text-[#747068]">
+            <span className="text-right text-ink-3">
               [{hoveredCastle.castle.block_x},{hoveredCastle.castle.block_y}]
             </span>
           </div>

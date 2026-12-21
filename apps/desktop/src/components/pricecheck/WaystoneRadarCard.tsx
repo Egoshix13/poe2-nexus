@@ -25,20 +25,20 @@ export const WaystoneRadarCard: React.FC<WaystoneRadarCardProps> = React.memo(
       <div
         className={`shrink-0 ${rounded ? 'rounded-lg border' : 'border-b'} px-3 py-2 ${
           waystoneEval.verdict === 'rippy'
-            ? 'border-[#d85c5c]/35 bg-[#d85c5c]/10'
+            ? 'border-loss/35 bg-loss/10'
             : waystoneEval.verdict === 'caution'
-              ? 'border-[#d69a47]/35 bg-[#d69a47]/10'
-              : 'border-[#4eae80]/30 bg-[#4eae80]/10'
+              ? 'border-warn/35 bg-warn/10'
+              : 'border-gain/30 bg-gain/10'
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span
-            className={`flex items-center gap-1.5 text-[11px] font-semibold ${
+            className={`flex items-center gap-1.5 text-body font-semibold ${
               waystoneEval.verdict === 'rippy'
-                ? 'text-[#f0a5a5]'
+                ? 'text-loss-hi'
                 : waystoneEval.verdict === 'caution'
-                  ? 'text-[#ecc280]'
-                  : 'text-[#7fd1a8]'
+                  ? 'text-warn-hi'
+                  : 'text-gain-hi'
             }`}
           >
             {waystoneEval.verdict === 'safe' ? (
@@ -59,7 +59,7 @@ export const WaystoneRadarCard: React.FC<WaystoneRadarCardProps> = React.memo(
                   : `Safe to run (${waystoneEval.safetyScore}/100)`}
           </span>
 
-          <div className="flex items-center gap-1 font-mono-num text-[9.5px]">
+          <div className="flex items-center gap-1 font-mono-num text-micro">
             {BUILD_ARCHETYPES.map((a) => (
               <button
                 key={a.id}
@@ -74,8 +74,8 @@ export const WaystoneRadarCard: React.FC<WaystoneRadarCardProps> = React.memo(
                 }}
                 className={`rounded border px-1.5 py-0.5 transition-colors ${
                   waystoneProfile.archetype === a.id
-                    ? 'border-[#c99c5e]/55 bg-[#c99c5e]/18 text-[#eed49f]'
-                    : 'border-[rgba(245,240,230,0.09)] text-[#938e85] hover:text-[#ece9e2]'
+                    ? 'border-accent/55 bg-accent/18 text-accent-hi'
+                    : 'border-line text-ink-3 hover:text-ink'
                 }`}
               >
                 {a.short}
@@ -88,24 +88,24 @@ export const WaystoneRadarCard: React.FC<WaystoneRadarCardProps> = React.memo(
           waystoneEval.juice.itemRarityPct ||
           waystoneEval.juice.packSizePct ||
           waystoneEval.juice.tier) && (
-          <div className="mt-1.5 flex flex-wrap gap-1.5 font-mono-num text-[10px]">
+          <div className="mt-1.5 flex flex-wrap gap-1.5 font-mono-num text-small">
             {waystoneEval.juice.tier !== undefined && (
-              <span className="rounded border border-[#c99c5e]/35 bg-[#111110]/70 px-1.5 py-0.5 text-[#eed49f]">
+              <span className="rounded border border-accent/35 bg-ground/70 px-1.5 py-0.5 text-accent-hi">
                 T{waystoneEval.juice.tier}
               </span>
             )}
             {waystoneEval.juice.waystoneDropPct !== undefined && (
-              <span className="rounded border border-[#4eae80]/35 bg-[#111110]/70 px-1.5 py-0.5 text-[#7fd1a8]">
+              <span className="rounded border border-gain/35 bg-ground/70 px-1.5 py-0.5 text-gain-hi">
                 WS +{waystoneEval.juice.waystoneDropPct}%
               </span>
             )}
             {waystoneEval.juice.itemRarityPct !== undefined && (
-              <span className="rounded border border-[#d69a47]/35 bg-[#111110]/70 px-1.5 py-0.5 text-[#ecc280]">
+              <span className="rounded border border-warn/35 bg-ground/70 px-1.5 py-0.5 text-warn-hi">
                 Rarity +{waystoneEval.juice.itemRarityPct}%
               </span>
             )}
             {waystoneEval.juice.packSizePct !== undefined && (
-              <span className="rounded border border-[#6b9bc3]/35 bg-[#111110]/70 px-1.5 py-0.5 text-[#9bc4e6]">
+              <span className="rounded border border-info/35 bg-ground/70 px-1.5 py-0.5 text-info-hi">
                 Pack +{waystoneEval.juice.packSizePct}%
               </span>
             )}
@@ -113,11 +113,11 @@ export const WaystoneRadarCard: React.FC<WaystoneRadarCardProps> = React.memo(
         )}
 
         {(waystoneEval.fatalHits.length > 0 || waystoneEval.warnHits.length > 0) && (
-          <div className="mt-1.5 flex flex-wrap gap-1 text-[10px]">
+          <div className="mt-1.5 flex flex-wrap gap-1 text-small">
             {waystoneEval.fatalHits.map((h) => (
               <span
                 key={h.modId}
-                className="rounded border border-[#d85c5c]/50 bg-[#d85c5c]/18 px-1.5 py-0.5 font-medium text-[#f2b3b3]"
+                className="rounded border border-loss/50 bg-loss/18 px-1.5 py-0.5 font-medium text-loss-hi"
               >
                 {isFr ? h.labelFr : h.labelEn}
               </span>
@@ -125,7 +125,7 @@ export const WaystoneRadarCard: React.FC<WaystoneRadarCardProps> = React.memo(
             {waystoneEval.warnHits.map((h) => (
               <span
                 key={h.modId}
-                className="rounded border border-[#d69a47]/45 bg-[#d69a47]/15 px-1.5 py-0.5 text-[#ecc280]"
+                className="rounded border border-warn/45 bg-warn/15 px-1.5 py-0.5 text-warn-hi"
               >
                 {isFr ? h.labelFr : h.labelEn}
               </span>

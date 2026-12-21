@@ -16,24 +16,24 @@ const CARD_H = 630;
 const DPR = 2;
 
 const COLORS = {
-  bg: '#111110',
-  surface: '#1a1a18',
-  inset: '#131311',
-  border: 'rgba(245, 240, 230, 0.10)',
-  borderStrong: 'rgba(201, 156, 94, 0.38)',
-  ink: '#ece9e2',
-  inkSoft: '#b5b0a6',
-  inkMuted: '#7a756c',
-  brass: '#c99c5e',
-  brassBright: '#eed49f',
-  emerald: '#4eae80',
-  emeraldBright: '#7fd1a8',
-  blue: '#6b9bc3',
-  blueBright: '#9bc4e6',
-  amber: '#d69a47',
-  crimson: '#d85c5c',
-  crimsonBright: '#f0a5a5',
-  purple: '#b785d6',
+  bg: '#0f1a1b',
+  surface: '#172526',
+  inset: '#0a1314',
+  border: 'rgba(176, 214, 205, 0.12)',
+  borderStrong: 'rgba(230, 216, 184, 0.38)',
+  ink: '#f0e8d6',
+  inkSoft: '#c5ccc1',
+  inkMuted: '#96a8a2',
+  brass: '#e6d8b8',
+  brassBright: '#f7eed8',
+  emerald: '#8bca6a',
+  emeraldBright: '#b5e29c',
+  blue: '#62acdf',
+  blueBright: '#a8d4f3',
+  amber: '#e3a53c',
+  crimson: '#ec6a55',
+  crimsonBright: '#f9ac9a',
+  purple: '#b995e2',
 };
 
 function createHiDpiCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
@@ -71,17 +71,17 @@ function drawCardShell(
   badgeText: string,
   footerLeft: string
 ): void {
-  // Background warm obsidian gradient
+  // Background gradient
   const grad = ctx.createLinearGradient(0, 0, CARD_W, CARD_H);
-  grad.addColorStop(0, '#141412');
-  grad.addColorStop(1, '#0e0e0d');
+  grad.addColorStop(0, '#122021');
+  grad.addColorStop(1, '#0b1415');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, CARD_W, CARD_H);
 
   // Subtle brass radial glow top-right
   const glow = ctx.createRadialGradient(CARD_W - 140, 40, 10, CARD_W - 140, 40, 420);
-  glow.addColorStop(0, 'rgba(201, 156, 94, 0.12)');
-  glow.addColorStop(1, 'rgba(201, 156, 94, 0)');
+  glow.addColorStop(0, 'rgba(230, 216, 184, 0.12)');
+  glow.addColorStop(1, 'rgba(230, 216, 184, 0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, CARD_W, CARD_H);
 
@@ -93,9 +93,9 @@ function drawCardShell(
 
   // Top burnished brass hairline
   const barGrad = ctx.createLinearGradient(18, 18, CARD_W - 18, 18);
-  barGrad.addColorStop(0, 'rgba(201,156,94,0.15)');
+  barGrad.addColorStop(0, 'rgba(230,216,184,0.15)');
   barGrad.addColorStop(0.5, COLORS.brass);
-  barGrad.addColorStop(1, 'rgba(201,156,94,0.15)');
+  barGrad.addColorStop(1, 'rgba(230,216,184,0.15)');
   ctx.fillStyle = barGrad;
   ctx.fillRect(28, 18, CARD_W - 56, 2.5);
 
@@ -119,18 +119,19 @@ function drawCardShell(
 
   // Title & subtitle
   ctx.fillStyle = COLORS.ink;
-  ctx.font = '700 28px "Inter", "Segoe UI", system-ui, sans-serif';
+  // Titles hold levels and version numbers: canvas text cannot ask Grenze for lining figures, so use Fira.
+  ctx.font = '600 32px "Fira Sans Condensed", sans-serif';
   ctx.fillText(truncateText(ctx, title, 760), 94, 68);
 
   ctx.fillStyle = COLORS.inkSoft;
-  ctx.font = '500 14px "JetBrains Mono", Consolas, monospace';
+  ctx.font = '500 14px "Fira Sans Condensed", "Segoe UI", sans-serif';
   ctx.fillText(truncateText(ctx, subtitle, 760), 94, 92);
 
   // Top-right pill badge
-  ctx.font = '600 13px "JetBrains Mono", Consolas, monospace';
+  ctx.font = '600 13px "Fira Sans Condensed", "Segoe UI", sans-serif';
   const bw = ctx.measureText(badgeText).width + 28;
   roundRect(ctx, CARD_W - 44 - bw, 48, bw, 32, 8);
-  ctx.fillStyle = 'rgba(201, 156, 94, 0.14)';
+  ctx.fillStyle = 'rgba(230, 216, 184, 0.14)';
   ctx.fill();
   ctx.strokeStyle = COLORS.borderStrong;
   ctx.lineWidth = 1;
@@ -139,21 +140,21 @@ function drawCardShell(
   ctx.fillText(badgeText, CARD_W - 44 - bw + 14, 69);
 
   // Header divider
-  ctx.strokeStyle = 'rgba(245, 240, 230, 0.08)';
+  ctx.strokeStyle = 'rgba(176, 214, 205, 0.08)';
   ctx.beginPath();
   ctx.moveTo(44, 114);
   ctx.lineTo(CARD_W - 44, 114);
   ctx.stroke();
 
   // Footer
-  ctx.strokeStyle = 'rgba(245, 240, 230, 0.08)';
+  ctx.strokeStyle = 'rgba(176, 214, 205, 0.08)';
   ctx.beginPath();
   ctx.moveTo(44, CARD_H - 64);
   ctx.lineTo(CARD_W - 44, CARD_H - 64);
   ctx.stroke();
 
   ctx.fillStyle = COLORS.inkMuted;
-  ctx.font = '500 13px "JetBrains Mono", Consolas, monospace';
+  ctx.font = '500 13px "Fira Sans Condensed", "Segoe UI", sans-serif';
   ctx.fillText(footerLeft, 44, CARD_H - 36);
 
   const brandRight = `PoE2 Nexus v${BRAND.version} · github.com/Egoshix13/poe2-nexus`;
@@ -190,15 +191,15 @@ function drawKpiBox(
   ctx.stroke();
 
   ctx.fillStyle = COLORS.inkMuted;
-  ctx.font = '500 13px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.font = '500 13px "Fira Sans Condensed", "Segoe UI", sans-serif';
   ctx.fillText(truncateText(ctx, label, w - 28), x + 16, y + 26);
 
   ctx.fillStyle = valueColor;
-  ctx.font = '700 30px "JetBrains Mono", Consolas, monospace';
+  ctx.font = '600 30px "Fira Sans Condensed", "Segoe UI", sans-serif';
   ctx.fillText(truncateText(ctx, value, w - 28), x + 16, y + 66);
 
   ctx.fillStyle = COLORS.inkSoft;
-  ctx.font = '500 12px "JetBrains Mono", Consolas, monospace';
+  ctx.font = '500 12px "Fira Sans Condensed", "Segoe UI", sans-serif';
   ctx.fillText(truncateText(ctx, sub, w - 28), x + 16, y + 92);
 }
 
@@ -307,7 +308,7 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
   ctx.stroke();
 
   ctx.fillStyle = COLORS.ink;
-  ctx.font = '600 15px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.font = '600 15px "Fira Sans Condensed", "Segoe UI", sans-serif';
   ctx.fillText(
     isFr ? 'Régularité des dernières maps' : 'Recent Map Clear-Time Pace',
     64,
@@ -326,7 +327,7 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
 
   if (bars.length === 0) {
     ctx.fillStyle = COLORS.inkMuted;
-    ctx.font = '500 14px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.font = '500 14px "Fira Sans Condensed", "Segoe UI", sans-serif';
     ctx.fillText(
       isFr ? 'Termine 2 maps pour afficher la courbe de cadence.' : 'Complete 2 maps to render pace bars.',
       chartX,
@@ -345,7 +346,7 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
       );
       ctx.save();
       ctx.setLineDash([6, 5]);
-      ctx.strokeStyle = 'rgba(201, 156, 94, 0.55)';
+      ctx.strokeStyle = 'rgba(230, 216, 184, 0.55)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(chartX, avgY);
@@ -371,7 +372,7 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
     });
 
     ctx.fillStyle = COLORS.inkMuted;
-    ctx.font = '500 11.5px "JetBrains Mono", Consolas, monospace';
+    ctx.font = '500 11.5px "Fira Sans Condensed", "Segoe UI", sans-serif';
     ctx.fillText(
       `${bars.length} runs · ${isFr ? 'Vert = plus rapide que la moyenne' : 'Green = faster than average'}`,
       chartX,
@@ -389,7 +390,7 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
   ctx.stroke();
 
   ctx.fillStyle = COLORS.ink;
-  ctx.font = '600 15px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.font = '600 15px "Fira Sans Condensed", "Segoe UI", sans-serif';
   ctx.fillText(
     isFr ? 'Meilleures ventes & drops' : 'Top Sales & Drops',
     rightX + 20,
@@ -398,7 +399,7 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
 
   if (profit.topEntries.length === 0) {
     ctx.fillStyle = COLORS.inkMuted;
-    ctx.font = '500 13px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.font = '500 13px "Fira Sans Condensed", "Segoe UI", sans-serif';
     ctx.fillText(
       isFr ? 'Clique « Vendu ✓ » sur un whisper' : 'Click "Sold ✓" on a trade whisper',
       rightX + 20,
@@ -415,23 +416,23 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
       roundRect(ctx, rightX + 16, ey, rightW - 32, 34, 6);
       ctx.fillStyle = COLORS.inset;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(245, 240, 230, 0.06)';
+      ctx.strokeStyle = 'rgba(176, 214, 205, 0.06)';
       ctx.stroke();
 
       ctx.fillStyle = entry.kind === 'sale' ? COLORS.brassBright : COLORS.emeraldBright;
-      ctx.font = '600 11px "JetBrains Mono", Consolas, monospace';
+      ctx.font = '600 11px "Fira Sans Condensed", "Segoe UI", sans-serif';
       const tag = entry.kind === 'sale' ? 'SALE' : 'DROP';
       ctx.fillText(tag, rightX + 26, ey + 21);
 
       ctx.fillStyle = COLORS.ink;
-      ctx.font = '500 12.5px "Inter", "Segoe UI", system-ui, sans-serif';
+      ctx.font = '500 12.5px "Fira Sans Condensed", "Segoe UI", sans-serif';
       ctx.fillText(truncateText(ctx, entry.label, rightW - 190), rightX + 70, ey + 21);
 
       const valStr =
         entry.valueDivine >= 0.5
           ? `${entry.valueDivine.toFixed(2)} Div`
           : `${Math.round(entry.valueExalted)} Ex`;
-      ctx.font = '600 12px "JetBrains Mono", Consolas, monospace';
+      ctx.font = '600 12px "Fira Sans Condensed", "Segoe UI", sans-serif';
       const vw = ctx.measureText(valStr).width;
       ctx.fillStyle = COLORS.brassBright;
       ctx.fillText(valStr, rightX + rightW - 26 - vw, ey + 21);
@@ -550,7 +551,7 @@ export function renderBuildAuditShareCard(input: BuildAuditShareCardInput): HTML
   ctx.stroke();
 
   ctx.fillStyle = COLORS.ink;
-  ctx.font = '600 15px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.font = '600 15px "Fira Sans Condensed", "Segoe UI", sans-serif';
   ctx.fillText(
     isFr ? 'Top Poids de Stats PoB2' : 'Top PoB2 Stat Weights',
     64,
@@ -559,7 +560,7 @@ export function renderBuildAuditShareCard(input: BuildAuditShareCardInput): HTML
 
   if (topWeights.length === 0) {
     ctx.fillStyle = COLORS.inkMuted;
-    ctx.font = '500 13px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.font = '500 13px "Fira Sans Condensed", "Segoe UI", sans-serif';
     ctx.fillText(
       isFr ? 'Lance un Audit Live PoB2 pour les poids.' : 'Run Live PoB2 Audit to compute weights.',
       64,
@@ -571,20 +572,20 @@ export function renderBuildAuditShareCard(input: BuildAuditShareCardInput): HTML
       roundRect(ctx, 60, wy, leftW - 32, 36, 6);
       ctx.fillStyle = COLORS.inset;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(245, 240, 230, 0.06)';
+      ctx.strokeStyle = 'rgba(176, 214, 205, 0.06)';
       ctx.stroke();
 
       const parts: string[] = [];
       if (w.dpsPctPerSample >= 0.1) parts.push(`+${w.dpsPctPerSample.toFixed(1)}% DPS`);
       if (w.ehpPctPerSample >= 0.1) parts.push(`+${w.ehpPctPerSample.toFixed(1)}% EHP`);
       const rightTxt = parts.join(' · ') || `w ${w.weightPerUnit}`;
-      ctx.font = '600 12.5px "JetBrains Mono", Consolas, monospace';
+      ctx.font = '600 12.5px "Fira Sans Condensed", "Segoe UI", sans-serif';
       const rw = ctx.measureText(rightTxt).width;
       ctx.fillStyle = w.dpsPctPerSample >= w.ehpPctPerSample ? COLORS.brassBright : COLORS.emeraldBright;
       ctx.fillText(rightTxt, 44 + leftW - 30 - rw, wy + 23);
 
       ctx.fillStyle = COLORS.ink;
-      ctx.font = '500 13px "Inter", "Segoe UI", system-ui, sans-serif';
+      ctx.font = '500 13px "Fira Sans Condensed", "Segoe UI", sans-serif';
       const maxLabelW = Math.max(100, leftW - 72 - rw);
       ctx.fillText(truncateText(ctx, isFr ? w.labelFr : w.labelEn, maxLabelW), 74, wy + 23);
     });
@@ -600,7 +601,7 @@ export function renderBuildAuditShareCard(input: BuildAuditShareCardInput): HTML
   ctx.stroke();
 
   ctx.fillStyle = COLORS.ink;
-  ctx.font = '600 15px "Inter", "Segoe UI", system-ui, sans-serif';
+  ctx.font = '600 15px "Fira Sans Condensed", "Segoe UI", sans-serif';
   ctx.fillText(
     isFr ? `Slots d'équipement (Lv ${build.level})` : `Gear Slot Audit (Lv ${build.level})`,
     rightX + 20,
@@ -612,7 +613,7 @@ export function renderBuildAuditShareCard(input: BuildAuditShareCardInput): HTML
   const cellW = (rightW - 40 - cellGap) / cols;
   if (ratedSlots.length === 0) {
     ctx.fillStyle = COLORS.inkMuted;
-    ctx.font = '500 13px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.font = '500 13px "Fira Sans Condensed", "Segoe UI", sans-serif';
     ctx.fillText(
       isFr ? 'Aucun slot d’équipement détecté dans le XML.' : 'No gear slots detected in build XML.',
       rightX + 20,
@@ -627,15 +628,15 @@ export function renderBuildAuditShareCard(input: BuildAuditShareCardInput): HTML
     roundRect(ctx, cx, cy, cellW, 36, 6);
     ctx.fillStyle = COLORS.inset;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(245, 240, 230, 0.06)';
+    ctx.strokeStyle = 'rgba(176, 214, 205, 0.06)';
     ctx.stroke();
 
     ctx.fillStyle = COLORS.ink;
-    ctx.font = '600 12.5px "Inter", "Segoe UI", system-ui, sans-serif';
+    ctx.font = '600 12.5px "Fira Sans Condensed", "Segoe UI", sans-serif';
     ctx.fillText(truncateText(ctx, slot.slot, cellW - 105), cx + 12, cy + 23);
 
     const scoreTxt = `${slot.scorePct}%`;
-    ctx.font = '700 12.5px "JetBrains Mono", Consolas, monospace';
+    ctx.font = '600 12.5px "Fira Sans Condensed", "Segoe UI", sans-serif';
     const sw = ctx.measureText(scoreTxt).width;
     ctx.fillStyle =
       slot.scorePct >= 80

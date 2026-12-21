@@ -44,9 +44,9 @@ export const Pob2DeltaStrip: React.FC<Pob2DeltaStripProps> = React.memo(
 
     if (pob2Loading) {
       return (
-        <div className="mt-2 rounded-md border border-[rgba(245,240,230,0.09)] bg-[#111110]/75 px-2.5 py-1.5 font-mono-num text-[10px]">
-          <div className="flex items-center gap-1.5 text-[#938e85]">
-            <RefreshCw className="h-3 w-3 animate-spin text-[#c99c5e]" />
+        <div className="mt-2 rounded-md border border-line bg-ground/75 px-2.5 py-1.5 font-mono-num text-small">
+          <div className="flex items-center gap-1.5 text-ink-3">
+            <RefreshCw className="h-3 w-3 animate-spin text-accent" />
             <span>{isFr ? 'Calcul PoB2 headless…' : 'Calculating PoB2 delta…'}</span>
           </div>
         </div>
@@ -125,7 +125,7 @@ export const Pob2DeltaStrip: React.FC<Pob2DeltaStripProps> = React.memo(
               : '';
 
       return (
-        <div className="mt-2 rounded-md border border-[rgba(245,240,230,0.09)] bg-[#111110]/75 px-2.5 py-1.5 font-mono-num text-[10px]">
+        <div className="mt-2 rounded-md border border-line bg-ground/75 px-2.5 py-1.5 font-mono-num text-small">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="flex flex-wrap items-center gap-1">
@@ -137,12 +137,12 @@ export const Pob2DeltaStrip: React.FC<Pob2DeltaStripProps> = React.memo(
                         : `Active build: ${pob2ActiveBuild.name} (Lv ${pob2ActiveBuild.level}) — switch in Build Planner → PoB2 Audit`
                       : undefined
                   }
-                  className={`rounded border px-1.5 py-0.5 text-[9.5px] font-semibold ${
+                  className={`rounded border px-1.5 py-0.5 text-micro font-semibold ${
                     activePob2Slot.verdict === 'upgrade'
-                      ? 'border-[#4eae80]/40 bg-[#4eae80]/15 text-[#7fd1a8]'
+                      ? 'border-gain/40 bg-gain/15 text-gain-hi'
                       : activePob2Slot.verdict === 'downgrade'
-                        ? 'border-[#d85c5c]/40 bg-[#d85c5c]/15 text-[#f0a5a5]'
-                        : 'border-[rgba(245,240,230,0.12)] bg-[rgba(245,240,230,0.04)] text-[#b5b0a6]'
+                        ? 'border-loss/40 bg-loss/15 text-loss-hi'
+                        : 'border-line-strong bg-veil text-ink-2'
                   }`}
                 >
                   {pob2Result.source === 'pob2_headless' ? 'PoB2' : 'Est.'}
@@ -157,7 +157,7 @@ export const Pob2DeltaStrip: React.FC<Pob2DeltaStripProps> = React.memo(
                           ? `Traduction déterministe ${parsed.clientLocale.toUpperCase()}→EN vérifiée (${pob2Translation.matchedMods}/${pob2Translation.totalMods} mods, 0 LLM)`
                           : `Verified deterministic ${parsed.clientLocale.toUpperCase()}→EN translation (${pob2Translation.matchedMods}/${pob2Translation.totalMods} mods, 0 LLM)`
                       }
-                      className="rounded border border-[#6b9bc3]/35 bg-[#6b9bc3]/12 px-1 py-0.5 font-mono-num text-[9px] font-medium text-[#9bc4e6]"
+                      className="rounded border border-info/35 bg-info/12 px-1 py-0.5 font-mono-num text-micro font-medium text-info-hi"
                     >
                       {parsed.clientLocale.toUpperCase()}→EN
                     </span>
@@ -165,7 +165,7 @@ export const Pob2DeltaStrip: React.FC<Pob2DeltaStripProps> = React.memo(
                 {(pob2Result.buildName || pob2ActiveBuild?.name) && (
                   <span
                     title={pob2Result.buildName || pob2ActiveBuild?.name}
-                    className="max-w-[120px] truncate rounded border border-[rgba(245,240,230,0.08)] bg-[#1a1a18] px-1.5 py-0.5 font-sans text-[9.5px] text-[#938e85]"
+                    className="max-w-[120px] truncate rounded border border-line bg-surface px-1.5 py-0.5 font-sans text-micro text-ink-3"
                   >
                     {pob2Result.buildName || pob2ActiveBuild?.name}
                   </span>
@@ -176,17 +176,17 @@ export const Pob2DeltaStrip: React.FC<Pob2DeltaStripProps> = React.memo(
                       key={sl.slot}
                       type="button"
                       onClick={() => onSelectSlot(sl.slot)}
-                      className={`rounded border px-1.5 py-0.5 text-[9.5px] transition-colors ${
+                      className={`rounded border px-1.5 py-0.5 text-micro transition-colors ${
                         sl.slot === activePob2Slot.slot
-                          ? 'border-[#c99c5e]/55 bg-[#c99c5e]/16 text-[#eed49f]'
-                          : 'border-[rgba(245,240,230,0.08)] text-[#938e85] hover:text-[#ece9e2]'
+                          ? 'border-accent/55 bg-accent/16 text-accent-hi'
+                          : 'border-line text-ink-3 hover:text-ink'
                       }`}
                     >
                       {sl.slot}
                     </button>
                   ))
                 ) : (
-                  <span className="text-[#b5b0a6]">{activePob2Slot.slot}</span>
+                  <span className="text-ink-2">{activePob2Slot.slot}</span>
                 )}
               </div>
 
@@ -209,11 +209,11 @@ export const Pob2DeltaStrip: React.FC<Pob2DeltaStripProps> = React.memo(
                       : undefined
                 }
                 onClick={() => onEquipSlot(activePob2Slot.slot)}
-                className="flex shrink-0 items-center gap-1 rounded border border-[#c99c5e]/45 bg-[#c99c5e]/14 px-1.5 py-0.5 text-[9.5px] font-medium text-[#e5c799] transition-colors hover:bg-[#c99c5e]/22 disabled:opacity-45"
+                className="flex shrink-0 items-center gap-1 rounded border border-accent/45 bg-accent/14 px-1.5 py-0.5 text-micro font-medium text-accent-hi transition-colors hover:bg-accent/22 disabled:opacity-45"
               >
                 {pob2EquippedFlash === activePob2Slot.slot ? (
                   <>
-                    <Check className="h-2.5 w-2.5 text-[#7fd1a8]" />
+                    <Check className="h-2.5 w-2.5 text-gain-hi" />
                     {isFr ? 'Équipé' : 'Saved'}
                   </>
                 ) : isFr ? (
@@ -226,7 +226,7 @@ export const Pob2DeltaStrip: React.FC<Pob2DeltaStripProps> = React.memo(
 
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
               {deltaParts.length === 0 ? (
-                <span className="text-[#938e85]">
+                <span className="text-ink-3">
                   {isFr ? 'Équivalent au slot équipé' : 'No delta vs equipped slot'}
                 </span>
               ) : (
@@ -234,7 +234,7 @@ export const Pob2DeltaStrip: React.FC<Pob2DeltaStripProps> = React.memo(
                   <span
                     key={dp.label}
                     className={
-                      dp.val > 0 ? 'font-semibold text-[#7fd1a8]' : 'font-semibold text-[#f0a5a5]'
+                      dp.val > 0 ? 'font-semibold text-gain-hi' : 'font-semibold text-loss-hi'
                     }
                   >
                     {dp.fmt} {dp.label}
@@ -244,14 +244,14 @@ export const Pob2DeltaStrip: React.FC<Pob2DeltaStripProps> = React.memo(
               {pob2Result.unsupportedMods.length > 0 && (
                 <span
                   title={pob2Result.unsupportedMods.join('\n')}
-                  className="text-[#ecc280]/85"
+                  className="text-warn-hi/85"
                 >
                   ({pob2Result.unsupportedMods.length} uncalc)
                 </span>
               )}
             </div>
             {pob2EquipError && (
-              <div className="text-[9.5px] text-[#f0a5a5]">{pob2EquipError}</div>
+              <div className="text-micro text-loss-hi">{pob2EquipError}</div>
             )}
           </div>
         </div>
@@ -260,8 +260,8 @@ export const Pob2DeltaStrip: React.FC<Pob2DeltaStripProps> = React.memo(
 
     if (pob2Result?.reason) {
       return (
-        <div className="mt-2 rounded-md border border-[rgba(245,240,230,0.09)] bg-[#111110]/75 px-2.5 py-1.5 font-mono-num text-[10px]">
-          <div className="truncate text-[10px] text-[#938e85]" title={pob2Result.reason}>
+        <div className="mt-2 rounded-md border border-line bg-ground/75 px-2.5 py-1.5 font-mono-num text-small">
+          <div className="truncate text-small text-ink-3" title={pob2Result.reason}>
             PoB2: {pob2Result.reason}
           </div>
         </div>

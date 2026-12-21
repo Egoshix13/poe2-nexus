@@ -147,18 +147,18 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label={isFr ? 'Mise à jour disponible' : 'Update Available'}
-        className="nx-card w-full max-w-md border-[#4eae80]/30 bg-[#1a1a18] p-5"
+        className="nx-card w-full max-w-md border-gain/30 bg-surface p-5"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#4eae80]/30 bg-[#4eae80]/14 text-[#7fd1a8]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-gain/30 bg-gain/14 text-gain-hi">
               <ArrowUpCircle className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="font-display text-sm font-semibold text-[#ece9e2]">
+              <h2 className="font-display text-title font-semibold text-ink">
                 {isFr ? 'Mise à jour disponible' : 'Update available'}
               </h2>
-              <p className="font-mono-num text-[11.5px] text-[#7fd1a8]">
+              <p className="font-mono-num text-body text-gain-hi">
                 v{releaseInfo.currentVersion} → v{releaseInfo.latestVersion}
                 {releaseInfo.fileSizeBytes ? ` · ${formatMb(releaseInfo.fileSizeBytes)}` : ''}
               </p>
@@ -169,7 +169,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               type="button"
               aria-label={isFr ? 'Fermer' : 'Close'}
               onClick={onClose}
-              className="rounded-md p-1.5 text-[#938e85] transition-colors hover:bg-[#232320] hover:text-[#ece9e2]"
+              className="rounded-md p-1.5 text-ink-3 transition-colors hover:bg-raised hover:text-ink"
             >
               <X className="h-4 w-4" />
             </button>
@@ -177,13 +177,13 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         </div>
 
         {releaseInfo.notes && (
-          <div className="mt-4 max-h-40 overflow-y-auto rounded-lg border border-[var(--nx-border)] bg-[#131311] p-3 text-[11.5px] leading-relaxed whitespace-pre-wrap text-[#b5b0a6]">
+          <div className="mt-4 max-h-40 overflow-y-auto rounded-lg border border-line bg-inset p-3 text-body leading-relaxed whitespace-pre-wrap text-ink-2">
             {releaseInfo.notes}
           </div>
         )}
 
-        <div className="mt-3.5 flex items-center gap-2 rounded-md border border-[#4eae80]/25 bg-[#4eae80]/[0.08] px-3 py-2 text-[11px] text-[#b4e4cb]">
-          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#4eae80]" />
+        <div className="mt-3.5 flex items-center gap-2 rounded-md border border-gain/25 bg-gain/[0.08] px-3 py-2 text-body text-gain-hi">
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-gain" />
           {releaseInfo.expectedSha256 ? (
             <span className="truncate font-mono-num">
               SHA-256: {releaseInfo.expectedSha256.slice(0, 16)}…{releaseInfo.expectedSha256.slice(-8)}
@@ -199,8 +199,8 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 
         {progress && installing && (
           <div className="mt-4 space-y-1.5">
-            <div className="flex items-center justify-between text-[11.5px]">
-              <span className="text-[#ece9e2]">
+            <div className="flex items-center justify-between text-body">
+              <span className="text-ink">
                 {progress.stage === 'verifying'
                   ? isFr
                     ? 'Vérification SHA-256...'
@@ -214,14 +214,14 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                       : `Downloading… ${Math.min(100, Math.round(progress.pct))}%`}
               </span>
               {progress.totalBytes > 0 && (
-                <span className="font-mono-num text-[11px] text-[#938e85]">
+                <span className="font-mono-num text-body text-ink-3">
                   {formatMb(progress.downloadedBytes)} / {formatMb(progress.totalBytes)}
                 </span>
               )}
             </div>
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
               <div
-                className="h-full rounded-full bg-[#4eae80] transition-all duration-200"
+                className="h-full rounded-full bg-gain transition-all duration-200"
                 style={{ width: `${clampedPct}%` }}
               />
             </div>
@@ -229,7 +229,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         )}
 
         {error && (
-          <div className="mt-3 rounded-md border border-[#d85c5c]/35 bg-[#d85c5c]/12 px-3 py-2 text-[11.5px] text-[#f0b4b4]">
+          <div className="mt-3 rounded-md border border-loss/35 bg-loss/12 px-3 py-2 text-body text-loss-hi">
             {error}
           </div>
         )}
@@ -238,7 +238,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           <button
             type="button"
             onClick={() => void openPoeUrl(releaseInfo.releaseUrl).catch(() => {})}
-            className="nx-btn flex h-8.5 items-center gap-1.5 px-3 text-[12px]"
+            className="nx-btn flex h-8.5 items-center gap-1.5 px-3 text-lead"
           >
             <span>GitHub</span>
             <ExternalLink className="h-3 w-3 opacity-70" />
@@ -249,7 +249,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               type="button"
               disabled={installing}
               onClick={() => void handleInstall()}
-              className="flex h-8.5 items-center gap-1.5 rounded-md border border-[#4eae80]/50 bg-[#4eae80] px-4 text-[12px] font-semibold text-[#111512] transition-colors hover:bg-[#5ec091] disabled:opacity-55"
+              className="flex h-8.5 items-center gap-1.5 rounded-md border border-gain/50 bg-gain px-4 text-lead font-semibold text-accent-ink transition-colors hover:bg-gain-hi disabled:opacity-55"
             >
               {progress?.stage === 'launching' ? (
                 <CheckCircle2 className="h-3.5 w-3.5" />

@@ -365,7 +365,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
   };
 
   const sortArrow = (active: boolean, desc: boolean) =>
-    active ? <span className="ml-1 text-[#c99c5e]">{desc ? '▼' : '▲'}</span> : null;
+    active ? <span className="ml-1 text-accent">{desc ? '▼' : '▲'}</span> : null;
 
   const renderItemInline = (metadataId: string) => {
     const info = catalogCache(metadataId);
@@ -380,9 +380,9 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
             loading="lazy"
           />
         ) : (
-          <span className="inline-block h-2 w-2 rotate-45 bg-[#747068]" />
+          <span className="inline-block h-2 w-2 rotate-45 bg-ink-3" />
         )}
-        <span className="truncate font-medium text-[#ece9e2]">{label}</span>
+        <span className="truncate font-medium text-ink">{label}</span>
       </span>
     );
   };
@@ -400,9 +400,9 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
   const selectedUnitPriceInRef = selectedItem ? getPriceInRef(selectedItem) : null;
 
   return (
-    <div className="flex h-full w-full flex-col gap-3 overflow-hidden bg-[#111110] p-4 text-[#ece9e2]">
+    <div className="flex h-full w-full flex-col gap-3 overflow-hidden bg-ground p-4 text-ink">
       {/* Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] px-3.5 py-2 text-[11.5px]">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-lg border border-line bg-surface px-3.5 py-2 text-body">
         <div className="flex flex-wrap items-center gap-2">
           <div className="nx-segment">
             {(
@@ -419,14 +419,14 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                 className={`nx-segment-btn ${subTab === id ? 'nx-segment-btn-active' : ''}`}
               >
                 <span>{label}</span>
-                <span className="font-mono-num text-[10.5px] opacity-65">{count}</span>
+                <span className="font-mono-num text-small opacity-65">{count}</span>
               </button>
             ))}
           </div>
 
           {(subTab === 'market' || subTab === 'spreads') && (
             <div className="relative flex items-center">
-              <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#747068]" />
+              <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-3" />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -441,14 +441,14 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                   }
                 }}
                 placeholder={t.alva.searchPlaceholder}
-                className="nx-input h-8 w-60 pr-7 pl-8 text-[11.5px] placeholder:text-[#747068]"
+                className="nx-input h-8 w-60 pr-7 pl-8 text-body placeholder:text-ink-3"
               />
               {search && (
                 <button
                   type="button"
                   aria-label="Clear search"
                   onClick={() => setSearch('')}
-                  className="absolute right-2 text-[#747068] hover:text-[#ece9e2]"
+                  className="absolute right-2 text-ink-3 hover:text-ink"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -460,7 +460,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="nx-select h-8 px-2.5 text-[11.5px]"
+              className="nx-select h-8 px-2.5 text-body"
             >
               <option value="ALL">
                 {t.alva.allCategories} ({overview?.items.length ?? 0})
@@ -475,7 +475,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
 
           {subTab === 'spreads' && (
             <div className="flex items-center gap-2">
-              <label className="flex items-center gap-1.5 text-[11px] text-[#938e85]">
+              <label className="flex items-center gap-1.5 text-body text-ink-3">
                 <span>{t.alva.minVolFilter}</span>
                 <input
                   type="number"
@@ -484,13 +484,13 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                   value={minSpreadVolStr}
                   onChange={(e) => setMinSpreadVolStr(e.target.value)}
                   onBlur={() => setMinSpreadVolStr(String(minSpreadVol))}
-                  className="nx-input h-8 w-16 px-2 font-mono-num text-[11.5px]"
+                  className="nx-input h-8 w-16 px-2 font-mono-num text-body"
                 />
               </label>
               <button
                 type="button"
                 onClick={() => setHideClipped((v) => !v)}
-                className={`h-8 px-2.5 text-[11px] ${hideClipped ? 'nx-btn-primary' : 'nx-btn'}`}
+                className={`h-8 px-2.5 text-body ${hideClipped ? 'nx-btn-primary' : 'nx-btn'}`}
               >
                 {t.alva.hideClipped}
               </button>
@@ -499,7 +499,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
 
           {subTab === 'arbitrage' && (
             <div className="flex items-center gap-2">
-              <label className="flex items-center gap-1.5 text-[11px] text-[#938e85]">
+              <label className="flex items-center gap-1.5 text-body text-ink-3">
                 <span>{t.alva.minVolFilter}</span>
                 <input
                   type="number"
@@ -508,10 +508,10 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                   value={minArbVolStr}
                   onChange={(e) => setMinArbVolStr(e.target.value)}
                   onBlur={() => setMinArbVolStr(String(minArbVol))}
-                  className="nx-input h-8 w-16 px-2 font-mono-num text-[#7fd1a8]"
+                  className="nx-input h-8 w-16 px-2 font-mono-num text-gain-hi"
                 />
               </label>
-              <label className="flex items-center gap-1.5 text-[11px] text-[#938e85]">
+              <label className="flex items-center gap-1.5 text-body text-ink-3">
                 <span>{t.alva.simCapital}</span>
                 <input
                   type="number"
@@ -529,10 +529,10 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                     key={k}
                     type="button"
                     onClick={() => setArbSort(k)}
-                    className={`rounded-[5px] px-2 py-1 text-[10.5px] font-medium transition-colors ${
+                    className={`rounded-[5px] px-2 py-1 text-small font-medium transition-colors ${
                       arbSort === k
-                        ? 'bg-[#252521] text-[#ece9e2]'
-                        : 'text-[#938e85] hover:text-[#ece9e2]'
+                        ? 'bg-raised text-ink'
+                        : 'text-ink-3 hover:text-ink'
                     }`}
                   >
                     {k === 'profit'
@@ -552,7 +552,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
           <select
             value={league}
             onChange={(e) => onLeagueChange(e.target.value as AlvaLeague)}
-            className="nx-select h-8 px-2.5 text-[11.5px] font-medium"
+            className="nx-select h-8 px-2.5 text-body font-medium"
           >
             {ALVA_LEAGUES.map((l) => (
               <option key={l} value={l}>
@@ -567,10 +567,10 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                 key={cur}
                 type="button"
                 onClick={() => onRefCurrencyChange(cur)}
-                className={`rounded-[5px] px-2 py-1 font-mono-num text-[10.5px] font-medium transition-colors ${
+                className={`rounded-[5px] px-2 py-1 font-mono-num text-small font-medium transition-colors ${
                   refCurrency === cur
-                    ? 'bg-[#252521] text-[#eed49f]'
-                    : 'text-[#938e85] hover:text-[#ece9e2]'
+                    ? 'bg-raised text-accent-hi'
+                    : 'text-ink-3 hover:text-ink'
                 }`}
               >
                 {currencyLabel(cur)}
@@ -581,7 +581,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
           <select
             value={hoursWindow}
             onChange={(e) => onHoursWindowChange(Number(e.target.value))}
-            className="nx-select h-8 px-2 font-mono-num text-[11px]"
+            className="nx-select h-8 px-2 font-mono-num text-body"
           >
             <option value={6}>6H</option>
             <option value={12}>12H</option>
@@ -605,8 +605,8 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
       {/* Slim 24h Top Movers Strip */}
       {subTab === 'market' &&
         (marketMovers.gainers.length > 0 || marketMovers.losers.length > 0) && (
-          <div className="flex shrink-0 items-center gap-2 overflow-x-auto px-0.5 text-[11px]">
-            <span className="shrink-0 text-[11px] text-[#747068]">
+          <div className="flex shrink-0 items-center gap-2 overflow-x-auto px-0.5 text-body">
+            <span className="shrink-0 text-body text-ink-3">
               {locale === 'fr' ? 'Tendances 24h' : '24h Movers'}
             </span>
             {marketMovers.gainers.slice(0, 3).map((item) => {
@@ -619,10 +619,10 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                     setInspectorDismissed(false);
                     setSelectedItemId(item.itemId);
                   }}
-                  className="flex shrink-0 items-center gap-1.5 rounded-md border border-[#4eae80]/25 bg-[#4eae80]/[0.08] px-2.5 py-1 text-[#ece9e2] transition-colors hover:border-[#4eae80]/50"
+                  className="flex shrink-0 items-center gap-1.5 rounded-md border border-gain/25 bg-gain/[0.08] px-2.5 py-1 text-ink transition-colors hover:border-gain/50"
                 >
-                  <span className="max-w-[120px] truncate text-[11px]">{label}</span>
-                  <span className="font-mono-num font-semibold text-[#7fd1a8]">
+                  <span className="max-w-[120px] truncate text-body">{label}</span>
+                  <span className="font-mono-num font-semibold text-gain-hi">
                     +{(item.change24hPct ?? 0).toFixed(1)}%
                   </span>
                 </button>
@@ -638,10 +638,10 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                     setInspectorDismissed(false);
                     setSelectedItemId(item.itemId);
                   }}
-                  className="flex shrink-0 items-center gap-1.5 rounded-md border border-[#d85c5c]/25 bg-[#d85c5c]/[0.08] px-2.5 py-1 text-[#ece9e2] transition-colors hover:border-[#d85c5c]/50"
+                  className="flex shrink-0 items-center gap-1.5 rounded-md border border-loss/25 bg-loss/[0.08] px-2.5 py-1 text-ink transition-colors hover:border-loss/50"
                 >
-                  <span className="max-w-[120px] truncate text-[11px]">{label}</span>
-                  <span className="font-mono-num font-semibold text-[#f0a5a5]">
+                  <span className="max-w-[120px] truncate text-body">{label}</span>
+                  <span className="font-mono-num font-semibold text-loss-hi">
                     {(item.change24hPct ?? 0).toFixed(1)}%
                   </span>
                 </button>
@@ -651,12 +651,12 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
         )}
 
       {error && (
-        <div className="flex items-center justify-between rounded-lg border border-[#d85c5c]/40 bg-[#d85c5c]/10 px-3.5 py-2 text-[11.5px] text-[#f2b3b3]">
+        <div className="flex items-center justify-between rounded-lg border border-loss/40 bg-loss/10 px-3.5 py-2 text-body text-loss-hi">
           <span className="truncate">{error}</span>
           <button
             type="button"
             onClick={onRefresh}
-            className="nx-btn ml-3 shrink-0 px-2.5 py-1 text-[11px]"
+            className="nx-btn ml-3 shrink-0 px-2.5 py-1 text-body"
           >
             {t.app.retry}
           </button>
@@ -666,8 +666,8 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
       {/* Main Content */}
       <div className="min-h-0 flex-1 overflow-hidden">
         {loading && !overview ? (
-          <div className="flex h-full items-center justify-center text-[12px] text-[#938e85]">
-            <RefreshCw className="mr-2 h-4 w-4 animate-spin text-[#c99c5e]" />
+          <div className="flex h-full items-center justify-center text-lead text-ink-3">
+            <RefreshCw className="mr-2 h-4 w-4 animate-spin text-accent" />
             {t.alva.loadingHours}
           </div>
         ) : subTab === 'market' ? (
@@ -683,36 +683,36 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                   setMarketScrollTop(marketScrollRef.current?.scrollTop ?? top);
                 });
               }}
-              className="min-w-0 flex-1 overflow-y-auto rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18]"
+              className="min-w-0 flex-1 overflow-y-auto rounded-lg border border-line bg-surface"
             >
-              <table className="w-full border-collapse text-left text-[12px]">
-                <thead className="sticky top-0 z-10 border-b border-[rgba(245,240,230,0.085)] bg-[#1f1f1c] text-[11px] text-[#938e85]">
+              <table className="w-full border-collapse text-left text-lead">
+                <thead className="sticky top-0 z-10 border-b border-line bg-raised text-body text-ink-3">
                   <tr>
                     <th className="px-4 py-2.5 font-medium">{t.alva.item}</th>
                     <th
                       onClick={() => toggleSort('price')}
-                      className="cursor-pointer whitespace-nowrap px-3 py-2.5 text-right font-medium hover:text-[#ece9e2]"
+                      className="cursor-pointer whitespace-nowrap px-3 py-2.5 text-right font-medium hover:text-ink"
                     >
                       {t.alva.price} ({currencyLabel(refCurrency)})
                       {sortArrow(sortBy === 'price', sortDesc)}
                     </th>
                     <th
                       onClick={() => toggleSort('change24h')}
-                      className="cursor-pointer whitespace-nowrap px-3 py-2.5 text-right font-medium hover:text-[#ece9e2]"
+                      className="cursor-pointer whitespace-nowrap px-3 py-2.5 text-right font-medium hover:text-ink"
                     >
                       {t.alva.change24h}
                       {sortArrow(sortBy === 'change24h', sortDesc)}
                     </th>
                     <th
                       onClick={() => toggleSort('volume24h')}
-                      className="cursor-pointer whitespace-nowrap px-3 py-2.5 text-right font-medium hover:text-[#ece9e2]"
+                      className="cursor-pointer whitespace-nowrap px-3 py-2.5 text-right font-medium hover:text-ink"
                     >
                       {t.alva.volume24h}
                       {sortArrow(sortBy === 'volume24h', sortDesc)}
                     </th>
                     <th
                       onClick={() => toggleSort('stock')}
-                      className="hidden cursor-pointer whitespace-nowrap px-3 py-2.5 text-right font-medium hover:text-[#ece9e2] xl:table-cell"
+                      className="hidden cursor-pointer whitespace-nowrap px-3 py-2.5 text-right font-medium hover:text-ink xl:table-cell"
                     >
                       {t.alva.stock}
                       {sortArrow(sortBy === 'stock', sortDesc)}
@@ -720,7 +720,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                     <th className="px-4 py-2.5 text-center font-medium">{t.alva.trend}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[rgba(245,240,230,0.045)]">
+                <tbody className="divide-y divide-line">
                   {padTopPx > 0 && (
                     <tr aria-hidden="true" style={{ height: padTopPx }}>
                       <td colSpan={6} className="p-0" />
@@ -740,8 +740,8 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                         }}
                         className={`h-[42px] cursor-pointer transition-colors ${
                           isSel
-                            ? 'bg-[#c99c5e]/11 shadow-[inset_3px_0_0_#c99c5e]'
-                            : 'hover:bg-[rgba(245,240,230,0.03)]'
+                            ? 'bg-accent/11 shadow-[inset_3px_0_0_#e6d8b8]'
+                            : 'hover:bg-veil'
                         }`}
                       >
                         <td className="px-4 py-1.5">
@@ -754,35 +754,35 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                                 loading="lazy"
                               />
                             ) : (
-                              <span className="inline-block h-2 w-2 rotate-45 bg-[#747068]" />
+                              <span className="inline-block h-2 w-2 rotate-45 bg-ink-3" />
                             )}
-                            <span className="truncate font-medium text-[#ece9e2]">
+                            <span className="truncate font-medium text-ink">
                               {getLocalizedItemName(item, locale)}
                             </span>
-                            <span className="hidden rounded-md bg-[rgba(245,240,230,0.05)] px-2 py-0.5 text-[10px] text-[#938e85] xl:inline">
+                            <span className="hidden rounded-md bg-veil px-2 py-0.5 text-small text-ink-3 xl:inline">
                               {item.category}
                             </span>
                           </div>
                         </td>
-                        <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono-num font-semibold text-[#ece9e2]">
+                        <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono-num font-semibold text-ink">
                           {formatPrice(price)}
                         </td>
                         <td
                           className={`whitespace-nowrap px-3 py-1.5 text-right font-mono-num ${
                             pos === true
-                              ? 'text-[#4eae80]'
+                              ? 'text-gain'
                               : pos === false
-                                ? 'text-[#d85c5c]'
-                                : 'text-[#747068]'
+                                ? 'text-loss'
+                                : 'text-ink-3'
                           }`}
                         >
                           {formatPct(item.change24hPct)}
                         </td>
-                        <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono-num text-[#b5b0a6]">
+                        <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono-num text-ink-2">
                           {formatNumber(item.volume24hDivine, 1)}{' '}
-                          <span className="text-[#747068]">D</span>
+                          <span className="text-ink-3">D</span>
                         </td>
-                        <td className="hidden whitespace-nowrap px-3 py-1.5 text-right font-mono-num text-[#938e85] xl:table-cell">
+                        <td className="hidden whitespace-nowrap px-3 py-1.5 text-right font-mono-num text-ink-3 xl:table-cell">
                           {formatNumber(item.stockHigh)}
                         </td>
                         <td className="px-4 py-1.5 text-center">
@@ -804,21 +804,21 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
 
             {/* Item Inspector */}
             {selectedItem && (
-              <aside className="flex w-[312px] shrink-0 flex-col gap-3 overflow-y-auto rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-4 xl:w-[372px]">
+              <aside className="flex w-[312px] shrink-0 flex-col gap-3 overflow-y-auto rounded-lg border border-line bg-surface p-4 xl:w-[372px]">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-3">
                     {selectedItem.icon && (
                       <img
                         src={selectedItem.icon}
                         alt=""
-                        className="h-9 w-9 shrink-0 rounded-md border border-[rgba(245,240,230,0.1)] bg-[#131311] p-1.5 object-contain"
+                        className="h-9 w-9 shrink-0 rounded-md border border-line bg-inset p-1.5 object-contain"
                       />
                     )}
                     <div className="min-w-0">
-                      <div className="truncate font-display text-[14px] font-semibold text-[#ece9e2]">
+                      <div className="truncate font-display text-title font-semibold text-ink">
                         {getLocalizedItemName(selectedItem, locale)}
                       </div>
-                      <div className="text-[11px] text-[#938e85]">
+                      <div className="text-body text-ink-3">
                         {selectedItem.category} · {selectedItem.pairCount} {t.alva.pairs}
                       </div>
                     </div>
@@ -827,7 +827,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                     type="button"
                     onClick={() => setInspectorDismissed(true)}
                     aria-label="Close inspector"
-                    className="rounded-md p-1.5 text-[#938e85] hover:bg-[rgba(245,240,230,0.06)] hover:text-[#ece9e2]"
+                    className="rounded-md p-1.5 text-ink-3 hover:bg-veil-strong hover:text-ink"
                     title="Close"
                   >
                     <X className="h-4 w-4" />
@@ -836,56 +836,56 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
 
                 {/* Quote Cards */}
                 <div className="grid grid-cols-3 gap-2">
-                  <div className="rounded-md border border-[rgba(245,240,230,0.06)] bg-[#131311] px-3 py-2">
-                    <div className="text-[10px] text-[#938e85]">Divine</div>
-                    <div className="font-mono-num text-sm font-semibold text-[#eed49f]">
+                  <div className="rounded-md border border-line bg-inset px-3 py-2">
+                    <div className="text-small text-ink-3">Divine</div>
+                    <div className="font-mono-num text-title font-semibold text-accent-hi">
                       {formatPrice(selectedItem.priceInDivine)}
                     </div>
                   </div>
-                  <div className="rounded-md border border-[rgba(245,240,230,0.06)] bg-[#131311] px-3 py-2">
-                    <div className="text-[10px] text-[#938e85]">Exalted</div>
-                    <div className="font-mono-num text-sm font-semibold text-[#ece9e2]">
+                  <div className="rounded-md border border-line bg-inset px-3 py-2">
+                    <div className="text-small text-ink-3">Exalted</div>
+                    <div className="font-mono-num text-title font-semibold text-ink">
                       {formatPrice(selectedItem.priceInExalted)}
                     </div>
                   </div>
-                  <div className="rounded-md border border-[rgba(245,240,230,0.06)] bg-[#131311] px-3 py-2">
-                    <div className="text-[10px] text-[#938e85]">Chaos</div>
-                    <div className="font-mono-num text-sm font-semibold text-[#9bc4e6]">
+                  <div className="rounded-md border border-line bg-inset px-3 py-2">
+                    <div className="text-small text-ink-3">Chaos</div>
+                    <div className="font-mono-num text-title font-semibold text-info-hi">
                       {formatPrice(selectedItem.priceInChaos)}
                     </div>
                   </div>
                 </div>
 
                 {/* Volume & Depth Strip */}
-                <div className="flex items-center justify-between rounded-md border border-[rgba(245,240,230,0.06)] bg-[#131311] px-3 py-2 font-mono-num text-[11px]">
+                <div className="flex items-center justify-between rounded-md border border-line bg-inset px-3 py-2 font-mono-num text-body">
                   <div>
-                    <span className="text-[#747068]">1h </span>
-                    <strong className="text-[#ece9e2]">
+                    <span className="text-ink-3">1h </span>
+                    <strong className="text-ink">
                       {formatNumber(selectedItem.volume1hDivine, 1)}D
                     </strong>
                   </div>
                   <div>
-                    <span className="text-[#747068]">24h </span>
-                    <strong className="text-[#ece9e2]">
+                    <span className="text-ink-3">24h </span>
+                    <strong className="text-ink">
                       {formatNumber(selectedItem.volume24hDivine, 1)}D
                     </strong>
                   </div>
                   <div>
-                    <span className="text-[#747068]">Stock </span>
-                    <strong className="text-[#b5b0a6]">
+                    <span className="text-ink-3">Stock </span>
+                    <strong className="text-ink-2">
                       {formatNumber(selectedItem.stockLow)}–{formatNumber(selectedItem.stockHigh)}
                     </strong>
                   </div>
                 </div>
 
                 {/* Hourly Chart */}
-                <div className="rounded-md border border-[rgba(245,240,230,0.06)] bg-[#131311] p-3">
-                  <div className="mb-2 text-[11px] font-medium text-[#938e85]">
+                <div className="rounded-md border border-line bg-inset p-3">
+                  <div className="mb-2 text-body font-medium text-ink-3">
                     {t.alva.historyTitle}
                   </div>
                   {historyLoading ? (
-                    <div className="flex h-36 items-center justify-center rounded-md bg-[#111110] text-[11px] text-[#938e85]">
-                      <RefreshCw className="mr-2 h-3.5 w-3.5 animate-spin text-[#c99c5e]" />
+                    <div className="flex h-36 items-center justify-center rounded-md bg-ground text-body text-ink-3">
+                      <RefreshCw className="mr-2 h-3.5 w-3.5 animate-spin text-accent" />
                       {t.alva.loadingHours}
                     </div>
                   ) : (
@@ -898,17 +898,17 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                 </div>
 
                 {/* Bidirectional Instant Converter */}
-                <div className="rounded-md border border-[rgba(245,240,230,0.06)] bg-[#131311] p-3 text-[11.5px]">
+                <div className="rounded-md border border-line bg-inset p-3 text-body">
                   <div className="mb-2 flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-[#938e85]">
+                    <span className="text-body font-medium text-ink-3">
                       {t.alva.converterTitle}
                     </span>
                     <button
                       type="button"
                       onClick={() => setConvertMode((m) => (m === 'sell' ? 'buy' : 'sell'))}
-                      className="nx-btn flex items-center gap-1 px-2 py-0.5 text-[10.5px]"
+                      className="nx-btn flex items-center gap-1 px-2 py-0.5 text-small"
                     >
-                      <ArrowLeftRight className="h-3 w-3 text-[#c99c5e]" />
+                      <ArrowLeftRight className="h-3 w-3 text-accent" />
                       {convertMode === 'sell' ? t.alva.converterSell : t.alva.converterBuy}
                     </button>
                   </div>
@@ -920,9 +920,9 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                       step="any"
                       value={convertQty}
                       onChange={(e) => setConvertQty(e.target.value)}
-                      className="nx-input h-8 w-24 px-2.5 font-mono-num text-xs font-semibold"
+                      className="nx-input h-8 w-24 px-2.5 font-mono-num text-body font-semibold"
                     />
-                    <span className="font-mono-num text-[11px] text-[#938e85]">
+                    <span className="font-mono-num text-body text-ink-3">
                       {convertMode === 'sell' ? '×' : currencyLabel(refCurrency)}
                     </span>
                     <div className="ml-auto flex gap-1">
@@ -931,7 +931,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                           key={q}
                           type="button"
                           onClick={() => setConvertQty(String(q))}
-                          className="nx-btn px-2 py-0.5 font-mono-num text-[10px]"
+                          className="nx-btn px-2 py-0.5 font-mono-num text-small"
                         >
                           {q}
                         </button>
@@ -940,34 +940,34 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                   </div>
 
                   {convertMode === 'sell' ? (
-                    <div className="grid grid-cols-3 gap-1.5 text-center font-mono-num text-[11px]">
-                      <div className="rounded-md bg-[#1d1d1a] py-1.5">
-                        <div className="font-semibold text-[#eed49f]">
+                    <div className="grid grid-cols-3 gap-1.5 text-center font-mono-num text-body">
+                      <div className="rounded-md bg-raised py-1.5">
+                        <div className="font-semibold text-accent-hi">
                           {formatPrice((selectedItem.priceInDivine || 0) * parsedQty)}
                         </div>
-                        <div className="text-[9.5px] text-[#747068]">DIV</div>
+                        <div className="text-micro text-ink-3">DIV</div>
                       </div>
-                      <div className="rounded-md bg-[#1d1d1a] py-1.5">
-                        <div className="font-semibold text-[#ece9e2]">
+                      <div className="rounded-md bg-raised py-1.5">
+                        <div className="font-semibold text-ink">
                           {formatPrice((selectedItem.priceInExalted || 0) * parsedQty)}
                         </div>
-                        <div className="text-[9.5px] text-[#747068]">EX</div>
+                        <div className="text-micro text-ink-3">EX</div>
                       </div>
-                      <div className="rounded-md bg-[#1d1d1a] py-1.5">
-                        <div className="font-semibold text-[#9bc4e6]">
+                      <div className="rounded-md bg-raised py-1.5">
+                        <div className="font-semibold text-info-hi">
                           {formatPrice((selectedItem.priceInChaos || 0) * parsedQty)}
                         </div>
-                        <div className="text-[9.5px] text-[#747068]">CHAOS</div>
+                        <div className="text-micro text-ink-3">CHAOS</div>
                       </div>
                     </div>
                   ) : (
-                    <div className="flex items-center justify-between rounded-md bg-[#1d1d1a] px-3 py-2 font-mono-num text-xs">
-                      <span className="font-sans text-[11px] text-[#938e85]">{t.alva.youGet}:</span>
-                      <span className="font-semibold text-[#7fd1a8]">
+                    <div className="flex items-center justify-between rounded-md bg-raised px-3 py-2 font-mono-num text-body">
+                      <span className="font-sans text-body text-ink-3">{t.alva.youGet}:</span>
+                      <span className="font-semibold text-gain-hi">
                         {selectedUnitPriceInRef && selectedUnitPriceInRef > 0
                           ? formatPrice(parsedQty / selectedUnitPriceInRef)
                           : '—'}{' '}
-                        <span className="font-sans text-[11px] font-normal text-[#b5b0a6]">
+                        <span className="font-sans text-body font-normal text-ink-2">
                           {getLocalizedItemName(selectedItem, locale)}
                         </span>
                       </span>
@@ -977,8 +977,8 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
 
                 {/* Top Active Pairs */}
                 {selectedItem.topPairs && selectedItem.topPairs.length > 0 && (
-                  <div className="rounded-md border border-[rgba(245,240,230,0.06)] bg-[#131311] p-3 text-[11.5px]">
-                    <div className="mb-2 text-[11px] font-medium text-[#938e85]">
+                  <div className="rounded-md border border-line bg-inset p-3 text-body">
+                    <div className="mb-2 text-body font-medium text-ink-3">
                       {t.alva.topPairsTitle}
                     </div>
                     <div className="space-y-1">
@@ -1002,7 +1002,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                             }
                             className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left transition-colors ${
                               isListed
-                                ? 'hover:bg-[rgba(245,240,230,0.05)]'
+                                ? 'hover:bg-veil'
                                 : 'cursor-default opacity-65'
                             }`}
                           >
@@ -1014,15 +1014,15 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                                   className="h-4 w-4 shrink-0 object-contain"
                                 />
                               )}
-                              <span className="truncate text-[#ece9e2]">
+                              <span className="truncate text-ink">
                                 {getLocalizedItemName(counter, locale)}
                               </span>
                             </span>
-                            <span className="shrink-0 font-mono-num text-[10.5px]">
-                              <strong className="text-[#ece9e2]">
+                            <span className="shrink-0 font-mono-num text-small">
+                              <strong className="text-ink">
                                 {formatPrice(pair.vwapCounterPerItem)}
                               </strong>{' '}
-                              <span className="text-[#747068]">
+                              <span className="text-ink-3">
                                 · {formatNumber(pair.volume1hDivine, 1)}D
                               </span>
                             </span>
@@ -1034,15 +1034,15 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                 )}
 
                 {/* Inline Price Alert Builder */}
-                <div className="rounded-md border border-[rgba(245,240,230,0.06)] bg-[#131311] p-3 text-[11.5px]">
-                  <div className="mb-2 text-[11px] font-medium text-[#938e85]">
+                <div className="rounded-md border border-line bg-inset p-3 text-body">
+                  <div className="mb-2 text-body font-medium text-ink-3">
                     {t.alva.createAlert} ({currencyLabel(refCurrency)})
                   </div>
                   <div className="flex items-center gap-1.5">
                     <select
                       value={alertDir}
                       onChange={(e) => setAlertDir(e.target.value as AlertDirection)}
-                      className="nx-select h-8 shrink-0 px-2 text-[11px]"
+                      className="nx-select h-8 shrink-0 px-2 text-body"
                     >
                       <option value="below">≤ {t.alerts.below}</option>
                       <option value="above">≥ {t.alerts.above}</option>
@@ -1053,7 +1053,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                       min="0"
                       value={alertThreshold}
                       onChange={(e) => setAlertThreshold(e.target.value)}
-                      className="nx-input h-8 min-w-0 flex-1 px-2 font-mono-num text-xs"
+                      className="nx-input h-8 min-w-0 flex-1 px-2 font-mono-num text-body"
                     />
                     <button
                       type="button"
@@ -1076,7 +1076,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                           });
                         }
                       }}
-                      className="nx-btn-primary flex h-8 shrink-0 items-center gap-1 px-2.5 text-[11px]"
+                      className="nx-btn-primary flex h-8 shrink-0 items-center gap-1 px-2.5 text-body"
                     >
                       {alertSavedFlash ? (
                         <Check className="h-3.5 w-3.5" />
@@ -1089,17 +1089,17 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
 
                   {selectedItemAlerts.length > 0 && (
                     <div className="mt-2.5 space-y-1">
-                      <div className="text-[10.5px] text-[#747068]">
+                      <div className="text-small text-ink-3">
                         {t.alva.activeItemAlerts} ({selectedItemAlerts.length})
                       </div>
                       {selectedItemAlerts.map((a) => (
                         <div
                           key={a.id}
-                          className="flex items-center justify-between rounded-md border border-[rgba(245,240,230,0.08)] bg-[#1a1a18] px-2.5 py-1.5 font-mono-num text-[11px]"
+                          className="flex items-center justify-between rounded-md border border-line bg-surface px-2.5 py-1.5 font-mono-num text-body"
                         >
-                          <span className="text-[#b5b0a6]">
+                          <span className="text-ink-2">
                             {a.direction === 'above' ? '≥' : '≤'}{' '}
-                            <strong className="text-[#ece9e2]">
+                            <strong className="text-ink">
                               {a.threshold} {currencyLabel(a.refCurrency)}
                             </strong>
                           </span>
@@ -1107,7 +1107,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                             type="button"
                             aria-label="Remove alert"
                             onClick={() => onRemovePriceAlert(a.id)}
-                            className="p-0.5 text-[#747068] hover:text-[#d85c5c]"
+                            className="p-0.5 text-ink-3 hover:text-loss"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -1120,9 +1120,9 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
             )}
           </div>
         ) : subTab === 'spreads' ? (
-          <div className="flex h-full flex-col overflow-hidden rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18]">
-            <div className="flex shrink-0 items-center gap-2 border-b border-[rgba(245,240,230,0.08)] bg-[#161614] px-4 py-2 text-[11.5px] text-[#938e85]">
-              <Info className="h-3.5 w-3.5 shrink-0 text-[#c99c5e]" />
+          <div className="flex h-full flex-col overflow-hidden rounded-lg border border-line bg-surface">
+            <div className="flex shrink-0 items-center gap-2 border-b border-line bg-bar px-4 py-2 text-body text-ink-3">
+              <Info className="h-3.5 w-3.5 shrink-0 text-accent" />
               <span>
                 {locale === 'fr'
                   ? 'Un spread élevé indique un écart important entre achats bas et ventes hautes chez Alva (VWAP = prix moyen pondéré par le volume).'
@@ -1131,69 +1131,69 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
               {filteredSpreads.length === 0 ? (
-                <div className="p-8 text-center text-xs text-[#938e85]">{t.alva.noSpreads}</div>
+                <div className="p-8 text-center text-body text-ink-3">{t.alva.noSpreads}</div>
               ) : (
                 <>
-                  <table className="w-full border-collapse text-left text-[11.5px]">
-                    <thead className="sticky top-0 z-10 border-b border-[rgba(245,240,230,0.085)] bg-[#1f1f1c] text-[11px] text-[#938e85]">
+                  <table className="w-full border-collapse text-left text-body">
+                    <thead className="sticky top-0 z-10 border-b border-line bg-raised text-body text-ink-3">
                       <tr>
                         <th className="px-4 py-2.5 font-medium">{t.alva.pair}</th>
                         <th className="px-3 py-2.5 text-right font-medium">{t.alva.vwap}</th>
                         <th className="px-3 py-2.5 text-right font-medium">{t.alva.range}</th>
                         <th
                           onClick={() => toggleSpreadSort('spread')}
-                          className="cursor-pointer px-3 py-2.5 text-right font-medium hover:text-[#ece9e2]"
+                          className="cursor-pointer px-3 py-2.5 text-right font-medium hover:text-ink"
                         >
                           {t.alva.spreadPct}
                           {sortArrow(spreadSort === 'spread', spreadSortDesc)}
                         </th>
                         <th
                           onClick={() => toggleSpreadSort('volume')}
-                          className="cursor-pointer px-3 py-2.5 text-right font-medium hover:text-[#ece9e2]"
+                          className="cursor-pointer px-3 py-2.5 text-right font-medium hover:text-ink"
                         >
                           {t.alva.volume1h}
                           {sortArrow(spreadSort === 'volume', spreadSortDesc)}
                         </th>
                         <th
                           onClick={() => toggleSpreadSort('stock')}
-                          className="cursor-pointer px-4 py-2.5 text-right font-medium hover:text-[#ece9e2]"
+                          className="cursor-pointer px-4 py-2.5 text-right font-medium hover:text-ink"
                         >
                           {t.alva.liquidity}
                           {sortArrow(spreadSort === 'stock', spreadSortDesc)}
                         </th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[rgba(245,240,230,0.045)]">
+                    <tbody className="divide-y divide-line">
                       {filteredSpreads.slice(0, spreadLimit).map((s) => (
                         <tr
                           key={s.marketId}
-                          className="h-[38px] hover:bg-[rgba(245,240,230,0.03)]"
+                          className="h-[38px] hover:bg-veil"
                         >
                           <td className="px-4 py-1.5">
                             <div className="flex flex-wrap items-center gap-2">
                               {renderItemInline(s.itemA)}
-                              <span className="font-mono-num text-[#747068]">↔</span>
+                              <span className="font-mono-num text-ink-3">↔</span>
                               {renderItemInline(s.itemB)}
                               {s.isOutlierClipped && (
-                                <span className="rounded border border-[#d69a47]/40 bg-[#d69a47]/12 px-1.5 py-0.5 font-mono-num text-[9.5px] text-[#ecc280]">
+                                <span className="rounded border border-warn/40 bg-warn/12 px-1.5 py-0.5 font-mono-num text-micro text-warn-hi">
                                   {t.alva.clippedNote}
                                 </span>
                               )}
                             </div>
                           </td>
-                          <td className="px-3 py-1.5 text-right font-mono-num text-[#ece9e2]">
+                          <td className="px-3 py-1.5 text-right font-mono-num text-ink">
                             {formatPrice(s.vwapBPerA)}
                           </td>
-                          <td className="px-3 py-1.5 text-right font-mono-num text-[#938e85]">
+                          <td className="px-3 py-1.5 text-right font-mono-num text-ink-3">
                             {formatPrice(s.lowBPerA)} / {formatPrice(s.highBPerA)}
                           </td>
-                          <td className="px-3 py-1.5 text-right font-mono-num font-semibold text-[#eed49f]">
+                          <td className="px-3 py-1.5 text-right font-mono-num font-semibold text-accent-hi">
                             +{s.spreadPct.toFixed(1)}%
                           </td>
-                          <td className="px-3 py-1.5 text-right font-mono-num text-[#b5b0a6]">
+                          <td className="px-3 py-1.5 text-right font-mono-num text-ink-2">
                             {formatNumber(s.volumeDivine, 1)} D
                           </td>
-                          <td className="px-4 py-1.5 text-right font-mono-num text-[#938e85]">
+                          <td className="px-4 py-1.5 text-right font-mono-num text-ink-3">
                             {formatNumber(s.minStockA)} / {formatNumber(s.minStockB)}
                           </td>
                         </tr>
@@ -1201,14 +1201,14 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                     </tbody>
                   </table>
                   {filteredSpreads.length > spreadLimit && (
-                    <div className="flex items-center justify-between border-t border-[rgba(245,240,230,0.08)] bg-[#1f1f1c] px-4 py-2.5 text-[11px] text-[#938e85]">
+                    <div className="flex items-center justify-between border-t border-line bg-raised px-4 py-2.5 text-body text-ink-3">
                       <span>
                         {t.alva.showingOf} {spreadLimit} {t.alva.of} {filteredSpreads.length}
                       </span>
                       <button
                         type="button"
                         onClick={() => setSpreadLimit((n) => n + 60)}
-                        className="nx-btn-primary px-3 py-1 text-[11px]"
+                        className="nx-btn-primary px-3 py-1 text-body"
                       >
                         +60
                       </button>
@@ -1219,14 +1219,14 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
             </div>
           </div>
         ) : (
-          <div className="flex h-full flex-col overflow-hidden rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18]">
-            <div className="flex shrink-0 items-center gap-2 border-b border-[rgba(245,240,230,0.08)] bg-[#161614] px-4 py-2 text-[11.5px] text-[#938e85]">
-              <Info className="h-3.5 w-3.5 shrink-0 text-[#c99c5e]" />
+          <div className="flex h-full flex-col overflow-hidden rounded-lg border border-line bg-surface">
+            <div className="flex shrink-0 items-center gap-2 border-b border-line bg-bar px-4 py-2 text-body text-ink-3">
+              <Info className="h-3.5 w-3.5 shrink-0 text-accent" />
               <span>{t.alva.arbDisclaimer}</span>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
               {filteredTriangular.length === 0 ? (
-                <div className="p-8 text-center text-xs text-[#938e85]">{t.alva.noArbitrage}</div>
+                <div className="p-8 text-center text-body text-ink-3">{t.alva.noArbitrage}</div>
               ) : (
                 <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                   {filteredTriangular.slice(0, arbLimit).map((arb) => {
@@ -1239,18 +1239,18 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                     return (
                       <div
                         key={arb.id}
-                        className="rounded-lg border border-[rgba(245,240,230,0.08)] bg-[#131311] p-3.5 text-[11.5px] transition-colors hover:border-[rgba(245,240,230,0.16)]"
+                        className="rounded-lg border border-line bg-inset p-3.5 text-body transition-colors hover:border-line-strong"
                       >
                         <div className="mb-2.5 flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
-                            <span className="rounded-md border border-[#4eae80]/40 bg-[#4eae80]/14 px-2 py-0.5 font-mono-num text-xs font-semibold text-[#7fd1a8]">
+                            <span className="rounded-md border border-gain/40 bg-gain/14 px-2 py-0.5 font-mono-num text-body font-semibold text-gain-hi">
                               +{arb.estimatedProfitPct.toFixed(2)}%
                             </span>
-                            <span className="font-mono-num text-xs font-semibold text-[#ece9e2]">
+                            <span className="font-mono-num text-body font-semibold text-ink">
                               +{formatPrice(netDiv)} Div
                             </span>
                           </div>
-                          <span className="font-mono-num text-[10.5px] text-[#747068]">
+                          <span className="font-mono-num text-small text-ink-3">
                             {t.alva.bottleneckVol}{' '}
                             {formatNumber(arb.bottleneckVolumeDivine, 1)}D · Stock ≥{' '}
                             {formatNumber(arb.bottleneckStockScore)}
@@ -1259,22 +1259,22 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
 
                         <div className="flex flex-wrap items-center gap-1.5">
                           {renderItemInline(arb.path[0])}
-                          <ArrowRight className="h-3 w-3 text-[#747068]" />
+                          <ArrowRight className="h-3 w-3 text-ink-3" />
                           {renderItemInline(arb.path[1])}
-                          <ArrowRight className="h-3 w-3 text-[#747068]" />
+                          <ArrowRight className="h-3 w-3 text-ink-3" />
                           {renderItemInline(arb.path[2])}
-                          <ArrowRight className="h-3 w-3 text-[#747068]" />
+                          <ArrowRight className="h-3 w-3 text-ink-3" />
                           {renderItemInline(arb.path[3])}
                         </div>
 
-                        <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-[rgba(245,240,230,0.07)] pt-2 font-mono-num text-[10.5px] text-[#938e85]">
-                          <span className="text-[#ece9e2]">{formatPrice(startAmt)}</span>
-                          <span className="text-[#747068]">→</span>
+                        <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-line pt-2 font-mono-num text-small text-ink-3">
+                          <span className="text-ink">{formatPrice(startAmt)}</span>
+                          <span className="text-ink-3">→</span>
                           <span>{formatPrice(leg1Out)}</span>
-                          <span className="text-[#747068]">→</span>
+                          <span className="text-ink-3">→</span>
                           <span>{formatPrice(leg2Out)}</span>
-                          <span className="text-[#747068]">→</span>
-                          <span className="font-semibold text-[#7fd1a8]">
+                          <span className="text-ink-3">→</span>
+                          <span className="font-semibold text-gain-hi">
                             {formatPrice(endAmt)}
                           </span>
                         </div>
@@ -1284,14 +1284,14 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                 </div>
               )}
               {filteredTriangular.length > arbLimit && (
-                <div className="mt-3 flex items-center justify-between rounded-md border border-[rgba(245,240,230,0.08)] bg-[#1f1f1c] px-4 py-2.5 text-[11px] text-[#938e85]">
+                <div className="mt-3 flex items-center justify-between rounded-md border border-line bg-raised px-4 py-2.5 text-body text-ink-3">
                   <span>
                     {t.alva.showingOf} {arbLimit} {t.alva.of} {filteredTriangular.length}
                   </span>
                   <button
                     type="button"
                     onClick={() => setArbLimit((n) => n + 40)}
-                    className="nx-btn-primary px-3 py-1 text-[11px]"
+                    className="nx-btn-primary px-3 py-1 text-body"
                   >
                     +40
                   </button>

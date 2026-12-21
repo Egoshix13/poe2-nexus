@@ -32,14 +32,14 @@ export const ModFilterMatrix: React.FC<ModFilterMatrixProps> = React.memo(
       <div
         className={
           compact
-            ? 'border-b border-[rgba(245,240,230,0.08)] bg-[#141412] p-2.5'
-            : 'mt-3 space-y-1.5 border-t border-[rgba(245,240,230,0.08)] pt-2.5 text-[11.5px]'
+            ? 'border-b border-line bg-inset p-2.5'
+            : 'mt-3 space-y-1.5 border-t border-line pt-2.5 text-body'
         }
       >
-        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-[#938e85]">
+        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1 text-small text-ink-3">
           <span>
             {isFr ? 'Mods comparés' : 'Active filters'} (
-            <b className="font-mono-num text-[#ece9e2]">
+            <b className="font-mono-num text-ink">
               {modFilters.filter((m) => m.enabled && m.statId).length}
             </b>
             <span className="font-mono-num">
@@ -48,7 +48,7 @@ export const ModFilterMatrix: React.FC<ModFilterMatrixProps> = React.memo(
             </span>
             )
           </span>
-          <div className="flex items-center gap-1 text-[10px]">
+          <div className="flex items-center gap-1 text-small">
             <button
               type="button"
               title={
@@ -57,7 +57,7 @@ export const ModFilterMatrix: React.FC<ModFilterMatrixProps> = React.memo(
                   : 'Smart auto-select (weapon profile, T1/T2, roll perfection, fractured)'
               }
               onClick={onAutoSelect}
-              className="rounded border border-[rgba(245,240,230,0.1)] px-1.5 py-0.5 text-[#b5b0a6] hover:border-[#c99c5e]/50 hover:text-[#ece9e2]"
+              className="rounded border border-line px-1.5 py-0.5 text-ink-2 hover:border-accent/50 hover:text-ink"
             >
               Auto
             </button>
@@ -66,14 +66,14 @@ export const ModFilterMatrix: React.FC<ModFilterMatrixProps> = React.memo(
               onClick={() =>
                 onUpdateMods(modFilters.map((m) => (m.statId ? { ...m, enabled: true } : m)))
               }
-              className="rounded border border-[rgba(245,240,230,0.1)] px-1.5 py-0.5 text-[#b5b0a6] hover:border-[#c99c5e]/50 hover:text-[#ece9e2]"
+              className="rounded border border-line px-1.5 py-0.5 text-ink-2 hover:border-accent/50 hover:text-ink"
             >
               {isFr ? 'Tout' : 'All'}
             </button>
             <button
               type="button"
               onClick={() => onUpdateMods(modFilters.map((m) => ({ ...m, enabled: false })))}
-              className="rounded border border-[rgba(245,240,230,0.1)] px-1.5 py-0.5 text-[#b5b0a6] hover:border-[#d85c5c]/50 hover:text-[#f0a5a5]"
+              className="rounded border border-line px-1.5 py-0.5 text-ink-2 hover:border-loss/50 hover:text-loss-hi"
             >
               {isFr ? 'Aucun' : 'None'}
             </button>
@@ -97,8 +97,8 @@ export const ModFilterMatrix: React.FC<ModFilterMatrixProps> = React.memo(
               }}
               className={`rounded border px-1.5 py-0.5 font-mono-num ${
                 exactRollMode
-                  ? 'border-[#c99c5e]/55 bg-[#c99c5e]/16 text-[#eed49f]'
-                  : 'border-[rgba(245,240,230,0.1)] text-[#938e85] hover:text-[#ece9e2]'
+                  ? 'border-accent/55 bg-accent/16 text-accent-hi'
+                  : 'border-line text-ink-3 hover:text-ink'
               }`}
             >
               {exactRollMode ? 'Exact' : '-15%'}
@@ -120,8 +120,8 @@ export const ModFilterMatrix: React.FC<ModFilterMatrixProps> = React.memo(
                 m.statId ? 'cursor-pointer' : 'cursor-default opacity-70'
               } ${
                 m.enabled
-                  ? 'border-[#c99c5e]/45 bg-[#c99c5e]/[0.10]'
-                  : 'border-[rgba(245,240,230,0.06)] bg-[rgba(245,240,230,0.015)] hover:border-[rgba(245,240,230,0.14)]'
+                  ? 'border-accent/45 bg-accent/[0.10]'
+                  : 'border-line bg-veil hover:border-line-strong'
               }`}
             >
               <input
@@ -134,14 +134,14 @@ export const ModFilterMatrix: React.FC<ModFilterMatrixProps> = React.memo(
                   next[idx] = { ...m, enabled: e.target.checked };
                   onUpdateMods(next);
                 }}
-                className="h-3.5 w-3.5 shrink-0 accent-[#c99c5e] disabled:opacity-30"
+                className="h-3.5 w-3.5 shrink-0 accent-accent disabled:opacity-30"
               />
               <span
-                className={`shrink-0 rounded border px-1 font-mono-num text-[9px] uppercase ${
+                className={`shrink-0 rounded border px-1 font-mono-num text-micro ${
                   m.tier === 1
-                    ? 'border-[#c99c5e]/55 bg-[#c99c5e]/18 font-semibold text-[#eed49f]'
+                    ? 'border-accent/55 bg-accent/18 font-semibold text-accent-hi'
                     : m.tier === 2
-                      ? 'border-[#6b9bc3]/40 bg-[#6b9bc3]/14 text-[#9bc4e6]'
+                      ? 'border-info/40 bg-info/14 text-info-hi'
                       : modBadgeStyle(m.kind)
                 }`}
                 title={[
@@ -165,8 +165,8 @@ export const ModFilterMatrix: React.FC<ModFilterMatrixProps> = React.memo(
                       ? 'Stat affichée (filtre Trade2 indisponible pour cette ligne)'
                       : 'Displayed mod (Trade2 filter unavailable for this line)'
                 }
-                className={`min-w-0 flex-1 truncate text-[11px] ${
-                  m.statId ? 'text-[#ece9e2]' : 'text-[#938e85]'
+                className={`min-w-0 flex-1 truncate text-body ${
+                  m.statId ? 'text-ink' : 'text-ink-3'
                 }`}
               >
                 {m.text}
@@ -176,25 +176,25 @@ export const ModFilterMatrix: React.FC<ModFilterMatrixProps> = React.memo(
                   title={`Roll perfection within tier: ${m.rollPerfectionPct}%`}
                   className="flex shrink-0 items-center gap-1"
                 >
-                  <div className="h-1.5 w-6 overflow-hidden rounded-full bg-[rgba(245,240,230,0.08)]">
+                  <div className="h-1.5 w-6 overflow-hidden rounded-full bg-veil-strong">
                     <div
                       style={{ width: `${m.rollPerfectionPct}%` }}
                       className={`h-full rounded-full ${
                         m.rollPerfectionPct >= 80
-                          ? 'bg-[#4eae80]'
+                          ? 'bg-gain'
                           : m.rollPerfectionPct >= 45
-                            ? 'bg-[#d69a47]'
-                            : 'bg-[#d85c5c]'
+                            ? 'bg-warn'
+                            : 'bg-loss'
                       }`}
                     />
                   </div>
                   <span
-                    className={`w-6 text-right font-mono-num text-[9px] ${
+                    className={`w-6 text-right font-mono-num text-micro ${
                       m.rollPerfectionPct >= 80
-                        ? 'text-[#7fd1a8]'
+                        ? 'text-gain-hi'
                         : m.rollPerfectionPct >= 45
-                          ? 'text-[#938e85]'
-                          : 'text-[#f0a5a5]'
+                          ? 'text-ink-3'
+                          : 'text-loss-hi'
                     }`}
                   >
                     {m.rollPerfectionPct}%
@@ -237,7 +237,7 @@ export const ModFilterMatrix: React.FC<ModFilterMatrixProps> = React.memo(
                       next[idx] = { ...m, min: val, enabled: true };
                       onUpdateMods(next, 550);
                     }}
-                    className="nx-input h-5.5 w-11 px-1 text-right font-mono-num text-[10px] text-[#ece9e2]"
+                    className="nx-input nx-no-spin h-5.5 w-11 px-1 text-right font-mono-num text-small text-ink"
                   />
                   <input
                     type="number"
@@ -270,7 +270,7 @@ export const ModFilterMatrix: React.FC<ModFilterMatrixProps> = React.memo(
                       next[idx] = { ...m, max: val, enabled: true };
                       onUpdateMods(next, 550);
                     }}
-                    className="nx-input h-5.5 w-10 px-1 text-right font-mono-num text-[10px] text-[#b5b0a6] placeholder:text-[#747068]"
+                    className="nx-input nx-no-spin h-5.5 w-11 px-1 text-right font-mono-num text-small text-ink-2 placeholder:text-ink-3"
                   />
                 </div>
               )}

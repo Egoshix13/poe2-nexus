@@ -100,44 +100,44 @@ export function rarityAccent(rarity: string): {
     case 'Unique':
       return {
         border: 'border-[#af6025]/45',
-        text: 'text-[#e89452]',
-        bg: 'bg-[#1a1511]',
-        topBar: 'bg-[#d97b38]',
+        text: 'text-warn',
+        bg: 'bg-surface',
+        topBar: 'bg-warn',
       };
     case 'Rare':
       return {
-        border: 'border-[#c99c5e]/35',
-        text: 'text-[#eed49f]',
-        bg: 'bg-[#191814]',
-        topBar: 'bg-[#c99c5e]',
+        border: 'border-accent/35',
+        text: 'text-accent-hi',
+        bg: 'bg-surface',
+        topBar: 'bg-accent',
       };
     case 'Magic':
       return {
-        border: 'border-[#6b9bc3]/40',
-        text: 'text-[#9ac3e8]',
-        bg: 'bg-[#15181d]',
-        topBar: 'bg-[#6b9bc3]',
+        border: 'border-info/40',
+        text: 'text-info-hi',
+        bg: 'bg-surface',
+        topBar: 'bg-info',
       };
     case 'Currency':
       return {
-        border: 'border-[#c99c5e]/40',
-        text: 'text-[#e9cf96]',
-        bg: 'bg-[#191814]',
-        topBar: 'bg-[#c99c5e]',
+        border: 'border-accent/40',
+        text: 'text-accent-hi',
+        bg: 'bg-surface',
+        topBar: 'bg-accent',
       };
     case 'Gem':
       return {
-        border: 'border-[#3aa39a]/40',
+        border: 'border-gain/40',
         text: 'text-[#6fd4c9]',
-        bg: 'bg-[#141a19]',
-        topBar: 'bg-[#3aa39a]',
+        bg: 'bg-surface',
+        topBar: 'bg-gain',
       };
     default:
       return {
-        border: 'border-[rgba(245,240,230,0.09)]',
-        text: 'text-[#ece9e2]',
-        bg: 'bg-[#181816]',
-        topBar: 'bg-[#747068]',
+        border: 'border-line',
+        text: 'text-ink',
+        bg: 'bg-surface',
+        topBar: 'bg-ink-3',
       };
   }
 }
@@ -145,19 +145,19 @@ export function rarityAccent(rarity: string): {
 export function modBadgeStyle(kind: MatchedModFilter['kind']): string {
   switch (kind) {
     case 'pseudo':
-      return 'bg-[#4eae80]/14 text-[#7fd1a8] border-[#4eae80]/30';
+      return 'bg-gain/14 text-gain-hi border-gain/30';
     case 'implicit':
-      return 'bg-[#c99c5e]/14 text-[#e5c799] border-[#c99c5e]/30';
+      return 'bg-accent/14 text-accent-hi border-accent/30';
     case 'rune':
-      return 'bg-[#6b9bc3]/14 text-[#9bc4e6] border-[#6b9bc3]/30';
+      return 'bg-info/14 text-info-hi border-info/30';
     case 'desecrated':
-      return 'bg-[#9b7bc4]/14 text-[#c7b0e8] border-[#9b7bc4]/30';
+      return 'bg-boss/14 text-boss-hi border-boss/30';
     case 'fractured':
-      return 'bg-[#d69a47]/15 text-[#ecc280] border-[#d69a47]/35';
+      return 'bg-warn/15 text-warn-hi border-warn/35';
     case 'enchant':
-      return 'bg-[#6b9bc3]/14 text-[#9bc4e6] border-[#6b9bc3]/30';
+      return 'bg-info/14 text-info-hi border-info/30';
     default:
-      return 'bg-[rgba(245,240,230,0.04)] text-[#938e85] border-[rgba(245,240,230,0.09)]';
+      return 'bg-veil text-ink-3 border-line';
   }
 }
 
@@ -188,33 +188,33 @@ export function verdictStyle(action: ItemVerdictAction): {
   switch (action) {
     case 'equip':
       return {
-        box: 'border-[#4eae80]/40 bg-[#4eae80]/10',
-        badge: 'border-[#4eae80]/45 bg-[#4eae80]/20 text-[#7fd1a8]',
-        headline: 'text-[#d9f1e4]',
+        box: 'border-gain/40 bg-gain/10',
+        badge: 'border-gain/45 bg-gain/20 text-gain-hi',
+        headline: 'text-gain-hi',
       };
     case 'sell':
       return {
-        box: 'border-[#c99c5e]/45 bg-[#c99c5e]/11',
-        badge: 'border-[#c99c5e]/50 bg-[#c99c5e]/22 text-[#eed49f]',
-        headline: 'text-[#f2e6cf]',
+        box: 'border-accent/45 bg-accent/11',
+        badge: 'border-accent/50 bg-accent/22 text-accent-hi',
+        headline: 'text-accent-hi',
       };
     case 'craft':
       return {
-        box: 'border-[#6b9bc3]/40 bg-[#6b9bc3]/10',
-        badge: 'border-[#6b9bc3]/45 bg-[#6b9bc3]/20 text-[#9bc4e6]',
-        headline: 'text-[#dceaf6]',
+        box: 'border-info/40 bg-info/10',
+        badge: 'border-info/45 bg-info/20 text-info-hi',
+        headline: 'text-info-hi',
       };
     case 'vendor':
       return {
-        box: 'border-[#d85c5c]/35 bg-[#d85c5c]/9',
-        badge: 'border-[#d85c5c]/40 bg-[#d85c5c]/18 text-[#f0a5a5]',
-        headline: 'text-[#d7c6c6]',
+        box: 'border-loss/35 bg-loss/9',
+        badge: 'border-loss/40 bg-loss/18 text-loss-hi',
+        headline: 'text-loss-hi',
       };
     default:
       return {
-        box: 'border-[rgba(245,240,230,0.12)] bg-[#111110]/70',
-        badge: 'border-[rgba(245,240,230,0.14)] bg-[rgba(245,240,230,0.06)] text-[#b5b0a6]',
-        headline: 'text-[#c9c4ba]',
+        box: 'border-line-strong bg-ground/70',
+        badge: 'border-line-strong bg-veil-strong text-ink-2',
+        headline: 'text-ink-2',
       };
   }
 }
@@ -272,7 +272,7 @@ export const PriceCheckMiniSpark: React.FC<{ pts: number[] }> = React.memo(({ pt
     <svg viewBox="0 0 96 24" className="h-6 w-24 shrink-0">
       <polyline
         fill="none"
-        stroke={up ? '#4eae80' : '#d85c5c'}
+        stroke={up ? '#8bca6a' : '#ec6a55'}
         strokeWidth="1.6"
         strokeLinecap="round"
         strokeLinejoin="round"
