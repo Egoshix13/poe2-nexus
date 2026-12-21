@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   getDictionary,
-  type AppSettings,
   type Locale,
   type OAuthStatus,
   type Poe2BuildFile,
@@ -34,11 +33,13 @@ import {
   openPoeUrl,
   saveLocalFilter,
   startOAuthLogin,
+  subscribeTauriEvent,
+  type DesktopAppSettings,
 } from '../../lib/bridge';
 
 interface AccountViewProps {
-  settings: AppSettings;
-  onSaveSettings: (next: AppSettings) => Promise<string[]>;
+  settings: DesktopAppSettings;
+  onSaveSettings: (next: DesktopAppSettings) => Promise<string[]>;
   onOAuthStatusChanged: (status: OAuthStatus) => void;
   onExportCharacterToBuild: (build: Poe2BuildFile) => void;
   locale: Locale;
@@ -54,6 +55,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
   locale,
 }) => {
   const t = getDictionary(locale);
+  const isFr = locale === 'fr';
 
   const [subTab, setSubTab] = useState<AccountSubTab>('characters');
   const [status, setStatus] = useState<OAuthStatus>({
@@ -130,12 +132,34 @@ export const AccountView: React.FC<AccountViewProps> = ({
     void refreshAll();
   }, [refreshAll]);
 
+  // Keep AccountView synced when OAuth status changes from another window
+  useEffect(() => {
+    let active = true;
+    let unsub: (() => void) | null = null;
+    void subscribeTauriEvent<unknown>('nexus://oauth-status-updated', () => {
+      if (active) void refreshAll();
+    })
+      .then((fn) => {
+        if (!active) fn();
+        else unsub = fn;
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      unsub?.();
+    };
+  }, [refreshAll]);
+
   const redirectUri = `http://127.0.0.1:${redirectPort}/oauth/callback`;
 
   const handleConnect = async () => {
     const trimmed = clientId.trim();
     if (!trimmed) {
-      setBanner('Enter your registered GGG OAuth 2.1 Public Client ID first.');
+      setBanner(
+        isFr
+          ? 'Saisis d’abord ton Client ID public GGG OAuth 2.1 enregistré.'
+          : 'Enter your registered GGG OAuth 2.1 Public Client ID first.'
+      );
       return;
     }
     if (connecting) return;
@@ -151,7 +175,11 @@ export const AccountView: React.FC<AccountViewProps> = ({
       if (!mountedRef.current) return;
       setStatus(st);
       onOAuthStatusChanged(st);
-      setBanner(`Connected as ${st.accountName || 'Path of Exile Account'} (DPAPI vault active).`);
+      setBanner(
+        isFr
+          ? `Connecté en tant que ${st.accountName || 'Compte Path of Exile'} (coffre DPAPI actif).`
+          : `Connected as ${st.accountName || 'Path of Exile Account'} (DPAPI vault active).`
+      );
       await refreshAll();
     } catch (err) {
       if (mountedRef.current) setBanner(String(err));
@@ -175,7 +203,11 @@ export const AccountView: React.FC<AccountViewProps> = ({
       onOAuthStatusChanged(next);
       setCharacters([]);
       setCloudFilters([]);
-      setBanner('Disconnected and wiped encrypted OAuth vault.');
+      setBanner(
+        isFr
+          ? 'Déconnecté et coffre OAuth chiffré effacé.'
+          : 'Disconnected and wiped encrypted OAuth vault.'
+      );
     } catch (err) {
       if (mountedRef.current) setBanner(String(err));
     } finally {
@@ -205,7 +237,13 @@ export const AccountView: React.FC<AccountViewProps> = ({
       };
       onExportCharacterToBuild(build);
     } catch (err) {
-      if (mountedRef.current) setBanner(`Character export error: ${String(err)}`);
+      if (mountedRef.current) {
+        setBanner(
+          isFr
+            ? `Erreur d’export personnage : ${String(err)}`
+            : `Character export error: ${String(err)}`
+        );
+      }
     } finally {
       if (mountedRef.current) setExportingChar(null);
     }
@@ -213,7 +251,11 @@ export const AccountView: React.FC<AccountViewProps> = ({
 
   const handleInstallCloudFilter = async (f: PoeCloudItemFilter) => {
     if (!f.filter) {
-      setBanner(`Filter "${f.filter_name}" has no raw filter body in list response.`);
+      setBanner(
+        isFr
+          ? `Le filtre « ${f.filter_name} » ne contient pas de source brute dans la réponse.`
+          : `Filter "${f.filter_name}" has no raw filter body in list response.`
+      );
       return;
     }
     if (installingFilterId) return;
@@ -387,8 +429,14 @@ export const AccountView: React.FC<AccountViewProps> = ({
             </p>
             {status.connected && (
               <div className="mt-2.5 space-y-0.5 border-t border-[#4eae80]/20 pt-2 font-mono-num text-[10.5px] text-[#ece9e2]">
-                <div>Account: {status.accountName}</div>
-                {status.guild && <div>Guild: {status.guild}</div>}
+                <div>
+                  {isFr ? 'Compte' : 'Account'}: {status.accountName}
+                </div>
+                {status.guild && (
+                  <div>
+                    {isFr ? 'Guilde' : 'Guild'}: {status.guild}
+                  </div>
+                )}
                 <div>Scopes: {status.scopes.join(', ')}</div>
               </div>
             )}
@@ -496,8 +544,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
                       {t.account.tabCloudFilters}
                     </div>
                     <p className="mt-1.5 text-[11.5px]">
-                      Connect via OAuth 2.1 (`account:item_filter`) to sync filters with your Path
-                      of Exile 2 account.
+                      {isFr
+                        ? 'Connecte ton compte via OAuth 2.1 (account:item_filter) pour synchroniser tes filtres cloud Path of Exile 2.'
+                        : 'Connect via OAuth 2.1 (account:item_filter) to sync filters with your Path of Exile 2 account.'}
                     </p>
                   </div>
                 ) : (
@@ -511,7 +560,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                           <div className="font-semibold text-[#ece9e2]">{f.filter_name}</div>
                           <div className="font-mono-num text-[10.5px] text-[#747068]">
                             {f.realm || 'poe2'} · {f.version || '—'} ·{' '}
-                            {f.description || 'No description'}
+                            {f.description || (isFr ? 'Sans description' : 'No description')}
                           </div>
                         </div>
                         <button
@@ -540,7 +589,10 @@ export const AccountView: React.FC<AccountViewProps> = ({
                     <div>
                       <div className="font-semibold text-[#ece9e2]">{lg.text || lg.id}</div>
                       <div className="font-mono-num text-[10.5px] text-[#747068]">
-                        Realm: {lg.realm} · Live Official GGG Trade2 League
+                        Realm: {lg.realm} ·{' '}
+                        {isFr
+                          ? 'Ligue officielle GGG Trade2 active'
+                          : 'Live Official GGG Trade2 League'}
                       </div>
                     </div>
                     <button

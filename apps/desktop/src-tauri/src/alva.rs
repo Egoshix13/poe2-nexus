@@ -12,7 +12,7 @@ struct RawAlvaFile {
 }
 
 #[derive(Debug, Deserialize)]
-struct RawMarket {
+pub struct RawMarket {
     league: String,
     market_id: String,
     market_pair: [String; 2],
@@ -175,6 +175,14 @@ fn safe_ratio(num: Option<&f64>, den: Option<&f64>) -> Option<f64> {
     }
 }
 
+fn positive_finite(val: f64) -> Option<f64> {
+    if val.is_finite() && val > 0.0 {
+        Some(val)
+    } else {
+        None
+    }
+}
+
 fn compute_core_rates(markets: &[RawMarket]) -> CoreRates {
     let mut exa_per_div: Option<f64> = None;
     let mut cha_per_div: Option<f64> = None;
@@ -185,31 +193,40 @@ fn compute_core_rates(markets: &[RawMarket]) -> CoreRates {
         let b = m.market_pair[1].as_str();
         let va = m.volume_traded.get(a).copied().unwrap_or(0.0);
         let vb = m.volume_traded.get(b).copied().unwrap_or(0.0);
-        if va <= 0.0 || vb <= 0.0 {
+        if !va.is_finite() || !vb.is_finite() || va <= 0.0 || vb <= 0.0 {
             continue;
         }
         if (a == DIV_ID && b == EXA_ID) || (a == EXA_ID && b == DIV_ID) {
-            exa_per_div = Some(if a == DIV_ID { vb / va } else { va / vb });
+            let ratio = if a == DIV_ID { vb / va } else { va / vb };
+            if let Some(r) = positive_finite(ratio) {
+                exa_per_div = Some(r);
+            }
         } else if (a == DIV_ID && b == CHA_ID) || (a == CHA_ID && b == DIV_ID) {
-            cha_per_div = Some(if a == DIV_ID { vb / va } else { va / vb });
+            let ratio = if a == DIV_ID { vb / va } else { va / vb };
+            if let Some(r) = positive_finite(ratio) {
+                cha_per_div = Some(r);
+            }
         } else if (a == CHA_ID && b == EXA_ID) || (a == EXA_ID && b == CHA_ID) {
-            exa_per_cha = Some(if a == CHA_ID { vb / va } else { va / vb });
+            let ratio = if a == CHA_ID { vb / va } else { va / vb };
+            if let Some(r) = positive_finite(ratio) {
+                exa_per_cha = Some(r);
+            }
         }
     }
 
     if exa_per_div.is_none() {
         if let (Some(cd), Some(ec)) = (cha_per_div, exa_per_cha) {
-            exa_per_div = Some(cd * ec);
+            exa_per_div = positive_finite(cd * ec);
         }
     }
     if cha_per_div.is_none() {
         if let (Some(ed), Some(ec)) = (exa_per_div, exa_per_cha) {
-            cha_per_div = Some(ed / ec);
+            cha_per_div = positive_finite(ed / ec);
         }
     }
     if exa_per_cha.is_none() {
         if let (Some(ed), Some(cd)) = (exa_per_div, cha_per_div) {
-            exa_per_cha = Some(ed / cd);
+            exa_per_cha = positive_finite(ed / cd);
         }
     }
 
@@ -265,7 +282,7 @@ fn price_items_for_hour(
             rb.stock_low = rb.stock_low.max(slb);
         }
 
-        if va <= 0.0 || vb <= 0.0 {
+        if !va.is_finite() || !vb.is_finite() || va <= 0.0 || vb <= 0.0 {
             continue;
         }
 
@@ -278,6 +295,9 @@ fn price_items_for_hour(
         if let Some(ab) = anchor_b {
             let div_vol = vb * ab;
             let unit_price_div = (vb / va) * ab;
+            if !div_vol.is_finite() || !unit_price_div.is_finite() || div_vol <= 0.0 {
+                continue;
+            }
             let ra = acc_map.get_mut(a).unwrap();
             ra.weighted_price_sum += unit_price_div * div_vol;
             ra.weight_sum += div_vol;
@@ -285,13 +305,19 @@ fn price_items_for_hour(
 
             let rb = acc_map.get_mut(b).unwrap();
             if let Some(aa) = anchor_a {
-                rb.volume_divine += va * aa;
+                let side_a_div = va * aa;
+                if side_a_div.is_finite() && side_a_div > 0.0 {
+                    rb.volume_divine += side_a_div;
+                }
             } else {
                 rb.volume_divine += div_vol;
             }
         } else if let Some(aa) = anchor_a {
             let div_vol = va * aa;
             let unit_price_div = (va / vb) * aa;
+            if !div_vol.is_finite() || !unit_price_div.is_finite() || div_vol <= 0.0 {
+                continue;
+            }
             let rb = acc_map.get_mut(b).unwrap();
             rb.weighted_price_sum += unit_price_div * div_vol;
             rb.weight_sum += div_vol;
@@ -546,24 +572,62 @@ fn scan_triangular(
     out
 }
 
-pub fn aggregate_overview(
+/// Parses a single Alva raw JSON hour and retains ONLY markets for `league`, allowing the caller
+/// to immediately drop the multi-MB raw JSON string before loading the next hour.
+pub fn parse_hour_markets_for_league(league: &str, json_str: &str) -> Vec<RawMarket> {
+    let Ok(file) = serde_json::from_str::<RawAlvaFile>(json_str) else {
+        return Vec::new();
+    };
+    file.markets
+        .into_iter()
+        .filter(|m| m.league == league)
+        .collect()
+}
+
+/// Extracts a single history point for `item_id` from one raw Alva hour JSON, discarding the raw string immediately.
+pub fn extract_item_history_point(
     league: &str,
-    raw_hours: &[(i64, String)],
-) -> ComputedOverview {
-    let mut parsed_hours: Vec<(i64, Vec<RawMarket>)> = Vec::new();
-    for (hour_ts, json_str) in raw_hours {
-        if let Ok(file) = serde_json::from_str::<RawAlvaFile>(json_str) {
-            let filtered: Vec<RawMarket> = file
-                .markets
-                .into_iter()
-                .filter(|m| m.league == league)
-                .collect();
-            if !filtered.is_empty() {
-                parsed_hours.push((*hour_ts, filtered));
+    item_id: &str,
+    hour_ts: i64,
+    json_str: &str,
+) -> Option<ComputedHistoryPoint> {
+    let file = serde_json::from_str::<RawAlvaFile>(json_str).ok()?;
+    let is_core = |id: &str| id == DIV_ID || id == EXA_ID || id == CHA_ID;
+    let markets: Vec<RawMarket> = file
+        .markets
+        .into_iter()
+        .filter(|m| {
+            if m.league != league {
+                return false;
             }
-        }
+            let a = m.market_pair[0].as_str();
+            let b = m.market_pair[1].as_str();
+            a == item_id || b == item_id || (is_core(a) && is_core(b))
+        })
+        .collect();
+    if markets.is_empty() {
+        return None;
     }
+    let core = compute_core_rates(&markets);
+    let priced = price_items_for_hour(&markets, core);
+    let rec = priced.get(item_id)?;
+    Some(ComputedHistoryPoint {
+        hour_ts,
+        price_in_divine: rec.price_in_divine,
+        price_in_exalted: rec.price_in_divine * core.exalted_per_divine,
+        price_in_chaos: rec.price_in_divine * core.chaos_per_divine,
+        volume_divine: rec.volume_divine,
+        volume_units: rec.volume_units,
+        stock_high: rec.stock_high,
+    })
+}
+
+pub fn aggregate_overview_from_parsed(
+    league: &str,
+    mut parsed_hours: Vec<(i64, Vec<RawMarket>)>,
+) -> ComputedOverview {
     parsed_hours.sort_by_key(|(h, _)| *h);
+    parsed_hours.dedup_by_key(|(h, _)| *h);
 
     if parsed_hours.is_empty() {
         return ComputedOverview {
@@ -612,7 +676,7 @@ pub fn aggregate_overview(
         let b = &m.market_pair[1];
         let va = m.volume_traded.get(a).copied().unwrap_or(0.0);
         let vb = m.volume_traded.get(b).copied().unwrap_or(0.0);
-        if va <= 0.0 || vb <= 0.0 {
+        if !va.is_finite() || !vb.is_finite() || va <= 0.0 || vb <= 0.0 {
             continue;
         }
         let vol_div = latest_priced
@@ -756,6 +820,22 @@ pub fn aggregate_overview(
     }
 }
 
+#[cfg(test)]
+pub fn aggregate_overview(
+    league: &str,
+    raw_hours: &[(i64, String)],
+) -> ComputedOverview {
+    let mut parsed_hours: Vec<(i64, Vec<RawMarket>)> = Vec::new();
+    for (hour_ts, json_str) in raw_hours {
+        let filtered = parse_hour_markets_for_league(league, json_str);
+        if !filtered.is_empty() {
+            parsed_hours.push((*hour_ts, filtered));
+        }
+    }
+    aggregate_overview_from_parsed(league, parsed_hours)
+}
+
+#[cfg(test)]
 pub fn extract_item_history(
     league: &str,
     item_id: &str,
@@ -766,38 +846,8 @@ pub fn extract_item_history(
     sorted_hours.sort_by_key(|(h, _)| *h);
 
     for (hour_ts, json_str) in sorted_hours {
-        let Ok(file) = serde_json::from_str::<RawAlvaFile>(json_str) else {
-            continue;
-        };
-        // Keep only markets involving core anchor currencies or the requested item_id
-        let is_core = |id: &str| id == DIV_ID || id == EXA_ID || id == CHA_ID;
-        let markets: Vec<RawMarket> = file
-            .markets
-            .into_iter()
-            .filter(|m| {
-                if m.league != league {
-                    return false;
-                }
-                let a = m.market_pair[0].as_str();
-                let b = m.market_pair[1].as_str();
-                a == item_id || b == item_id || (is_core(a) && is_core(b))
-            })
-            .collect();
-        if markets.is_empty() {
-            continue;
-        }
-        let core = compute_core_rates(&markets);
-        let priced = price_items_for_hour(&markets, core);
-        if let Some(rec) = priced.get(item_id) {
-            points.push(ComputedHistoryPoint {
-                hour_ts: *hour_ts,
-                price_in_divine: rec.price_in_divine,
-                price_in_exalted: rec.price_in_divine * core.exalted_per_divine,
-                price_in_chaos: rec.price_in_divine * core.chaos_per_divine,
-                volume_divine: rec.volume_divine,
-                volume_units: rec.volume_units,
-                stock_high: rec.stock_high,
-            });
+        if let Some(pt) = extract_item_history_point(league, item_id, *hour_ts, json_str) {
+            points.push(pt);
         }
     }
     points

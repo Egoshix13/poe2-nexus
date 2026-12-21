@@ -5,22 +5,27 @@ use base64::{
 };
 use flate2::read::ZlibDecoder;
 use reqwest::Url;
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use rusqlite::Connection;
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::{
     atomic::{AtomicU64, Ordering},
-    Mutex,
+    mpsc, Mutex, OnceLock,
 };
 use std::time::{Duration, Instant};
 
 const POB2_HEADLESS_LUA: &str = include_str!("../lua/pob2_headless.lua");
+const DAEMON_FRAME_PREFIX: &str = "__NX_POB2_FRAME__";
+const POB2_DAEMON_IDLE_TIMEOUT_SECS: u64 = 300; // Reap idle warm daemon after 5 minutes
+const POB2_DAEMON_BOOT_TIMEOUT_SECS: u64 = 18;
 const MAX_POB2_XML_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_POBBIN_CODE_BYTES: usize = 512 * 1024;
-const MAX_POB2_RESP_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_POB2_RESP_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_POB2_PLAYER_STATS: usize = 512;
 const MAX_POB2_ITEMS: usize = 512;
 const MAX_POB2_EQUIPPED_SLOTS: usize = 64;
@@ -32,7 +37,16 @@ const KV_LOCAL_CHANGES: &str = "pob2_local_changes_v1";
 const KV_STAT_WEIGHTS: &str = "pob2_stat_weights_v1";
 
 static POB2_MUTEX: Mutex<()> = Mutex::new(());
+static POB2_DAEMON: OnceLock<Mutex<Option<Pob2Daemon>>> = OnceLock::new();
 static LOCAL_EQUIP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pob2BatchCompareItem {
+    pub id: String,
+    pub item_text: String,
+    pub slot_hint: Option<String>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -453,8 +467,26 @@ fn extract_xml_attr(tag: &str, attr: &str) -> Option<String> {
     let bytes = tag.as_bytes();
     let abytes = attr.as_bytes();
     let mut i = 0;
-    while i + abytes.len() < bytes.len() {
-        if i > 0 && bytes[i - 1].is_ascii_whitespace() && &bytes[i..i + abytes.len()] == abytes {
+    let mut in_quote: Option<u8> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = in_quote {
+            if b == q {
+                in_quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'"' || b == b'\'' {
+            in_quote = Some(b);
+            i += 1;
+            continue;
+        }
+        if i > 0
+            && bytes[i - 1].is_ascii_whitespace()
+            && i + abytes.len() <= bytes.len()
+            && &bytes[i..i + abytes.len()] == abytes
+        {
             let mut j = i + abytes.len();
             while j < bytes.len() && bytes[j].is_ascii_whitespace() {
                 j += 1;
@@ -549,6 +581,42 @@ type ParsedItemRawBlock = (
     String,
 );
 
+fn is_item_status_flag_line(line: &str) -> bool {
+    matches!(
+        line.trim(),
+        "Corrupted"
+            | "Corrompu"
+            | "Corrompue"
+            | "Verderbt"
+            | "Corrupto"
+            | "Осквернено"
+            | "Corrompido"
+            | "Sanctified"
+            | "Sanctifié"
+            | "Sanctifiée"
+            | "Geheiligt"
+            | "Santificado"
+            | "Освящено"
+            | "Unidentified"
+            | "Non identifié"
+            | "Non identifiée"
+            | "Nicht identifiziert"
+            | "Sin identificar"
+            | "Неопознано"
+            | "Não identificado"
+            | "Mirrored"
+            | "Reflété"
+            | "Reflétée"
+            | "Gespiegelt"
+            | "Reflejado"
+            | "Отражено"
+            | "Espelhado"
+            | "Split"
+            | "Requirements"
+            | "Sockets"
+    )
+}
+
 fn parse_item_raw_block(raw_xml_body: &str) -> ParsedItemRawBlock {
     let mut clean_lines: Vec<String> = Vec::new();
     for line in raw_xml_body.lines() {
@@ -565,7 +633,7 @@ fn parse_item_raw_block(raw_xml_body: &str) -> ParsedItemRawBlock {
     let mut title_lines: Vec<String> = Vec::new();
 
     if clean_lines.iter().any(|l| l == "--------") {
-        // Ctrl+C / Ctrl+Alt+C PoE2 clipboard format
+        // Ctrl+C / Ctrl+Alt+C PoE2 clipboard format (EN/FR/DE/ES/RU/PT)
         let mut section_idx: usize = 0;
         let mut implicits: Vec<String> = Vec::new();
         let mut mods: Vec<String> = Vec::new();
@@ -578,6 +646,10 @@ fn parse_item_raw_block(raw_xml_body: &str) -> ParsedItemRawBlock {
                 .strip_prefix("Rarity:")
                 .or_else(|| line.strip_prefix("Rareté:"))
                 .or_else(|| line.strip_prefix("Rareté :"))
+                .or_else(|| line.strip_prefix("Seltenheit:"))
+                .or_else(|| line.strip_prefix("Rareza:"))
+                .or_else(|| line.strip_prefix("Редкость:"))
+                .or_else(|| line.strip_prefix("Raridade:"))
             {
                 rarity = rest.trim().to_string();
                 continue;
@@ -586,6 +658,12 @@ fn parse_item_raw_block(raw_xml_body: &str) -> ParsedItemRawBlock {
                 .strip_prefix("Item Level:")
                 .or_else(|| line.strip_prefix("Niveau de l'objet:"))
                 .or_else(|| line.strip_prefix("Niveau de l'objet :"))
+                .or_else(|| line.strip_prefix("Niveau de l’objet:"))
+                .or_else(|| line.strip_prefix("Niveau de l’objet :"))
+                .or_else(|| line.strip_prefix("Gegenstandsstufe:"))
+                .or_else(|| line.strip_prefix("Nivel de objeto:"))
+                .or_else(|| line.strip_prefix("Уровень предмета:"))
+                .or_else(|| line.strip_prefix("Nível do Item:"))
             {
                 item_level = rest.trim().parse().ok();
                 continue;
@@ -598,6 +676,10 @@ fn parse_item_raw_block(raw_xml_body: &str) -> ParsedItemRawBlock {
                 .strip_prefix("Level:")
                 .or_else(|| line.strip_prefix("Niveau:"))
                 .or_else(|| line.strip_prefix("Niveau :"))
+                .or_else(|| line.strip_prefix("Stufe:"))
+                .or_else(|| line.strip_prefix("Nivel:"))
+                .or_else(|| line.strip_prefix("Уровень:"))
+                .or_else(|| line.strip_prefix("Nível:"))
             {
                 if req_level.is_none() {
                     req_level = rest.split_whitespace().next().and_then(|s| s.parse().ok());
@@ -610,39 +692,34 @@ fn parse_item_raw_block(raw_xml_body: &str) -> ParsedItemRawBlock {
                 }
                 continue;
             }
-            let lower = line.to_ascii_lowercase();
+            let lower = line.to_lowercase();
             let is_grants_or_bonded = lower.starts_with("grants skill:")
                 || lower.starts_with("octroie l'aptitude")
                 || lower.starts_with("confère l'aptitude")
+                || lower.starts_with("gewährt fertigkeit:")
+                || lower.starts_with("otorga la habilidad:")
+                || lower.starts_with("дарует умение:")
+                || lower.starts_with("concede a habilidade:")
                 || lower.starts_with("bonded:")
                 || lower.starts_with("lié :")
                 || lower.starts_with("lié:");
             if line.starts_with('{')
                 || (line.contains(':') && !is_grants_or_bonded)
-                || matches!(
-                    line.as_str(),
-                    "Corrupted"
-                        | "Corrompu"
-                        | "Corrompue"
-                        | "Sanctified"
-                        | "Sanctifié"
-                        | "Sanctifiée"
-                        | "Unidentified"
-                        | "Non identifié"
-                        | "Non identifiée"
-                        | "Mirrored"
-                        | "Reflété"
-                        | "Reflétée"
-                        | "Requirements"
-                        | "Sockets"
-                )
+                || is_item_status_flag_line(line)
             {
                 continue;
             }
             if lower.contains("(implicit)")
                 || lower.contains("(implicite)")
+                || lower.contains("(implizit)")
+                || lower.contains("(implícito)")
+                || lower.contains("(собственное)")
                 || lower.contains("(enchant)")
                 || lower.contains("(enchantement)")
+                || lower.contains("(verzauberung)")
+                || lower.contains("(encantamiento)")
+                || lower.contains("(зачарование)")
+                || lower.contains("(encantamento)")
                 || lower.contains("(rune)")
                 || lower.contains("(augment)")
                 || lower.contains("(augmenté)")
@@ -681,10 +758,14 @@ fn parse_item_raw_block(raw_xml_body: &str) -> ParsedItemRawBlock {
             continue;
         }
         if !seen_implicits {
-            if !line.contains(':') && !line.starts_with('{') {
+            if !line.contains(':') && !line.starts_with('{') && !is_item_status_flag_line(line) {
                 title_lines.push(line.clone());
             }
-        } else {
+        } else if !is_item_status_flag_line(line)
+            && !line.starts_with("Note:")
+            && !line.starts_with("Radius:")
+            && !line.starts_with("Limited to:")
+        {
             mod_lines.push(line.clone());
         }
     }
@@ -957,9 +1038,13 @@ pub fn verify_translated_numbers(original: &str, translated: &str) -> Result<(),
         format!("{sign}{s}")
     }
 
-    fn extract_nums_from_segment(s: &str) -> Result<Vec<String>, String> {
+    fn extract_nums_from_segment(s: &str, comma_3digit_is_decimal: bool) -> Result<Vec<String>, String> {
+        // Preserve NBSP/NNBSP (`\u{00A0}`, `\u{202F}`) separately from regular ASCII spaces
+        // so FR/RU thousands (`1\u{00A0}234`) collapse cleanly without ever fusing two distinct
+        // space-separated numbers (e.g. `Level 70 100 Str`).
+        const NBSP_MARKER: char = '\u{2007}';
         let norm: String = s
-            .replace(['\u{00A0}', '\u{202F}'], " ")
+            .replace(['\u{00A0}', '\u{202F}'], &NBSP_MARKER.to_string())
             .replace(['−', '–', '—'], "-")
             .chars()
             .map(|c| map_unicode_digit(c).unwrap_or(c))
@@ -977,13 +1062,13 @@ pub fn verify_translated_numbers(original: &str, translated: &str) -> Result<(),
                 }
             }
         }
-        // Collapse repeated space/dot/comma thousands groups safely
+        // Collapse repeated NBSP/dot/comma thousands groups safely
         let chars: Vec<char> = norm.chars().collect();
         let mut cleaned = String::with_capacity(norm.len());
         let mut i = 0;
         while i < chars.len() {
             let ch = chars[i];
-            let is_sep = ch == ',' || ch == '.' || ch == ' ';
+            let is_sep = ch == ',' || ch == '.' || ch == NBSP_MARKER;
             if is_sep
                 && i > 0
                 && chars[i - 1].is_ascii_digit()
@@ -993,8 +1078,6 @@ pub fn verify_translated_numbers(original: &str, translated: &str) -> Result<(),
                 && chars[i + 3].is_ascii_digit()
                 && (i + 4 == chars.len() || !chars[i + 4].is_ascii_digit())
             {
-                // Treat single comma/dot before 3 digits as thousands only if leading group is non-zero
-                // (prevents EU 3-decimal numbers like `0,125` from turning into `125`!)
                 let prev_digits_start = chars[..i]
                     .iter()
                     .rposition(|c| !c.is_ascii_digit())
@@ -1002,19 +1085,29 @@ pub fn verify_translated_numbers(original: &str, translated: &str) -> Result<(),
                     .unwrap_or(0);
                 let prev_group = &chars[prev_digits_start..i];
                 let starts_with_zero_group = prev_group.len() == 1 && prev_group[0] == '0';
-                if (ch == ',' || ch == ' ') && !starts_with_zero_group {
+                let next_is_sep =
+                    i + 4 < chars.len() && matches!(chars[i + 4], ',' | '.' | NBSP_MARKER);
+                let prev_is_sep = prev_digits_start > 0
+                    && matches!(chars[prev_digits_start - 1], ',' | '.' | NBSP_MARKER);
+                if ch == NBSP_MARKER && !starts_with_zero_group {
+                    i += 1;
+                    continue;
+                }
+                if ch == ','
+                    && !starts_with_zero_group
+                    && (!comma_3digit_is_decimal || prev_is_sep || next_is_sep)
+                {
                     i += 1;
                     continue;
                 }
                 // Dot thousands: only collapse if preceded by <=3 non-zero digits and followed by another sep
                 let prev_digits = prev_group.len();
-                let next_is_sep = i + 4 < chars.len() && (chars[i + 4] == ',' || chars[i + 4] == '.');
                 if ch == '.' && !starts_with_zero_group && prev_digits <= 3 && next_is_sep {
                     i += 1;
                     continue;
                 }
             }
-            // Convert EU decimal comma (not thousands) to dot
+            // Convert EU decimal comma (not thousands) to dot; restore NBSP marker to space
             if ch == ','
                 && i > 0
                 && chars[i - 1].is_ascii_digit()
@@ -1022,6 +1115,8 @@ pub fn verify_translated_numbers(original: &str, translated: &str) -> Result<(),
                 && chars[i + 1].is_ascii_digit()
             {
                 cleaned.push('.');
+            } else if ch == NBSP_MARKER {
+                cleaned.push(' ');
             } else {
                 cleaned.push(ch);
             }
@@ -1037,10 +1132,10 @@ pub fn verify_translated_numbers(original: &str, translated: &str) -> Result<(),
                 && idx + 1 < cbytes.len()
                 && cbytes[idx + 1].is_ascii_digit();
             if ch.is_ascii_digit() || starts_leading_dot {
-                // Unary minus only when '-' is NOT preceded by a digit (to preserve range hyphens like 10-20)
+                // Unary minus only when '-' is NOT preceded by a digit or letter (preserves range hyphens like 10-20)
                 let neg = idx > 0
                     && cbytes[idx - 1] == '-'
-                    && (idx < 2 || (!cbytes[idx - 2].is_ascii_digit() && !cbytes[idx - 2].is_ascii_alphabetic()));
+                    && (idx < 2 || (!cbytes[idx - 2].is_ascii_digit() && !cbytes[idx - 2].is_alphabetic()));
                 let mut cur = String::new();
                 let mut seen_dot = false;
                 if starts_leading_dot {
@@ -1071,6 +1166,22 @@ pub fn verify_translated_numbers(original: &str, translated: &str) -> Result<(),
         Ok(out)
     }
 
+    fn segments_match(orig: &str, trans: &str) -> Result<bool, String> {
+        let on = extract_nums_from_segment(orig, false)?;
+        let tn = extract_nums_from_segment(trans, false)?;
+        if on == tn {
+            return Ok(true);
+        }
+        // Fallback for EU 3-decimal numbers >= 1 (e.g. FR/DE "1,250 Attaques" -> EN "1.25 Attacks")
+        if orig.contains(',') {
+            let on_eu = extract_nums_from_segment(orig, true)?;
+            if on_eu == tn {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     if original.trim().is_empty() || translated.trim().is_empty() {
         return Err("Original and translated text must be non-empty".to_string());
     }
@@ -1080,9 +1191,9 @@ pub fn verify_translated_numbers(original: &str, translated: &str) -> Result<(),
 
     if orig_lines.len() == trans_lines.len() {
         for (idx, (ol, tl)) in orig_lines.iter().zip(trans_lines.iter()).enumerate() {
-            let on = extract_nums_from_segment(ol)?;
-            let tn = extract_nums_from_segment(tl)?;
-            if on != tn {
+            if !segments_match(ol, tl)? {
+                let on = extract_nums_from_segment(ol, false)?;
+                let tn = extract_nums_from_segment(tl, false)?;
                 return Err(format!(
                     "Translated item numbers mismatch on line {} (expected {on:?}, got {tn:?})",
                     idx + 1
@@ -1092,9 +1203,9 @@ pub fn verify_translated_numbers(original: &str, translated: &str) -> Result<(),
         return Ok(());
     }
 
-    let orig = extract_nums_from_segment(original)?;
-    let trans = extract_nums_from_segment(translated)?;
-    if orig != trans {
+    if !segments_match(original, translated)? {
+        let orig = extract_nums_from_segment(original, false)?;
+        let trans = extract_nums_from_segment(translated, false)?;
         return Err(format!(
             "Translated item numbers mismatch (expected {orig:?}, got {trans:?})"
         ));
@@ -1141,16 +1252,42 @@ fn build_xml_fingerprint(build_path: &str) -> String {
     format!("{}:{}", meta.len(), mtime_ms)
 }
 
+/// Deterministic content hash of local equip overrides so replacing an item in an already-overridden
+/// slot (same count, different content!) always invalidates cached PoB2 stat weights & daemon cache.
+pub fn local_changes_fingerprint(changes: &[Pob2LocalEquipChange]) -> String {
+    let mut hasher = Sha256::new();
+    for ch in changes {
+        hasher.update(ch.id.as_bytes());
+        hasher.update(b"|");
+        hasher.update(ch.slot.as_bytes());
+        hasher.update(b"|");
+        hasher.update(ch.raw_item_text.as_bytes());
+        hasher.update(b"\n");
+    }
+    format!("{:x}", hasher.finalize())
+}
+
+/// Deterministic build cache key combining XML content + local equip overrides for warm daemon caching.
+pub fn compute_build_cache_key(xml: &str, changes: &[Pob2LocalEquipChange]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(xml.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(local_changes_fingerprint(changes).as_bytes());
+    format!("{:x}", hasher.finalize())
+}
+
 pub fn save_cached_stat_weights(
     conn: &Connection,
     build_path: &str,
-    local_changes_count: usize,
+    local_changes: &[Pob2LocalEquipChange],
     weights: &Value,
 ) -> Result<(), String> {
     let fingerprint = build_xml_fingerprint(build_path);
+    let changes_hash = local_changes_fingerprint(local_changes);
     let envelope = serde_json::json!({
         "buildPath": build_path,
-        "localChangesCount": local_changes_count,
+        "localChangesCount": local_changes.len(),
+        "localChangesHash": changes_hash,
         "xmlFingerprint": fingerprint,
         "weights": weights,
     });
@@ -1164,7 +1301,7 @@ pub fn save_cached_stat_weights(
 pub fn load_cached_stat_weights(
     conn: &Connection,
     build_path: &str,
-    local_changes_count: usize,
+    local_changes: &[Pob2LocalEquipChange],
 ) -> Option<Value> {
     let raw = db::get_kv(conn, KV_STAT_WEIGHTS).ok().flatten()?;
     if raw.trim().is_empty() {
@@ -1173,8 +1310,13 @@ pub fn load_cached_stat_weights(
     let env: Value = serde_json::from_str(&raw).ok()?;
     let cached_path = env.get("buildPath").and_then(|v| v.as_str())?;
     let cached_count = env.get("localChangesCount").and_then(|v| v.as_u64())? as usize;
-    if cached_path != build_path || cached_count != local_changes_count {
+    if cached_path != build_path || cached_count != local_changes.len() {
         return None;
+    }
+    if let Some(cached_hash) = env.get("localChangesHash").and_then(|v| v.as_str()) {
+        if !cached_hash.is_empty() && cached_hash != local_changes_fingerprint(local_changes) {
+            return None;
+        }
     }
     let current_fp = build_xml_fingerprint(build_path);
     if !current_fp.is_empty() {
@@ -1186,29 +1328,97 @@ pub fn load_cached_stat_weights(
     env.get("weights").cloned().filter(|v| v.is_object())
 }
 
-pub fn detect_pob2_info(
-    conn: &Connection,
-    install_override: &str,
+/// Lock-free active build loader: acquires `db_mutex` only for microsecond SQLite reads/writes
+/// and performs all filesystem validation, directory scanning, and 2 MB XML reading/parsing
+/// OUTSIDE the SQLite mutex so concurrent commands never stall!
+pub fn load_active_pob2_build_and_xml_unlocked(
+    db_mutex: &Mutex<Connection>,
     builds_override: &str,
-) -> Pob2InstallInfo {
-    let install = auto_detect_pob2_install(install_override);
-    let builds = auto_detect_pob2_builds_dir(builds_override);
-    let active = resolve_or_auto_select_active_build_path(conn, builds_override)
-        .ok()
-        .flatten()
-        .map(|p| p.to_string_lossy().to_string());
-    let changes_count = if active.is_some() {
-        load_local_changes(conn).len()
-    } else {
-        0
+) -> Result<Option<(Pob2ParsedBuild, String, Vec<Pob2LocalEquipChange>)>, String> {
+    let (saved_path_opt, changes) = {
+        let conn = db_mutex.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let saved = db::get_kv(&conn, KV_ACTIVE_BUILD)?;
+        let ch = load_local_changes(&conn);
+        (saved, ch)
     };
-    Pob2InstallInfo {
-        installed: install.is_some(),
-        has_lua51: install.as_ref().map(|d| d.join("lua51.dll").is_file()).unwrap_or(false),
-        install_dir: install.map(|d| d.to_string_lossy().to_string()),
-        builds_dir: builds.map(|d| d.to_string_lossy().to_string()),
-        active_build_path: active,
-        local_changes_count: changes_count,
+
+    let mut auto_selected = false;
+    let valid_path = if let Some(saved) = saved_path_opt.filter(|s| !s.trim().is_empty()) {
+        validate_build_xml_path(&saved, builds_override).ok()
+    } else {
+        None
+    };
+
+    let resolved = match valid_path {
+        Some(p) => Some(p),
+        None => {
+            auto_selected = true;
+            try_last_opened_build_from_pob2_settings(builds_override).or_else(|| {
+                list_pob2_builds(builds_override)
+                    .ok()
+                    .and_then(|mut list| if list.is_empty() { None } else { Some(list.remove(0).path) })
+                    .and_then(|p| validate_build_xml_path(&p, builds_override).ok())
+            })
+        }
+    };
+
+    let Some(path) = resolved else {
+        return Ok(None);
+    };
+
+    let xml = read_safe_pob2_xml(&path)?;
+    let mut parsed = parse_pob2_xml_summary(&xml, &path)?;
+    let effective_changes = if auto_selected {
+        if let Ok(conn) = db_mutex.lock() {
+            let _ = db::set_kv(&conn, KV_ACTIVE_BUILD, &path.to_string_lossy());
+            let _ = save_local_changes(&conn, &[]);
+        }
+        Vec::new()
+    } else {
+        changes
+    };
+
+    apply_local_changes_to_summary(&mut parsed, &effective_changes);
+    Ok(Some((parsed, xml, effective_changes)))
+}
+
+fn apply_local_changes_to_summary(parsed: &mut Pob2ParsedBuild, changes: &[Pob2LocalEquipChange]) {
+    for ch in changes {
+        let (rarity, name, base_type, ilvl, rlvl, implicits, mods, raw_text) =
+            parse_item_raw_block(&ch.raw_item_text);
+        if let Some(existing) = parsed.items.iter_mut().find(|it| it.slot == ch.slot) {
+            existing.rarity = rarity;
+            existing.name = if ch.item_name.is_empty() {
+                name
+            } else {
+                ch.item_name.clone()
+            };
+            existing.base_type = base_type;
+            existing.item_level = ilvl;
+            existing.required_level = rlvl;
+            existing.weapon_set = ch.weapon_set;
+            existing.implicits = implicits;
+            existing.mods = mods;
+            existing.raw_text = raw_text;
+        } else {
+            parsed.items.push(Pob2EquippedItem {
+                slot: ch.slot.clone(),
+                id: ch.id.clone(),
+                rarity,
+                name: if ch.item_name.is_empty() {
+                    name
+                } else {
+                    ch.item_name.clone()
+                },
+                base_type,
+                raw_text,
+                item_level: ilvl,
+                required_level: rlvl,
+                weapon_set: ch.weapon_set,
+                mods,
+                implicits,
+            });
+        }
     }
 }
 
@@ -1618,6 +1828,21 @@ pub async fn import_pob2_build_from_input(
         .map_err(|e| format!("PoB2 decode task error: {e}"))?
 }
 
+pub fn set_active_pob2_build_unlocked(
+    db_mutex: &Mutex<Connection>,
+    build_path: &str,
+    builds_override: &str,
+) -> Result<Pob2ParsedBuild, String> {
+    let valid_path = validate_build_xml_path(build_path, builds_override)?;
+    let xml = read_safe_pob2_xml(&valid_path)?;
+    let parsed = parse_pob2_xml_summary(&xml, &valid_path)?;
+    let conn = db_mutex.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::set_kv(&conn, KV_ACTIVE_BUILD, &valid_path.to_string_lossy())?;
+    save_local_changes(&conn, &[])?;
+    Ok(parsed)
+}
+
+#[cfg(test)]
 pub fn set_active_pob2_build(
     conn: &Connection,
     build_path: &str,
@@ -1682,6 +1907,7 @@ fn try_last_opened_build_from_pob2_settings(builds_override: &str) -> Option<Pat
 /// Resolves the active PoB2 build path. If none is configured yet (or the old XML was deleted),
 /// automatically selects PoB2's last-opened build from `Settings.xml` or the most recently modified
 /// valid build in `Builds/` and persists it so `Ctrl+E` works out-of-the-box with zero manual setup.
+#[cfg(test)]
 fn resolve_or_auto_select_active_build_path(
     conn: &Connection,
     builds_override: &str,
@@ -1715,6 +1941,7 @@ fn resolve_or_auto_select_active_build_path(
     Ok(None)
 }
 
+#[cfg(test)]
 pub fn get_active_pob2_build(
     conn: &Connection,
     builds_override: &str,
@@ -1725,36 +1952,7 @@ pub fn get_active_pob2_build(
     let xml = read_safe_pob2_xml(&valid_path)?;
     let mut parsed = parse_pob2_xml_summary(&xml, &valid_path)?;
     let changes = load_local_changes(conn);
-    // Apply local equip overrides to summary item list so UI reflects Equipped changes immediately
-    for ch in &changes {
-        let (rarity, name, base_type, ilvl, rlvl, implicits, mods, raw_text) =
-            parse_item_raw_block(&ch.raw_item_text);
-        if let Some(existing) = parsed.items.iter_mut().find(|it| it.slot == ch.slot) {
-            existing.rarity = rarity;
-            existing.name = if ch.item_name.is_empty() { name } else { ch.item_name.clone() };
-            existing.base_type = base_type;
-            existing.item_level = ilvl;
-            existing.required_level = rlvl;
-            existing.weapon_set = ch.weapon_set;
-            existing.implicits = implicits;
-            existing.mods = mods;
-            existing.raw_text = raw_text;
-        } else {
-            parsed.items.push(Pob2EquippedItem {
-                slot: ch.slot.clone(),
-                id: ch.id.clone(),
-                rarity,
-                name: if ch.item_name.is_empty() { name } else { ch.item_name.clone() },
-                base_type,
-                raw_text,
-                item_level: ilvl,
-                required_level: rlvl,
-                weapon_set: ch.weapon_set,
-                mods,
-                implicits,
-            });
-        }
-    }
+    apply_local_changes_to_summary(&mut parsed, &changes);
     Ok(Some((parsed, changes)))
 }
 
@@ -1784,8 +1982,8 @@ fn is_valid_pob2_slot(slot: &str) -> bool {
         || slot.starts_with("Jewel ")
 }
 
-pub fn equip_local_item(
-    conn: &Connection,
+pub fn equip_local_item_unlocked(
+    db_mutex: &Mutex<Connection>,
     builds_override: &str,
     slot: &str,
     item_name: &str,
@@ -1810,7 +2008,7 @@ pub fn equip_local_item(
         .filter(|c| !c.is_control())
         .take(120)
         .collect();
-    let active = get_active_pob2_build(conn, builds_override)?
+    let active = load_active_pob2_build_and_xml_unlocked(db_mutex, builds_override)?
         .ok_or_else(|| "Select an active PoB2 build first".to_string())?;
     let replaced_name = active
         .0
@@ -1819,7 +2017,8 @@ pub fn equip_local_item(
         .find(|i| i.slot == slot_trim)
         .map(|i| i.name.clone());
 
-    let mut changes = try_load_local_changes(conn)?;
+    let conn = db_mutex.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    let mut changes = try_load_local_changes(&conn)?;
     changes.retain(|c| c.slot != slot_trim);
     if changes.len() >= MAX_POB2_LOCAL_CHANGES {
         changes.remove(0);
@@ -1832,9 +2031,9 @@ pub fn equip_local_item(
         replaced_name,
         raw_item_text: raw_item_text.to_string(),
         weapon_set,
-        equipped_at: chrono::Utc::now().to_rfc3339(),
+        equipped_at: db::now_rfc3339_utc(),
     });
-    save_local_changes(conn, &changes)?;
+    save_local_changes(&conn, &changes)?;
     Ok(changes)
 }
 
@@ -1908,7 +2107,244 @@ fn is_confined_pob2_temp_path(raw: &str, must_exist: bool) -> Option<PathBuf> {
     }
 }
 
-/// Runs PoB2's own shipped x64 `lua51.dll` in an isolated child process (`poe2-nexus.exe --pob2-headless`).
+/// Converts a Windows filesystem path to a LuaJIT-safe ASCII path (using `GetShortPathNameW` 8.3
+/// short names when non-ASCII characters like `É`/`ü`/`Я` are present in `%USERNAME%`), because
+/// `lua51.dll`'s C `fopen()` interprets narrow strings in the Windows ACP instead of UTF-8!
+#[cfg(target_os = "windows")]
+pub fn to_lua_safe_path(path: &Path) -> String {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetShortPathNameW(
+            lpsz_long_path: *const u16,
+            lpsz_short_path: *mut u16,
+            cch_buffer: u32,
+        ) -> u32;
+    }
+
+    let raw = path.to_string_lossy();
+    let stripped = strip_win_drive_verbatim(&raw);
+    if stripped.is_ascii() {
+        return stripped.replace('\\', "/");
+    }
+
+    let wide_in: Vec<u16> = OsStr::new(stripped).encode_wide().chain(Some(0)).collect();
+    let mut wide_out = vec![0u16; 1024];
+    let len = unsafe {
+        GetShortPathNameW(
+            wide_in.as_ptr(),
+            wide_out.as_mut_ptr(),
+            wide_out.len() as u32,
+        )
+    };
+    if len > 0 && (len as usize) < wide_out.len() {
+        let short = String::from_utf16_lossy(&wide_out[..len as usize]);
+        if !short.is_empty() {
+            return strip_win_drive_verbatim(&short).replace('\\', "/");
+        }
+    }
+    stripped.replace('\\', "/")
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn to_lua_safe_path(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+fn configure_pob2_child_cmd(cmd: &mut std::process::Command) {
+    // Strip Lua environment variables so host LUA_PATH/LUA_CPATH/LUA_INIT never pollute PoB2's sandbox
+    cmd.env_remove("LUA_PATH")
+        .env_remove("LUA_PATH_5_2")
+        .env_remove("LUA_CPATH")
+        .env_remove("LUA_CPATH_5_2")
+        .env_remove("LUA_INIT")
+        .env_remove("LUA_INIT_5_2");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+}
+
+struct Pob2Daemon {
+    install_dir: PathBuf,
+    _temp_dir: TempDirGuard,
+    child: Child,
+    stdin: ChildStdin,
+    rx: mpsc::Receiver<Result<String, String>>,
+    last_used: Instant,
+}
+
+/// Reads a single newline-delimited stdout line from the PoB2 daemon with a hard byte bound
+/// (`max_bytes + 1`) BEFORE allocation grows, preventing OOM from malformed or adversarial output.
+/// Returns `Ok(Some(json_payload))` for framed daemon messages, `Ok(None)` for stray non-frame
+/// lines (e.g. C DLL debug prints), or `Err(...)` on EOF, I/O error, non-UTF8 frame, or oversize.
+fn read_bounded_daemon_frame<R: BufRead>(
+    reader: &mut R,
+    buf: &mut Vec<u8>,
+    max_bytes: u64,
+) -> Result<Option<String>, String> {
+    buf.clear();
+    let n = reader
+        .by_ref()
+        .take(max_bytes.saturating_add(1))
+        .read_until(b'\n', buf)
+        .map_err(|e| format!("PoB2 daemon read error: {e}"))?;
+    if n == 0 {
+        return Err("PoB2 headless daemon closed stdout".to_string());
+    }
+    if n as u64 > max_bytes {
+        return Err("PoB2 daemon response exceeded 4 MB limit".to_string());
+    }
+    while matches!(buf.last(), Some(b'\n' | b'\r')) {
+        buf.pop();
+    }
+    if let Some(payload_bytes) = buf.strip_prefix(DAEMON_FRAME_PREFIX.as_bytes()) {
+        let payload = std::str::from_utf8(payload_bytes)
+            .map_err(|e| format!("PoB2 daemon non-UTF8 frame: {e}"))?;
+        Ok(Some(payload.to_string()))
+    } else {
+        Ok(None)
+    }
+}
+
+impl Pob2Daemon {
+    fn spawn(canon_install: &Path) -> Result<Self, String> {
+        let tmp = make_temp_dir("poe2_nexus_pob2")?;
+        let user_dir = tmp.0.join("user");
+        std::fs::create_dir(&user_dir).map_err(|e| e.to_string())?;
+
+        let exe =
+            std::env::current_exe().map_err(|e| format!("Cannot resolve current exe: {e}"))?;
+        let mut cmd = std::process::Command::new(exe);
+        cmd.arg("--pob2-headless")
+            .arg("--daemon")
+            .arg(canon_install)
+            .arg(&user_dir)
+            .current_dir(canon_install)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        configure_pob2_child_cmd(&mut cmd);
+
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("Failed spawning PoB2 headless daemon: {e}"))?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| "PoB2 daemon stdin unavailable".to_string())?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| "PoB2 daemon stdout unavailable".to_string())?;
+
+        let (tx, rx) = mpsc::channel::<Result<String, String>>();
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            let mut buf = Vec::new();
+            loop {
+                match read_bounded_daemon_frame(&mut reader, &mut buf, MAX_POB2_RESP_BYTES) {
+                    Ok(Some(payload)) => {
+                        if tx.send(Ok(payload)).is_err() {
+                            break;
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        let _ = tx.send(Err(e));
+                        break;
+                    }
+                }
+            }
+        });
+
+        let mut daemon = Self {
+            install_dir: canon_install.to_path_buf(),
+            _temp_dir: tmp,
+            child,
+            stdin,
+            rx,
+            last_used: Instant::now(),
+        };
+
+        // Wait for ready handshake frame from Launch.lua boot
+        let ready_line = daemon
+            .rx
+            .recv_timeout(Duration::from_secs(POB2_DAEMON_BOOT_TIMEOUT_SECS))
+            .map_err(|_| "PoB2 headless daemon timed out during boot".to_string())??;
+        let ready_val: Value = serde_json::from_str(&ready_line)
+            .map_err(|e| format!("Invalid PoB2 daemon boot frame: {e}"))?;
+        if ready_val.get("ok").and_then(|v| v.as_bool()) != Some(true) {
+            let msg = ready_val
+                .get("error")
+                .and_then(|v| v.as_str())
+                .unwrap_or("PoB2 headless daemon boot failed");
+            return Err(msg.to_string());
+        }
+        daemon.last_used = Instant::now();
+        Ok(daemon)
+    }
+
+    fn is_alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    fn send_request(&mut self, request_payload: &Value) -> Result<Value, String> {
+        let mut line = serde_json::to_string(request_payload).map_err(|e| e.to_string())?;
+        line.push('\n');
+        self.stdin
+            .write_all(line.as_bytes())
+            .and_then(|_| self.stdin.flush())
+            .map_err(|e| format!("PoB2 daemon write error: {e}"))?;
+
+        let resp_line = self
+            .rx
+            .recv_timeout(Duration::from_secs(POB2_WORKER_TIMEOUT_SECS))
+            .map_err(|_| {
+                format!("PoB2 headless calculation timed out ({POB2_WORKER_TIMEOUT_SECS}s)")
+            })??;
+        self.last_used = Instant::now();
+        serde_json::from_str(&resp_line)
+            .map_err(|e| format!("Invalid PoB2 headless JSON response: {e}"))
+    }
+}
+
+impl Drop for Pob2Daemon {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Reaps the warm PoB2 headless daemon if it has been idle longer than `POB2_DAEMON_IDLE_TIMEOUT_SECS`.
+pub fn reap_idle_pob2_daemon() {
+    let slot = POB2_DAEMON.get_or_init(|| Mutex::new(None));
+    if let Ok(mut guard) = slot.try_lock() {
+        let expired = guard
+            .as_ref()
+            .map(|d| d.last_used.elapsed() >= Duration::from_secs(POB2_DAEMON_IDLE_TIMEOUT_SECS))
+            .unwrap_or(false);
+        if expired {
+            *guard = None;
+        }
+    }
+}
+
+/// Immediately shuts down any resident PoB2 headless daemon (called on app exit).
+pub fn shutdown_pob2_daemon() {
+    let slot = POB2_DAEMON.get_or_init(|| Mutex::new(None));
+    if let Ok(mut guard) = slot.lock() {
+        *guard = None;
+    }
+}
+
+/// Executes a request against the persistent warm sandboxed PoB2 headless daemon (~30–80ms when warm!),
+/// auto-restarting cleanly on crash/timeout/install-dir change, and falling back to classic one-shot
+/// file mode if daemon boot fails.
 pub fn execute_pob2_headless(
     install_dir: &Path,
     request_payload: &Value,
@@ -1916,6 +2352,58 @@ pub fn execute_pob2_headless(
     let canon_install = validate_pob2_install_dir(install_dir)
         .ok_or_else(|| "PoB2 installation directory failed security validation".to_string())?;
     let _guard = POB2_MUTEX.lock().map_err(|_| "PoB2 mutex poisoned".to_string())?;
+
+    let daemon_slot = POB2_DAEMON.get_or_init(|| Mutex::new(None));
+    let mut slot = daemon_slot.lock().unwrap_or_else(|e| e.into_inner());
+
+    // Try warm daemon first (with one clean respawn retry ONLY if an existing reused daemon died mid-call)
+    let needs_spawn = match slot.as_mut() {
+        Some(d) => {
+            d.install_dir != canon_install
+                || d.last_used.elapsed() >= Duration::from_secs(POB2_DAEMON_IDLE_TIMEOUT_SECS)
+                || !d.is_alive()
+        }
+        None => true,
+    };
+    let reused_existing = !needs_spawn;
+    if needs_spawn {
+        *slot = None;
+        if let Ok(fresh) = Pob2Daemon::spawn(&canon_install) {
+            *slot = Some(fresh);
+        }
+    }
+
+    if let Some(daemon) = slot.as_mut() {
+        match daemon.send_request(request_payload) {
+            Ok(val) => return Ok(val),
+            Err(first_err) => {
+                // Kill failed/timed-out daemon immediately
+                *slot = None;
+                // Only respawn once if we reused an older daemon that may have gone stale
+                if reused_existing {
+                    if let Ok(mut respawned) = Pob2Daemon::spawn(&canon_install) {
+                        if let Ok(val) = respawned.send_request(request_payload) {
+                            *slot = Some(respawned);
+                            return Ok(val);
+                        }
+                    }
+                }
+                if first_err.contains("timed out") {
+                    return Err(first_err);
+                }
+            }
+        }
+    }
+    drop(slot);
+
+    // Resilient fallback: classic isolated one-shot process (`--pob2-headless <install> <req> <resp> <user>`)
+    execute_pob2_headless_oneshot(&canon_install, request_payload)
+}
+
+fn execute_pob2_headless_oneshot(
+    canon_install: &Path,
+    request_payload: &Value,
+) -> Result<Value, String> {
     let tmp = make_temp_dir("poe2_nexus_pob2")?;
     let req_path = tmp.0.join("req.json");
     let resp_path = tmp.0.join("resp.json");
@@ -1926,19 +2414,36 @@ pub fn execute_pob2_headless(
     write_new_file(&req_path, &req_bytes)?;
 
     let exe = std::env::current_exe().map_err(|e| format!("Cannot resolve current exe: {e}"))?;
-    let mut child = std::process::Command::new(exe)
-        .arg("--pob2-headless")
-        .arg(&canon_install)
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("--pob2-headless")
+        .arg(canon_install)
         .arg(&req_path)
         .arg(&resp_path)
         .arg(&user_dir)
-        .current_dir(&canon_install)
+        .current_dir(canon_install)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    configure_pob2_child_cmd(&mut cmd);
+
+    let child = cmd
         .spawn()
         .map_err(|e| format!("Failed spawning PoB2 headless helper: {e}"))?;
 
+    struct KillChildOnDrop(Child);
+    impl Drop for KillChildOnDrop {
+        fn drop(&mut self) {
+            if matches!(self.0.try_wait(), Ok(None)) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+    }
+    let mut child_guard = KillChildOnDrop(child);
+
     let start = Instant::now();
     loop {
-        match child.try_wait() {
+        match child_guard.0.try_wait() {
             Ok(Some(status)) => {
                 if !resp_path.is_file() || is_symlink_or_reparse(&resp_path) {
                     return Err(format!(
@@ -1948,38 +2453,40 @@ pub fn execute_pob2_headless(
                 let file = std::fs::File::open(&resp_path).map_err(|e| e.to_string())?;
                 let meta = file.metadata().map_err(|e| e.to_string())?;
                 if meta.len() > MAX_POB2_RESP_BYTES {
-                    return Err("PoB2 headless response exceeded 2 MB limit".to_string());
+                    return Err("PoB2 headless response exceeded 4 MB limit".to_string());
                 }
                 let mut raw = Vec::new();
                 file.take(MAX_POB2_RESP_BYTES + 1)
                     .read_to_end(&mut raw)
                     .map_err(|e| e.to_string())?;
                 if (raw.len() as u64) > MAX_POB2_RESP_BYTES {
-                    return Err("PoB2 headless response exceeded 2 MB limit".to_string());
+                    return Err("PoB2 headless response exceeded 4 MB limit".to_string());
                 }
                 return serde_json::from_slice(&raw)
                     .map_err(|e| format!("Invalid PoB2 headless JSON response: {e}"));
             }
             Ok(None) => {
                 if start.elapsed() > Duration::from_secs(POB2_WORKER_TIMEOUT_SECS) {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    let _ = child_guard.0.kill();
+                    let _ = child_guard.0.wait();
                     return Err(format!(
                         "PoB2 headless calculation timed out ({POB2_WORKER_TIMEOUT_SECS}s)"
                     ));
                 }
-                std::thread::sleep(Duration::from_millis(40));
+                std::thread::sleep(Duration::from_millis(30));
             }
             Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                let _ = child_guard.0.kill();
+                let _ = child_guard.0.wait();
                 return Err(format!("Failed polling PoB2 headless helper: {e}"));
             }
         }
     }
 }
 
-/// Entrypoint invoked by `main.rs` when spawned with `--pob2-headless <install_dir> <req> <resp> <user>`.
+/// Entrypoint invoked by `main.rs` when spawned with:
+/// - One-shot: `--pob2-headless <install_dir> <req> <resp> <user>`
+/// - Daemon:   `--pob2-headless --daemon <install_dir> <user>`
 #[cfg(target_os = "windows")]
 pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
     use std::ffi::{c_char, c_int, c_void, CString, OsStr};
@@ -1991,29 +2498,50 @@ pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
         LOAD_LIBRARY_SEARCH_SYSTEM32,
     };
 
-    if args.len() != 4 {
-        return 2;
-    }
-    let install_arg = PathBuf::from(&args[0]);
-    let Some(req_path) = is_confined_pob2_temp_path(&args[1], true) else {
-        return 3;
-    };
-    let Some(resp_path) = is_confined_pob2_temp_path(&args[2], false) else {
-        return 3;
-    };
-    let Some(user_dir) = is_confined_pob2_temp_path(&args[3], true) else {
-        return 3;
-    };
+    let (daemon_mode, install_arg, req_path_opt, resp_path_opt, user_dir) =
+        if args.first().map(|s| s.as_str()) == Some("--daemon") {
+            if args.len() != 3 {
+                return 2;
+            }
+            let Some(ud) = is_confined_pob2_temp_path(&args[2], true) else {
+                return 3;
+            };
+            (true, PathBuf::from(&args[1]), None, None, ud)
+        } else {
+            if args.len() != 4 {
+                return 2;
+            }
+            let Some(rp) = is_confined_pob2_temp_path(&args[1], true) else {
+                return 3;
+            };
+            let Some(rsp) = is_confined_pob2_temp_path(&args[2], false) else {
+                return 3;
+            };
+            let Some(ud) = is_confined_pob2_temp_path(&args[3], true) else {
+                return 3;
+            };
+            (false, PathBuf::from(&args[0]), Some(rp), Some(rsp), ud)
+        };
+
     if !user_dir.is_dir() {
         return 3;
     }
 
+    let emit_fatal = |msg: &str| {
+        let json = serde_json::json!({ "ok": false, "error": msg }).to_string();
+        if daemon_mode {
+            println!("{DAEMON_FRAME_PREFIX}{json}");
+        } else if let Some(ref rsp) = resp_path_opt {
+            let _ = write_new_file(rsp, json.as_bytes());
+        }
+    };
+
     let Some(install_dir) = validate_pob2_install_dir(&install_arg) else {
-        let _ = write_new_file(&resp_path, br#"{"ok":false,"error":"Invalid PoB2 install dir"}"#);
+        emit_fatal("Invalid PoB2 install dir");
         return 3;
     };
     if std::env::set_current_dir(&install_dir).is_err() {
-        let _ = write_new_file(&resp_path, br#"{"ok":false,"error":"Cannot enter PoB2 install dir"}"#);
+        emit_fatal("Cannot enter PoB2 install dir");
         return 3;
     }
 
@@ -2034,7 +2562,7 @@ pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
 
     unsafe {
         if SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS) == 0 {
-            let _ = write_new_file(&resp_path, br#"{"ok":false,"error":"SetDefaultDllDirectories failed"}"#);
+            emit_fatal("SetDefaultDllDirectories failed");
             return 4;
         }
         let hmod = LoadLibraryExW(
@@ -2043,7 +2571,7 @@ pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
             LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
         );
         if hmod.is_null() {
-            let _ = write_new_file(&resp_path, br#"{"ok":false,"error":"Failed loading PoB2 lua51.dll"}"#);
+            emit_fatal("Failed loading PoB2 lua51.dll");
             return 4;
         }
 
@@ -2055,8 +2583,7 @@ pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
                     Some(p) => std::mem::transmute::<unsafe extern "system" fn() -> isize, $ty>(p),
                     None => {
                         FreeLibrary(hmod);
-                        let msg = format!(r#"{{"ok":false,"error":"Missing symbol {} in lua51.dll"}}"#, $name);
-                        let _ = write_new_file(&resp_path, msg.as_bytes());
+                        emit_fatal(&format!("Missing symbol {} in lua51.dll", $name));
                         return 5;
                     }
                 }
@@ -2075,7 +2602,7 @@ pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
         let l = lua_newstate();
         if l.is_null() {
             FreeLibrary(hmod);
-            let _ = write_new_file(&resp_path, br#"{"ok":false,"error":"luaL_newstate returned null"}"#);
+            emit_fatal("luaL_newstate returned null");
             return 6;
         }
         lua_openlibs(l);
@@ -2087,19 +2614,32 @@ pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
             lua_setfield(l, LUA_GLOBALSINDEX, ck.as_ptr());
         };
 
-        let clean_install = install_dir.to_string_lossy().replace('\\', "/");
-        let clean_install = clean_install.strip_prefix("//?/").unwrap_or(&clean_install).to_string();
-        let clean_req = req_path.to_string_lossy().replace('\\', "/");
-        let clean_req = clean_req.strip_prefix("//?/").unwrap_or(&clean_req).to_string();
-        let clean_resp = resp_path.to_string_lossy().replace('\\', "/");
-        let clean_resp = clean_resp.strip_prefix("//?/").unwrap_or(&clean_resp).to_string();
-        let clean_user = user_dir.to_string_lossy().replace('\\', "/");
-        let clean_user = clean_user.strip_prefix("//?/").unwrap_or(&clean_user).to_string();
+        // Use GetShortPathNameW-normalized ASCII paths so lua51.dll's C fopen() succeeds even when
+        // Windows %USERNAME% contains accented / Cyrillic / CJK characters!
+        let clean_install = to_lua_safe_path(&install_dir);
+        let clean_user = to_lua_safe_path(&user_dir);
+        let clean_req = req_path_opt
+            .as_deref()
+            .map(to_lua_safe_path)
+            .unwrap_or_default();
+        let clean_resp = resp_path_opt
+            .as_deref()
+            .map(|p| {
+                // `resp.json` does not exist yet so resolve short name on its existing parent dir!
+                if let (Some(parent), Some(fname)) = (p.parent(), p.file_name()) {
+                    let short_parent = to_lua_safe_path(parent);
+                    format!("{}/{}", short_parent.trim_end_matches('/'), fname.to_string_lossy())
+                } else {
+                    to_lua_safe_path(p)
+                }
+            })
+            .unwrap_or_default();
 
         set_global_str("NEXUS_INSTALL_PATH", &clean_install);
         set_global_str("NEXUS_REQ_PATH", &clean_req);
         set_global_str("NEXUS_RESP_PATH", &clean_resp);
         set_global_str("NEXUS_USER_PATH", &clean_user);
+        set_global_str("NEXUS_DAEMON_MODE", if daemon_mode { "1" } else { "0" });
 
         let chunk_name = CString::new("pob2_headless.lua").unwrap();
         let rc_load = lua_loadbuffer(
@@ -2114,7 +2654,12 @@ pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
             lua_pcall(l, 0, 0, 0)
         };
 
-        if rc != 0 && !resp_path.is_file() {
+        let missing_resp = daemon_mode
+            || resp_path_opt
+                .as_deref()
+                .map(|p| !p.is_file())
+                .unwrap_or(true);
+        if rc != 0 && missing_resp {
             let mut len: usize = 0;
             let err_ptr = lua_tolstring(l, -1, &mut len);
             let err_msg = if !err_ptr.is_null() && len > 0 {
@@ -2123,8 +2668,7 @@ pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
             } else {
                 "Unknown Lua error".to_string()
             };
-            let json = serde_json::json!({ "ok": false, "error": err_msg });
-            let _ = write_new_file(&resp_path, json.to_string().as_bytes());
+            emit_fatal(&err_msg);
         }
 
         lua_close(l);
@@ -2300,19 +2844,42 @@ Implicits: 0
             }
         });
 
-        save_cached_stat_weights(&conn, "C:\\Builds\\spark.xml", 0, &sample_weights).unwrap();
+        save_cached_stat_weights(&conn, "C:\\Builds\\spark.xml", &[], &sample_weights).unwrap();
         // Exact match returns cached weights
-        let loaded = load_cached_stat_weights(&conn, "C:\\Builds\\spark.xml", 0);
+        let loaded = load_cached_stat_weights(&conn, "C:\\Builds\\spark.xml", &[]);
         assert!(loaded.is_some());
         assert_eq!(loaded.unwrap()["dpsStat"], "CombinedDPS");
 
-        // Different build path or localChangesCount misses cache
-        assert!(load_cached_stat_weights(&conn, "C:\\Builds\\other.xml", 0).is_none());
-        assert!(load_cached_stat_weights(&conn, "C:\\Builds\\spark.xml", 1).is_none());
+        // Different build path or different localChanges content misses cache
+        let ch_a = vec![Pob2LocalEquipChange {
+            id: "local-1".to_string(),
+            slot: "Ring 1".to_string(),
+            item_name: "Ring A".to_string(),
+            replaced_name: None,
+            raw_item_text: "+50 to maximum Life".to_string(),
+            weapon_set: None,
+            equipped_at: "2026-12-21T00:00:00Z".to_string(),
+        }];
+        let ch_b = vec![Pob2LocalEquipChange {
+            id: "local-2".to_string(),
+            slot: "Ring 1".to_string(),
+            item_name: "Ring B".to_string(),
+            replaced_name: None,
+            raw_item_text: "+90 to maximum Life".to_string(),
+            weapon_set: None,
+            equipped_at: "2026-12-21T00:01:00Z".to_string(),
+        }];
+        assert!(load_cached_stat_weights(&conn, "C:\\Builds\\other.xml", &[]).is_none());
+        assert!(load_cached_stat_weights(&conn, "C:\\Builds\\spark.xml", &ch_a).is_none());
+
+        // Same localChanges.len() == 1 but DIFFERENT item content must MISS cache (anti-poisoning)!
+        save_cached_stat_weights(&conn, "C:\\Builds\\spark.xml", &ch_a, &sample_weights).unwrap();
+        assert!(load_cached_stat_weights(&conn, "C:\\Builds\\spark.xml", &ch_a).is_some());
+        assert!(load_cached_stat_weights(&conn, "C:\\Builds\\spark.xml", &ch_b).is_none());
 
         // Saving local changes clears cached stat weights
         save_local_changes(&conn, &[]).unwrap();
-        assert!(load_cached_stat_weights(&conn, "C:\\Builds\\spark.xml", 0).is_none());
+        assert!(load_cached_stat_weights(&conn, "C:\\Builds\\spark.xml", &[]).is_none());
     }
 
     #[test]
@@ -2453,5 +3020,61 @@ Implicits: 0
         assert!(imps.iter().any(|m| m.contains("Bonded:")));
         assert!(mods.iter().any(|m| m.contains("maximum Life")));
         assert!(!mods.iter().any(|m| m.eq_ignore_ascii_case("Sanctified")));
+
+        // 5. Phase 2 regressions: EU 3-decimal >= 1, space-separated numbers, XML Corrupted filter, quote-aware attr, Lua sandbox static check
+        assert!(verify_translated_numbers("Attaques par seconde : 1,250", "Attacks per Second: 1.25").is_ok());
+        assert!(verify_translated_numbers("1,250 Attaques", "999 Attacks").is_err());
+        assert!(verify_translated_numbers("Level 70 100 Str", "Level 70 100 Str").is_ok());
+        assert!(verify_translated_numbers("Level 70 100 Str", "Level 70100 Str").is_err());
+        assert!(verify_translated_numbers("1\u{00A0}234 Armure", "1234 Armour").is_ok());
+
+        // XML item block must not leak Corrupted / Mirrored / Sanctified into mods
+        let xml_corrupt = "Rarity: RARE\nDoom Loop\nTopaz Ring\nImplicits: 0\n+80 to maximum Life\nCorrupted\nMirrored\nSanctified";
+        let (_, _, _, _, _, _, xml_mods, _) = parse_item_raw_block(xml_corrupt);
+        assert_eq!(xml_mods, vec!["+80 to maximum Life"]);
+
+        // DE clipboard headers parsed cleanly
+        let de_clip = "Gegenstandsklasse: Ringe\nSeltenheit: Selten\nSturmband\nTopasring\n--------\nGegenstandsstufe: 82\n--------\n+95 zu maximalem Leben\nVerderbt";
+        let (de_rar, _, _, de_ilvl, _, _, de_mods, _) = parse_item_raw_block(de_clip);
+        assert_eq!(de_rar, "Selten");
+        assert_eq!(de_ilvl, Some(82));
+        assert_eq!(de_mods, vec!["+95 zu maximalem Leben"]);
+
+        // Quote-aware XML attribute extraction ignores attr names inside another attribute's value
+        let tricky_tag = r#"<Slot note="fake name='Wrong'" name="Ring 1" itemId="7"/>"#;
+        assert_eq!(extract_xml_attr(tricky_tag, "name").as_deref(), Some("Ring 1"));
+        assert_eq!(extract_xml_attr(tricky_tag, "itemId").as_deref(), Some("7"));
+
+        // Verify hardened Lua sandbox blocks debug module, stdio handles, io.input/output/lines/tmpfile, dofile, bytecode, and FFI preload
+        assert!(POB2_HEADLESS_LUA.contains("[\"debug\"] = true"));
+        assert!(POB2_HEADLESS_LUA.contains("io.stdin = nil"));
+        assert!(POB2_HEADLESS_LUA.contains("io.stdout = nil"));
+        assert!(POB2_HEADLESS_LUA.contains("io.stderr = nil"));
+        assert!(POB2_HEADLESS_LUA.contains("io.write = function()"));
+        assert!(POB2_HEADLESS_LUA.contains("io.input = function()"));
+        assert!(POB2_HEADLESS_LUA.contains("io.output = function()"));
+        assert!(POB2_HEADLESS_LUA.contains("io.lines = function()"));
+        assert!(POB2_HEADLESS_LUA.contains("io.tmpfile = function()"));
+        assert!(POB2_HEADLESS_LUA.contains("dofile = function("));
+        assert!(POB2_HEADLESS_LUA.contains("package.preload[modName] = nil"));
+        assert!(POB2_HEADLESS_LUA.contains("ALLOWED_C_MODULES"));
+        assert!(POB2_HEADLESS_LUA.contains("batch_compare supports at most 12 items"));
+
+        // Bounded daemon stdout frame reader rejects oversized lines without unbounded allocation
+        let stream = format!("stray dll noise\r\n{DAEMON_FRAME_PREFIX}{{\"ok\":true}}\r\n");
+        let mut cursor = std::io::Cursor::new(stream.into_bytes());
+        let mut buf = Vec::new();
+        assert_eq!(read_bounded_daemon_frame(&mut cursor, &mut buf, 128).unwrap(), None);
+        assert_eq!(
+            read_bounded_daemon_frame(&mut cursor, &mut buf, 128).unwrap().as_deref(),
+            Some("{\"ok\":true}")
+        );
+        assert!(read_bounded_daemon_frame(&mut cursor, &mut buf, 128).is_err());
+
+        let huge_no_newline = vec![b'A'; 4096];
+        let mut huge_cursor = std::io::Cursor::new(huge_no_newline);
+        let err = read_bounded_daemon_frame(&mut huge_cursor, &mut buf, 64).unwrap_err();
+        assert!(err.contains("exceeded"));
+        assert!(buf.len() <= 65);
     }
 }

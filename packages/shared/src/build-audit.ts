@@ -252,7 +252,12 @@ const RESIST_WEIGHTS = {
 } as const;
 
 const UNMEASURABLE_RE =
-  /light radius|on kill|per enemy killed|reflects?\s+\d|reduced attribute requirements|item rarity|rarity of items|stun threshold|charm charges|flask charges|gain\s+\d+(?:\.\d+)?\s+life per|gain\s+\d+(?:\.\d+)?\s+mana per/i;
+  /light radius|on kill|per enemy killed|reflects?\s+\d|reduced attribute requirements|stun threshold|charm charges|flask charges|gain\s+\d+(?:\.\d+)?\s+life per|gain\s+\d+(?:\.\d+)?\s+mana per/i;
+const RARITY_FIND_RE = /item rarity|rarity of items found/i;
+const MAX_RES_RE = /to maximum (?:fire|cold|lightning|chaos|all elemental) resistance/i;
+const EXTRA_PROJ_RE = /(?:fire|fires)\s+(?:an\s+|\d+\s+)?additional (?:arrow|projectile)/i;
+const GAIN_EXTRA_RE = /\bgain\s+\d+%?\s+of [^.\n]{0,48}as extra (?:fire|cold|lightning|chaos|physical)/i;
+const LOCAL_CRIT_RE = /^\+?\d+(?:\.\d+)?%\s+to critical hit chance$/i;
 
 const CORE_DEF_RE = /maximum life|maximum energy shield|armour|evasion rating|maximum mana/i;
 const CORE_RES_RE =
@@ -294,6 +299,12 @@ function scoreSingleModLine(line: string, characterLevel: number): RatedModBreak
       category: 'utility_unmeasured',
     };
   }
+  if (RARITY_FIND_RE.test(clean)) {
+    const rMatch = /(\d+(?:\.\d+)?)/.exec(clean);
+    const rVal = rMatch ? Number(rMatch[1]) : 15;
+    const q = Math.min(1, Math.max(0.45, rVal / (30 * scale)));
+    return { line: clean, score: q, measurable: true, category: 'utility_unmeasured' };
+  }
 
   // Avoid Math.max(...spread) call-stack overflow and respect sign / reduced polarity
   const numMatches = [...clean.matchAll(/[-+]?\d+(?:\.\d+)?/g)];
@@ -311,12 +322,35 @@ function scoreSingleModLine(line: string, characterLevel: number): RatedModBreak
     }
   }
   const isDownside = hasNegative || /\b(?:reduced|less)\b/i.test(clean);
-  if (isDownside && !/attribute requirements|mana cost|cooldown|duration/i.test(clean)) {
+  const isBeneficialReduction =
+    /attribute requirements|mana cost|skill cost|reservation|cooldown|duration|movement speed penalty|reload time|damage taken|critical(?: hit| strike)? damage taken|extra damage from critical|recharge|ailment|ignite|shock|chill|freeze|bleed|poison/i.test(
+      clean
+    );
+  if (isDownside && !isBeneficialReduction) {
     return { line: clean, score: 0.05, measurable: true, category: 'low_impact' };
   }
 
   if (CORE_SKILL_RE.test(clean)) {
     return { line: clean, score: lead >= 2 ? 1.0 : 0.85, measurable: true, category: 'skill_level' };
+  }
+  if (EXTRA_PROJ_RE.test(clean)) {
+    return { line: clean, score: 0.95, measurable: true, category: 'offense' };
+  }
+  if (GAIN_EXTRA_RE.test(clean)) {
+    const q = Math.min(1, Math.max(0.55, lead / (25 * scale)));
+    return { line: clean, score: q, measurable: true, category: 'offense' };
+  }
+  if (LOCAL_CRIT_RE.test(clean)) {
+    const q = Math.min(1, Math.max(0.5, lead / (4.5 * scale)));
+    return { line: clean, score: q, measurable: true, category: 'offense' };
+  }
+  if (MAX_RES_RE.test(clean)) {
+    const q = Math.min(1, Math.max(0.65, lead / (2 * scale)));
+    return { line: clean, score: q, measurable: true, category: 'resistance' };
+  }
+  if (isDownside && isBeneficialReduction) {
+    const q = Math.min(0.9, Math.max(0.5, lead / (20 * scale)));
+    return { line: clean, score: q, measurable: true, category: 'speed' };
   }
   if (CORE_SPEED_RE.test(clean)) {
     const q = Math.min(1, Math.max(0.45, lead / (25 * scale)));
@@ -367,6 +401,12 @@ export function inferTrade2CategoryForSlot(slot: string, baseType = ''): string 
   if (s.includes('focus')) return 'armour.focus';
   if (s.includes('quiver')) return 'armour.quiver';
   if (s.includes('jewel')) return 'jewel';
+  if (s.includes('charm')) return 'flask.charm';
+  if (s.includes('flask')) {
+    if (b.includes('mana')) return 'flask.mana';
+    if (b.includes('life')) return 'flask.life';
+    return 'flask';
+  }
   if (s.includes('weapon') || s.includes('offhand')) {
     if (b.includes('bow') && !b.includes('crossbow')) return 'weapon.bow';
     if (b.includes('crossbow')) return 'weapon.crossbow';
@@ -378,6 +418,8 @@ export function inferTrade2CategoryForSlot(slot: string, baseType = ''): string 
     if (b.includes('dagger')) return 'weapon.dagger';
     if (b.includes('claw')) return 'weapon.claw';
     if (b.includes('flail')) return 'weapon.flail';
+    if (b.includes('talisman')) return 'weapon.talisman';
+    if (b.includes('trap')) return 'weapon.trap';
     if (b.includes('sword')) return b.includes('two') || b.includes('great') ? 'weapon.twosword' : 'weapon.onesword';
     if (b.includes('axe')) return b.includes('two') || b.includes('great') ? 'weapon.twoaxe' : 'weapon.oneaxe';
     if (b.includes('mace') || b.includes('maul') || b.includes('greatclub')) {
@@ -415,6 +457,7 @@ export function rateEquippedItem(item: Pob2EquippedItem, characterLevel: number)
       skipReason: 'Flasks & charms are situational (up to 2 magic mods).',
       modBreakdown: [],
       missingNotes: [],
+      trade2Category: inferTrade2CategoryForSlot(item.slot, item.baseType),
     };
   }
 
@@ -876,6 +919,8 @@ function classifySlotBucket(slotName: string, baseType = ''): SlotBucket | null 
     baseLower.includes('dagger') ||
     baseLower.includes('claw') ||
     baseLower.includes('flail') ||
+    baseLower.includes('talisman') ||
+    baseLower.includes('trap') ||
     baseLower.includes('maul') ||
     baseLower.includes('greatclub')
   ) {
@@ -1067,8 +1112,20 @@ export function rankBuildStatWeights(
   const bucket = slot ? classifySlotBucket(slot, baseType) : null;
 
   const ranked: RankedBuildStatWeight[] = [];
+  const baseLow = baseType.toLowerCase();
+  const isSceptreBase = baseLow.includes('sceptre');
+  const isAttackWeaponBase =
+    bucket === 'weapon' &&
+    !isSceptreBase &&
+    !baseLow.includes('wand') &&
+    !(baseLow.includes('staff') && !baseLow.includes('quarterstaff') && !baseLow.includes('warstaff'));
+
   for (const def of POE2_WEIGHTED_STAT_DEFS) {
     if (bucket && !def.slots.includes(bucket)) continue;
+    // Only Sceptres roll Spirit among weapons; skip Spirit on Bows/Swords/Wands/Staves so it never distorts minScore!
+    if (def.key === 'spirit' && bucket === 'weapon' && baseLow.length > 0 && !isSceptreBase) {
+      continue;
+    }
     const probe = weights.probes[def.key];
     if (!probe) continue;
     const dpsPerUnit = Number.isFinite(probe.dpsPct) ? Math.max(0, probe.dpsPct) : 0;
@@ -1083,20 +1140,29 @@ export function rankBuildStatWeights(
 
     const unit = Number.isFinite(probe.unit) && probe.unit > 0 ? probe.unit : def.unit;
     const impactScore = weightPerUnit * unit;
-    // Weapons roll Local Attack Speed (`explicit.stat_210067635`), whereas Gloves/Quivers roll Global (`explicit.stat_681332047`)
+    // Weapons roll Local Attack Speed (`explicit.stat_210067635`), whereas Gloves/Quivers roll Global (`explicit.stat_681332047`).
+    // Attack weapons also roll Local Critical Hit Chance (`explicit.stat_518292764`, flat +#%) instead of Global (`explicit.stat_587431675`, #% increased).
+    const isLocalWeaponCrit = def.key === 'critChance' && isAttackWeaponBase;
     const tradeStatId =
-      def.key === 'attackSpeed' && bucket === 'weapon' ? 'explicit.stat_210067635' : def.tradeStatId;
+      def.key === 'attackSpeed' && bucket === 'weapon'
+        ? 'explicit.stat_210067635'
+        : isLocalWeaponCrit
+          ? 'explicit.stat_518292764'
+          : def.tradeStatId;
+    // Preserve impactScore scale when substituting flat local weapon crit (+4% flat vs +30% global increased)
+    const effectiveUnit = isLocalWeaponCrit ? Math.min(unit, 4) : unit;
+    const effectiveWeightPerUnit = isLocalWeaponCrit ? impactScore / effectiveUnit : weightPerUnit;
     ranked.push({
       key: def.key,
       tradeStatId,
       labelEn: def.labelEn,
       labelFr: def.labelFr,
-      unit,
+      unit: effectiveUnit,
       dpsPctPerUnit: dpsPerUnit,
       ehpPctPerUnit: ehpPerUnit,
       dpsPctPerSample: Number((dpsPerUnit * unit).toFixed(2)),
       ehpPctPerSample: Number((ehpPerUnit * unit).toFixed(2)),
-      weightPerUnit: Number(weightPerUnit.toFixed(3)),
+      weightPerUnit: Number(effectiveWeightPerUnit.toFixed(3)),
       impactScore: Number(impactScore.toFixed(2)),
     });
   }
@@ -1154,10 +1220,62 @@ export function buildWeightedSlotUpgradeQuery(
   const statGroups: Array<Record<string, unknown>> = [];
   const slotLower = slot.slot.toLowerCase();
 
-  // Compute a realistic minimum weighted score (~85% of top stat's sample impact) so junk 1-mod rares are filtered out
+  // For Attack Weapons, add a DPS / pDPS / eDPS floor in equipment_filters based on the equipped weapon
+  // so Weighted Sum never ranks a 50 DPS stick above a real weapon!
+  const catLow = (slot.trade2Category || '').toLowerCase();
+  const isAttackWeaponCat =
+    catLow.startsWith('weapon.') &&
+    catLow !== 'weapon.wand' &&
+    catLow !== 'weapon.staff' &&
+    catLow !== 'weapon.sceptre';
+  if (isAttackWeaponCat && equippedItems && equippedItems.length > 0) {
+    const eqWpn = equippedItems.find((it) => it.slot.toLowerCase() === slotLower);
+    if (eqWpn?.rawText) {
+      let physAvg = 0;
+      let eleAvg = 0;
+      let chaosAvg = 0;
+      const sumRanges = (line: string) => {
+        let tot = 0;
+        const cl = line.replace(/(\d)[,\u00A0 ](\d{3})(?!\d)/g, '$1$2').replace(/(\d),(\d)/g, '$1.$2');
+        for (const rm of cl.matchAll(/(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)/g)) {
+          tot += (Number(rm[1]) + Number(rm[2])) / 2;
+        }
+        return tot;
+      };
+      for (const rawLine of eqWpn.rawText.split(/\r?\n/)) {
+        const tr = rawLine.trim();
+        if (/^(?:Physical Damage|D[ée]g[âa]ts physiques)\s*:/i.test(tr)) physAvg += sumRanges(tr);
+        else if (/^(?:Elemental|Fire|Cold|Lightning)\s+Damage\s*:|^D[ée]g[âa]ts\s+(?:[ée]l[ée]mentaires|de feu|de froid|de foudre)\s*:/i.test(tr)) eleAvg += sumRanges(tr);
+        else if (/^(?:Chaos Damage|D[ée]g[âa]ts de chaos)\s*:/i.test(tr)) chaosAvg += sumRanges(tr);
+      }
+      const apsM = eqWpn.rawText.match(/(?:Attacks per Second|Attaques par seconde)\s*:\s*(\d+(?:[.,]\d+)?)/i);
+      const aps = apsM ? Number(apsM[1].replace(',', '.')) : 0;
+      if (Number.isFinite(aps) && aps > 0 && physAvg + eleAvg + chaosAvg > 0) {
+        const totalDps = (physAvg + eleAvg + chaosAvg) * aps;
+        const physDps = physAvg * aps;
+        const eleDps = eleAvg * aps;
+        const eqFilters: Record<string, unknown> = {};
+        if (totalDps > 50) {
+          if (physDps / totalDps >= 0.67 && physDps > 50) {
+            eqFilters.pdps = { min: Math.floor(physDps * 0.9) };
+          } else if (eleDps / totalDps >= 0.67 && eleDps > 50) {
+            eqFilters.edps = { min: Math.floor(eleDps * 0.9) };
+          } else {
+            eqFilters.dps = { min: Math.floor(totalDps * 0.9) };
+          }
+        }
+        if (Object.keys(eqFilters).length > 0) {
+          filters.equipment_filters = { filters: eqFilters };
+        }
+      }
+    }
+  }
+
+  // Scale minimum weighted score dynamically with top stat impacts (no hard 1.5 cliff on CI Belts / capped-res slots!)
   const topImpact = ranked[0]?.impactScore ?? 4;
   const secondImpact = ranked[1]?.impactScore ?? topImpact * 0.6;
-  const minScore = Number(Math.max(1.5, (topImpact + secondImpact) * 0.45).toFixed(1));
+  const rawMinScore = Math.min(topImpact * 0.85, (topImpact + secondImpact) * 0.45);
+  const minScore = Number(Math.max(0.2, rawMinScore).toFixed(2));
 
   if (ranked.length > 0) {
     statGroups.push({
@@ -1291,14 +1409,15 @@ export function computeItemDecisionVerdict(input: ItemVerdictInput): ItemDecisio
     (divVal === null || divVal < 0.05) &&
     (exVal !== null && exVal < 8);
 
-  // Build-weighted craft / open-affix / empty-socket hint
+  // Build-weighted craft / open-affix hint — NEVER suggest crafting on Corrupted, Mirrored, or Sanctified items!
   let craftHintEn: string | undefined;
   let craftHintFr: string | undefined;
-  const openP = !parsed.corrupted ? (parsed.affixSummary?.openPrefixes ?? 0) : 0;
-  const openS = !parsed.corrupted ? (parsed.affixSummary?.openSuffixes ?? 0) : 0;
+  const isUncraftable = Boolean(parsed.corrupted || parsed.mirrored || parsed.sanctified);
+  const openP = !isUncraftable ? (parsed.affixSummary?.openPrefixes ?? 0) : 0;
+  const openS = !isUncraftable ? (parsed.affixSummary?.openSuffixes ?? 0) : 0;
   const t1Count = parsed.affixSummary?.t1Count ?? 0;
   const t2Count = parsed.affixSummary?.t2Count ?? 0;
-  const hasCraftOpening = isEquipment && !parsed.corrupted && (openP > 0 || openS > 0);
+  const hasCraftOpening = isEquipment && !isUncraftable && (openP > 0 || openS > 0);
 
   if (hasCraftOpening) {
     const hintsEn: string[] = [];
@@ -1519,13 +1638,23 @@ export interface ItemCraftPlanInput {
 }
 
 const CRAFT_ALVA_IDS = {
+  augment: 'Metadata/Items/Currency/CurrencyAddModToMagic',
   exalted: 'Metadata/Items/Currency/CurrencyAddModToRare',
+  greaterExalted: 'Metadata/Items/Currency/CurrencyAddModToRare2',
+  perfectExalted: 'Metadata/Items/Currency/CurrencyAddModToRare3',
   chaos: 'Metadata/Items/Currency/CurrencyRerollRare',
   regal: 'Metadata/Items/Currency/CurrencyUpgradeMagicToRare',
+  annul: 'Metadata/Items/Currency/CurrencyRemoveMod',
   vaal: 'Metadata/Items/Currency/CurrencyCorrupt',
   omenSinistralExalt: 'Metadata/Items/Currency/OmenOnExaltAddPrefixes',
   omenDextralExalt: 'Metadata/Items/Currency/OmenOnExaltAddSuffixes',
   omenGreaterExalt: 'Metadata/Items/Currency/OmenOnExaltAddTwoMods',
+  omenHomogenisingExalt: 'Metadata/Items/Currency/OmenOnExaltAddExistingModType',
+  omenCatalysingExalt: 'Metadata/Items/Currency/OmenOnExaltConsumeQuality',
+  omenSinistralAnnul: 'Metadata/Items/Currency/OmenOnAnnulRemovePrefixes',
+  omenDextralAnnul: 'Metadata/Items/Currency/OmenOnAnnulRemoveSuffixes',
+  omenSinistralErasure: 'Metadata/Items/Currency/OmenOnChaosPrefix',
+  omenDextralErasure: 'Metadata/Items/Currency/OmenOnChaosSuffix',
   omenWhittling: 'Metadata/Items/Currency/OmenOnChaosLowestLevelMod',
 } as const;
 
@@ -1548,7 +1677,9 @@ function formatCraftCostSummary(ex: number | null, div: number | null): string {
  */
 export function buildItemCraftPlan(input: ItemCraftPlanInput): ItemCraftPlan | null {
   const { parsed, alvaOverview, statWeights, targetSlot, marketMedianDivine, budgetDivine } = input;
-  if (!parsed || parsed.corrupted || parsed.mirrored || parsed.unidentified) return null;
+  if (!parsed || parsed.corrupted || parsed.mirrored || parsed.unidentified || parsed.sanctified) {
+    return null;
+  }
   if (parsed.rarity !== 'Rare' && parsed.rarity !== 'Magic') return null;
 
   const catLow = (parsed.tradeCategory || '').toLowerCase();
@@ -1613,13 +1744,23 @@ export function buildItemCraftPlan(input: ItemCraftPlanInput): ItemCraftPlan | n
     return null;
   };
 
+  const augmentPrice = priceOf(CRAFT_ALVA_IDS.augment, 'Orb of Augmentation', 0.05);
   const exaltPrice = priceOf(CRAFT_ALVA_IDS.exalted, 'Exalted Orb', 1);
+  const greaterExaltOrb = priceOf(CRAFT_ALVA_IDS.greaterExalted, 'Greater Exalted Orb');
+  const perfectExaltOrb = priceOf(CRAFT_ALVA_IDS.perfectExalted, 'Perfect Exalted Orb');
   const chaosPrice = priceOf(CRAFT_ALVA_IDS.chaos, 'Chaos Orb', exPerChaos);
   const regalPrice = priceOf(CRAFT_ALVA_IDS.regal, 'Regal Orb');
+  const annulPrice = priceOf(CRAFT_ALVA_IDS.annul, 'Orb of Annulment');
   const vaalPrice = priceOf(CRAFT_ALVA_IDS.vaal, 'Vaal Orb');
   const sinistralExalt = priceOf(CRAFT_ALVA_IDS.omenSinistralExalt, 'Omen of Sinistral Exaltation');
   const dextralExalt = priceOf(CRAFT_ALVA_IDS.omenDextralExalt, 'Omen of Dextral Exaltation');
   const greaterExalt = priceOf(CRAFT_ALVA_IDS.omenGreaterExalt, 'Omen of Greater Exaltation');
+  const homogenisingExalt = priceOf(CRAFT_ALVA_IDS.omenHomogenisingExalt, 'Omen of Homogenising Exaltation');
+  const catalysingExalt = priceOf(CRAFT_ALVA_IDS.omenCatalysingExalt, 'Omen of Catalysing Exaltation');
+  const sinistralAnnul = priceOf(CRAFT_ALVA_IDS.omenSinistralAnnul, 'Omen of Sinistral Annulment');
+  const dextralAnnul = priceOf(CRAFT_ALVA_IDS.omenDextralAnnul, 'Omen of Dextral Annulment');
+  const sinistralErasure = priceOf(CRAFT_ALVA_IDS.omenSinistralErasure, 'Omen of Sinistral Erasure');
+  const dextralErasure = priceOf(CRAFT_ALVA_IDS.omenDextralErasure, 'Omen of Dextral Erasure');
   const whittlingPrice = priceOf(CRAFT_ALVA_IDS.omenWhittling, 'Omen of Whittling');
 
   const openP = parsed.affixSummary?.openPrefixes ?? 0;
@@ -1627,10 +1768,15 @@ export function buildItemCraftPlan(input: ItemCraftPlanInput): ItemCraftPlan | n
   const openTotal = openP + openS;
   const t1Count = parsed.affixSummary?.t1Count ?? 0;
   const t2Count = parsed.affixSummary?.t2Count ?? 0;
-  const hasLowTierMod = parsed.mods.some(
+  const lowTierMods = parsed.mods.filter(
     (m) => (m.kind === 'explicit' || m.kind === 'desecrated') && typeof m.tier === 'number' && m.tier >= 5
   );
+  const hasLowTierMod = lowTierMods.length > 0;
+  const hasLowTierPrefix = lowTierMods.some((m) => m.generation === 'prefix');
+  const hasLowTierSuffix = lowTierMods.some((m) => m.generation === 'suffix');
   const hasAdvanced = Boolean(parsed.affixSummary?.hasAdvancedData);
+  const isJewellery =
+    catLow === 'accessory.ring' || catLow === 'accessory.amulet' || catLow === 'accessory.belt';
 
   const slot = targetSlot ?? mapTradeCategoryToSlot(parsed.tradeCategory)?.slot;
   const rankedSlot =
@@ -1663,13 +1809,28 @@ export function buildItemCraftPlan(input: ItemCraftPlanInput): ItemCraftPlan | n
   };
 
   if (parsed.rarity === 'Magic') {
+    const magicExplicitCount = parsed.mods.filter((m) => m.kind === 'explicit' || m.kind === 'fractured').length;
+    const needsAugment = openTotal >= 1 || (!hasAdvanced && magicExplicitCount <= 1);
+    if (needsAugment) {
+      steps.push({
+        id: 'augment-magic',
+        titleEn: 'Orb of Augmentation',
+        titleFr: 'Orbe d’augmentation',
+        detailEn: 'Fill the 2nd Magic affix slot cheaply before spending a Regal or Essence.',
+        detailFr: 'Remplit le 2e affixe Magique à bas coût avant de passer au Royal ou à une Essence.',
+        costExalted: augmentPrice?.ex ?? null,
+        costDivine: augmentPrice?.div ?? null,
+        currencySummary: formatCraftCostSummary(augmentPrice?.ex ?? null, augmentPrice?.div ?? null),
+        recommended: true,
+      });
+    }
     const c = sumCost(regalPrice, exaltPrice);
     steps.push({
       id: 'regal-exalt',
-      titleEn: 'Regal + Exalt Slam',
-      titleFr: 'Orbe royal + Exalt',
-      detailEn: 'Upgrade Magic base to Rare (3 mods) and slam an open affix.',
-      detailFr: 'Passe la base Magique en Rare (3 mods) puis ajoute un affixe libre.',
+      titleEn: 'Regal / Essence + Exalt',
+      titleFr: 'Royal / Essence + Exalt',
+      detailEn: 'Upgrade 2-mod Magic base to Rare (or use Greater Essence to guarantee a target mod) then slam.',
+      detailFr: 'Passe la base Magique 2-mods en Rare (ou Essence majeure pour cibler un mod) puis slam.',
       costExalted: c.ex ?? regalPrice?.ex ?? null,
       costDivine: c.div ?? regalPrice?.div ?? null,
       currencySummary: formatCraftCostSummary(c.ex ?? regalPrice?.ex ?? null, c.div ?? regalPrice?.div ?? null),
@@ -1702,6 +1863,30 @@ export function buildItemCraftPlan(input: ItemCraftPlanInput): ItemCraftPlan | n
         recommended: true,
       });
 
+      // Greater / Perfect Exalted Orb on high-tier iLvl 80+ bases guarantees higher minimum mod tier
+      const tieredExalt =
+        t1Count >= 2 && perfectExaltOrb
+          ? { price: perfectExaltOrb, id: 'perfect-exalt', en: 'Perfect Exalted Orb', fr: 'Orbe exalté parfait', floor: 50 }
+          : (t1Count >= 1 || (parsed.itemLevel ?? 0) >= 80) && greaterExaltOrb
+            ? { price: greaterExaltOrb, id: 'greater-exalt-orb', en: 'Greater Exalted Orb', fr: 'Orbe exalté majeur', floor: 35 }
+            : null;
+      if (tieredExalt) {
+        steps.push({
+          id: tieredExalt.id,
+          titleEn: tieredExalt.en,
+          titleFr: tieredExalt.fr,
+          detailEn: `Higher minimum mod level (Lv ${tieredExalt.floor}+) — avoids rolling dead low-tier affixes.`,
+          detailFr: `Niveau minimum garanti (Niv. ${tieredExalt.floor}+) — évite les affixes bas palier.`,
+          costExalted: tieredExalt.price.ex,
+          costDivine: tieredExalt.price.div,
+          currencySummary: formatCraftCostSummary(tieredExalt.price.ex, tieredExalt.price.div),
+          recommended:
+            marketMedianDivine == null
+              ? tieredExalt.price.div <= Math.max(0.5, (budgetDivine ?? 2) * 0.25)
+              : tieredExalt.price.div <= marketMedianDivine * 0.35,
+        });
+      }
+
       if (openTotal >= 2 && greaterExalt) {
         const c = sumCost(greaterExalt, exaltPrice);
         steps.push({
@@ -1714,6 +1899,39 @@ export function buildItemCraftPlan(input: ItemCraftPlanInput): ItemCraftPlan | n
           costDivine: c.div,
           currencySummary: formatCraftCostSummary(c.ex, c.div),
           recommended: c.ex !== null && exaltPrice !== null && c.ex < exaltPrice.ex * 2,
+        });
+      }
+
+      // Omen of Homogenising / Catalysing Exaltation for tag-focused or catalysed jewellery slams
+      if (isJewellery && (parsed.quality ?? 0) >= 15 && catalysingExalt) {
+        const c = sumCost(catalysingExalt, exaltPrice);
+        steps.push({
+          id: 'catalysing-exalt',
+          titleEn: 'Omen of Catalysing Exaltation',
+          titleFr: 'Présage d’Exaltation catalysante',
+          detailEn: `Consumes +${parsed.quality}% Catalyst quality to strongly weight matching jewellery mods.`,
+          detailFr: `Consomme +${parsed.quality}% de qualité Catalyseur pour cibler les mods correspondants.`,
+          costExalted: c.ex,
+          costDivine: c.div,
+          currencySummary: formatCraftCostSummary(c.ex, c.div),
+          recommended:
+            c.div !== null &&
+            (marketMedianDivine == null || c.div <= Math.max(0.5, marketMedianDivine * 0.45)),
+        });
+      } else if (t1Count >= 2 && homogenisingExalt) {
+        const c = sumCost(homogenisingExalt, exaltPrice);
+        steps.push({
+          id: 'homogenising-exalt',
+          titleEn: 'Omen of Homogenising Exaltation',
+          titleFr: 'Présage d’Exaltation uniformisante',
+          detailEn: 'Forces the Exalt to roll a modifier sharing tags with existing T1 mods.',
+          detailFr: 'Force l’Exalt à roll un modificateur partageant les tags de vos mods T1.',
+          costExalted: c.ex,
+          costDivine: c.div,
+          currencySummary: formatCraftCostSummary(c.ex, c.div),
+          recommended:
+            c.div !== null &&
+            (marketMedianDivine == null || c.div <= Math.max(0.5, marketMedianDivine * 0.45)),
         });
       }
 
@@ -1743,7 +1961,8 @@ export function buildItemCraftPlan(input: ItemCraftPlanInput): ItemCraftPlan | n
       }
     }
 
-    if (t1Count + t2Count >= 2 && (openTotal === 0 || hasLowTierMod)) {
+    // Smart Whittling & Targeted Erasure/Annulment gate: ONLY when an actual low-tier mod exists (never on 6× T1/T2!)
+    if (t1Count + t2Count >= 2 && hasLowTierMod) {
       const c = sumCost(whittlingPrice, chaosPrice);
       const worthWhittling =
         c.div !== null &&
@@ -1761,6 +1980,54 @@ export function buildItemCraftPlan(input: ItemCraftPlanInput): ItemCraftPlan | n
         currencySummary: formatCraftCostSummary(c.ex, c.div),
         recommended: Boolean(worthWhittling),
       });
+
+      // Offer Sinistral/Dextral Erasure (Chaos) or Annulment when the brick mod is isolated to Prefix or Suffix
+      if (hasLowTierPrefix !== hasLowTierSuffix) {
+        const targetIsPrefix = hasLowTierPrefix;
+        const erasureOmen = targetIsPrefix ? sinistralErasure : dextralErasure;
+        const annulOmen = targetIsPrefix ? sinistralAnnul : dextralAnnul;
+        if (erasureOmen) {
+          const ce = sumCost(erasureOmen, chaosPrice);
+          steps.push({
+            id: targetIsPrefix ? 'sinistral-erasure' : 'dextral-erasure',
+            titleEn: targetIsPrefix ? 'Sinistral Erasure + Chaos' : 'Dextral Erasure + Chaos',
+            titleFr: targetIsPrefix ? 'Effacement sénestre + Chaos' : 'Effacement dextre + Chaos',
+            detailEn: targetIsPrefix
+              ? 'Restricts Chaos removal to Prefixes only, protecting your Suffixes.'
+              : 'Restricts Chaos removal to Suffixes only, protecting your Prefixes.',
+            detailFr: targetIsPrefix
+              ? 'Limite le Chaos aux Préfixes uniquement, protégeant vos Suffixes.'
+              : 'Limite le Chaos aux Suffixes uniquement, protégeant vos Préfixes.',
+            costExalted: ce.ex,
+            costDivine: ce.div,
+            currencySummary: formatCraftCostSummary(ce.ex, ce.div),
+            recommended:
+              ce.div !== null &&
+              marketMedianDivine != null &&
+              marketMedianDivine >= ce.div * 1.35,
+          });
+        } else if (annulOmen && annulPrice) {
+          const ca = sumCost(annulOmen, annulPrice);
+          steps.push({
+            id: targetIsPrefix ? 'sinistral-annul' : 'dextral-annul',
+            titleEn: targetIsPrefix ? 'Sinistral Annulment' : 'Dextral Annulment',
+            titleFr: targetIsPrefix ? 'Annulation sénestre' : 'Annulation dextre',
+            detailEn: targetIsPrefix
+              ? 'Removes a Prefix cleanly to open crafting space while protecting Suffixes.'
+              : 'Removes a Suffix cleanly to open crafting space while protecting Prefixes.',
+            detailFr: targetIsPrefix
+              ? 'Retire un Préfixe pour libérer un slot tout en protégeant vos Suffixes.'
+              : 'Retire un Suffixe pour libérer un slot tout en protégeant vos Préfixes.',
+            costExalted: ca.ex,
+            costDivine: ca.div,
+            currencySummary: formatCraftCostSummary(ca.ex, ca.div),
+            recommended:
+              ca.div !== null &&
+              marketMedianDivine != null &&
+              marketMedianDivine >= ca.div * 1.4,
+          });
+        }
+      }
     }
 
     const explicitCount = parsed.mods.filter(
@@ -1825,7 +2092,7 @@ export function buildItemCraftPlan(input: ItemCraftPlanInput): ItemCraftPlan | n
     cheapestRecommendedDivine: cheapest?.costDivine ?? null,
     marketCompareEn,
     marketCompareFr,
-    steps: steps.slice(0, 4),
+    steps: steps.slice(0, 6),
   };
 }
 
@@ -1834,7 +2101,14 @@ export function computeUpgradeScore(base: Pob2StatSnapshot, candidate: Pob2StatS
     const v = s[k];
     return typeof v === 'number' && Number.isFinite(v) ? v : 0;
   };
-  const dpsKey = num(base, 'FullDPS') > 0 ? 'FullDPS' : 'CombinedDPS';
+  const dpsKey =
+    num(base, 'FullDPS') > 0
+      ? 'FullDPS'
+      : num(base, 'CombinedDPS') > 0
+        ? 'CombinedDPS'
+        : num(base, 'TotalDPS') > 0
+          ? 'TotalDPS'
+          : 'AverageDamage';
   let total = 0;
   for (const k of [dpsKey, 'TotalEHP']) {
     const b = num(base, k);
@@ -1846,7 +2120,8 @@ export function computeUpgradeScore(base: Pob2StatSnapshot, candidate: Pob2StatS
   const cold = (Math.min(num(candidate, 'ColdResist'), RESIST_CAP) - Math.min(num(base, 'ColdResist'), RESIST_CAP)) * RESIST_WEIGHTS.cold;
   const light = (Math.min(num(candidate, 'LightningResist'), RESIST_CAP) - Math.min(num(base, 'LightningResist'), RESIST_CAP)) * RESIST_WEIGHTS.lightning;
   const chaos = (Math.min(num(candidate, 'ChaosResist'), RESIST_CAP) - Math.min(num(base, 'ChaosResist'), RESIST_CAP)) * RESIST_WEIGHTS.chaos;
-  const ms = (num(candidate, 'MovementSpeedMod') - num(base, 'MovementSpeedMod')) * 100;
+  // Recalibrated MS weight: +15% MS (delta 0.15) = +4.5 pts (matches heuristic weight; never overpowers huge EHP losses)
+  const ms = (num(candidate, 'MovementSpeedMod') - num(base, 'MovementSpeedMod')) * 30;
   const rawScore = total + fire + cold + light + chaos + ms;
   return Number.isFinite(rawScore) ? Number(rawScore.toFixed(2)) : 0;
 }
@@ -2269,7 +2544,17 @@ export function enrichPob2Comparison(raw: RawPob2ComparePayload | null | undefin
     const v = s[k];
     return typeof v === 'number' && Number.isFinite(v) ? v : 0;
   };
-  const baseDps = n(base, dpsStat);
+  const effectiveDpsKey =
+    n(base, dpsStat) > 0
+      ? dpsStat
+      : n(base, 'CombinedDPS') > 0
+        ? 'CombinedDPS'
+        : n(base, 'TotalDPS') > 0
+          ? 'TotalDPS'
+          : n(base, 'AverageDamage') > 0
+            ? 'AverageDamage'
+            : dpsStat;
+  const baseDps = n(base, effectiveDpsKey);
   const baseEhp = n(base, 'TotalEHP');
   const baseLife = n(base, 'Life');
   const baseEs = n(base, 'EnergyShield');
@@ -2285,8 +2570,8 @@ export function enrichPob2Comparison(raw: RawPob2ComparePayload | null | undefin
     )
     .map((s) => {
       const st = s.stats ?? {};
-      const dpsDelta = Number((n(st, dpsStat) - baseDps).toFixed(1));
-      const dpsDeltaPct = baseDps > 0 ? Number((((n(st, dpsStat) - baseDps) / baseDps) * 100).toFixed(1)) : 0;
+      const dpsDelta = Number((n(st, effectiveDpsKey) - baseDps).toFixed(1));
+      const dpsDeltaPct = baseDps > 0 ? Number((((n(st, effectiveDpsKey) - baseDps) / baseDps) * 100).toFixed(1)) : 0;
       const ehpDelta = Number((n(st, 'TotalEHP') - baseEhp).toFixed(0));
       const ehpDeltaPct = baseEhp > 0 ? Number((((n(st, 'TotalEHP') - baseEhp) / baseEhp) * 100).toFixed(1)) : 0;
       const lifeDelta = Math.round(n(st, 'Life') - baseLife);
@@ -2349,13 +2634,107 @@ export function compareClipboardItemDeterministic(
   const isWeapon = cat.startsWith('weapon.') || cat === 'weapon';
   const candidateDps = item.offense.totalDps ?? item.offense.q20TotalDps ?? 0;
   const candidateEs = item.defenses.energyShield ?? item.defenses.q20EnergyShield ?? 0;
-  const LIFE_LINE_RE = /([-+]?\d+(?:\.\d+)?)\s*(?:\([^)]+\))?\s*(?:to maximum life|[àa] la vie maximale|de vie maximale)/i;
-  const candidateLife = item.mods
-    .filter((m) => LIFE_LINE_RE.test(m.text))
-    .reduce((sum, m) => {
-      const lm = LIFE_LINE_RE.exec(m.text);
-      return sum + (m.rollRange?.value ?? (lm ? Number(lm[1]) : 0));
-    }, 0);
+  const candidateAr = item.defenses.armour ?? item.defenses.q20Armour ?? 0;
+  const candidateEv = item.defenses.evasion ?? item.defenses.q20Evasion ?? 0;
+  const candidateSpirit = item.spirit ?? 0;
+
+  // Multi-locale deterministic stat extractor (EN/FR/DE/ES/RU/PT) for full non-PoB2 fallback accuracy
+  const extractFallbackProfile = (modLines: readonly string[], rawText = '') => {
+    let life = 0;
+    let fireRes = 0;
+    let coldRes = 0;
+    let lightRes = 0;
+    let chaosRes = 0;
+    let moveSpeed = 0;
+    let spirit = 0;
+    let skillLevels = 0;
+    let speed = 0;
+    let crit = 0;
+
+    for (const rawLine of modLines) {
+      const clean = rawLine
+        .replace(/(\d)[,\u00A0 ](\d{3})(?!\d)/g, '$1$2')
+        .replace(/(\d),(\d)/g, '$1.$2');
+      const numM = /([-+]?\d+(?:\.\d+)?)/.exec(clean);
+      const val = numM ? Number(numM[1]) : 0;
+      if (!Number.isFinite(val)) continue;
+      const low = clean.toLowerCase();
+      if (/\b(?:minion|minions|monster|monsters|enemy|enemies|sbire|monstre|ennemi)\b/.test(low)) {
+        continue;
+      }
+      if (/to maximum life|[àa] la vie maximale|de vie maximale|zu maximalem leben|a la vida m[áa]xima|к максимуму здоровья|de vida m[áa]xima/i.test(low)) {
+        life += val;
+      } else if (/to all elemental resistances|[àa] toutes les r[ée]sistances [ée]l[ée]mentaires|zu allen elementarwiderst|a todas las resistencias elementales|ко всем сопротивлениям стихиям|a todas as resist[êe]ncias elementais/i.test(low)) {
+        fireRes += val;
+        coldRes += val;
+        lightRes += val;
+      } else {
+        if (/to fire resistance|r[ée]sistance au feu|feuerwiderstand|resistencia al fuego|сопротивлению огню|resist[êe]ncia a fogo/i.test(low)) {
+          fireRes += val;
+        }
+        if (/to cold resistance|r[ée]sistance au froid|k[äa]ltewiderstand|resistencia al hielo|сопротивлению холоду|resist[êe]ncia a gelo/i.test(low)) {
+          coldRes += val;
+        }
+        if (/to lightning resistance|r[ée]sistance [àa] la foudre|blitzwiderstand|resistencia al rayo|сопротивлению молнии|resist[êe]ncia a raio/i.test(low)) {
+          lightRes += val;
+        }
+        if (/to chaos resistance|r[ée]sistance au chaos|chaoswiderstand|resistencia al caos|сопротивлению хаосу|resist[êe]ncia a caos/i.test(low)) {
+          chaosRes += val;
+        }
+      }
+      const isReducedOrLess =
+        /\b(?:reduced|less)\b|r[ée]duit|moins de|verringert|weniger|reducid[oa]|menor|уменьшен|меньше|reduzid[oa]/i.test(
+          low
+        );
+      const signedVal = isReducedOrLess && val > 0 ? -val : val;
+      if ((/\bmovement speed\b|vitesse de d[ée]placement|bewegungsgeschwindigkeit|velocidad de movimiento|скорост[^\n]{0,12}передвиж|velocidade de movimento/i.test(low)) && !/penalty|p[ée]nalit/i.test(low)) {
+        moveSpeed += signedVal;
+      }
+      if (/\bto spirit\b|[àa] l'esprit|zu wille|al esp[íi]ritu|к духу|ao esp[íi]rito/i.test(low)) {
+        spirit += signedVal;
+      }
+      if (/\bto level of (?:all )?[^.\n]{0,36}skills|au niveau de (?:toutes les )?[^.\n]{0,36}aptitude|stufe aller|al nivel de todas|к уровню всех|ao n[íi]vel de todas/i.test(low)) {
+        skillLevels += val;
+      }
+      if (/\b(?:attack|cast) speed\b|vitesse d'(?:attaque|incantation)|(?:angriffs|zauber)geschwindigkeit|velocidad de (?:ataque|lanzamiento)|скорост[^\n]{0,12}(?:атаки|сотворения)|velocidade de (?:ataque|conjura)/i.test(low)) {
+        speed += signedVal;
+      }
+      if (/\bcritical (?:hit |strike )?(?:chance|damage bonus|multiplier)\b|coups? critiques?|kritisch|cr[íi]tic|критич/i.test(low)) {
+        crit += signedVal;
+      }
+    }
+
+    const extractHeaderNum = (re: RegExp) => {
+      const m = rawText.match(re);
+      if (!m) return 0;
+      const n = Number(m[1].replace(/[,\s\u00A0\u202F]/g, ''));
+      return Number.isFinite(n) ? n : 0;
+    };
+
+    const ar = extractHeaderNum(/(?:^|\n)(?:Armour|Armure|R[üu]stung|Armadura|Броня)\s*:\s*([\d,\s\u00A0\u202F]+)/i);
+    const ev = extractHeaderNum(/(?:^|\n)(?:Evasion Rating|Score d['’][ÉE]vasion|Ausweichwert|Evasi[óo]n|Уклонение|Evas[ãa]o)\s*:\s*([\d,\s\u00A0\u202F]+)/i);
+    const es = extractHeaderNum(/(?:^|\n)(?:Energy Shield|Bouclier d['’][ée]nergie|Energieschild|Escudo de energ[íi]a|Энергетический щит|Escudo de Energia)\s*:\s*([\d,\s\u00A0\u202F]+)/i);
+    const hdrSpirit = extractHeaderNum(/(?:^|\n)(?:Spirit|Esprit|Wille|Esp[íi]ritu|Дух|Esp[íi]rito)\s*:\s*([\d,\s\u00A0\u202F]+)/i);
+
+    return {
+      life,
+      fireRes,
+      coldRes,
+      lightRes,
+      chaosRes,
+      moveSpeed,
+      spirit: hdrSpirit > 0 ? hdrSpirit : spirit,
+      skillLevels,
+      speed,
+      crit,
+      ar,
+      ev,
+      es,
+    };
+  };
+
+  const candProfile = extractFallbackProfile(item.mods.map((m) => m.text));
+  const candidateLife = candProfile.life;
 
   const isTwoHandedWeapon =
     isWeapon &&
@@ -2411,33 +2790,54 @@ export function compareClipboardItemDeterministic(
       let dmgAvg = 0;
       for (const rawLine of eq.rawText.split(/\r?\n/)) {
         if (
-          /^(?:Physical|Elemental|Fire|Cold|Lightning|Chaos)\s+Damage\s*:|^D[ée]g[âa]ts\s+(?:physiques|[ée]l[ée]mentaires|de feu|de froid|de foudre|de chaos)\s*:/i.test(
+          /^(?:Physical|Elemental|Fire|Cold|Lightning|Chaos)\s+Damage\s*:|^D[ée]g[âa]ts\s+(?:physiques|[ée]l[ée]mentaires|de feu|de froid|de foudre|de chaos)\s*:|^(?:Physischer|Elementar|Feuer|K[äa]lte|Blitz|Chaos)schaden\s*:|^Da[ñn]o\s+(?:f[íi]sico|elemental|de fuego|de hielo|de rayo|de caos)\s*:|^(?:Физический урон|Урон от стихий|Урон от огня|Урон от холода|Урон от молнии|Урон хаосом)\s*:|^Dano\s+(?:F[íi]sico|Elemental|de Fogo|de Gelo|de Raio|de Caos)\s*:/i.test(
             rawLine.trim()
           )
         ) {
           dmgAvg += parseEqRangesAvg(rawLine);
         }
       }
-      const aps = eq.rawText.match(/(?:Attacks per Second|Attaques par seconde)\s*:\s*(\d+(?:[.,]\d+)?)/i);
+      const aps = eq.rawText.match(
+        /(?:Attacks per Second|Attaques par seconde|Angriffe pro Sekunde|Ataques por segundo|Атак в секунду|Ataques por Segundo)\s*:\s*(\d+(?:[.,]\d+)?)/i
+      );
       if (dmgAvg > 0 && aps) {
         const rate = Number(aps[1].replace(',', '.'));
         if (Number.isFinite(rate)) eqDps = dmgAvg * rate;
       }
     }
-    const eqEsMatch = eq.rawText.match(/(?:Energy Shield|Bouclier d['’][ée]nergie)\s*:\s*([\d,\s\u00A0\u202F]+)/i);
-    const eqEs = eqEsMatch ? Number(eqEsMatch[1].replace(/[,\s\u00A0\u202F]/g, '')) : 0;
-    const eqLife = eq.mods
-      .filter((m) => LIFE_LINE_RE.test(m))
-      .reduce((sum, m) => {
-        const lm = LIFE_LINE_RE.exec(m);
-        return sum + (lm ? Number(lm[1]) : 0);
-      }, 0);
+    const eqProfile = extractFallbackProfile([...eq.implicits, ...eq.mods], eq.rawText);
+    const eqEs = eqProfile.es;
+    const eqLife = eqProfile.life;
 
     const dpsDelta = isWeapon ? Number((candidateDps - eqDps).toFixed(1)) : 0;
     const dpsDeltaPct = isWeapon && eqDps > 0 ? Number((((candidateDps - eqDps) / eqDps) * 100).toFixed(1)) : 0;
     const esDelta = candidateEs - eqEs;
+    const arDelta = candidateAr - eqProfile.ar;
+    const evDelta = candidateEv - eqProfile.ev;
     const lifeDelta = candidateLife - eqLife;
-    const score = (isWeapon ? dpsDeltaPct : 0) + lifeDelta * 0.25 + esDelta * 0.15;
+    const fireResDelta = Math.round(candProfile.fireRes - eqProfile.fireRes);
+    const coldResDelta = Math.round(candProfile.coldRes - eqProfile.coldRes);
+    const lightningResDelta = Math.round(candProfile.lightRes - eqProfile.lightRes);
+    const chaosResDelta = Math.round(candProfile.chaosRes - eqProfile.chaosRes);
+    const spiritDelta = Math.round((candidateSpirit || candProfile.spirit) - eqProfile.spirit);
+    const msDelta = candProfile.moveSpeed - eqProfile.moveSpeed;
+    const skillDelta = candProfile.skillLevels - eqProfile.skillLevels;
+    const speedDelta = candProfile.speed - eqProfile.speed;
+    const critDelta = candProfile.crit - eqProfile.crit;
+
+    const score =
+      (isWeapon ? dpsDeltaPct : 0) +
+      lifeDelta * 0.25 +
+      esDelta * 0.15 +
+      arDelta * 0.015 +
+      evDelta * 0.015 +
+      (fireResDelta + coldResDelta + lightningResDelta) * 0.22 +
+      chaosResDelta * 0.3 +
+      msDelta * 0.75 +
+      spiritDelta * 0.35 +
+      skillDelta * 8.0 +
+      speedDelta * 0.45 +
+      critDelta * 0.15;
     const verdict: Pob2SlotComparison['verdict'] =
       score > 3 ? 'upgrade' : score < -3 ? 'downgrade' : 'sidegrade';
 
@@ -2451,11 +2851,11 @@ export function compareClipboardItemDeterministic(
       ehpDeltaPct: 0,
       lifeDelta,
       esDelta,
-      fireResDelta: 0,
-      coldResDelta: 0,
-      lightningResDelta: 0,
-      chaosResDelta: 0,
-      spiritDelta: 0,
+      fireResDelta,
+      coldResDelta,
+      lightningResDelta,
+      chaosResDelta,
+      spiritDelta,
       verdict,
       score: Number(score.toFixed(1)),
     };
@@ -2560,15 +2960,21 @@ export function synthesizePob2ItemTextFromTrade2Listing(
   headerLines.push(baseType);
   sections.push(headerLines.join('\n'));
 
+  const stripBracketMarkup = (mod: string) =>
+    mod.replace(/\[([^|\]]+)\|([^\]]+)\]/g, '$2').replace(/\[([^\]]+)\]/g, '$1').trim();
+
   const propLines: string[] = [];
   if (listing.properties && listing.properties.length > 0) {
     for (const p of listing.properties) {
-      if (p.name && p.value) propLines.push(`${p.name}: ${p.value}`);
+      const cleanName = stripBracketMarkup(p.name || '').replace(/:+\s*$/, '').trim();
+      const cleanVal = stripBracketMarkup(p.value || '');
+      if (cleanName && cleanVal) propLines.push(`${cleanName}: ${cleanVal}`);
     }
   }
   if (listing.grantedSkills && listing.grantedSkills.length > 0) {
     for (const gs of listing.grantedSkills) {
-      if (gs.trim()) propLines.push(gs.trim());
+      const cleaned = stripBracketMarkup(gs);
+      if (cleaned) propLines.push(cleaned);
     }
   }
   if (propLines.length > 0) {
@@ -2583,9 +2989,6 @@ export function synthesizePob2ItemTextFromTrade2Listing(
   if (typeof listing.itemLevel === 'number' && listing.itemLevel > 0) {
     sections.push(`Item Level: ${listing.itemLevel}`);
   }
-
-  const stripBracketMarkup = (mod: string) =>
-    mod.replace(/\[([^|\]]+)\|([^\]]+)\]/g, '$2').replace(/\[([^\]]+)\]/g, '$1').trim();
 
   const expandTaggedMods = (list: readonly string[] | undefined, suffix: string): string[] => {
     const out: string[] = [];

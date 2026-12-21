@@ -454,15 +454,16 @@ export function parseBuildFileJson(raw: string): {
       if (slot && typeof slot === 'object') {
         const sl = slot as Record<string, unknown>;
         if (typeof sl.slot === 'string' && sl.slot.trim()) {
+          const rawNotes = typeof sl.notes === 'string' && sl.notes.trim() ? sl.notes.trim() : undefined;
+          const rawAdd =
+            typeof sl.additional_text === 'string' && sl.additional_text.trim()
+              ? sl.additional_text.trim()
+              : undefined;
           inventory_slots.push({
             slot: sl.slot.trim(),
             item_name: typeof sl.item_name === 'string' ? sl.item_name.trim() : undefined,
-            notes:
-              typeof sl.notes === 'string'
-                ? sl.notes.trim()
-                : typeof sl.additional_text === 'string'
-                  ? sl.additional_text.trim()
-                  : undefined,
+            notes: rawNotes ?? rawAdd,
+            ...(rawAdd ? { additional_text: rawAdd } : {}),
           });
         }
       }
@@ -516,9 +517,23 @@ export function serializeBuildFile(build: Poe2BuildFile): string {
     out.skills = build.skills;
   }
   if (build.inventory_slots && build.inventory_slots.length > 0) {
-    out.inventory_slots = build.inventory_slots.filter(
-      (s) => s.slot.trim() && (s.item_name?.trim() || s.notes?.trim() || s.additional_text?.trim())
-    );
+    out.inventory_slots = build.inventory_slots
+      .filter(
+        (s) => s.slot.trim() && (s.item_name?.trim() || s.notes?.trim() || s.additional_text?.trim())
+      )
+      .map((s) => {
+        const slotOut: BuildInventorySlot = { slot: s.slot.trim() };
+        if (s.item_name?.trim()) slotOut.item_name = s.item_name.trim();
+        const addText = s.additional_text?.trim();
+        const notesText = s.notes?.trim();
+        if (addText) {
+          slotOut.additional_text = addText;
+          if (notesText && notesText !== addText) slotOut.notes = notesText;
+        } else if (notesText) {
+          slotOut.notes = notesText;
+        }
+        return slotOut;
+      });
   }
   return `${JSON.stringify(out, null, 2)}\n`;
 }
@@ -532,25 +547,30 @@ function getCachedTreeGraph(nodes: readonly CompactTreeNode[]) {
   let cached = TREE_GRAPH_CACHE.get(nodes);
   if (cached) return cached;
 
-  const adjacency = new Map<string, string[]>();
+  const adjacencySets = new Map<string, Set<string>>();
   const startSkills = new Set<string>();
   const ensure = (k: string) => {
-    let arr = adjacency.get(k);
-    if (!arr) {
-      arr = [];
-      adjacency.set(k, arr);
+    let set = adjacencySets.get(k);
+    if (!set) {
+      set = new Set<string>();
+      adjacencySets.set(k, set);
     }
-    return arr;
+    return set;
   };
   for (const n of nodes) {
     if (n.kind === 'classStart' || n.kind === 'ascStart') {
       startSkills.add(n.skill);
     }
-    const list = ensure(n.skill);
+    const set = ensure(n.skill);
     for (const to of n.out) {
-      list.push(to);
-      ensure(to).push(n.skill);
+      if (to === n.skill) continue;
+      set.add(to);
+      ensure(to).add(n.skill);
     }
+  }
+  const adjacency = new Map<string, string[]>();
+  for (const [k, s] of adjacencySets.entries()) {
+    adjacency.set(k, Array.from(s));
   }
   cached = { adjacency, startSkills };
   TREE_GRAPH_CACHE.set(nodes, cached);
@@ -687,7 +707,8 @@ export function summarizeBuildPassives(
   );
 
   return {
-    totalAllocated: passives.length,
+    // Weapon Set 1 and Set 2 share the same passive point budget in PoE2 (never double-count both!)
+    totalAllocated: mainSetPoints + Math.max(weaponSet1Points, weaponSet2Points),
     mainSetPoints,
     weaponSet1Points,
     weaponSet2Points,

@@ -29,6 +29,16 @@ process.stdin.on('error', () => {
   process.exit(0);
 });
 
+function enqueueOversizedError() {
+  queue = queue.then(() => {
+    writeJson({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32600, message: 'Invalid Request: message exceeds max size' },
+    });
+  });
+}
+
 function enqueueLine(rawLine: string) {
   const trimmed = rawLine.trim();
   if (!trimmed) return;
@@ -74,11 +84,7 @@ process.stdin.on('data', (chunk: Buffer | string) => {
         chunks = [];
         bufferedBytes = 0;
         discardingOversized = true;
-        writeJson({
-          jsonrpc: '2.0',
-          id: null,
-          error: { code: -32600, message: 'Invalid Request: message exceeds max size' },
-        });
+        enqueueOversizedError();
         return;
       }
       chunks.push(Buffer.from(rem));
@@ -90,11 +96,7 @@ process.stdin.on('data', (chunk: Buffer | string) => {
       chunks = [];
       bufferedBytes = 0;
       offset = nl + 1;
-      writeJson({
-        jsonrpc: '2.0',
-        id: null,
-        error: { code: -32600, message: 'Invalid Request: message exceeds max size' },
-      });
+      enqueueOversizedError();
       continue;
     }
     const full =

@@ -1,4 +1,5 @@
 import type { AlvaItemPrice } from './types.js';
+import type { ParsedClipboardItem } from './price-check.js';
 
 export type FilterAction = 'Show' | 'Hide' | 'Minimal';
 
@@ -17,12 +18,20 @@ export interface FilterRuleBlock {
   section?: string;
   comment?: string;
   classes: string[];
+  exactClass?: boolean;
+  negatedClass?: boolean;
   baseTypes: string[];
   exactBaseType: boolean;
+  negatedBaseType?: boolean;
   rarity?: string;
   areaLevel?: string;
   itemLevel?: string;
+  gemLevel?: string;
+  waystoneTier?: string;
   stackSize?: string;
+  corrupted?: boolean;
+  identified?: boolean;
+  mirrored?: boolean;
   fontSize?: number;
   textColor?: RgbaColor;
   borderColor?: RgbaColor;
@@ -80,6 +89,30 @@ export interface AlvaFilterAuditRow {
   hasSoundOrBeam: boolean;
 }
 
+export interface FilterSimulationStyle {
+  textColor?: RgbaColor;
+  borderColor?: RgbaColor;
+  backgroundColor?: RgbaColor;
+  fontSize?: number;
+  beam?: string;
+  minimapIcon?: string;
+  alertSound?: string;
+  customSound?: string;
+}
+
+export interface FilterSimulationResult {
+  matched: boolean;
+  action: FilterAction | 'Default';
+  ruleIndex: number | null;
+  lineStart?: number;
+  lineEnd?: number;
+  section?: string;
+  comment?: string;
+  tierHint?: string;
+  matchedConditions: string[];
+  style: FilterSimulationStyle;
+}
+
 const VALID_EFFECT_COLORS = new Set([
   'Red',
   'Green',
@@ -95,10 +128,19 @@ const VALID_EFFECT_COLORS = new Set([
   'None',
 ]);
 
-function extractQuotedTokens(rest: string): { exact: boolean; tokens: string[] } {
+function extractQuotedTokens(rest: string): {
+  exact: boolean;
+  negated: boolean;
+  tokens: string[];
+} {
   let s = rest.trim();
   let exact = false;
-  if (s.startsWith('==')) {
+  let negated = false;
+  if (s.startsWith('!=')) {
+    negated = true;
+    exact = true;
+    s = s.slice(2).trim();
+  } else if (s.startsWith('==')) {
     exact = true;
     s = s.slice(2).trim();
   } else if (s.startsWith('=')) {
@@ -111,7 +153,82 @@ function extractQuotedTokens(rest: string): { exact: boolean; tokens: string[] }
     const tok = (m[1] ?? m[2] ?? '').trim();
     if (tok) tokens.push(tok);
   }
-  return { exact, tokens };
+  return { exact, negated, tokens };
+}
+
+function parseFilterBool(rest: string): boolean | undefined {
+  const low = rest.trim().toLowerCase();
+  if (low === 'true') return true;
+  if (low === 'false') return false;
+  return undefined;
+}
+
+function evaluateNumericExpr(expr: string | undefined, val: number | undefined): boolean {
+  if (!expr) return true;
+  if (val === undefined || !Number.isFinite(val)) return false;
+  const m = /^(==|!=|>=|<=|>|<|=)?\s*(-?\d+(?:\.\d+)?)/.exec(expr.trim());
+  if (!m) return true;
+  const op = m[1] || '==';
+  const target = Number(m[2]);
+  if (!Number.isFinite(target)) return true;
+  switch (op) {
+    case '==':
+    case '=':
+      return val === target;
+    case '!=':
+      return val !== target;
+    case '>=':
+      return val >= target;
+    case '<=':
+      return val <= target;
+    case '>':
+      return val > target;
+    case '<':
+      return val < target;
+    default:
+      return true;
+  }
+}
+
+const RARITY_ORDER: Record<string, number> = {
+  normal: 0,
+  magic: 1,
+  rare: 2,
+  unique: 3,
+};
+
+function evaluateRarityExpr(expr: string | undefined, itemRarity: string): boolean {
+  if (!expr) return true;
+  const m = /^(==|=|!=|>=|<=|>|<)?\s*(normal|magic|rare|unique)\b/i.exec(expr.trim());
+  if (!m) return true;
+  const op = m[1] || '==';
+  const targetRank = RARITY_ORDER[m[2].toLowerCase()];
+  // PoE2 treats Currency / Gem items as Normal rarity for Rarity comparisons
+  const itemKey = itemRarity.toLowerCase();
+  const itemRank =
+    itemKey in RARITY_ORDER
+      ? RARITY_ORDER[itemKey]
+      : itemKey === 'currency' || itemKey === 'gem'
+        ? 0
+        : -1;
+  if (itemRank < 0) return false;
+  switch (op) {
+    case '==':
+    case '=':
+      return itemRank === targetRank;
+    case '!=':
+      return itemRank !== targetRank;
+    case '>=':
+      return itemRank >= targetRank;
+    case '<=':
+      return itemRank <= targetRank;
+    case '>':
+      return itemRank > targetRank;
+    case '<':
+      return itemRank < targetRank;
+    default:
+      return true;
+  }
 }
 
 function stripFilterComment(rawLine: string): {
@@ -240,6 +357,13 @@ export function parseLootFilter(
     if (actionMatch) {
       flushBlock();
       const action = actionMatch[1] as FilterAction;
+      if (actionMatch[2].trim()) {
+        diagnostics.push({
+          line: lineNum,
+          severity: 'warning',
+          message: `Unexpected inline tokens after "${action}": "${actionMatch[2].trim().slice(0, 48)}".`,
+        });
+      }
       if (action === 'Show') showCount++;
       else if (action === 'Hide') hideCount++;
       else minimalCount++;
@@ -278,12 +402,15 @@ export function parseLootFilter(
     switch (keyword) {
       case 'Class': {
         const parsed = extractQuotedTokens(rest);
+        currentBlock.exactClass = parsed.exact;
+        currentBlock.negatedClass = parsed.negated;
         currentBlock.classes.push(...parsed.tokens);
         break;
       }
       case 'BaseType': {
         const parsed = extractQuotedTokens(rest);
         currentBlock.exactBaseType = parsed.exact;
+        currentBlock.negatedBaseType = parsed.negated;
         currentBlock.baseTypes.push(...parsed.tokens);
         break;
       }
@@ -296,8 +423,23 @@ export function parseLootFilter(
       case 'ItemLevel':
         currentBlock.itemLevel = rest;
         break;
+      case 'GemLevel':
+        currentBlock.gemLevel = rest;
+        break;
+      case 'WaystoneTier':
+        currentBlock.waystoneTier = rest;
+        break;
       case 'StackSize':
         currentBlock.stackSize = rest;
+        break;
+      case 'Corrupted':
+        currentBlock.corrupted = parseFilterBool(rest);
+        break;
+      case 'Identified':
+        currentBlock.identified = parseFilterBool(rest);
+        break;
+      case 'Mirrored':
+        currentBlock.mirrored = parseFilterBool(rest);
         break;
       case 'SetFontSize': {
         const sz = Number(rest);
@@ -350,12 +492,20 @@ export function parseLootFilter(
       }
       case 'PlayEffect': {
         currentBlock.playEffect = rest;
-        const color = rest.split(/\s+/)[0];
+        const parts = rest.split(/\s+/).filter(Boolean);
+        const color = parts[0];
         if (color && !VALID_EFFECT_COLORS.has(color)) {
           diagnostics.push({
             line: lineNum,
             severity: 'error',
             message: `Invalid PlayEffect beam color "${color}".`,
+          });
+        }
+        if (parts.length > 1 && parts[1] !== 'Temp') {
+          diagnostics.push({
+            line: lineNum,
+            severity: 'warning',
+            message: `Unexpected PlayEffect modifier "${parts[1]}" (only "Temp" is supported in PoE2).`,
           });
         }
         break;
@@ -474,17 +624,60 @@ const STACKABLE_CURRENCY_ALVA_CATEGORIES = new Set([
   'other',
 ]);
 
-function classMatchesAlvaCategory(clLow: string, catLow: string): boolean {
-  if (clLow.includes('currency') && STACKABLE_CURRENCY_ALVA_CATEGORIES.has(catLow)) return true;
-  if (
-    (clLow.includes('socketable') || clLow.includes('augment')) &&
-    (catLow === 'runes' || catLow === 'soulcores' || catLow === 'soul cores')
-  ) {
+function parseLeveledAlvaItemName(name: string): { baseName: string; level?: number } {
+  const m = /^(.+?)\s*\(Level\s+(\d+)\)$/i.exec(name.trim());
+  if (!m) return { baseName: name.trim() };
+  const lvl = Number(m[2]);
+  return {
+    baseName: m[1].trim(),
+    level: Number.isFinite(lvl) && lvl >= 1 ? lvl : undefined,
+  };
+}
+
+function isDisallowedFilterBaseName(name: string): boolean {
+  return /\[DNT\]|\(not visible to players\)/i.test(name);
+}
+
+function isSocketableAlvaItem(itemId: string | undefined, catLow: string, nameLow: string): boolean {
+  if (catLow === 'fragments' || (itemId && itemId.startsWith('Metadata/Items/Currency/Atlas/'))) {
+    return false;
+  }
+  if (itemId && itemId.startsWith('Metadata/Items/SoulCores/')) return true;
+  if (catLow === 'runes' || catLow === 'soulcores' || catLow === 'soul cores') return true;
+  if (/\bsoul core\b|\brune\b|\bidol\b/.test(nameLow)) return true;
+  return false;
+}
+
+function classMatchesAlvaCategory(
+  clLow: string,
+  catLow: string,
+  itemId?: string,
+  itemName?: string
+): boolean {
+  const nameLow = (itemName || '').toLowerCase();
+  const isSocketable = isSocketableAlvaItem(itemId, catLow, nameLow);
+  const isRune = Boolean(
+    (itemId && itemId.startsWith('Metadata/Items/SoulCores/') && itemId.includes('Rune')) ||
+      catLow === 'runes' ||
+      /\brune\b/.test(nameLow)
+  );
+  const isIdol = Boolean(
+    (itemId && itemId.startsWith('Metadata/Items/SoulCores/Idol')) || /\bidol\b/.test(nameLow)
+  );
+  const isSoulCore = isSocketable && !isRune && !isIdol;
+
+  if (clLow.includes('socketable') || clLow.includes('augment')) {
+    return isSocketable;
+  }
+  if (clLow.includes('soul core')) return isSoulCore;
+  if (clLow.includes('rune')) return isRune;
+  if (clLow.includes('idol')) return isIdol;
+
+  // Socketables (Soul Cores / Runes / Idols) are NOT Stackable Currency even when catalog category is 'Vaal'/'Ritual'
+  if (clLow.includes('currency') && !isSocketable && STACKABLE_CURRENCY_ALVA_CATEGORIES.has(catLow)) {
     return true;
   }
-  if (clLow.includes('omen') && (catLow === 'ritual' || catLow === 'omens')) return true;
-  if (clLow.includes('rune') && catLow === 'runes') return true;
-  if (clLow.includes('soul core') && (catLow === 'soulcores' || catLow === 'soul cores')) {
+  if (clLow.includes('omen') && !isSocketable && (catLow === 'ritual' || catLow === 'omens')) {
     return true;
   }
   if (clLow.includes('essence') && catLow === 'essences') return true;
@@ -492,21 +685,28 @@ function classMatchesAlvaCategory(clLow: string, catLow: string): boolean {
     if (catLow === 'delirium') return true;
   }
   if (clLow.includes('breach') || clLow.includes('catalyst')) {
-    if (catLow === 'breach') return true;
+    if (catLow === 'breach' || (clLow.includes('breachstone') && catLow === 'fragments')) return true;
   }
   if (clLow.includes('expedition') || clLow.includes('artifact')) {
-    if (catLow === 'expedition') return true;
+    if (catLow === 'expedition' && !isSocketable) return true;
   }
   if (clLow.includes('ultimatum') || clLow.includes('inscribed')) {
     if (catLow === 'ultimatum') return true;
   }
-  if (clLow.includes('fragment') || clLow.includes('splinter') || clLow.includes('tablet')) {
+  if (
+    clLow.includes('fragment') ||
+    clLow.includes('splinter') ||
+    clLow.includes('tablet') ||
+    clLow.includes('pinnacle') ||
+    clLow.includes('trial coin') ||
+    clLow.includes('breachstone')
+  ) {
     if (catLow === 'fragments') return true;
   }
   if (clLow.includes('gem') && catLow === 'uncutgems') return true;
-  if (clLow.includes('abyss') && catLow === 'abyss') return true;
+  if (clLow.includes('abyss') && catLow === 'abyss' && !isSocketable) return true;
   if (clLow.includes('forgemark') && catLow === 'forgemarks') return true;
-  if (clLow.includes('vaal') && catLow === 'vaal') return true;
+  if (clLow.includes('vaal') && catLow === 'vaal' && !isSocketable) return true;
   if (clLow.includes('verisium') && catLow === 'verisium') return true;
   return false;
 }
@@ -517,8 +717,13 @@ function isCatchAllBlock(b: FilterRuleBlock): boolean {
     b.classes.length > 0 ||
     b.rarity ||
     b.itemLevel ||
+    b.gemLevel ||
+    b.waystoneTier ||
     b.areaLevel ||
-    b.stackSize
+    b.stackSize ||
+    b.corrupted !== undefined ||
+    b.identified !== undefined ||
+    b.mirrored !== undefined
   ) {
     return false;
   }
@@ -536,7 +741,8 @@ function isCatchAllBlock(b: FilterRuleBlock): boolean {
 
 /**
  * Audit top valuable Alva Economy items against a parsed `.filter` file.
- * Evaluates Continue style inheritance, ignores None/-1 resets, and filters single endgame drops cleanly.
+ * Evaluates Continue style inheritance, `!=` negation, ItemLevel/GemLevel on leveled items,
+ * Corrupted/Identified/Mirrored/WaystoneTier gates, and authoritative SoulCore/Socketable matching.
  */
 export function analyzeFilterAgainstAlva(
   parsed: ParsedLootFilter,
@@ -545,13 +751,26 @@ export function analyzeFilterAgainstAlva(
   limit = 45
 ): AlvaFilterAuditRow[] {
   const candidates = items
-    .filter((i) => (i.priceInDivine ?? 0) >= minPriceDivine && i.volume24hDivine >= 5)
+    .filter(
+      (i) =>
+        (i.priceInDivine ?? 0) >= minPriceDivine &&
+        i.volume24hDivine >= 5 &&
+        !isDisallowedFilterBaseName(i.name)
+    )
     .sort((a, b) => (b.priceInDivine ?? 0) - (a.priceInDivine ?? 0))
     .slice(0, limit);
 
   // Pre-filter and pre-lowercase eligible blocks ONCE instead of repeating inside the items × blocks loop
   const preparedBlocks = parsed.blocks
-    .filter((b) => blockAllowsSingleEndgameDrop(b) && blockAllowsAlvaRarity(b.rarity))
+    .filter(
+      (b) =>
+        blockAllowsSingleEndgameDrop(b) &&
+        blockAllowsAlvaRarity(b.rarity) &&
+        !b.waystoneTier &&
+        b.corrupted !== true &&
+        b.mirrored !== true &&
+        b.identified !== false
+    )
     .map((b) => ({
       block: b,
       isCatchAll: b.baseTypes.length === 0 && b.classes.length === 0 ? isCatchAllBlock(b) : false,
@@ -560,7 +779,8 @@ export function analyzeFilterAgainstAlva(
     }));
 
   return candidates.map((item) => {
-    const nameLower = item.name.toLowerCase();
+    const { baseName, level: itemLevelVal } = parseLeveledAlvaItemName(item.name);
+    const nameLower = baseName.toLowerCase();
     const catLow = item.category.toLowerCase();
     let matched: FilterRuleBlock | undefined;
     let effectiveSound = false;
@@ -570,18 +790,47 @@ export function analyzeFilterAgainstAlva(
 
     for (const pb of preparedBlocks) {
       const b = pb.block;
+      // Evaluate ItemLevel / GemLevel constraints when present on the rule block
+      if (b.gemLevel && !evaluateNumericExpr(b.gemLevel, itemLevelVal)) continue;
+      if (b.itemLevel) {
+        if (itemLevelVal !== undefined) {
+          if (!evaluateNumericExpr(b.itemLevel, itemLevelVal)) continue;
+        } else {
+          // Non-leveled currency/fragments don't match equipment ItemLevel rules unless explicitly naming this BaseType
+          if (pb.baseTypesLower.length === 0) continue;
+        }
+      }
+
       let hit = false;
       if (pb.baseTypesLower.length === 0 && pb.classesLower.length === 0) {
         hit = pb.isCatchAll;
       } else {
+        const baseMatchRaw =
+          pb.baseTypesLower.length === 0
+            ? true
+            : pb.baseTypesLower.some((btLower) =>
+                b.exactBaseType ? btLower === nameLower : nameLower.includes(btLower)
+              );
         const baseTypeOk =
-          pb.baseTypesLower.length === 0 ||
-          pb.baseTypesLower.some((btLower) =>
-            b.exactBaseType ? btLower === nameLower : nameLower.includes(btLower)
-          );
+          pb.baseTypesLower.length === 0
+            ? true
+            : b.negatedBaseType
+              ? !baseMatchRaw
+              : baseMatchRaw;
+
+        const classMatchRaw =
+          pb.classesLower.length === 0
+            ? true
+            : pb.classesLower.some((clLow) =>
+                classMatchesAlvaCategory(clLow, catLow, item.itemId, baseName)
+              );
         const classOk =
-          pb.classesLower.length === 0 ||
-          pb.classesLower.some((clLow) => classMatchesAlvaCategory(clLow, catLow));
+          pb.classesLower.length === 0
+            ? true
+            : b.negatedClass
+              ? !classMatchRaw
+              : classMatchRaw;
+
         hit = baseTypeOk && classOk;
       }
       if (hit) {
@@ -629,7 +878,9 @@ export function analyzeFilterAgainstAlva(
   });
 }
 
-/** Generate a clean, ready-to-prepend PoE2 `.filter` override block for high-value Alva items */
+/** Generate a clean, PoE2-valid `.filter` override block for high-value Alva items.
+ *  Splits `(Level N)` items (Uncut Gems / Flux) into valid `ItemLevel == N` + `BaseType ==` blocks
+ *  and excludes `[DNT]` internal entries so PoE2 never rejects the filter on load. */
 export function generateAlvaOverrideSnippet(
   items: readonly AlvaFilterAuditRow[],
   league: string
@@ -640,25 +891,55 @@ export function generateAlvaOverrideSnippet(
   const sanitizeName = (name: string): string =>
     name.replace(/["\r\n\u0000-\u001f\u007f]+/g, '').trim();
 
-  const dedupeQuoted = (rows: readonly AlvaFilterAuditRow[]): string[] => {
-    const seen = new Set<string>();
-    const out: string[] = [];
+  const partitionTier = (
+    rows: readonly AlvaFilterAuditRow[]
+  ): { plain: string[]; byLevel: Map<number, string[]> } => {
+    const seenPlain = new Set<string>();
+    const plain: string[] = [];
+    const seenByLevel = new Map<number, Set<string>>();
+    const byLevel = new Map<number, string[]>();
+
     for (const row of rows) {
-      const clean = sanitizeName(row.name);
+      if (isDisallowedFilterBaseName(row.name)) continue;
+      const { baseName, level } = parseLeveledAlvaItemName(row.name);
+      const clean = sanitizeName(baseName);
+      if (!clean || isDisallowedFilterBaseName(clean)) continue;
       const key = clean.toLowerCase();
-      if (!clean || seen.has(key)) continue;
-      seen.add(key);
-      out.push(`"${clean}"`);
+
+      if (level !== undefined) {
+        let lvlSeen = seenByLevel.get(level);
+        if (!lvlSeen) {
+          lvlSeen = new Set<string>();
+          seenByLevel.set(level, lvlSeen);
+        }
+        if (lvlSeen.has(key)) continue;
+        lvlSeen.add(key);
+        let list = byLevel.get(level);
+        if (!list) {
+          list = [];
+          byLevel.set(level, list);
+        }
+        list.push(`"${clean}"`);
+      } else {
+        if (seenPlain.has(key)) continue;
+        seenPlain.add(key);
+        plain.push(`"${clean}"`);
+      }
     }
-    return out;
+    return { plain, byLevel };
   };
 
-  const tierSQuoted = dedupeQuoted(items.filter((i) => i.priceInDivine >= 1));
-  const tierAQuoted = dedupeQuoted(
+  const tierS = partitionTier(items.filter((i) => i.priceInDivine >= 1));
+  const tierA = partitionTier(
     items.filter((i) => i.priceInDivine >= 0.1 && i.priceInDivine < 1)
   );
 
-  if (tierSQuoted.length === 0 && tierAQuoted.length === 0) {
+  if (
+    tierS.plain.length === 0 &&
+    tierS.byLevel.size === 0 &&
+    tierA.plain.length === 0 &&
+    tierA.byLevel.size === 0
+  ) {
     return '';
   }
 
@@ -671,10 +952,11 @@ export function generateAlvaOverrideSnippet(
     ``,
   ];
 
-  if (tierSQuoted.length > 0) {
+  const pushTierSBlock = (label: string, quoted: string[], itemLevel?: number) => {
+    lines.push(`Show # PoE2 Nexus Tier S (${label})`);
+    if (itemLevel !== undefined) lines.push(`\tItemLevel == ${itemLevel}`);
     lines.push(
-      `Show # PoE2 Nexus Tier S (>= 1 Div)`,
-      `\tBaseType == ${tierSQuoted.join(' ')}`,
+      `\tBaseType == ${quoted.join(' ')}`,
       `\tSetFontSize 45`,
       `\tSetTextColor 255 0 0 255`,
       `\tSetBorderColor 255 0 0 255`,
@@ -684,12 +966,13 @@ export function generateAlvaOverrideSnippet(
       `\tMinimapIcon 0 Red Star`,
       ``
     );
-  }
+  };
 
-  if (tierAQuoted.length > 0) {
+  const pushTierABlock = (label: string, quoted: string[], itemLevel?: number) => {
+    lines.push(`Show # PoE2 Nexus Tier A (${label})`);
+    if (itemLevel !== undefined) lines.push(`\tItemLevel == ${itemLevel}`);
     lines.push(
-      `Show # PoE2 Nexus Tier A (0.1 - 1 Div)`,
-      `\tBaseType == ${tierAQuoted.join(' ')}`,
+      `\tBaseType == ${quoted.join(' ')}`,
       `\tSetFontSize 42`,
       `\tSetTextColor 240 200 100 255`,
       `\tSetBorderColor 240 200 100 255`,
@@ -699,6 +982,20 @@ export function generateAlvaOverrideSnippet(
       `\tMinimapIcon 1 Yellow Diamond`,
       ``
     );
+  };
+
+  if (tierS.plain.length > 0) {
+    pushTierSBlock('>= 1 Div', tierS.plain);
+  }
+  for (const [lvl, quoted] of Array.from(tierS.byLevel.entries()).sort((a, b) => b[0] - a[0])) {
+    pushTierSBlock(`>= 1 Div, Lv ${lvl}`, quoted, lvl);
+  }
+
+  if (tierA.plain.length > 0) {
+    pushTierABlock('0.1 - 1 Div', tierA.plain);
+  }
+  for (const [lvl, quoted] of Array.from(tierA.byLevel.entries()).sort((a, b) => b[0] - a[0])) {
+    pushTierABlock(`0.1 - 1 Div, Lv ${lvl}`, quoted, lvl);
   }
 
   lines.push(ALVA_OVERRIDE_END_MARKER);
@@ -805,7 +1102,12 @@ export function generateBuildGearFilterSnippet(
     if (s.skipReason) continue;
     if ((s.rarity || '').toLowerCase() === 'unique') continue;
     if (s.scorePct >= 80) continue;
-    const cleanBase = s.baseType.replace(/["\r\n\u0000-\u001f\u007f]+/g, '').trim();
+    const cleanBase = s.baseType
+      .replace(/["\r\n\u0000-\u001f\u007f]+/g, '')
+      .replace(/^Superior\s+/i, '')
+      .replace(/\s+de qualit[ée] sup[ée]rieure$/i, '')
+      .replace(/^Hochwertige[rs]?\s+/i, '')
+      .trim();
     if (!cleanBase || cleanBase.length < 3) continue;
     const key = cleanBase.toLowerCase();
     if (seenBases.has(key)) continue;
@@ -880,4 +1182,234 @@ export function replaceBuildGearOverrideBlock(rawText: string, buildSnippet: str
   const rest = cleaned.replace(/\n{3,}/g, '\n\n').trimStart();
   if (!snippet) return rest;
   return rest ? `${snippet}\n\n${rest}` : snippet;
+}
+
+// ============================================================
+// Live Loot Filter Drop Rule Simulator (Clipboard Item -> Rule)
+// ============================================================
+
+const SIM_CATEGORY_TO_EN_CLASS: Record<string, string> = {
+  'accessory.amulet': 'Amulets',
+  'accessory.ring': 'Rings',
+  'accessory.belt': 'Belts',
+  'armour.chest': 'Body Armours',
+  'armour.boots': 'Boots',
+  'armour.gloves': 'Gloves',
+  'armour.helmet': 'Helmets',
+  'armour.shield': 'Shields',
+  'armour.towershield': 'Tower Shields',
+  'armour.targe': 'Targes',
+  'armour.crestshield': 'Crest Shields',
+  'armour.buckler': 'Bucklers',
+  'armour.focus': 'Foci',
+  'armour.quiver': 'Quivers',
+  'weapon.bow': 'Bows',
+  'weapon.crossbow': 'Crossbows',
+  'weapon.claw': 'Claws',
+  'weapon.dagger': 'Daggers',
+  'weapon.flail': 'Flails',
+  'weapon.oneaxe': 'One Hand Axes',
+  'weapon.onemace': 'One Hand Maces',
+  'weapon.onesword': 'One Hand Swords',
+  'weapon.twoaxe': 'Two Hand Axes',
+  'weapon.twomace': 'Two Hand Maces',
+  'weapon.twosword': 'Two Hand Swords',
+  'weapon.warstaff': 'Quarterstaves',
+  'weapon.spear': 'Spears',
+  'weapon.sceptre': 'Sceptres',
+  'weapon.staff': 'Staves',
+  'weapon.wand': 'Wands',
+  'weapon.talisman': 'Talismans',
+  'weapon.rod': 'Fishing Rods',
+  'weapon.trap': 'Traps',
+  jewel: 'Jewels',
+  'flask.charm': 'Charms',
+  'flask.life': 'Life Flasks',
+  'flask.mana': 'Mana Flasks',
+  'map.waystone': 'Waystones',
+  'map.fragment': 'Map Fragments',
+  'map.tablet': 'Tablets',
+  'map.logbook': 'Expedition Logbooks',
+  'map.breachstone': 'Breachstones',
+  'map.barya': 'Trial Coins',
+  'map.ultimatum': 'Inscribed Ultimatums',
+  'map.bosskey': 'Pinnacle Keys',
+  card: 'Divination Cards',
+  'sanctum.relic': 'Relics',
+  'gem.activegem': 'Skill Gems',
+  'gem.supportgem': 'Support Gems',
+  'gem.metagem': 'Meta Gems',
+  'currency.omen': 'Omens',
+  'currency.socketable': 'Socketable',
+  'currency.rune': 'Runes',
+  'currency.soulcore': 'Soul Cores',
+  'currency.idol': 'Idols',
+  currency: 'Stackable Currency',
+};
+
+/**
+ * Simulates a parsed PoE2 `.filter` against any copied clipboard item (`ParsedClipboardItem`),
+ * returning the matching rule, inherited Continue styles (colors, font size, beam, icon, sound),
+ * matched conditions, and tier hint.
+ */
+export function simulateFilterForItem(
+  filter: ParsedLootFilter,
+  item: ParsedClipboardItem
+): FilterSimulationResult {
+  const itemClasses = new Set<string>();
+  if (item.itemClass) itemClasses.add(item.itemClass.toLowerCase());
+  if (item.tradeCategory && SIM_CATEGORY_TO_EN_CLASS[item.tradeCategory]) {
+    itemClasses.add(SIM_CATEGORY_TO_EN_CLASS[item.tradeCategory].toLowerCase());
+    if (item.tradeCategory.includes('shield')) itemClasses.add('shields');
+    if (
+      item.tradeCategory === 'currency.rune' ||
+      item.tradeCategory === 'currency.soulcore' ||
+      item.tradeCategory === 'currency.idol'
+    ) {
+      itemClasses.add('socketable');
+    }
+  }
+  const baseLower = (item.baseType || item.name || '')
+    .replace(/^Superior\s+/i, '')
+    .replace(/\s*\(Level\s+\d+\)$/i, '')
+    .trim()
+    .toLowerCase();
+  const stackCurrent = item.stackSize?.current ?? 1;
+  const effectiveIlvl = item.itemLevel ?? item.gemLevel;
+
+  let matchedBlock: FilterRuleBlock | null = null;
+  const matchedConditions: string[] = [];
+  const style: FilterSimulationStyle = {};
+
+  for (const b of filter.blocks) {
+    const conds: string[] = [];
+
+    if (b.classes.length > 0) {
+      const hitClass = b.classes.some((cl) => {
+        const clLow = cl.toLowerCase();
+        for (const ic of itemClasses) {
+          if (b.exactClass ? ic === clLow : ic.includes(clLow)) return true;
+        }
+        return false;
+      });
+      const classOk = b.negatedClass ? !hitClass : hitClass;
+      if (!classOk) continue;
+      conds.push(`Class ${b.negatedClass ? '!=' : b.exactClass ? '==' : '='} ${b.classes.slice(0, 3).map((c) => `"${c}"`).join(' ')}`);
+    }
+
+    if (b.baseTypes.length > 0) {
+      const hitBase = b.baseTypes.some((bt) => {
+        const btLow = bt.toLowerCase();
+        return b.exactBaseType ? baseLower === btLow : baseLower.includes(btLow);
+      });
+      const baseOk = b.negatedBaseType ? !hitBase : hitBase;
+      if (!baseOk) continue;
+      conds.push(`BaseType ${b.negatedBaseType ? '!=' : b.exactBaseType ? '==' : '='} ${b.baseTypes.slice(0, 3).map((t) => `"${t}"`).join(' ')}`);
+    }
+
+    if (b.rarity) {
+      if (!evaluateRarityExpr(b.rarity, item.rarity)) continue;
+      conds.push(`Rarity ${b.rarity}`);
+    }
+
+    if (b.itemLevel) {
+      if (!evaluateNumericExpr(b.itemLevel, effectiveIlvl)) continue;
+      conds.push(`ItemLevel ${b.itemLevel}`);
+    }
+
+    if (b.gemLevel) {
+      if (!evaluateNumericExpr(b.gemLevel, item.gemLevel)) continue;
+      conds.push(`GemLevel ${b.gemLevel}`);
+    }
+
+    if (b.waystoneTier) {
+      if (!evaluateNumericExpr(b.waystoneTier, item.waystoneTier)) continue;
+      conds.push(`WaystoneTier ${b.waystoneTier}`);
+    }
+
+    if (b.areaLevel) {
+      if (!evaluateNumericExpr(b.areaLevel, item.areaLevel ?? effectiveIlvl)) continue;
+      conds.push(`AreaLevel ${b.areaLevel}`);
+    }
+
+    if (b.stackSize) {
+      if (!evaluateNumericExpr(b.stackSize, stackCurrent)) continue;
+      conds.push(`StackSize ${b.stackSize}`);
+    }
+
+    if (b.corrupted !== undefined) {
+      if (b.corrupted !== item.corrupted) continue;
+      conds.push(`Corrupted ${b.corrupted ? 'True' : 'False'}`);
+    }
+
+    if (b.identified !== undefined) {
+      if (b.identified !== !item.unidentified) continue;
+      conds.push(`Identified ${b.identified ? 'True' : 'False'}`);
+    }
+
+    if (b.mirrored !== undefined) {
+      if (b.mirrored !== item.mirrored) continue;
+      conds.push(`Mirrored ${b.mirrored ? 'True' : 'False'}`);
+    }
+
+    // Ignore blocks with unknown/unmodeled filter predicates (e.g. HasExplicitMod) unless they had explicit conditions matched above
+    if (conds.length === 0 && !isCatchAllBlock(b)) continue;
+
+    matchedBlock = b;
+    matchedConditions.length = 0;
+    matchedConditions.push(...(conds.length > 0 ? conds : ['Catch-all rule']));
+
+    if (b.textColor) style.textColor = b.textColor;
+    if (b.borderColor) style.borderColor = b.borderColor;
+    if (b.backgroundColor) style.backgroundColor = b.backgroundColor;
+    if (b.fontSize !== undefined) style.fontSize = b.fontSize;
+    if (b.playEffect !== undefined) {
+      style.beam = isActiveFilterEffect(b.playEffect, 'beam') ? b.playEffect : undefined;
+    }
+    if (b.minimapIcon !== undefined) {
+      style.minimapIcon = isActiveFilterEffect(b.minimapIcon, 'icon') ? b.minimapIcon : undefined;
+    }
+    if (b.alertSound !== undefined) {
+      style.alertSound = isActiveFilterEffect(b.alertSound, 'sound') ? b.alertSound : undefined;
+    }
+    if (b.customSound !== undefined) {
+      style.customSound = isActiveFilterEffect(b.customSound, 'sound') ? b.customSound : undefined;
+    }
+
+    if (!b.continueProcessing) break;
+  }
+
+  if (!matchedBlock) {
+    return {
+      matched: false,
+      action: 'Default',
+      ruleIndex: null,
+      matchedConditions: [],
+      style: {},
+    };
+  }
+
+  const tierHint =
+    matchedBlock.comment ||
+    matchedBlock.section ||
+    (matchedBlock.action === 'Hide'
+      ? 'Hidden'
+      : (style.fontSize ?? 32) >= 44
+        ? 'Tier S / Chase'
+        : style.beam || style.alertSound || style.customSound
+          ? 'Highlighted'
+          : 'Shown');
+
+  return {
+    matched: true,
+    action: matchedBlock.action,
+    ruleIndex: matchedBlock.index,
+    lineStart: matchedBlock.lineStart,
+    lineEnd: matchedBlock.lineEnd,
+    section: matchedBlock.section,
+    comment: matchedBlock.comment,
+    tierHint,
+    matchedConditions,
+    style,
+  };
 }

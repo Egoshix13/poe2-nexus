@@ -7,14 +7,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Mutex,
 };
 use std::time::{Duration as StdDuration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 
 static OAUTH_REFRESH_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+static OAUTH_LOGIN_GEN: AtomicU64 = AtomicU64::new(0);
+static OAUTH_ACTIVE_PORT: Mutex<Option<u16>> = Mutex::new(None);
 static LAST_STASH_TABS_CALL: Mutex<Option<Instant>> = Mutex::new(None);
 static LAST_STASH_ITEMS_CALL: Mutex<Option<Instant>> = Mutex::new(None);
 static STASH_RATE_BLOCKED_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
@@ -264,14 +266,47 @@ fn parse_query_param(request_line: &str, key: &str) -> Option<String> {
     for pair in query.split('&') {
         let mut kv = pair.splitn(2, '=');
         if kv.next() == Some(key) {
-            let val = kv.next().unwrap_or("");
-            return urlencoding::decode(val).ok().map(|s| s.into_owned());
+            let raw_val = kv.next().unwrap_or("");
+            let plus_decoded = raw_val.replace('+', " ");
+            return urlencoding::decode(&plus_decoded)
+                .ok()
+                .map(|s| s.into_owned());
         }
     }
     None
 }
 
+async fn read_http_request_head(socket: &mut TcpStream) -> Option<String> {
+    let mut buf = Vec::with_capacity(1024);
+    let mut tmp = [0u8; 1024];
+    let read_deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let now = tokio::time::Instant::now();
+        if now >= read_deadline || buf.len() >= 8192 {
+            break;
+        }
+        let rem = read_deadline.saturating_duration_since(now);
+        match tokio::time::timeout(rem, socket.read(&mut tmp)).await {
+            Ok(Ok(0)) => break,
+            Ok(Ok(n)) => {
+                let take = n.min(8192 - buf.len());
+                buf.extend_from_slice(&tmp[..take]);
+                if buf.windows(2).any(|w| w == b"\r\n") || buf.contains(&b'\n') {
+                    break;
+                }
+            }
+            _ => return None,
+        }
+    }
+    if buf.is_empty() {
+        None
+    } else {
+        Some(String::from_utf8_lossy(&buf).into_owned())
+    }
+}
+
 /// Start RFC 7636 PKCE OAuth 2.1 login against Path of Exile using a local loopback callback.
+/// Automatically supersedes and releases any prior abandoned loopback listener on retry.
 pub async fn start_oauth_login(
     client: &Client,
     db_mutex: &Mutex<Connection>,
@@ -286,14 +321,65 @@ pub async fn start_oauth_login(
         return Err("Loopback redirect port must be >= 1024".to_string());
     }
 
+    let my_gen = OAUTH_LOGIN_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    // Wake and cancel any previous abandoned loopback listener so retrying immediately never hits EADDRINUSE
+    let prev_port = {
+        let guard = OAUTH_ACTIVE_PORT.lock().unwrap_or_else(|e| e.into_inner());
+        *guard
+    };
+    if let Some(old_p) = prev_port {
+        if let Ok(Ok(mut s)) = tokio::time::timeout(
+            std::time::Duration::from_millis(250),
+            TcpStream::connect(("127.0.0.1", old_p)),
+        )
+        .await
+        {
+            let _ = s
+                .write_all(b"GET /__nexus_cancel HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                .await;
+            let _ = s.shutdown().await;
+        }
+    }
+
     let verifier = generate_random_urlsafe(32)?;
     let challenge = compute_pkce_s256_challenge(&verifier);
     let state = generate_random_urlsafe(24)?;
     let redirect_uri = format!("http://127.0.0.1:{redirect_port}/oauth/callback");
 
-    let listener = TcpListener::bind(("127.0.0.1", redirect_port))
-        .await
-        .map_err(|e| format!("Could not bind local OAuth callback port {redirect_port}: {e}"))?;
+    let mut listener_opt = None;
+    let mut last_bind_err = String::new();
+    for attempt in 0..10u8 {
+        match TcpListener::bind(("127.0.0.1", redirect_port)).await {
+            Ok(l) => {
+                listener_opt = Some(l);
+                break;
+            }
+            Err(e) => {
+                last_bind_err = e.to_string();
+                if attempt < 9 {
+                    tokio::time::sleep(std::time::Duration::from_millis(35)).await;
+                }
+            }
+        }
+    }
+    let listener = listener_opt.ok_or_else(|| {
+        format!("Could not bind local OAuth callback port {redirect_port}: {last_bind_err}")
+    })?;
+    {
+        let mut guard = OAUTH_ACTIVE_PORT.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = Some(redirect_port);
+    }
+
+    struct ActivePortGuard(u64);
+    impl Drop for ActivePortGuard {
+        fn drop(&mut self) {
+            if OAUTH_LOGIN_GEN.load(Ordering::SeqCst) == self.0 {
+                let mut guard = OAUTH_ACTIVE_PORT.lock().unwrap_or_else(|e| e.into_inner());
+                *guard = None;
+            }
+        }
+    }
+    let _port_guard = ActivePortGuard(my_gen);
 
     let auth_url = format!(
         "{OAUTH_AUTHORIZE_URL}?client_id={}&response_type=code&scope={}&state={}&redirect_uri={}&code_challenge={}&code_challenge_method=S256",
@@ -309,6 +395,9 @@ pub async fn start_oauth_login(
     // never abort the OAuth loopback flow before the actual /oauth/callback arrives.
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(180);
     let (returned_error, returned_state, returned_code) = loop {
+        if OAUTH_LOGIN_GEN.load(Ordering::SeqCst) != my_gen {
+            return Err("OAuth login superseded by a newer authorization attempt".to_string());
+        }
         let now = tokio::time::Instant::now();
         if now >= deadline {
             return Err("OAuth authorization timed out after 180 seconds".to_string());
@@ -319,18 +408,20 @@ pub async fn start_oauth_login(
             .map_err(|_| "OAuth authorization timed out after 180 seconds".to_string())?
             .map_err(|e| format!("OAuth callback accept error: {e}"))?;
 
-        let mut req_buf = vec![0u8; 4096];
-        let read_res =
-            tokio::time::timeout(std::time::Duration::from_secs(5), socket.read(&mut req_buf)).await;
-        let n = match read_res {
-            Ok(Ok(bytes)) if bytes > 0 => bytes,
-            _ => continue,
+        if OAUTH_LOGIN_GEN.load(Ordering::SeqCst) != my_gen {
+            return Err("OAuth login superseded by a newer authorization attempt".to_string());
+        }
+
+        let Some(req_text) = read_http_request_head(&mut socket).await else {
+            continue;
         };
 
-        let req_text = String::from_utf8_lossy(&req_buf[..n]);
         let first_line = req_text.lines().next().unwrap_or("");
         let req_path = first_line.split_whitespace().nth(1).unwrap_or("");
         let req_pathname = req_path.split('?').next().unwrap_or(req_path);
+        if req_pathname == "/__nexus_cancel" && OAUTH_LOGIN_GEN.load(Ordering::SeqCst) != my_gen {
+            return Err("OAuth login superseded by a newer authorization attempt".to_string());
+        }
         if req_pathname != "/oauth/callback" {
             let _ = socket
                 .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
@@ -452,9 +543,18 @@ pub async fn start_oauth_login(
     get_oauth_status(db_mutex)
 }
 
-async fn fetch_authed_json(client: &Client, token: &str, api_path: &str) -> Result<Value, String> {
+enum AuthedFetchErr {
+    Unauthorized,
+    Other(String),
+}
+
+async fn fetch_authed_json_raw(
+    client: &Client,
+    token: &str,
+    api_path: &str,
+) -> Result<Value, AuthedFetchErr> {
     if !api_path.starts_with('/') {
-        return Err("Invalid GGG API path".to_string());
+        return Err(AuthedFetchErr::Other("Invalid GGG API path".to_string()));
     }
     let url = format!("{GGG_API_BASE}{api_path}");
     let resp = client
@@ -462,10 +562,10 @@ async fn fetch_authed_json(client: &Client, token: &str, api_path: &str) -> Resu
         .bearer_auth(token)
         .send()
         .await
-        .map_err(|e| format!("GGG API network error: {e}"))?;
+        .map_err(|e| AuthedFetchErr::Other(format!("GGG API network error: {e}")))?;
     let code = resp.status().as_u16();
     if code == 401 {
-        return Err("OAuth token expired or revoked — please reconnect".to_string());
+        return Err(AuthedFetchErr::Unauthorized);
     }
     if code == 429 {
         let retry_secs = resp
@@ -481,26 +581,60 @@ async fn fetch_authed_json(client: &Client, token: &str, api_path: &str) -> Resu
                 .unwrap_or_else(|e| e.into_inner());
             *blk = Some(Instant::now() + StdDuration::from_secs(retry_secs));
         }
-        return Err(format!("GGG API rate limit reached (HTTP 429) — retry in {retry_secs}s"));
+        return Err(AuthedFetchErr::Other(format!(
+            "GGG API rate limit reached (HTTP 429) — retry in {retry_secs}s"
+        )));
     }
     if !resp.status().is_success() {
-        return Err(format!("GGG API HTTP {code}"));
+        return Err(AuthedFetchErr::Other(format!("GGG API HTTP {code}")));
     }
-    read_bounded_oauth_json(resp, 4 * 1024 * 1024).await
+    read_bounded_oauth_json(resp, 4 * 1024 * 1024)
+        .await
+        .map_err(AuthedFetchErr::Other)
+}
+
+async fn fetch_authed_json(client: &Client, token: &str, api_path: &str) -> Result<Value, String> {
+    match fetch_authed_json_raw(client, token, api_path).await {
+        Ok(v) => Ok(v),
+        Err(AuthedFetchErr::Unauthorized) => {
+            Err("OAuth token expired or revoked — please reconnect".to_string())
+        }
+        Err(AuthedFetchErr::Other(e)) => Err(e),
+    }
+}
+
+/// Calls an authenticated GGG endpoint and performs ONE automatic refresh-token retry if GGG
+/// returns HTTP 401 before the local `expires_at` timestamp.
+async fn fetch_authed_json_with_retry(
+    client: &Client,
+    db_mutex: &Mutex<Connection>,
+    api_path: &str,
+) -> Result<Value, String> {
+    let token = get_valid_access_token(client, db_mutex, false).await?;
+    match fetch_authed_json_raw(client, &token, api_path).await {
+        Ok(v) => Ok(v),
+        Err(AuthedFetchErr::Unauthorized) => {
+            let refreshed = get_valid_access_token(client, db_mutex, true).await?;
+            fetch_authed_json(client, &refreshed, api_path).await
+        }
+        Err(AuthedFetchErr::Other(e)) => Err(e),
+    }
 }
 
 async fn get_valid_access_token(
     client: &Client,
     db_mutex: &Mutex<Connection>,
+    force_refresh: bool,
 ) -> Result<String, String> {
     let vault = load_vault(db_mutex)?
         .ok_or_else(|| "Not connected to Path of Exile OAuth".to_string())?;
 
-    if !is_vault_expired(&vault.expires_at, 60) {
+    if !force_refresh && !is_vault_expired(&vault.expires_at, 60) {
         return Ok(vault.access_token);
     }
 
     // Serialize concurrent refresh attempts so OAuth 2.1 refresh-token rotation never collides
+    let stale_token = vault.access_token.clone();
     let mut waited_ms = 0u64;
     let _refresh_guard = loop {
         if OAUTH_REFRESH_IN_FLIGHT
@@ -515,7 +649,7 @@ async fn get_valid_access_token(
         tokio::time::sleep(std::time::Duration::from_millis(80)).await;
         waited_ms += 80;
         if let Some(fresh) = load_vault(db_mutex)? {
-            if !is_vault_expired(&fresh.expires_at, 60) {
+            if fresh.access_token != stale_token && !is_vault_expired(&fresh.expires_at, 60) {
                 return Ok(fresh.access_token);
             }
         }
@@ -523,7 +657,9 @@ async fn get_valid_access_token(
 
     let mut vault = load_vault(db_mutex)?
         .ok_or_else(|| "Not connected to Path of Exile OAuth".to_string())?;
-    if !is_vault_expired(&vault.expires_at, 60) {
+    if (!force_refresh || vault.access_token != stale_token)
+        && !is_vault_expired(&vault.expires_at, 60)
+    {
         return Ok(vault.access_token);
     }
 
@@ -573,8 +709,7 @@ pub async fn fetch_poe_characters(
     client: &Client,
     db_mutex: &Mutex<Connection>,
 ) -> Result<Value, String> {
-    let token = get_valid_access_token(client, db_mutex).await?;
-    fetch_authed_json(client, &token, "/character/poe2").await
+    fetch_authed_json_with_retry(client, db_mutex, "/character/poe2").await
 }
 
 pub async fn fetch_poe_character_detail(
@@ -586,17 +721,15 @@ pub async fn fetch_poe_character_detail(
     if trimmed.is_empty() || trimmed.len() > 64 || trimmed.contains('/') || trimmed.contains("..") {
         return Err("Invalid character name".to_string());
     }
-    let token = get_valid_access_token(client, db_mutex).await?;
     let path = format!("/character/poe2/{}", urlencoding::encode(trimmed));
-    fetch_authed_json(client, &token, &path).await
+    fetch_authed_json_with_retry(client, db_mutex, &path).await
 }
 
 pub async fn fetch_poe_cloud_filters(
     client: &Client,
     db_mutex: &Mutex<Connection>,
 ) -> Result<Value, String> {
-    let token = get_valid_access_token(client, db_mutex).await?;
-    fetch_authed_json(client, &token, "/item-filter").await
+    fetch_authed_json_with_retry(client, db_mutex, "/item-filter").await
 }
 
 pub async fn push_poe_cloud_filter(
@@ -619,7 +752,6 @@ pub async fn push_poe_cloud_filter(
     if filter_text.len() > 4 * 1024 * 1024 {
         return Err("Filter text exceeds 4 MB limit".to_string());
     }
-    let token = get_valid_access_token(client, db_mutex).await?;
 
     let payload = serde_json::json!({
         "filter_name": name,
@@ -631,37 +763,45 @@ pub async fn push_poe_cloud_filter(
         "filter": filter_text
     });
 
-    let resp = client
-        .post(format!("{GGG_API_BASE}/item-filter?validate=true"))
-        .bearer_auth(&token)
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|e| format!("GGG Cloud Filter sync error: {e}"))?;
+    for attempt in 0..=1u8 {
+        let token = get_valid_access_token(client, db_mutex, attempt > 0).await?;
+        let resp = client
+            .post(format!("{GGG_API_BASE}/item-filter?validate=true"))
+            .bearer_auth(&token)
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|e| format!("GGG Cloud Filter sync error: {e}"))?;
 
-    if !resp.status().is_success() {
-        return Err(format!("GGG Cloud Filter HTTP {}", resp.status().as_u16()));
+        let code = resp.status().as_u16();
+        if code == 401 && attempt == 0 {
+            continue;
+        }
+        if code == 401 {
+            return Err("OAuth token expired or revoked — please reconnect".to_string());
+        }
+        if code == 429 {
+            let retry_secs = resp
+                .headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.trim().parse::<u64>().ok())
+                .unwrap_or(30)
+                .clamp(5, 600);
+            return Err(format!(
+                "GGG Cloud Filter rate limit reached (HTTP 429) — retry in {retry_secs}s"
+            ));
+        }
+        if !resp.status().is_success() {
+            return Err(format!("GGG Cloud Filter HTTP {code}"));
+        }
+        return read_bounded_oauth_json(resp, 256 * 1024).await;
     }
-    read_bounded_oauth_json(resp, 256 * 1024).await
+    Err("GGG Cloud Filter sync failed".to_string())
 }
 
-const ALLOWED_STASH_LEAGUES: &[&str] = &[
-    "Conquerors of Wraeclast",
-    "HC Conquerors of Wraeclast",
-    "SSF Conquerors of Wraeclast",
-    "HC SSF Conquerors of Wraeclast",
-    "Standard",
-    "Hardcore",
-    "SSF Standard",
-    "HC SSF Standard",
-];
-
-pub fn validate_stash_league(league: &str) -> Result<&'static str, String> {
-    ALLOWED_STASH_LEAGUES
-        .iter()
-        .copied()
-        .find(|&l| l == league)
-        .ok_or_else(|| format!("Unsupported PoE2 stash league: {league}"))
+pub fn validate_stash_league(league: &str) -> Result<String, String> {
+    ggg::validate_trade2_league(league)
 }
 
 fn ensure_stash_scope(db_mutex: &Mutex<Connection>) -> Result<(), String> {
@@ -676,33 +816,50 @@ fn ensure_stash_scope(db_mutex: &Mutex<Connection>) -> Result<(), String> {
     Ok(())
 }
 
-/// Smoothly enforces a per-endpoint minimum spacing (`1.8s`) and honors any active GGG 429 block
-/// without burning cooldowns on local auth/validation errors.
-async fn wait_stash_rate_slot(slot_lock: &Mutex<Option<Instant>>) -> Result<(), String> {
-    {
-        let blk = STASH_RATE_BLOCKED_UNTIL
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if let Some(until) = *blk {
-            let now = Instant::now();
-            if until > now {
-                let rem = until.saturating_duration_since(now).as_secs().max(1);
-                return Err(format!("GGG Stash API rate limit active — wait {rem}s"));
-            }
+fn check_stash_rate_blocked() -> Result<(), String> {
+    let blk = STASH_RATE_BLOCKED_UNTIL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(until) = *blk {
+        let now = Instant::now();
+        if until > now {
+            let rem = until.saturating_duration_since(now).as_secs().max(1);
+            return Err(format!("GGG Stash API rate limit active — wait {rem}s"));
         }
     }
+    Ok(())
+}
+
+/// Pure future-safe spacing allocator: ensures concurrent callers receive strictly spaced slots
+/// (`prev + min_gap`, `prev + 2*min_gap`, ...) instead of colliding when `prev > now`.
+pub fn reserve_rate_slot_at(
+    prev: Option<Instant>,
+    now: Instant,
+    min_gap: StdDuration,
+) -> (Instant, StdDuration) {
+    let next_slot = match prev {
+        Some(p) if p + min_gap > now => p + min_gap,
+        _ => now,
+    };
+    let wait = next_slot.saturating_duration_since(now);
+    (next_slot, wait)
+}
+
+/// Smoothly enforces a per-endpoint minimum spacing (`1.8s`) and honors any active GGG 429 block
+/// both before and after sleeping so queued callers never slam into an active 429 cooldown.
+async fn wait_stash_rate_slot(slot_lock: &Mutex<Option<Instant>>) -> Result<(), String> {
+    check_stash_rate_blocked()?;
     let sleep_dur = {
         let mut guard = slot_lock.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
         let min_gap = StdDuration::from_millis(STASH_API_MIN_INTERVAL_MS);
-        let wait = guard
-            .map(|prev| min_gap.saturating_sub(now.saturating_duration_since(prev)))
-            .unwrap_or(StdDuration::ZERO);
-        *guard = Some(now + wait);
+        let (next_slot, wait) = reserve_rate_slot_at(*guard, now, min_gap);
+        *guard = Some(next_slot);
         wait
     };
     if !sleep_dur.is_zero() {
         tokio::time::sleep(sleep_dur).await;
+        check_stash_rate_blocked()?;
     }
     Ok(())
 }
@@ -774,10 +931,9 @@ pub async fn fetch_poe_stash_tabs(
 ) -> Result<Value, String> {
     let valid_league = validate_stash_league(league)?;
     ensure_stash_scope(db_mutex)?;
-    let token = get_valid_access_token(client, db_mutex).await?;
     wait_stash_rate_slot(&LAST_STASH_TABS_CALL).await?;
-    let path = format!("/stash/poe2/{}", urlencoding::encode(valid_league));
-    let raw = fetch_authed_json(client, &token, &path).await?;
+    let path = format!("/stash/poe2/{}", urlencoding::encode(&valid_league));
+    let raw = fetch_authed_json_with_retry(client, db_mutex, &path).await?;
     let mut tabs = Vec::new();
     if let Some(stashes) = raw.get("stashes") {
         flatten_stash_tabs(stashes, None, &mut tabs);
@@ -797,14 +953,13 @@ pub async fn fetch_poe_stash_items(
     let valid_league = validate_stash_league(league)?;
     let valid_stash_id = validate_stash_id(stash_id)?;
     ensure_stash_scope(db_mutex)?;
-    let token = get_valid_access_token(client, db_mutex).await?;
     wait_stash_rate_slot(&LAST_STASH_ITEMS_CALL).await?;
     let path = format!(
         "/stash/poe2/{}/{}",
-        urlencoding::encode(valid_league),
+        urlencoding::encode(&valid_league),
         urlencoding::encode(valid_stash_id)
     );
-    let raw = fetch_authed_json(client, &token, &path).await?;
+    let raw = fetch_authed_json_with_retry(client, db_mutex, &path).await?;
     let stash = raw.get("stash").unwrap_or(&raw);
     let tab_name = stash
         .get("name")
@@ -931,5 +1086,27 @@ mod tests {
 
         assert_eq!(strip_stash_bracket_markup("[GemLevel|Gem Level]"), "Gem Level");
         assert_eq!(strip_stash_bracket_markup("[Level]"), "Level");
+    }
+
+    #[test]
+    fn stash_rate_slot_spaces_concurrent_callers_without_future_collision() {
+        let t0 = Instant::now();
+        let gap = StdDuration::from_millis(1800);
+
+        let (slot1, wait1) = reserve_rate_slot_at(None, t0, gap);
+        assert_eq!(wait1, StdDuration::ZERO);
+        assert_eq!(slot1, t0);
+
+        // Second concurrent caller at t0 + 1ms must wait ~1799ms -> slot1 + 1800ms
+        let t1 = t0 + StdDuration::from_millis(1);
+        let (slot2, wait2) = reserve_rate_slot_at(Some(slot1), t1, gap);
+        assert_eq!(slot2, t0 + gap);
+        assert_eq!(wait2, StdDuration::from_millis(1799));
+
+        // Third concurrent caller at t0 + 2ms (while slot2 is IN THE FUTURE) must schedule at slot2 + 1800ms!
+        let t2 = t0 + StdDuration::from_millis(2);
+        let (slot3, wait3) = reserve_rate_slot_at(Some(slot2), t2, gap);
+        assert_eq!(slot3, t0 + gap + gap);
+        assert_eq!(wait3, StdDuration::from_millis(3598));
     }
 }

@@ -39,6 +39,7 @@ import {
   parseLootFilter,
   replaceAlvaOverrideBlock,
   replaceBuildGearOverrideBlock,
+  simulateFilterForItem,
 } from '../filter-engine.js';
 import {
   analyzeTrade2Listings,
@@ -83,12 +84,14 @@ import {
 import {
   buildNewsPlainExcerpt,
   classifyPoe2News,
+  parseNewsInlineSpans,
   parseSteamNewsBlocks,
 } from '../news-engine.js';
 import { CORE_CURRENCY_IDS } from '../brand.js';
 import { resolveCatalogItem } from '../catalog.js';
 import { buildAlvaOverview } from '../alva-engine.js';
-import type { AlvaOverviewPayload } from '../types.js';
+import { getDictionary } from '../i18n.js';
+import { DEFAULT_SETTINGS, type AlvaItemPrice, type AlvaOverviewPayload } from '../types.js';
 
 test('build-planner parses, sanitizes, paths via BFS, and summarizes passives', () => {
   assert.equal(sanitizeBuildFilename('EGOsHIX / Cyclone *2H*'), 'EGOsHIX _ Cyclone _2H_.build');
@@ -725,8 +728,8 @@ test('v1.1.4 subtle bug sweep: Local vs Global, multi-line stats, decimals, Unid
   assert.equal(multiMods[0]?.statId, 'rune.stat_3909696841'); // 2-line Bonded Rune merged!
   assert.equal(multiMods[0]?.kind, 'rune');
   assert.equal(multiMods[1]?.statId, 'explicit.stat_210067635'); // LOCAL Attack Speed on Weapon!
-  assert.equal(multiMods[2]?.statId, 'explicit.stat_518292764'); // +4.67% Crit -> decimal min = 3.97!
-  assert.equal(multiMods[2]?.min, 3.97);
+  assert.equal(multiMods[2]?.statId, 'explicit.stat_518292764'); // +4.67% Crit -> floored decimal min = 3.96!
+  assert.equal(multiMods[2]?.min, 3.96);
   assert.equal(multiMods[3]?.statId, 'explicit.stat_4231559485'); // -# second matched!
   assert.equal(multiMods[4]?.statId, 'explicit.stat_842299438'); // 2-line Crossbow mod merged!
   assert.equal(multiMods[4]?.rollValue, 25);
@@ -748,8 +751,9 @@ test('v1.1.4 subtle bug sweep: Local vs Global, multi-line stats, decimals, Unid
 
   // 3. Decimal rolls via computeSmartMinRoll never round UP above roll value!
   assert.equal(computeSmartMinRoll(3), 3); // small integer exact
-  assert.equal(computeSmartMinRoll(4.67), 3.97); // decimal scales down cleanly
+  assert.equal(computeSmartMinRoll(4.67), 3.96); // decimal floors down cleanly without ever rounding UP
   assert.equal(computeSmartMinRoll(0.8), 0.68); // <1 decimal NEVER rounds up to 1!
+  assert.ok((computeSmartMinRoll(0.005) ?? 1) <= 0.005); // tiny decimal NEVER exceeds roll!
   assert.equal(computeSmartMinRoll(100), 85);
   assert.equal(computeSmartMinRoll(-18), undefined);
 
@@ -2974,4 +2978,803 @@ test('v1.5.0 Live Alva Craft Advisor, Dump Tab Auto-Loot Diff, and Upgrade Snipe
   assert.ok(parsedSynth);
   assert.equal(parsedSynth.tradeCategory, 'weapon.sceptre');
   assert.equal(computeSniperGainPerDivine(15, 1.5), 10);
+});
+
+test('session-engine freezeAtLastLog freezes elapsed zone and session durations when PoE2 is closed', () => {
+  const closedLog = [
+    '2026/12/20 20:00:00 100000 775ae813 [INFO Client 4412] [SCENE] Set Source [Jungle Clearing Hideout]',
+    '2026/12/20 20:02:00 100120 2caa05ff [DEBUG Client 4412] Generating level 79 area "MapFrozenFalls" with seed 2795429318',
+    '2026/12/20 20:02:01 100121 775ae813 [INFO Client 4412] [SCENE] Set Source [Frozen Falls]',
+    '2026/12/20 20:05:30 100330 3ef23181 [INFO Client 4412] : EGOsHIX has been slain.',
+  ].join('\n');
+
+  // Next day (+18 hours later): without freezeAtLastLog, duration inflates; with freezeAtLastLog, frozen at 20:05:30
+  const nextDayMs = new Date('2026-12-21T14:00:00').getTime();
+  const frozen = parseClientLogLines(closedLog, {
+    nowMs: nextDayMs,
+    scope: 'current',
+    freezeAtLastLog: true,
+  });
+
+  assert.equal(frozen.sessionDurationSec, 330); // 20:00:00 -> 20:05:30 (5m30s, NOT 18h!)
+  assert.equal(frozen.activeMapRun?.activeDurationSec, 210); // 20:02:00 -> 20:05:30 (3m30s)
+  assert.equal(
+    computeLiveZoneElapsedSec(frozen, Date.parse(frozen.lastLogTimestamp!)),
+    210
+  );
+});
+
+test('Phase 2 contracts: AppSettings defaults and hud.gameClosed i18n parity', () => {
+  assert.equal(DEFAULT_SETTINGS.minimizeToTray, true);
+  assert.equal(DEFAULT_SETTINGS.priceCheckOnlyInGame, true);
+  assert.equal(getDictionary('en').hud.gameClosed, 'GAME CLOSED');
+  assert.equal(getDictionary('fr').hud.gameClosed, 'JEU FERMÉ');
+});
+
+test('Phase 2 filter-engine: (Level N) split, Soul Core Vaal classification, != negation, and live simulateFilterForItem', () => {
+  // 1) (Level N) Uncut Gems emit valid ItemLevel == N + BaseType == "Uncut Skill Gem", and [DNT] is excluded
+  const snippet = generateAlvaOverrideSnippet(
+    [
+      {
+        itemId: 'Metadata/Items/Currency/CurrencyDivine',
+        name: 'Divine Orb',
+        category: 'Currency',
+        priceInDivine: 1.0,
+        volume24hDivine: 1000,
+        status: 'hidden',
+        hasSoundOrBeam: false,
+      },
+      {
+        itemId: 'Metadata/Items/Gems/UncutSkillGem20',
+        name: 'Uncut Skill Gem (Level 20)',
+        category: 'Gems',
+        priceInDivine: 1.8,
+        volume24hDivine: 500,
+        status: 'hidden',
+        hasSoundOrBeam: false,
+      },
+      {
+        itemId: 'Metadata/Items/Currency/DntTest',
+        name: '[DNT] Internal Placeholder',
+        category: 'Currency',
+        priceInDivine: 5.0,
+        volume24hDivine: 10,
+        status: 'hidden',
+        hasSoundOrBeam: false,
+      },
+    ],
+    'Conquerors of Wraeclast'
+  );
+  assert.ok(snippet.includes('ItemLevel == 20'));
+  assert.ok(snippet.includes('BaseType == "Uncut Skill Gem"'));
+  assert.equal(snippet.includes('(Level 20)'), false);
+  assert.equal(snippet.includes('[DNT]'), false);
+
+  // 2) Soul Cores under Metadata/Items/SoulCores/* with category 'Vaal' match Socketable/Soul Cores, NOT Stackable Currency!
+  const filter = parseLootFilter(
+    [
+      'Show # Tier S Currency',
+      '  Class == "Stackable Currency"',
+      '  BaseType != "Scroll of Wisdom"',
+      '  SetFontSize 45',
+      '  PlayEffect Red',
+      'Hide # Hide Socketables',
+      '  Class "Socketable" "Soul Cores"',
+      'Show # Uncut Lv20',
+      '  BaseType == "Uncut Skill Gem"',
+      '  ItemLevel == 20',
+      '  SetFontSize 45',
+      '  PlayAlertSound 6 300',
+      'Hide # Uncut Low',
+      '  BaseType == "Uncut Skill Gem"',
+      'Show # Bad PlayEffect Test',
+      '  BaseType "Mirror of Kalandra"',
+      '  PlayEffect Red InvalidArg',
+    ].join('\n')
+  );
+  assert.ok(filter.diagnostics.some((d) => /PlayEffect/i.test(d.message)));
+
+  const makeAlva = (itemId: string, name: string, category: string, priceInDivine: number): AlvaItemPrice => ({
+    itemId,
+    name,
+    category,
+    priceInDivine,
+    priceInExalted: priceInDivine * 200,
+    priceInChaos: priceInDivine * 25,
+    volume24hDivine: 200,
+    volume1hDivine: 20,
+    volumeUnits24h: 100,
+    stockHigh: 50,
+    stockLow: 20,
+    pairCount: 2,
+    change24hPct: null,
+    change7dPct: null,
+    sparkline: [priceInDivine],
+    topPairs: [],
+  });
+
+  const audit = analyzeFilterAgainstAlva(
+    filter,
+    [
+      makeAlva('Metadata/Items/SoulCores/SoulCoreAtmohua', 'Soul Core of Atmohua', 'Vaal', 0.5),
+      makeAlva('Metadata/Items/Gems/UncutSkillGem20', 'Uncut Skill Gem (Level 20)', 'Gems', 1.5),
+      makeAlva('Metadata/Items/Gems/UncutSkillGem10', 'Uncut Skill Gem (Level 10)', 'Gems', 0.15),
+    ],
+    0.1
+  );
+  assert.equal(audit.find((r) => r.name === 'Soul Core of Atmohua')?.status, 'hidden');
+  assert.equal(audit.find((r) => r.name === 'Uncut Skill Gem (Level 20)')?.status, 'highlighted');
+  assert.equal(audit.find((r) => r.name === 'Uncut Skill Gem (Level 10)')?.status, 'hidden');
+
+  // 3) Build gear filter strips Superior quality prefix
+  const buildFilter = generateBuildGearFilterSnippet('TestBuild', 82, [
+    { slot: 'Belt', baseType: 'Superior Heavy Belt', scorePct: 40 },
+    { slot: 'Weapon 1', baseType: 'Expert Dualstring Bow', scorePct: 50 },
+  ]);
+  assert.ok(buildFilter.snippet.includes('"Heavy Belt"'));
+  assert.equal(buildFilter.snippet.includes('Superior Heavy Belt'), false);
+
+  // 4) Live simulateFilterForItem with Continue style inheritance + None reset + localized item class
+  const simFilter = parseLootFilter(
+    [
+      'Show # Base High Ilvl Highlight',
+      '  Class == "Boots"',
+      '  ItemLevel >= 80',
+      '  SetFontSize 44',
+      '  SetTextColor 255 215 0 255',
+      '  PlayEffect Yellow',
+      '  Continue',
+      'Show # Corrupted Boots Override',
+      '  Class == "Boots"',
+      '  Corrupted True',
+      '  PlayEffect None',
+      '  MinimapIcon 1 Red Star',
+      'Hide # Low Waystones',
+      '  Class == "Waystones"',
+      '  WaystoneTier < 15',
+    ].join('\n')
+  );
+
+  const frBoots = parsePoe2ClipboardItem(
+    [
+      "Classe d'objet: Bottes",
+      'Rareté: Rare',
+      'Marche-Tempête',
+      'Bottes en plaques',
+      '--------',
+      "Niveau de l'objet: 82",
+      '--------',
+      '+30% à la vitesse de déplacement',
+      '--------',
+      'Corrompu',
+    ].join('\n')
+  );
+  assert.ok(frBoots);
+  const bootSim = simulateFilterForItem(simFilter, frBoots);
+  assert.equal(bootSim.matched, true);
+  assert.equal(bootSim.action, 'Show');
+  assert.equal(bootSim.style.fontSize, 44); // inherited from Continue block!
+  assert.deepEqual(bootSim.style.textColor, { r: 255, g: 215, b: 0, a: 255 }); // inherited!
+  assert.equal(bootSim.style.beam, undefined); // cleared by PlayEffect None!
+  assert.equal(bootSim.style.minimapIcon, '1 Red Star');
+
+  const lowWs = parsePoe2ClipboardItem(
+    ['Item Class: Waystones', 'Rarity: Rare', 'Weak Map', 'Waystone (Tier 10)', '--------', 'Waystone Tier: 10'].join('\n')
+  );
+  assert.ok(lowWs);
+  const wsSim = simulateFilterForItem(simFilter, lowWs);
+  assert.equal(wsSim.matched, true);
+  assert.equal(wsSim.action, 'Hide');
+});
+
+test('Phase 2 price-check: 6-locale parity, Sanctified/Mirrored, Price-Fixer fair stats, Gems & 1-Socket filters', () => {
+  // 1) German Rare weapon with local AS, flat phys, elemental res, boilerplate Note, and Sanctified
+  const deBow = parsePoe2ClipboardItem(
+    [
+      'Gegenstandsklasse: Bögen',
+      'Seltenheit: Selten',
+      'Sturmsehne',
+      'Kompositbogen',
+      '--------',
+      'Qualität: +12% (augmented)',
+      'Physischer Schaden: 100-200',
+      'Angriffe pro Sekunde: 1.50',
+      '--------',
+      'Gegenstandsstufe: 82',
+      '--------',
+      '18% erhöhte Angriffsgeschwindigkeit',
+      '45% erhöhter physischer Schaden',
+      '+38% zu Feuerwiderstand',
+      '+42% zu Kältewiderstand',
+      '--------',
+      'Geheiligt',
+      '--------',
+      'Notiz: ~price 2 divine',
+    ].join('\n')
+  );
+  assert.ok(deBow);
+  assert.equal(deBow.clientLocale, 'de');
+  assert.equal(deBow.sanctified, true);
+  assert.equal(deBow.offense.q20TotalDps, undefined); // Sanctified cannot be qualitied to Q20!
+  assert.equal(deBow.mods.some((m) => m.text.includes('~price')), false); // Note filtered!
+
+  const biIdx = buildTrade2StatIndex([
+    { id: 'pseudo.pseudo_total_elemental_resistance', text: '+#% total Elemental Resistance', group: 'pseudo', locale: 'en' },
+    { id: 'explicit.stat_210067635', text: '#% increased Attack Speed', group: 'explicit', locale: 'en' },
+    { id: 'explicit.stat_681332047', text: '#% increased Attack Speed', group: 'explicit', locale: 'en' },
+    { id: 'explicit.stat_1509134228', text: '#% increased Physical Damage', group: 'explicit', locale: 'en' },
+    { id: 'explicit.stat_3372524247', text: '+#% to Fire Resistance', group: 'explicit', locale: 'en' },
+    { id: 'explicit.stat_4220027924', text: '+#% to Cold Resistance', group: 'explicit', locale: 'en' },
+    { id: 'explicit.stat_210067635', text: '#% erhöhte Angriffsgeschwindigkeit', group: 'explicit', locale: 'de' },
+    { id: 'explicit.stat_681332047', text: '#% erhöhte Angriffsgeschwindigkeit', group: 'explicit', locale: 'de' },
+    { id: 'explicit.stat_1509134228', text: '#% erhöhter physischer Schaden', group: 'explicit', locale: 'de' },
+    { id: 'explicit.stat_3372524247', text: '+#% zu Feuerwiderstand', group: 'explicit', locale: 'de' },
+    { id: 'explicit.stat_4220027924', text: '+#% zu Kältewiderstand', group: 'explicit', locale: 'de' },
+  ]);
+  const deMatched = matchItemModsToTrade2Stats(deBow, biIdx);
+  // German weapon Attack Speed picks LOCAL stat_210067635 (same as EN) via enTextById!
+  assert.equal(deMatched.find((m) => m.text.includes('Angriffsgeschwindigkeit'))?.statId, 'explicit.stat_210067635');
+  // Redundant local phys damage on weapon is suppressed in DE too!
+  const dePhys = deMatched.find((m) => m.text.includes('physischer Schaden'));
+  assert.equal(dePhys?.enabled, false);
+  // Pseudo Total Elemental Resistance synthesized for DE item (+38 + +42 = +80)!
+  const dePseudo = deMatched.find((m) => m.isPseudo && m.statId === 'pseudo.pseudo_total_elemental_resistance');
+  assert.ok(dePseudo);
+  assert.equal(dePseudo.rollValue, 80);
+
+  // 2) Localized non-EN Unique flags verified: false in PoB2 translator (baseType cannot be safely translated without unique map)
+  const frUnique = parsePoe2ClipboardItem(
+    [
+      "Classe d'objet: Ceintures",
+      'Rareté: Unique',
+      'Chasseur de Têtes',
+      'Ceinture lourde',
+      '--------',
+      '+40 à la Force',
+    ].join('\n')
+  );
+  assert.ok(frUnique);
+  const trUnique = translateClipboardItemToEnglishForPob2(frUnique, biIdx);
+  assert.equal(trUnique.verified, false);
+  assert.ok((trUnique.reason ?? '').toLowerCase().includes('unique'));
+
+  // 3) German "Talismane" disambiguation: with weapon damage -> weapon.talisman, without -> flask.charm
+  const deCharm = parsePoe2ClipboardItem(
+    ['Gegenstandsklasse: Talismane', 'Seltenheit: Magisch', 'Auftauender Talisman'].join('\n')
+  );
+  assert.equal(deCharm?.tradeCategory, 'flask.charm');
+  const deTalismanWpn = parsePoe2ClipboardItem(
+    ['Gegenstandsklasse: Talismane', 'Seltenheit: Selten', 'Bestienklaue', 'Talisman', '--------', 'Physischer Schaden: 40-80', 'Angriffe pro Sekunde: 1.40'].join('\n')
+  );
+  assert.equal(deTalismanWpn?.tradeCategory, 'weapon.talisman');
+
+  // 4) German & Russian range averaging ("20 bis 30", "от 10 до 20")
+  assert.equal(extractModRollValue('Fügt Angriffen 20 bis 30 Feuerschaden hinzu'), 25);
+  assert.equal(extractModRollValue('Добавляет от 10 до 20 урона от холода к атакам'), 15);
+
+  // 5) 1-socket ring & Gem sockets/quality in buildAdvancedTrade2Payload
+  const oneSocketRing = parsePoe2ClipboardItem(
+    ['Item Class: Rings', 'Rarity: Rare', 'Test Ring', 'Ruby Ring', '--------', 'Sockets: S', '--------', '+70 to maximum Life'].join('\n')
+  );
+  assert.ok(oneSocketRing);
+  const ringPayload = buildAdvancedTrade2Payload(oneSocketRing, {
+    listingMode: 'securable',
+    useBaseType: false,
+    useCategory: true,
+    includeItemLevel: false,
+    includeSockets: true,
+    includeDps: false,
+    includeDefenses: false,
+    includeSpirit: false,
+    corruptedFilter: 'any',
+    collapseByAccount: true,
+    modFilters: [],
+  });
+  const ringEq = (ringPayload.query as { filters: { equipment_filters?: { filters: { rune_sockets?: { min: number } } } } }).filters.equipment_filters;
+  assert.equal(ringEq?.filters.rune_sockets?.min, 1);
+
+  const skillGem = parsePoe2ClipboardItem(
+    ['Item Class: Skill Gems', 'Rarity: Gem', 'Spark', '--------', 'Level: 20', 'Quality: +20%', 'Sockets: G G G G G'].join('\n')
+  );
+  assert.ok(skillGem);
+  const gemPayload = buildAdvancedTrade2Payload(skillGem, {
+    listingMode: 'securable',
+    useBaseType: true,
+    useCategory: true,
+    includeItemLevel: false,
+    includeSockets: true,
+    includeDps: false,
+    includeDefenses: false,
+    includeSpirit: false,
+    corruptedFilter: 'any',
+    collapseByAccount: true,
+    modFilters: [],
+  });
+  const gemFilters = (gemPayload.query as { filters: { misc_filters?: { filters: { gem_sockets?: { min: number } } }; type_filters?: { filters: { quality?: { min: number } } } } }).filters;
+  assert.equal(gemFilters.misc_filters?.filters.gem_sockets?.min, 5);
+  assert.equal(gemFilters.type_filters?.filters.quality?.min, 20);
+
+  // 6) Price-Fixer Resilient analyzeTrade2Listings: fairMedianVal, fixerExcludedCount, flat histogram
+  const listings = [
+    { id: 'f1', amount: 10, currency: 'exalted', account: 'Fixer1', indexedAt: '2026-12-20T10:00:00Z', itemName: 'Test Ring', baseType: 'Ring', rarity: 'Rare' },
+    { id: 'f2', amount: 15, currency: 'exalted', account: 'Fixer2', indexedAt: '2026-12-20T10:00:00Z', itemName: 'Test Ring', baseType: 'Ring', rarity: 'Rare' },
+    { id: 'r1', amount: 1, currency: 'divine', account: 'Real1', indexedAt: '2026-12-20T10:00:00Z', itemName: 'Test Ring', baseType: 'Ring', rarity: 'Rare' },
+    { id: 'r2', amount: 1.1, currency: 'divine', account: 'Real2', indexedAt: '2026-12-20T10:00:00Z', itemName: 'Test Ring', baseType: 'Ring', rarity: 'Rare' },
+    { id: 'r3', amount: 1.2, currency: 'divine', account: 'Real3', indexedAt: '2026-12-20T10:00:00Z', itemName: 'Test Ring', baseType: 'Ring', rarity: 'Rare' },
+    { id: 'r4', amount: 1.25, currency: 'divine', account: 'Real4', indexedAt: '2026-12-20T10:00:00Z', itemName: 'Test Ring', baseType: 'Ring', rarity: 'Rare' },
+    { id: 'r5', amount: 1.3, currency: 'divine', account: 'Real5', indexedAt: '2026-12-20T10:00:00Z', itemName: 'Test Ring', baseType: 'Ring', rarity: 'Rare' },
+    { id: 'r6', amount: 1.4, currency: 'divine', account: 'Real6', indexedAt: '2026-12-20T10:00:00Z', itemName: 'Test Ring', baseType: 'Ring', rarity: 'Rare' },
+  ];
+  const analytics = analyzeTrade2Listings(listings, { exaltedPerDivine: 200, chaosPerDivine: 25, exaltedPerChaos: 8 });
+  assert.ok(analytics);
+  assert.equal(analytics.fixerExcludedCount, 2);
+  assert.ok((analytics.fairMedianVal ?? 0) >= 1.2);
+  assert.ok((analytics.fairMedianVal ?? 0) > analytics.medianVal);
+
+  // Flat-price listings collapse to 1 histogram bucket instead of 6 empty ones
+  const flatAnalytics = analyzeTrade2Listings(
+    [1, 2, 3, 4].map((n) => ({
+      id: `flat-${n}`,
+      amount: 2,
+      currency: 'divine',
+      account: `Seller${n}`,
+      indexedAt: '2026-12-20T10:00:00Z',
+      itemName: 'Test Belt',
+      baseType: 'Belt',
+      rarity: 'Unique',
+    })),
+    { exaltedPerDivine: 200, chaosPerDivine: 25, exaltedPerChaos: 8 }
+  );
+  assert.equal(flatAnalytics?.histogram.length, 1);
+  assert.equal(flatAnalytics?.histogram[0]?.count, 4);
+});
+
+test('Phase 2 build-audit: Craft Advisor PoE2 1.0, Sanctified/Mirrored guards, Weapon Weighted Sum, and deterministic boots compare', () => {
+  const alvaRates = {
+    league: 'Conquerors of Wraeclast',
+    latestHourTs: 1797501600,
+    coreRates: { exaltedPerDivine: 200, chaosPerDivine: 25, exaltedPerChaos: 8 },
+    items: [
+      { itemId: CORE_CURRENCY_IDS.divine, name: 'Divine Orb', category: 'Currency', priceInDivine: 1, priceInExalted: 200, priceInChaos: 25, volume24hDivine: 10000, liquidityScore: 100 },
+      { itemId: CORE_CURRENCY_IDS.exalted, name: 'Exalted Orb', category: 'Currency', priceInDivine: 0.005, priceInExalted: 1, priceInChaos: 0.125, volume24hDivine: 5000, liquidityScore: 100 },
+      { itemId: CORE_CURRENCY_IDS.chaos, name: 'Chaos Orb', category: 'Currency', priceInDivine: 0.04, priceInExalted: 8, priceInChaos: 1, volume24hDivine: 4000, liquidityScore: 95 },
+      { itemId: 'Metadata/Items/Currency/CurrencyAddModToMagic', name: 'Orb of Augmentation', category: 'Currency', priceInDivine: 0.0005, priceInExalted: 0.1, priceInChaos: 0.01, volume24hDivine: 500, liquidityScore: 80 },
+      { itemId: 'Metadata/Items/Currency/CurrencyAddModToRare2', name: 'Greater Exalted Orb', category: 'Currency', priceInDivine: 0.05, priceInExalted: 10, priceInChaos: 1.25, volume24hDivine: 800, liquidityScore: 85 },
+      { itemId: 'Metadata/Items/Currency/CurrencyAddModToRare3', name: 'Perfect Exalted Orb', category: 'Currency', priceInDivine: 0.35, priceInExalted: 70, priceInChaos: 8.75, volume24hDivine: 600, liquidityScore: 80 },
+      { itemId: 'Metadata/Items/Currency/OmenOnExaltAddExistingModType', name: 'Omen of Homogenising Exaltation', category: 'Omens', priceInDivine: 0.6, priceInExalted: 120, priceInChaos: 15, volume24hDivine: 300, liquidityScore: 70 },
+      { itemId: 'Metadata/Items/Currency/OmenOnChaosLowestTier', name: 'Omen of Whittling', category: 'Omens', priceInDivine: 4.0, priceInExalted: 800, priceInChaos: 100, volume24hDivine: 200, liquidityScore: 65 },
+    ],
+    spreads: [],
+    triangular: [],
+  } as unknown as AlvaOverviewPayload;
+
+  // 1) Sanctified & Mirrored items get NO craft plan and NEVER get 'craft' verdict
+  const mirroredRing = parsePoe2ClipboardItem(
+    ['Item Class: Rings', 'Rarity: Rare', 'Mirror Ring', 'Breach Ring', '--------', '+100 to maximum Life', '--------', 'Mirrored'].join('\n')
+  );
+  assert.ok(mirroredRing);
+  assert.equal(buildItemCraftPlan({ parsed: mirroredRing, alvaOverview: alvaRates }), null);
+  const mirVerdict = computeItemDecisionVerdict({ parsed: mirroredRing, marketMedianDivine: 0.2 });
+  assert.notEqual(mirVerdict?.action, 'craft');
+
+  // 2) 1-mod Magic item gets Orb of Augmentation step first
+  const magicOneMod = parsePoe2ClipboardItem(
+    [
+      'Item Class: Amulets',
+      'Rarity: Magic',
+      'Astral Amulet of the Titan',
+      '--------',
+      'Item Level: 82',
+      '--------',
+      '{ Suffix Modifier "of the Titan" (Tier: 1) }',
+      '+35 to Strength',
+    ].join('\n')
+  );
+  assert.ok(magicOneMod);
+  const magicPlan = buildItemCraftPlan({ parsed: magicOneMod, alvaOverview: alvaRates });
+  assert.ok(magicPlan?.steps.some((s) => s.id === 'augment-magic'));
+
+  // 3) 6x T1 Rare does NOT recommend Omen of Whittling (no low-tier mod to whittle!)
+  const mirrorTierRare = parsePoe2ClipboardItem(
+    [
+      'Item Class: Rings',
+      'Rarity: Rare',
+      'God Loop',
+      'Gold Ring',
+      '--------',
+      'Item Level: 84',
+      '--------',
+      '{ Prefix Modifier "A" (Tier: 1) }',
+      '+110 to maximum Life',
+      '{ Prefix Modifier "B" (Tier: 1) }',
+      '+50 to maximum Mana',
+      '{ Prefix Modifier "C" (Tier: 2) }',
+      'Adds 15 to 25 Fire Damage to Attacks',
+      '{ Suffix Modifier "D" (Tier: 1) }',
+      '+45% to Fire Resistance',
+      '{ Suffix Modifier "E" (Tier: 1) }',
+      '+45% to Cold Resistance',
+      '{ Suffix Modifier "F" (Tier: 1) }',
+      '+45% to Lightning Resistance',
+    ].join('\n')
+  );
+  assert.ok(mirrorTierRare);
+  const godPlan = buildItemCraftPlan({ parsed: mirrorTierRare, alvaOverview: alvaRates, marketMedianDivine: 10 });
+  assert.equal(Boolean(godPlan?.steps.some((s) => s.id === 'whittling-chaos')), false);
+
+  // 4) Weapon-aware Weighted Sum: uses explicit.stat_518292764 (local crit), adds pdps floor, excludes Spirit on Bows
+  const bowWeights: Pob2BuildStatWeights = {
+    source: 'pob2_headless',
+    baseDps: 80000,
+    baseEhp: 25000,
+    probes: {
+      attackSpeed: { dpsPct: 0.9, ehpPct: 0, unit: 10 },
+      critChance: { dpsPct: 0.25, ehpPct: 0, unit: 30 },
+      spirit: { dpsPct: 0.4, ehpPct: 0.2, unit: 30 },
+    },
+  };
+  const bowQuery = buildWeightedSlotUpgradeQuery(
+    { slot: 'Weapon 1', trade2Category: 'weapon.bow', baseType: 'Expert Dualstring Bow' },
+    { Level: 90, Life: 2500, FireResist: 75, ColdResist: 75, LightningResist: 75 },
+    90,
+    'Conquerors of Wraeclast',
+    5,
+    bowWeights,
+    'dps',
+    'en',
+    [
+      {
+        id: 'eq-bow',
+        slot: 'Weapon 1',
+        name: 'Current Bow',
+        baseType: 'Expert Dualstring Bow',
+        rarity: 'Rare',
+        rawText: 'Physical Damage: 200-400\nAttacks per Second: 1.50\n',
+        mods: [],
+        implicits: [],
+      },
+    ]
+  );
+  const bowEqFilters = (
+    bowQuery.tradeQuery.query as { filters: { equipment_filters?: { filters: { pdps?: { min: number } } } } }
+  ).filters.equipment_filters;
+  assert.equal(bowEqFilters?.filters.pdps?.min, 405); // 300 * 1.5 = 450 * 0.9 = 405!
+  assert.ok(bowQuery.topWeights.some((w) => w.key === 'critChance' && w.tradeStatId === 'explicit.stat_518292764'));
+  assert.equal(bowQuery.topWeights.some((w) => w.key === 'spirit'), false); // Non-sceptre excludes Spirit!
+
+  // 5) Deterministic clipboard boots compare recognizes 35% MS + triple res + high life as upgrade over weak boots
+  const ggBoots = parsePoe2ClipboardItem(
+    [
+      'Item Class: Boots',
+      'Rarity: Rare',
+      'Storm Stride',
+      'Expert Plate Greaves',
+      '--------',
+      '+110 to maximum Life',
+      '35% increased Movement Speed',
+      '+42% to Fire Resistance',
+      '+40% to Cold Resistance',
+      '+38% to Lightning Resistance',
+    ].join('\n')
+  );
+  assert.ok(ggBoots);
+  const cmp = compareClipboardItemDeterministic(ggBoots, [
+    {
+      id: 'eq-boots',
+      slot: 'Boots',
+      name: 'Starter Boots',
+      baseType: 'Iron Greaves',
+      rarity: 'Rare',
+      rawText: '',
+      mods: ['+30 to maximum Life', '10% increased Movement Speed'],
+      implicits: [],
+    },
+  ]);
+  assert.equal(cmp.slots[0]?.verdict, 'upgrade');
+  assert.ok((cmp.slots[0]?.score ?? 0) > 10);
+
+  // 6) Synthesize Trade2 listing strips [Tag|Label] markup on properties
+  const taggedSynth = synthesizePob2ItemTextFromTrade2Listing(
+    {
+      id: 'tag-1',
+      amount: 1,
+      currency: 'divine',
+      account: 'Seller',
+      indexedAt: '2026-12-20T10:00:00Z',
+      itemName: 'Clean Wand',
+      baseType: 'Attuned Wand',
+      rarity: 'Rare',
+      properties: [{ name: '[Spirit|Spirit]', value: '120' }],
+      grantedSkills: ['[GrantsSkill|Grants Skill]: Level 18 Spark'],
+      explicitMods: ['+3 to Level of all [Spell|Spell] Skills'],
+    },
+    'weapon.wand'
+  );
+  assert.ok(taggedSynth);
+  assert.equal(taggedSynth.includes('['), false);
+  assert.ok(taggedSynth.includes('Spirit: 120'));
+});
+
+test('Phase 2 waystone-regex: stun threshold false-positive fixed, ele_res/ms_30 fixed, and 6-locale regex generation', () => {
+  // 1) "Monsters have +60% increased Stun Threshold" must NOT trigger player ailment_thresh fatal on ES/CI!
+  const safeMapItem = parsePoe2ClipboardItem(
+    [
+      'Item Class: Waystones',
+      'Rarity: Rare',
+      'Safe Map',
+      'Waystone (Tier 15)',
+      '--------',
+      'Waystone Tier: 15',
+      '--------',
+      'Monsters have +60% increased Stun Threshold',
+    ].join('\n')
+  );
+  assert.ok(safeMapItem);
+  const safeMap = evaluateWaystoneItem(safeMapItem, 'es_ci');
+  assert.equal(safeMap.verdict, 'safe');
+  assert.equal(safeMap.fatalHits.length, 0);
+
+  // 2) Localized waystone regex (FR / DE / RU) produces <=250 chars localized tokens
+  const frWs = buildWaystoneRegex(
+    { minTier: 15, excludeModIds: ['minus_max_res', 'less_recovery'], corruptedFilter: 'no' },
+    'fr'
+  );
+  assert.equal(frWs.exceedsLimit, false);
+  assert.ok(frWs.regex.includes('palier'));
+  assert.ok(frWs.regex.includes('"!corrompu"'));
+
+  // 3) Vendor stash regex: ele_res excludes fire damage; ms_30 covers 40% MS; supports options-object overload + locale
+  const enVendor = buildVendorStashRegex({ includeIds: ['ele_res', 'ms_30'], mode: 'or', excludeCorrupted: true }, 'en');
+  assert.equal(enVendor.exceedsLimit, false);
+  assert.ok(/fire\|cold\|lightning\|all elemental/i.test(enVendor.regex));
+  assert.ok(enVendor.regex.includes('[3-9]\\d')); // covers 30-99%+ MS (including 40%+)!
+
+  const deVendor = buildVendorStashRegex(['max_life', 'ms_20'], 'and', true, 'de');
+  assert.equal(deVendor.exceedsLimit, false);
+  assert.ok(deVendor.regex.includes('"!verderbt"'));
+  assert.ok(deVendor.regex.includes('bewegungsgeschw'));
+});
+
+test('Phase 2 session-engine: offline reset, trailing shutdown split, live Div/h delta, currency boundaries, 6-locale log parsing, and Dump Tab fixes', () => {
+  // 1) Offline Reset (freezeAtLastLog: true + resetMs > lastLineMs) must clear pre-reset ongoing zone cleanly
+  const log = [
+    '2026/12/20 20:00:00 100000 1 [INFO Client 100] [SCENE] Set Source [Hideout]',
+    '2026/12/20 20:02:00 100120 2 [DEBUG Client 100] Generating level 80 area "MapCrypt" with seed 123',
+    '2026/12/20 20:02:01 100121 3 [INFO Client 100] [SCENE] Set Source [Crypt]',
+    '2026/12/20 20:05:00 100300 4 [INFO Client 100] : Exile has been slain.',
+  ].join('\n');
+  const afterReset = parseClientLogLines(log, {
+    scope: 'current',
+    freezeAtLastLog: true,
+    sessionResetAtIso: '2026-12-20T21:00:00',
+  });
+  assert.equal(afterReset.activeMapRun, null);
+  assert.equal(afterReset.totalMapsRun, 0);
+  assert.equal(afterReset.sessionDurationSec, 0);
+
+  // 2) Trailing shutdown line >45m later with same PID must NOT wipe the real session
+  const logWithShutdown = [
+    log,
+    '2026/12/20 22:00:00 900000 5 [INFO Client 100] [Engine] Shutdown complete',
+  ].join('\n');
+  const keptSession = parseClientLogLines(logWithShutdown, {
+    scope: 'current',
+    freezeAtLastLog: true,
+  });
+  assert.equal(keptSession.totalMapsRun, 1);
+
+  // 3) Live computeSessionProfitSummary accounts for live elapsed time since parse (no Div/h freeze!)
+  const parsed = parseClientLogLines(log, {
+    scope: 'current',
+    nowMs: new Date('2026-12-20T20:10:00').getTime(),
+  });
+  // Session parsed at 20:10 (600s elapsed), now liveSessionSec = 1200s (+600s non-AFK delta) -> map time becomes 480 + 600 = 1080s (0.3h)
+  const profit = computeSessionProfitSummary(
+    parsed,
+    new Set(),
+    [{ id: 'd1', timestamp: '2026-12-20T20:06:00Z', kind: 'drop', label: 'Divine Orb', amount: 1, currency: 'divine' }],
+    { exaltedPerDivine: 200, chaosPerDivine: 25 },
+    1200
+  );
+  assert.ok(profit.divPerHour > 2.5 && profit.divPerHour < 4.5);
+
+  // 4) normalizeTradeCurrency word boundaries + rejects shards & tiered orbs
+  assert.equal(normalizeTradeCurrency('extra'), 'other');
+  assert.equal(normalizeTradeCurrency('divination'), 'other');
+  assert.equal(normalizeTradeCurrency('Mirror Shard'), 'other');
+  assert.equal(normalizeTradeCurrency('Greater Exalted Orb'), 'other');
+  assert.equal(normalizeTradeCurrency('Orb of Annulment'), 'annul');
+  assert.equal(normalizeTradeCurrency('divine'), 'divine');
+  assert.equal(formatClockDuration(Number.NaN), '00:00');
+  assert.equal(classifyZoneKind('Versteck des Wächters'), 'hideout');
+  assert.equal(classifyZoneKind('Убежище'), 'hideout');
+
+  // 5) Multi-locale Client.txt: German whisper + Russian death + Spanish level-up
+  const multiLocaleLog = [
+    '2026/12/20 20:00:00 100 1 [INFO Client 9] @Von Käufer: Hi, ich möchte deinen Gegenstand "Storm Ring" gelistet für 2 Göttliche Sphäre in Conquerors of Wraeclast kaufen (Truhenfach "Sell"; Position: links 1, oben 1)',
+    '2026/12/20 20:01:00 160 2 [INFO Client 9] : Герой был убит.',
+    '2026/12/20 20:02:00 220 3 [INFO Client 9] : Campeon (Monk) ahora es nivel 88',
+  ].join('\n');
+  const mlSession = parseClientLogLines(multiLocaleLog, { scope: 'all', freezeAtLastLog: true });
+  assert.equal(mlSession.whispers.length, 1);
+  assert.equal(mlSession.whispers[0]?.tradeAmount, 2);
+  assert.equal(mlSession.whispers[0]?.tradeCurrency, 'divine');
+  assert.equal(mlSession.deathsCount, 1);
+  assert.equal(mlSession.levelUpsCount, 1);
+
+  // 6) Dump Tab diff excludes Cut Gems & Foil Uniques, resolves FR Uncut Gem (Niveau 20), avoids ID collisions
+  const dumpDiff = diffDumpTabSnapshots(
+    'tab_fr',
+    [],
+    [
+      { id: 'u1', name: '', typeLine: "Gemme d'aptitude brute", baseType: 'Uncut Skill Gem', stackSize: 1, frameType: 4, gemLevel: 20 },
+      { id: 'c1', name: '', typeLine: 'Spark', baseType: 'Spark', stackSize: 1, frameType: 4, gemLevel: 20 }, // cut gem -> SKIP
+      { id: 'f1', name: 'Headhunter', typeLine: 'Heavy Belt', baseType: 'Heavy Belt', stackSize: 1, frameType: 10 }, // foil unique -> SKIP
+    ],
+    {
+      league: 'Conquerors of Wraeclast',
+      latestHourTs: 1797501600,
+      coreRates: { exaltedPerDivine: 200, chaosPerDivine: 25, exaltedPerChaos: 8 },
+      items: [
+        { itemId: 'Metadata/Items/Gems/UncutSkillGem20', name: 'Uncut Skill Gem (Level 20)', category: 'Gems', priceInDivine: 1.5, priceInExalted: 300, priceInChaos: 37.5, volume24hDivine: 100, liquidityScore: 80 },
+      ],
+      spreads: [],
+      triangular: [],
+    } as unknown as AlvaOverviewPayload
+  );
+  assert.equal(dumpDiff.pricedItems.length, 1);
+  assert.equal(dumpDiff.totalDeltaDivine, 1.5);
+  assert.equal(dumpDiff.unpricedItems.length, 0);
+});
+
+test('Phase 2 news-engine & build-planner: nested BBCode/HTML entities, weapon-set totalAllocated, and additional_text round-trip', () => {
+  // 1) news-engine: nested lists, inline links inside [b], numeric HTML entities, broad patch regex
+  const blocks = parseSteamNewsBlocks(
+    '[b]Read [url=https://pathofexile2.com]Patch 1.0.2a[/url] notes &mdash; don&#8217;t miss it![/b]\n[list][*]Outer [list][*]Inner item[/list][*]Second[/list]'
+  );
+  const para = blocks.find((b) => b.kind === 'paragraph');
+  assert.ok(para && para.kind === 'paragraph');
+  assert.ok(para.spans.some((s) => s.kind === 'link' && s.url === 'https://pathofexile2.com/' && s.text === 'Patch 1.0.2a'));
+  assert.ok(para.spans.some((s) => s.text.includes('—') && s.text.includes('’')));
+  const list = blocks.find((b) => b.kind === 'list');
+  assert.ok(list && list.kind === 'list');
+  assert.ok(list.items.length >= 2);
+  assert.equal(classifyPoe2News('Path of Exile 2 1.0.2a Hotfix Notes', 'Fixed crash'), 'patch');
+
+  // 2) build-planner: mutually exclusive Weapon Set 1 + Set 2 not double-counted; additional_text round-trips
+  const rawBuild = JSON.stringify({
+    name: 'Dual Set Test',
+    passives: [
+      'n1',
+      { id: 'n2', weapon_set: 1 },
+      { id: 'n3', weapon_set: 1 },
+      { id: 'n4', weapon_set: 2 },
+    ],
+    inventory_slots: [
+      { slot: 'Weapon 1', item_name: 'Bow', notes: 'Main', additional_text: 'Keep swap ready' },
+    ],
+  });
+  const parsedBuild = parseBuildFileJson(rawBuild);
+  assert.ok(parsedBuild.build);
+  const serialized = serializeBuildFile(parsedBuild.build);
+  assert.ok(serialized.includes('"additional_text": "Keep swap ready"'));
+
+  const summary = summarizeBuildPassives(normalizeBuildPassives(parsedBuild.build.passives ?? []), new Map());
+  assert.equal(summary.mainSetPoints, 1);
+  assert.equal(summary.weaponSet1Points, 2);
+  assert.equal(summary.weaponSet2Points, 1);
+  assert.equal(summary.totalAllocated, 3); // 1 + max(2, 1) = 3, NOT 4!
+});
+
+test('Phase 3C verifier regressions: BBCode flanking [b], resetMs<=lastLineMs, Atlas Idol fragment, FR Soul Core Socketable, inflected tiered currencies, reduced speed negation', () => {
+  // 1) BBCode [b] unwrap must NOT span across closing [/b] tags when two [b] blocks flank a [url]
+  const spans = parseNewsInlineSpans(
+    '[b]Bold intro[/b] plain middle [url=https://www.pathofexile.com/news]Patch Notes[/url] plain tail [b]Bold outro[/b]'
+  );
+  assert.deepEqual(spans, [
+    { kind: 'bold', text: 'Bold intro' },
+    { kind: 'text', text: ' plain middle ' },
+    { kind: 'link', text: 'Patch Notes', url: 'https://www.pathofexile.com/news' },
+    { kind: 'text', text: ' plain tail ' },
+    { kind: 'bold', text: 'Bold outro' },
+  ]);
+
+  // 2) Offline reset with z.enteredMs < resetMs <= lastLineMs keeps actively-played ongoing zone when PoE2 closes
+  const midResetLog = [
+    '2026/12/20 10:00:00 100000 1 [INFO Client 77] [SCENE] Set Source [Hideout]',
+    '2026/12/20 10:01:00 100060 2 [DEBUG Client 77] Generating level 80 area "MapCrypt" with seed 999',
+    '2026/12/20 10:01:01 100061 3 [INFO Client 77] [SCENE] Set Source [Crypt]',
+    '2026/12/20 10:04:00 100240 4 [INFO Client 77] : Exile has been slain.',
+  ].join('\n');
+  const keptMidReset = parseClientLogLines(midResetLog, {
+    scope: 'current',
+    freezeAtLastLog: true,
+    sessionResetAtIso: '2026-12-20T10:02:00',
+  });
+  assert.ok(keptMidReset.activeMapRun);
+  assert.equal(keptMidReset.activeMapRun.zoneName, 'Crypt');
+
+  // 3) Inflected / feminine / ß tiered orbs must NEVER match base Exalted/Divine
+  assert.equal(normalizeTradeCurrency('Große Erhabene Sphäre'), 'other');
+  assert.equal(normalizeTradeCurrency('Perfekte Göttliche Sphäre'), 'other');
+  assert.equal(normalizeTradeCurrency("Orbe d'exaltation majeure"), 'other');
+  assert.equal(normalizeTradeCurrency("Orbe d'exaltation parfaite"), 'other');
+  assert.equal(normalizeTradeCurrency('Большая сфера возвышения'), 'other');
+
+  // 4) Atlas Fragment "Idol of Estazunti" is NOT classified as Socketable; FR Soul Core IS matched by Class == "Socketable"
+  const sockFilter = parseLootFilter(
+    [
+      'Hide # Hide Socketables',
+      '  Class == "Socketable"',
+      'Show # Show Map Fragments',
+      '  Class "Map Fragments"',
+      '  SetFontSize 44',
+      '  PlayEffect Orange',
+    ].join('\n')
+  );
+  const atlasAudit = analyzeFilterAgainstAlva(
+    sockFilter,
+    [
+      {
+        itemId: 'Metadata/Items/Currency/Atlas/VaalAtlasKey',
+        name: 'Idol of Estazunti',
+        category: 'Fragments',
+        priceInDivine: 0.8,
+        priceInExalted: 160,
+        priceInChaos: 20,
+        volume24hDivine: 100,
+        volume1hDivine: 10,
+        volumeUnits24h: 120,
+        stockHigh: 40,
+        stockLow: 20,
+        pairCount: 2,
+        change24hPct: null,
+        change7dPct: null,
+        sparkline: [0.8],
+        topPairs: [],
+      },
+    ],
+    0.1
+  );
+  assert.equal(atlasAudit[0]?.status, 'highlighted');
+
+  const frSoulCore = parsePoe2ClipboardItem(
+    [
+      "Classe d'objet: Noyaux d'âme",
+      'Rareté: Objet monétaire',
+      "Noyau d'âme d'Atmohua",
+    ].join('\n')
+  );
+  assert.ok(frSoulCore);
+  const frCoreSim = simulateFilterForItem(sockFilter, frSoulCore);
+  assert.equal(frCoreSim.matched, true);
+  assert.equal(frCoreSim.action, 'Hide');
+
+  // 5) compareClipboardItemDeterministic negates "reduced Movement Speed" / "reduced Attack Speed"
+  const slowBoots = parsePoe2ClipboardItem(
+    [
+      'Item Class: Boots',
+      'Rarity: Rare',
+      'Heavy Boots',
+      'Iron Greaves',
+      '--------',
+      '+60 to maximum Life',
+      '10% reduced Movement Speed',
+    ].join('\n')
+  );
+  assert.ok(slowBoots);
+  const slowCmp = compareClipboardItemDeterministic(slowBoots, [
+    {
+      id: 'eq-b',
+      slot: 'Boots',
+      name: 'Plain Boots',
+      baseType: 'Iron Greaves',
+      rarity: 'Rare',
+      rawText: '',
+      mods: ['+60 to maximum Life'],
+      implicits: [],
+    },
+  ]);
+  assert.equal(slowCmp.slots[0]?.verdict, 'downgrade');
+  assert.ok((slowCmp.slots[0]?.score ?? 0) < 0);
 });

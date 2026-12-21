@@ -6,10 +6,12 @@ import {
   generateBuildGearFilterSnippet,
   getDictionary,
   parseLootFilter,
+  parsePoe2ClipboardItem,
   rateBuildGear,
   replaceAlvaOverrideBlock,
   replaceBuildGearOverrideBlock,
   rgbaToCss,
+  simulateFilterForItem,
   type AlvaOverviewPayload,
   type LocalFilterSummary,
   type Locale,
@@ -18,11 +20,13 @@ import {
 import {
   AlertTriangle,
   Check,
+  Clipboard,
   CloudUpload,
   Coins,
   Copy,
   FileCode2,
   Filter,
+  FlaskConical,
   Plus,
   RefreshCw,
   Save,
@@ -37,6 +41,7 @@ import {
   listLocalFilterSounds,
   listLocalFilters,
   pushPoeCloudFilter,
+  readClipboardText,
   readLocalFilter,
   saveLocalFilter,
   subscribeTauriEvent,
@@ -49,7 +54,43 @@ interface LootFiltersViewProps {
   locale: Locale;
 }
 
-type FilterSubTab = 'inspector' | 'advisor' | 'linter' | 'editor';
+type FilterSubTab = 'inspector' | 'advisor' | 'linter' | 'simulator' | 'editor';
+
+const SIM_SAMPLE_ITEMS: readonly { labelEn: string; labelFr: string; raw: string }[] = [
+  {
+    labelEn: 'Divine Orb',
+    labelFr: 'Orbe Divin',
+    raw: `Item Class: Stackable Currency
+Rarity: Currency
+Divine Orb
+--------
+Stack Size: 1/10`,
+  },
+  {
+    labelEn: 'Rare Ring iLvl 82',
+    labelFr: 'Anneau Rare iLvl 82',
+    raw: `Item Class: Rings
+Rarity: Rare
+Storm Band
+Breach Ring
+--------
+Item Level: 82
+--------
++88 to maximum Life
++42% to Fire Resistance`,
+  },
+  {
+    labelEn: 'Waystone T15',
+    labelFr: 'Pierre de voie T15',
+    raw: `Item Class: Waystones
+Rarity: Rare
+Dread Path
+Waystone (Tier 15)
+--------
+Waystone Tier: 15
+Item Level: 82`,
+  },
+];
 
 const STARTER_FILTER = `# VERSION: 0.2.0
 # TYPE: POE2-NEXUS-STARTER
@@ -85,13 +126,16 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
   locale,
 }) => {
   const t = getDictionary(locale);
+  const isFr = locale === 'fr';
 
   const [subTab, setSubTab] = useState<FilterSubTab>('inspector');
   const [filters, setFilters] = useState<LocalFilterSummary[]>([]);
   const [sounds, setSounds] = useState<string[]>([]);
   const [activeFileName, setActiveFileName] = useState<string | null>(null);
   const [rawText, setRawText] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [savedText, setSavedText] = useState('');
+  const [dirLoading, setDirLoading] = useState(false);
+  const [fileLoading, setFileLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [pushingCloud, setPushingCloud] = useState(false);
 
@@ -101,15 +145,27 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
   const [banner, setBanner] = useState<string | null>(null);
   const [copiedSnippet, setCopiedSnippet] = useState(false);
   const [activePob2Build, setActivePob2Build] = useState<Pob2BuildDetail | null>(null);
+  const [highlightedLine, setHighlightedLine] = useState<number | null>(null);
+  const [previewDiffMode, setPreviewDiffMode] = useState<'alva' | 'pob2' | null>(null);
+  const [simRawText, setSimRawText] = useState<string>(SIM_SAMPLE_ITEMS[0].raw);
+  const [simError, setSimError] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<
+    { kind: 'select'; fileName: string } | { kind: 'new' } | null
+  >(null);
 
   const mountedRef = useRef(true);
   const dirSeqRef = useRef(0);
   const selectSeqRef = useRef(0);
   const copiedTimerRef = useRef<number | null>(null);
+  const editorTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const pendingJumpLineRef = useRef<number | null>(null);
   const activeFileRef = useRef<string | null>(null);
   activeFileRef.current = activeFileName;
   const rawTextRef = useRef('');
   rawTextRef.current = rawText;
+
+  const isDirty = rawText !== savedText;
+  const loading = dirLoading || fileLoading;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -141,7 +197,8 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
 
   const loadDirectory = useCallback(async () => {
     const seq = ++dirSeqRef.current;
-    setLoading(true);
+    const selectSeqAtStart = selectSeqRef.current;
+    setDirLoading(true);
     try {
       const [list, snds] = await Promise.all([
         listLocalFilters(poe2DocsPath),
@@ -150,47 +207,113 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
       if (!mountedRef.current || seq !== dirSeqRef.current) return;
       setFilters(list);
       setSounds(snds);
-      if (!activeFileRef.current && list.length > 0) {
+      if (!activeFileRef.current && list.length > 0 && selectSeqRef.current === selectSeqAtStart) {
         const first = list[0].fileName;
         const content = await readLocalFilter(poe2DocsPath, first);
-        if (!mountedRef.current || seq !== dirSeqRef.current) return;
+        if (
+          !mountedRef.current ||
+          seq !== dirSeqRef.current ||
+          selectSeqRef.current !== selectSeqAtStart ||
+          activeFileRef.current
+        ) {
+          return;
+        }
         setActiveFileName(first);
         setRawText(content);
-      } else if (list.length === 0 && !rawTextRef.current) {
+        setSavedText(content);
+      } else if (list.length === 0 && !rawTextRef.current && !activeFileRef.current) {
         setActiveFileName('PoE2_Nexus_Starter.filter');
         setRawText(STARTER_FILTER);
+        setSavedText(STARTER_FILTER);
       }
     } catch (err) {
       if (mountedRef.current && seq === dirSeqRef.current) setBanner(String(err));
     } finally {
-      if (mountedRef.current && seq === dirSeqRef.current) setLoading(false);
+      if (mountedRef.current && seq === dirSeqRef.current) setDirLoading(false);
     }
   }, [poe2DocsPath]);
 
   useEffect(() => {
     setActiveFileName(null);
     setRawText('');
+    setSavedText('');
+    setPendingAction(null);
     activeFileRef.current = null;
     rawTextRef.current = '';
     void loadDirectory();
   }, [loadDirectory]);
 
-  const handleSelectFilter = async (fileName: string) => {
+  const executeSelectFilter = async (fileName: string) => {
     const seq = ++selectSeqRef.current;
-    setLoading(true);
+    setFileLoading(true);
+    setPendingAction(null);
     try {
       const content = await readLocalFilter(poe2DocsPath, fileName);
       if (!mountedRef.current || seq !== selectSeqRef.current) return;
       setActiveFileName(fileName);
       setRawText(content);
+      setSavedText(content);
       setVisibleLimit(120);
+      setHighlightedLine(null);
+      setPreviewDiffMode(null);
       setBanner(null);
     } catch (err) {
       if (mountedRef.current && seq === selectSeqRef.current) setBanner(String(err));
     } finally {
-      if (mountedRef.current && seq === selectSeqRef.current) setLoading(false);
+      if (mountedRef.current && seq === selectSeqRef.current) setFileLoading(false);
     }
   };
+
+  const handleSelectFilter = (fileName: string) => {
+    if (fileName === activeFileName) return;
+    if (isDirty) {
+      setPendingAction({ kind: 'select', fileName });
+      return;
+    }
+    void executeSelectFilter(fileName);
+  };
+
+  const executeNewFilter = () => {
+    const name = `PoE2_Nexus_${Date.now().toString().slice(-4)}.filter`;
+    setPendingAction(null);
+    setActiveFileName(name);
+    setRawText(STARTER_FILTER);
+    setSavedText('');
+    setHighlightedLine(null);
+    setPreviewDiffMode(null);
+    setSubTab('editor');
+  };
+
+  const handleJumpToLine = useCallback((lineNumber: number) => {
+    if (!Number.isFinite(lineNumber) || lineNumber < 1) return;
+    pendingJumpLineRef.current = lineNumber;
+    setHighlightedLine(lineNumber);
+    setSubTab('editor');
+  }, []);
+
+  // Scroll & select target line once the raw editor textarea is mounted
+  useEffect(() => {
+    if (subTab !== 'editor' || pendingJumpLineRef.current === null) return;
+    const targetLine = pendingJumpLineRef.current;
+    pendingJumpLineRef.current = null;
+    const raf = window.requestAnimationFrame(() => {
+      const el = editorTextareaRef.current;
+      if (!el) return;
+      const lines = rawTextRef.current.split(/\r?\n/);
+      const clampedLine = Math.max(1, Math.min(lines.length, targetLine));
+      let start = 0;
+      for (let i = 0; i < clampedLine - 1; i++) {
+        start += lines[i].length + 1;
+      }
+      const end = start + (lines[clampedLine - 1]?.length ?? 0);
+      el.focus();
+      el.setSelectionRange(start, end);
+      const computedLh = parseFloat(window.getComputedStyle(el).lineHeight);
+      const lineHeight = Number.isFinite(computedLh) && computedLh > 0 ? computedLh : 18.4;
+      el.scrollTop = Math.max(0, (clampedLine - 5) * lineHeight);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [subTab, highlightedLine]);
 
   const deferredRawText = useDeferredValue(rawText);
 
@@ -256,6 +379,30 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
     return { errorCount: errors, warnCount: warns };
   }, [parsed.diagnostics]);
 
+  const overrideDiffPreview = useMemo(() => {
+    if (!previewDiffMode) return null;
+    const isAlva = previewDiffMode === 'alva';
+    const nextSnippet = isAlva ? overrideSnippet.trim() : pob2FilterPlan.snippet.trim();
+    if (!nextSnippet) return null;
+    const startMarker = isAlva
+      ? '# === POE2-NEXUS-ALVA-OVERRIDE-START ==='
+      : '# === POE2-NEXUS-BUILD-GEAR-START ===';
+    const endMarker = isAlva
+      ? '# === POE2-NEXUS-ALVA-OVERRIDE-END ==='
+      : '# === POE2-NEXUS-BUILD-GEAR-END ===';
+    const startIdx = rawText.indexOf(startMarker);
+    const endIdx = startIdx >= 0 ? rawText.indexOf(endMarker, startIdx) : -1;
+    const previousBlock =
+      startIdx >= 0 && endIdx >= 0
+        ? rawText.slice(startIdx, endIdx + endMarker.length).trim()
+        : null;
+    return {
+      mode: previewDiffMode,
+      previousBlock,
+      nextBlock: nextSnippet,
+    };
+  }, [previewDiffMode, overrideSnippet, pob2FilterPlan.snippet, rawText]);
+
   const handleSave = async (textOverride?: string): Promise<boolean> => {
     if (saving) return false;
     setSaving(true);
@@ -266,15 +413,22 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
       if (!mountedRef.current) return false;
       setActiveFileName(file);
       activeFileRef.current = file;
+      setSavedText(contentToSave);
       setBanner(
         res.backupPath
           ? `${t.filters.backupCreated} (${file})`
-          : `Saved ${file} (${(res.bytes / 1024).toFixed(1)} KB)`
+          : isFr
+            ? `${file} sauvegardé (${(res.bytes / 1024).toFixed(1)} Ko)`
+            : `Saved ${file} (${(res.bytes / 1024).toFixed(1)} KB)`
       );
       await loadDirectory();
       return true;
     } catch (err) {
-      if (mountedRef.current) setBanner(`Save failed: ${String(err)}`);
+      if (mountedRef.current) {
+        setBanner(
+          isFr ? `Échec de la sauvegarde : ${String(err)}` : `Save failed: ${String(err)}`
+        );
+      }
       return false;
     } finally {
       if (mountedRef.current) setSaving(false);
@@ -287,6 +441,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
     const saved = await handleSave(updated);
     if (saved && mountedRef.current) {
       setRawText(updated);
+      setPreviewDiffMode(null);
     }
   };
 
@@ -296,6 +451,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
     const saved = await handleSave(updated);
     if (saved && mountedRef.current) {
       setRawText(updated);
+      setPreviewDiffMode(null);
     }
   };
 
@@ -309,10 +465,18 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
         rawText
       );
       if (mountedRef.current) {
-        setBanner(`Pushed "${activeFileName}" to your Path of Exile 2 account cloud filters.`);
+        setBanner(
+          isFr
+            ? `« ${activeFileName} » envoyé vers tes filtres cloud Path of Exile 2.`
+            : `Pushed "${activeFileName}" to your Path of Exile 2 account cloud filters.`
+        );
       }
     } catch (err) {
-      if (mountedRef.current) setBanner(`Cloud sync error: ${String(err)}`);
+      if (mountedRef.current) {
+        setBanner(
+          isFr ? `Erreur Cloud : ${String(err)}` : `Cloud sync error: ${String(err)}`
+        );
+      }
     } finally {
       if (mountedRef.current) setPushingCloud(false);
     }
@@ -327,7 +491,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
             {t.filters.title}
           </h1>
           <div className="nx-segment">
-            {(['inspector', 'advisor', 'linter', 'editor'] as FilterSubTab[]).map((tab) => (
+            {(['inspector', 'advisor', 'linter', 'simulator', 'editor'] as FilterSubTab[]).map((tab) => (
               <button
                 key={tab}
                 type="button"
@@ -340,7 +504,11 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                     ? `${t.filters.tabAdvisor} (${alvaAudit.length})`
                     : tab === 'linter'
                       ? `${t.filters.tabLinter} (${errorCount + warnCount})`
-                      : t.filters.tabEditor}
+                      : tab === 'simulator'
+                        ? isFr
+                          ? 'Simulateur'
+                          : 'Simulator'
+                        : t.filters.tabEditor}
               </button>
             ))}
           </div>
@@ -361,10 +529,11 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
           <button
             type="button"
             onClick={() => {
-              const name = `PoE2_Nexus_${Date.now().toString().slice(-4)}.filter`;
-              setActiveFileName(name);
-              setRawText(STARTER_FILTER);
-              setSubTab('editor');
+              if (isDirty) {
+                setPendingAction({ kind: 'new' });
+              } else {
+                executeNewFilter();
+              }
             }}
             className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-[11.5px]"
           >
@@ -379,9 +548,41 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
           >
             <Save className="h-3.5 w-3.5" />
             {t.filters.saveWithBackup}
+            {isDirty && (
+              <span className="h-1.5 w-1.5 rounded-full bg-[#eed49f]" aria-label="Unsaved changes" />
+            )}
           </button>
         </div>
       </div>
+
+      {pendingAction && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-[#d69a47]/45 bg-[#d69a47]/12 px-3.5 py-2 text-[11.5px] text-[#ecc280]">
+          <span>
+            {isFr
+              ? 'Modifications non sauvegardées sur le filtre actif — continuer et les ignorer ?'
+              : 'You have unsaved edits on the active filter — discard them and continue?'}
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setPendingAction(null)}
+              className="nx-btn h-7 px-2.5 text-[11px]"
+            >
+              {isFr ? 'Annuler' : 'Cancel'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (pendingAction.kind === 'new') executeNewFilter();
+                else void executeSelectFilter(pendingAction.fileName);
+              }}
+              className="rounded-md border border-[#d85c5c]/50 bg-[#d85c5c]/20 px-2.5 py-1 text-[11px] font-semibold text-[#f2b3b3] hover:bg-[#d85c5c]/30"
+            >
+              {isFr ? 'Ignorer les modifications' : 'Discard & Continue'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {banner && (
         <div className="flex shrink-0 items-center justify-between rounded-lg border border-[#c99c5e]/35 bg-[#1a1a18] px-3.5 py-2 text-[11.5px] text-[#eed49f]">
@@ -456,7 +657,9 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
               {t.filters.soundsDetected} ({sounds.length})
             </div>
             {sounds.length === 0 ? (
-              <p className="text-[11px] text-[#747068]">No local .mp3/.wav detected.</p>
+              <p className="text-[11px] text-[#747068]">
+                {isFr ? 'Aucun fichier .mp3/.wav local détecté.' : 'No local .mp3/.wav detected.'}
+              </p>
             ) : (
               <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
                 {sounds.map((s) => (
@@ -481,7 +684,9 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                 {activeFileName || '—'}
               </span>
               {parsed.meta.author && (
-                <span className="font-sans text-[#747068]">by {parsed.meta.author}</span>
+                <span className="font-sans text-[#747068]">
+                  {isFr ? 'par' : 'by'} {parsed.meta.author}
+                </span>
               )}
               {parsed.meta.type && (
                 <span className="rounded-md border border-[#c99c5e]/35 bg-[#c99c5e]/12 px-2 py-0.5 text-[10px] text-[#eed49f]">
@@ -534,7 +739,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                 <div className="nx-segment">
                   {(
                     [
-                      ['all', 'All'],
+                      ['all', isFr ? 'Tout' : 'All'],
                       ['Show', t.filters.onlyShow],
                       ['Hide', t.filters.onlyHide],
                       ['sounds', t.filters.onlySounds],
@@ -586,7 +791,18 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                           >
                             {b.action}
                           </span>
-                          <span className="text-[#747068]">L{b.lineStart}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleJumpToLine(b.lineStart)}
+                            title={
+                              isFr
+                                ? `Aller à la ligne ${b.lineStart} dans l'éditeur`
+                                : `Jump to line ${b.lineStart} in Editor`
+                            }
+                            className="rounded px-1 py-0.5 text-[#938e85] transition-colors hover:bg-[#c99c5e]/16 hover:text-[#eed49f]"
+                          >
+                            L{b.lineStart}
+                          </button>
                           {b.section && <span className="truncate text-[#ece9e2]">{b.section}</span>}
                           {b.comment && (
                             <span className="truncate text-[#747068]">#{b.comment}</span>
@@ -642,7 +858,9 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                       onClick={() => setVisibleLimit((n) => n + 150)}
                       className="nx-btn-primary px-4 py-1.5 text-[11.5px]"
                     >
-                      Show more ({filteredBlocks.length - visibleLimit} remaining)
+                      {isFr
+                        ? `Afficher plus (${filteredBlocks.length - visibleLimit} restantes)`
+                        : `Show more (${filteredBlocks.length - visibleLimit} remaining)`}
                     </button>
                   </div>
                 )}
@@ -682,6 +900,20 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                   </button>
                   <button
                     type="button"
+                    disabled={!alvaOverview || alvaAudit.length === 0}
+                    onClick={() =>
+                      setPreviewDiffMode((m) => (m === 'alva' ? null : 'alva'))
+                    }
+                    className={`h-8 rounded-md border px-2.5 text-[11px] font-medium transition-colors disabled:opacity-45 ${
+                      previewDiffMode === 'alva'
+                        ? 'border-[#c99c5e]/55 bg-[#c99c5e]/16 text-[#eed49f]'
+                        : 'nx-btn'
+                    }`}
+                  >
+                    {isFr ? 'Aperçu Diff' : 'Diff Preview'}
+                  </button>
+                  <button
+                    type="button"
                     disabled={!alvaOverview || alvaAudit.length === 0 || saving}
                     onClick={() => void handleInjectAlvaOverride()}
                     className="nx-btn-primary flex h-8 items-center gap-1.5 px-3 text-[11.5px]"
@@ -693,6 +925,65 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
               </div>
 
               <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5">
+                {/* Collapsible Before/After Override Diff Preview */}
+                {overrideDiffPreview && (
+                  <div className="rounded-lg border border-[#c99c5e]/40 bg-[#131311] p-3.5">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="font-display text-[12px] font-semibold text-[#eed49f]">
+                        {overrideDiffPreview.mode === 'alva'
+                          ? isFr
+                            ? 'Aperçu Avant / Après — Bloc Override Alva'
+                            : 'Before / After Preview — Alva Override Block'
+                          : isFr
+                            ? 'Aperçu Avant / Après — Bloc Bases PoB2'
+                            : 'Before / After Preview — PoB2 Bases Block'}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() =>
+                            void (overrideDiffPreview.mode === 'alva'
+                              ? handleInjectAlvaOverride()
+                              : handleInjectPob2Bases())
+                          }
+                          className="nx-btn-primary h-7 px-2.5 text-[11px]"
+                        >
+                          {isFr ? 'Appliquer & Sauver (.bak)' : 'Apply & Save (.bak)'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDiffMode(null)}
+                          className="rounded px-1.5 py-0.5 text-[11px] text-[#938e85] hover:text-[#ece9e2]"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+                      <div className="rounded border border-[#d85c5c]/25 bg-[#191313] p-2.5">
+                        <div className="mb-1 font-mono-num text-[10px] font-semibold text-[#f0a5a5]">
+                          {isFr ? 'AVANT (existant)' : 'BEFORE (existing)'}
+                        </div>
+                        <pre className="max-h-40 overflow-auto font-mono-num text-[10px] leading-relaxed text-[#b5b0a6]">
+                          {overrideDiffPreview.previousBlock ||
+                            (isFr
+                              ? '(Aucun bloc existant — sera inséré en tête du .filter)'
+                              : '(No existing block — will be inserted at top of .filter)')}
+                        </pre>
+                      </div>
+                      <div className="rounded border border-[#4eae80]/30 bg-[#121915] p-2.5">
+                        <div className="mb-1 font-mono-num text-[10px] font-semibold text-[#7fd1a8]">
+                          {isFr ? 'APRÈS (nouveau bloc)' : 'AFTER (new block)'}
+                        </div>
+                        <pre className="max-h-40 overflow-auto font-mono-num text-[10px] leading-relaxed text-[#d9f1e4]">
+                          {overrideDiffPreview.nextBlock}
+                        </pre>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {/* Closed Loop: Active PoB2 Build -> Loot Filter BaseType Highlighter */}
                 {activePob2Build && pob2FilterPlan.recommendations.length > 0 && (
                   <div className="rounded-lg border border-[#6b9bc3]/35 bg-[#15181c] px-4 py-3">
@@ -708,17 +999,32 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                           iLvl {pob2FilterPlan.recommendations[0]?.minItemLevel}+
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => void handleInjectPob2Bases()}
-                        className="flex h-7 items-center gap-1.5 rounded-md border border-[#6b9bc3]/45 bg-[#6b9bc3]/16 px-3 text-[11px] font-medium text-[#b8d8f2] transition-colors hover:bg-[#6b9bc3]/25 disabled:opacity-45"
-                      >
-                        <Shield className="h-3 w-3" />
-                        {locale === 'fr'
-                          ? `Injecter ${pob2FilterPlan.recommendations.length} bases PoB2`
-                          : `Inject ${pob2FilterPlan.recommendations.length} PoB2 bases`}
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewDiffMode((m) => (m === 'pob2' ? null : 'pob2'))
+                          }
+                          className={`h-7 rounded-md border px-2 text-[10.5px] font-medium transition-colors ${
+                            previewDiffMode === 'pob2'
+                              ? 'border-[#6b9bc3]/60 bg-[#6b9bc3]/22 text-[#dceaf6]'
+                              : 'border-[rgba(245,240,230,0.12)] text-[#b5b0a6] hover:text-[#ece9e2]'
+                          }`}
+                        >
+                          {isFr ? 'Diff' : 'Diff'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void handleInjectPob2Bases()}
+                          className="flex h-7 items-center gap-1.5 rounded-md border border-[#6b9bc3]/45 bg-[#6b9bc3]/16 px-3 text-[11px] font-medium text-[#b8d8f2] transition-colors hover:bg-[#6b9bc3]/25 disabled:opacity-45"
+                        >
+                          <Shield className="h-3 w-3" />
+                          {locale === 'fr'
+                            ? `Injecter ${pob2FilterPlan.recommendations.length} bases PoB2`
+                            : `Inject ${pob2FilterPlan.recommendations.length} PoB2 bases`}
+                        </button>
+                      </div>
                     </div>
                     <p className="mt-1 text-[11px] text-[#938e85]">
                       {locale === 'fr'
@@ -743,12 +1049,18 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                   <table className="w-full border-collapse text-left">
                     <thead className="sticky top-0 bg-[#1f1f1c] text-[10.5px] text-[#938e85]">
                       <tr className="border-b border-[rgba(245,240,230,0.08)]">
-                        <th className="px-3.5 py-2.5 font-medium">Item</th>
-                        <th className="px-3.5 py-2.5 font-medium">Category</th>
-                        <th className="px-3.5 py-2.5 text-right font-medium">Price (Div)</th>
-                        <th className="px-3.5 py-2.5 text-right font-medium">24h Vol</th>
-                        <th className="px-3.5 py-2.5 font-medium">Filter Status</th>
-                        <th className="px-3.5 py-2.5 text-right font-medium">Rule Line</th>
+                        <th className="px-3.5 py-2.5 font-medium">{isFr ? 'Objet' : 'Item'}</th>
+                        <th className="px-3.5 py-2.5 font-medium">{isFr ? 'Catégorie' : 'Category'}</th>
+                        <th className="px-3.5 py-2.5 text-right font-medium">
+                          {isFr ? 'Prix (Div)' : 'Price (Div)'}
+                        </th>
+                        <th className="px-3.5 py-2.5 text-right font-medium">Vol 24h</th>
+                        <th className="px-3.5 py-2.5 font-medium">
+                          {isFr ? 'Statut Filtre' : 'Filter Status'}
+                        </th>
+                        <th className="px-3.5 py-2.5 text-right font-medium">
+                          {isFr ? 'Ligne' : 'Rule Line'}
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="font-mono-num text-[11px]">
@@ -789,7 +1101,17 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                             </span>
                           </td>
                           <td className="px-3.5 py-2 text-right text-[#747068]">
-                            {row.matchedBlockLine ? `L${row.matchedBlockLine}` : '—'}
+                            {row.matchedBlockLine ? (
+                              <button
+                                type="button"
+                                onClick={() => handleJumpToLine(row.matchedBlockLine!)}
+                                className="rounded px-1.5 py-0.5 text-[#c99c5e] hover:bg-[#c99c5e]/16 hover:text-[#eed49f]"
+                              >
+                                L{row.matchedBlockLine}
+                              </button>
+                            ) : (
+                              '—'
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -805,40 +1127,300 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
               {parsed.diagnostics.length === 0 ? (
                 <div className="flex items-center gap-2.5 rounded-lg border border-[#4eae80]/30 bg-[#4eae80]/10 p-4 text-[#7fd1a8]">
                   <Check className="h-4 w-4 shrink-0" />
-                  <span>0 errors & 0 warnings across {parsed.blocks.length} rules.</span>
+                  <span>
+                    {isFr
+                      ? `0 erreur et 0 avertissement sur ${parsed.blocks.length} règles.`
+                      : `0 errors & 0 warnings across ${parsed.blocks.length} rules.`}
+                  </span>
                 </div>
               ) : (
                 <div className="space-y-2">
                   {parsed.diagnostics.map((d, idx) => (
-                    <div
+                    <button
                       key={idx}
-                      className={`flex items-center gap-2.5 rounded-md border border-l-2 px-3.5 py-2.5 font-mono-num text-[11px] ${
+                      type="button"
+                      onClick={() => handleJumpToLine(d.line)}
+                      className={`flex w-full items-center gap-2.5 rounded-md border border-l-2 px-3.5 py-2.5 text-left font-mono-num text-[11px] transition-colors hover:brightness-115 ${
                         d.severity === 'error'
                           ? 'border-[#d85c5c]/25 border-l-[#d85c5c] bg-[#d85c5c]/10 text-[#f2b3b3]'
                           : 'border-[#d69a47]/25 border-l-[#d69a47] bg-[#d69a47]/10 text-[#ecc280]'
                       }`}
                     >
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                      <span className="w-12 shrink-0 text-[#938e85]">L{d.line}</span>
+                      <span className="w-12 shrink-0 text-[#eed49f] underline decoration-dotted">
+                        L{d.line}
+                      </span>
                       <span>{d.message}</span>
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
             </div>
           )}
 
+          {subTab === 'simulator' && (() => {
+            const simItem = simRawText.trim() ? parsePoe2ClipboardItem(simRawText) : null;
+            const simResult = simItem ? simulateFilterForItem(parsed, simItem) : null;
+            const st = simResult?.style;
+            const dropBg = rgbaToCss(st?.backgroundColor, 'rgba(17, 17, 16, 0.94)');
+            const dropFg = rgbaToCss(
+              st?.textColor,
+              simResult?.action === 'Hide' ? 'rgba(147,142,133,0.85)' : 'rgba(238,212,159,1)'
+            );
+            const dropBd = rgbaToCss(st?.borderColor, 'rgba(201, 156, 94, 0.5)');
+            const dropSize = Math.min(24, Math.max(12, Math.round((st?.fontSize ?? 32) * 0.44)));
+
+            return (
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <FlaskConical className="h-4 w-4 text-[#c99c5e]" />
+                    <h2 className="font-display text-[13px] font-semibold text-[#ece9e2]">
+                      {isFr
+                        ? 'Simulateur d’objet sur le filtre actif'
+                        : 'Live Item Drop Simulator'}
+                    </h2>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {SIM_SAMPLE_ITEMS.map((sample) => (
+                      <button
+                        key={sample.labelEn}
+                        type="button"
+                        onClick={() => {
+                          setSimError(null);
+                          setSimRawText(sample.raw);
+                        }}
+                        className="nx-btn h-7 px-2.5 text-[10.5px]"
+                      >
+                        {isFr ? sample.labelFr : sample.labelEn}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSimError(null);
+                        void readClipboardText()
+                          .then((txt) => {
+                            if (!mountedRef.current) return;
+                            if (txt.trim()) setSimRawText(txt);
+                            else {
+                              setSimError(
+                                isFr
+                                  ? 'Le presse-papiers est vide.'
+                                  : 'Clipboard is empty.'
+                              );
+                            }
+                          })
+                          .catch((err) => {
+                            if (mountedRef.current) setSimError(String(err));
+                          });
+                      }}
+                      className="nx-btn-primary flex h-7 items-center gap-1.5 px-2.5 text-[10.5px]"
+                    >
+                      <Clipboard className="h-3 w-3" />
+                      {isFr ? 'Lire presse-papiers' : 'Read Clipboard'}
+                    </button>
+                  </div>
+                </div>
+
+                {simError && (
+                  <div className="rounded-md border border-[#d85c5c]/35 bg-[#d85c5c]/10 px-3 py-2 text-[11px] text-[#f2b3b3]">
+                    {simError}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[11px] font-medium text-[#938e85]">
+                      {isFr
+                        ? 'Texte Ctrl+C PoE2 (collez un objet copié en jeu)'
+                        : 'PoE2 Ctrl+C item text (paste any in-game copied item)'}
+                    </label>
+                    <textarea
+                      value={simRawText}
+                      onChange={(e) => {
+                        setSimError(null);
+                        setSimRawText(e.target.value);
+                      }}
+                      rows={11}
+                      spellCheck={false}
+                      placeholder={
+                        isFr
+                          ? 'Collez ici le texte Ctrl+C d’un objet Path of Exile 2…'
+                          : 'Paste Path of Exile 2 Ctrl+C item text here…'
+                      }
+                      className="nx-input w-full resize-none p-3 font-mono-num text-[11px] leading-relaxed"
+                    />
+                  </div>
+
+                  <div className="space-y-3 rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#131311] p-4">
+                    {!simItem ? (
+                      <div className="flex h-full min-h-[180px] items-center justify-center text-center text-[11.5px] text-[#747068]">
+                        {isFr
+                          ? 'Texte non reconnu comme un objet PoE2. Utilisez Ctrl+C en jeu ou un exemple ci-dessus.'
+                          : 'Input is not a valid PoE2 item snippet. Copy an item with Ctrl+C in-game or pick a sample above.'}
+                      </div>
+                    ) : simResult ? (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`rounded-md border px-2 py-0.5 font-mono-num text-[11px] font-bold uppercase ${
+                                simResult.action === 'Show'
+                                  ? 'border-[#4eae80]/45 bg-[#4eae80]/16 text-[#7fd1a8]'
+                                  : simResult.action === 'Hide'
+                                    ? 'border-[#d85c5c]/45 bg-[#d85c5c]/14 text-[#f0a5a5]'
+                                    : simResult.action === 'Minimal'
+                                      ? 'border-[#d69a47]/45 bg-[#d69a47]/14 text-[#ecc280]'
+                                      : 'border-[rgba(245,240,230,0.14)] bg-[#1a1a18] text-[#b5b0a6]'
+                              }`}
+                            >
+                              {simResult.action}
+                            </span>
+                            {simResult.tierHint && (
+                              <span className="rounded border border-[#c99c5e]/35 bg-[#c99c5e]/12 px-2 py-0.5 font-mono-num text-[10px] text-[#eed49f]">
+                                {simResult.tierHint}
+                              </span>
+                            )}
+                          </div>
+                          {simResult.lineStart !== undefined && (
+                            <button
+                              type="button"
+                              onClick={() => handleJumpToLine(simResult.lineStart!)}
+                              className="nx-btn px-2.5 py-1 font-mono-num text-[10.5px] text-[#eed49f]"
+                            >
+                              {isFr
+                                ? `Voir règle L${simResult.lineStart}`
+                                : `Jump to L${simResult.lineStart}`}
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Rendered PoE2 Drop Label Preview */}
+                        <div className="flex flex-col items-center justify-center rounded-md border border-[rgba(245,240,230,0.07)] bg-[#0b0b0a] px-4 py-6">
+                          <div
+                            className="rounded px-3.5 py-1.5 font-semibold shadow-sm"
+                            style={{
+                              backgroundColor: dropBg,
+                              color: dropFg,
+                              border: `1.5px solid ${dropBd}`,
+                              fontSize: `${dropSize}px`,
+                              opacity: simResult.action === 'Hide' ? 0.45 : 1,
+                            }}
+                          >
+                            {simItem.name || simItem.baseType}
+                          </div>
+                          <div className="mt-2 font-mono-num text-[10px] text-[#747068]">
+                            {simItem.itemClass} · {simItem.rarity}
+                            {simItem.itemLevel ? ` · iLvl ${simItem.itemLevel}` : ''}
+                            {simItem.waystoneTier ? ` · T${simItem.waystoneTier}` : ''}
+                          </div>
+                        </div>
+
+                        {/* Metadata & Visual Effects */}
+                        <div className="flex flex-wrap gap-1.5 font-mono-num text-[10px]">
+                          {st?.fontSize && (
+                            <span className="rounded border border-[rgba(245,240,230,0.09)] bg-[#1a1a18] px-2 py-0.5 text-[#b5b0a6]">
+                              Font {st.fontSize}
+                            </span>
+                          )}
+                          {st?.beam && (
+                            <span className="rounded border border-[#c99c5e]/35 bg-[#c99c5e]/12 px-2 py-0.5 text-[#eed49f]">
+                              Beam: {st.beam}
+                            </span>
+                          )}
+                          {st?.minimapIcon && (
+                            <span className="rounded border border-[#6b9bc3]/35 bg-[#6b9bc3]/12 px-2 py-0.5 text-[#9bc4e6]">
+                              Icon: {st.minimapIcon}
+                            </span>
+                          )}
+                          {(st?.alertSound || st?.customSound) && (
+                            <span className="flex items-center gap-1 rounded border border-[#4eae80]/35 bg-[#4eae80]/12 px-2 py-0.5 text-[#7fd1a8]">
+                              <Volume2 className="h-3 w-3" />
+                              {st.customSound || st.alertSound}
+                            </span>
+                          )}
+                        </div>
+
+                        {(simResult.section || simResult.comment) && (
+                          <div className="rounded-md bg-[#1a1a18] px-3 py-1.5 font-mono-num text-[10.5px] text-[#b5b0a6]">
+                            {simResult.section && <div>Section: {simResult.section}</div>}
+                            {simResult.comment && (
+                              <div className="text-[#847f76]">#{simResult.comment}</div>
+                            )}
+                          </div>
+                        )}
+
+                        {simResult.matchedConditions.length > 0 && (
+                          <div className="space-y-1">
+                            <div className="text-[10.5px] font-medium text-[#938e85]">
+                              {isFr ? 'Conditions correspondantes' : 'Matched conditions'}
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {simResult.matchedConditions.map((cond, idx) => (
+                                <span
+                                  key={`${cond}-${idx}`}
+                                  className="rounded border border-[rgba(245,240,230,0.08)] bg-[#1a1a18] px-2 py-0.5 font-mono-num text-[10px] text-[#ece9e2]"
+                                >
+                                  {cond}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {!simResult.matched && (
+                          <p className="text-[11px] text-[#938e85]">
+                            {isFr
+                              ? 'Aucune règle explicite du filtre n’a intercepté cet objet — affichage par défaut PoE2.'
+                              : 'No explicit rule in this filter matched this item — falls through to PoE2 default visibility.'}
+                          </p>
+                        )}
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           {subTab === 'editor' && (
             <div className="flex min-h-0 flex-1 flex-col p-4">
-              <div className="mb-2 flex items-center gap-1.5 text-[11.5px] text-[#938e85]">
-                <FileCode2 className="h-3.5 w-3.5 text-[#c99c5e]" />
-                Raw PoE2 .filter source ({rawText.length.toLocaleString()} bytes)
+              <div className="mb-2 flex items-center justify-between gap-2 text-[11.5px] text-[#938e85]">
+                <div className="flex items-center gap-1.5">
+                  <FileCode2 className="h-3.5 w-3.5 text-[#c99c5e]" />
+                  <span>
+                    {isFr ? 'Source brute .filter PoE2' : 'Raw PoE2 .filter source'} (
+                    {rawText.length.toLocaleString()} {isFr ? 'octets' : 'bytes'})
+                  </span>
+                  {isDirty && (
+                    <span className="rounded bg-[#c99c5e]/16 px-1.5 py-0.5 font-mono-num text-[10px] text-[#eed49f]">
+                      {isFr ? 'Modifié' : 'Modified'}
+                    </span>
+                  )}
+                </div>
+                {highlightedLine !== null && (
+                  <span className="flex items-center gap-1.5 rounded border border-[#c99c5e]/40 bg-[#c99c5e]/14 px-2 py-0.5 font-mono-num text-[10.5px] text-[#eed49f]">
+                    <span>
+                      {isFr ? `Ligne ${highlightedLine} sélectionnée` : `Line ${highlightedLine} selected`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setHighlightedLine(null)}
+                      className="text-[#938e85] hover:text-[#ece9e2]"
+                    >
+                      ×
+                    </button>
+                  </span>
+                )}
               </div>
               <textarea
+                ref={editorTextareaRef}
                 value={rawText}
                 onChange={(e) => setRawText(e.target.value)}
                 spellCheck={false}
-                className="nx-input min-h-0 flex-1 resize-none p-3.5 font-mono-num text-[11.5px] leading-relaxed"
+                wrap="off"
+                className="nx-input min-h-0 flex-1 resize-none overflow-x-auto whitespace-pre p-3.5 font-mono-num text-[11.5px] leading-relaxed"
               />
             </div>
           )}

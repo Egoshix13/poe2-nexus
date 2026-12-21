@@ -543,7 +543,15 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
     return { canvas: off, minX, maxX, minY, maxY, tw, th, warpX, warpY, edgeMask };
   }, [bounds]);
 
-  // 2) Lightweight Dynamic Territory Wash Layer (half-res + zero fbm2D calls on timelapse frames!)
+  const territoryOffscreenRef = useRef<HTMLCanvasElement | null>(null);
+  const territoryCacheRef = useRef<Map<string, ImageData>>(new Map());
+
+  const territoryKey = useMemo(
+    () => castles.map((c) => `${c.index}:${c.block_x},${c.block_y}:${c.faction[0]}`).join('|'),
+    [castles]
+  );
+
+  // 2) Lightweight Dynamic Territory Wash Layer (reuses ONE offscreen canvas + LRU ImageData cache for 0-alloc timelapse!)
   const territoryCanvas = useMemo(() => {
     if (
       typeof document === 'undefined' ||
@@ -555,11 +563,25 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
       return null;
     }
     const { tw, th, warpX, warpY, edgeMask, minX, maxX, minY, maxY } = terrainBase;
-    const off = document.createElement('canvas');
-    off.width = tw;
-    off.height = th;
+    let off = territoryOffscreenRef.current;
+    if (!off) {
+      off = document.createElement('canvas');
+      territoryOffscreenRef.current = off;
+    }
+    if (off.width !== tw || off.height !== th) {
+      off.width = tw;
+      off.height = th;
+      territoryCacheRef.current.clear();
+    }
     const octx = off.getContext('2d');
     if (!octx) return null;
+
+    const cacheKey = `${tw}x${th}:${territoryKey}`;
+    const cachedImg = territoryCacheRef.current.get(cacheKey);
+    if (cachedImg) {
+      octx.putImageData(cachedImg, 0, 0);
+      return { canvas: off, minX, maxX, minY, maxY };
+    }
 
     const img = octx.createImageData(tw, th);
     const factionCode: Record<FactionName, number> = { Ezomyte: 1, Maraketh: 2, Karui: 3 };
@@ -632,9 +654,15 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
       img.data[pIdx + 3] = Math.round(alpha * edgeMask[idx] * 255);
     }
 
+    if (territoryCacheRef.current.size >= 48) {
+      const oldestKey = territoryCacheRef.current.keys().next().value;
+      if (oldestKey) territoryCacheRef.current.delete(oldestKey);
+    }
+    territoryCacheRef.current.set(cacheKey, img);
     octx.putImageData(img, 0, 0);
     return { canvas: off, minX, maxX, minY, maxY };
-  }, [castles, terrainBase, showTerritories, frontlinesOnly]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [territoryKey, terrainBase, showTerritories, frontlinesOnly]);
 
   // Key castle geometry only so flatMapDecor never recomputes on faction/commander timelapse updates
   const castleCoordsKey = useMemo(
@@ -1483,6 +1511,37 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
 
+  // Keep map drag fluid even when the pointer glides over floating HUD cards or outside the canvas
+  useEffect(() => {
+    const onWindowMove = (e: MouseEvent) => {
+      if (!draggingRef.current.active) return;
+      const dx = e.clientX - draggingRef.current.startX;
+      const dy = e.clientY - draggingRef.current.startY;
+      if (Math.hypot(dx, dy) > 4) draggingRef.current.moved = true;
+      viewportRef.current = {
+        ...viewportRef.current,
+        offsetX: draggingRef.current.origOffsetX + dx,
+        offsetY: draggingRef.current.origOffsetY + dy,
+      };
+      if (hoveredCastleRef.current !== null) {
+        hoveredCastleRef.current = null;
+        setHoveredCastle(null);
+      }
+      scheduleDrawRef.current();
+    };
+    const onWindowUp = () => {
+      if (!draggingRef.current.active) return;
+      draggingRef.current.active = false;
+      scheduleDrawRef.current();
+    };
+    window.addEventListener('mousemove', onWindowMove);
+    window.addEventListener('mouseup', onWindowUp);
+    return () => {
+      window.removeEventListener('mousemove', onWindowMove);
+      window.removeEventListener('mouseup', onWindowUp);
+    };
+  }, []);
+
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
     animTargetRef.current = null;
@@ -1583,7 +1642,6 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
         onMouseUp={handleMouseUp}
         onDoubleClick={handleDoubleClick}
         onMouseLeave={() => {
-          draggingRef.current.active = false;
           hoveredCastleRef.current = null;
           lastCoordsRef.current = '';
           setHoveredCastle(null);

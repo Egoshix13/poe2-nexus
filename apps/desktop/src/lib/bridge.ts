@@ -47,6 +47,85 @@ const LS_WATCHES = 'poe2nexus:watches';
 const LS_PRICE_ALERTS = 'poe2nexus:price_alerts';
 const LS_ALERT_FEED = 'poe2nexus:alert_feed';
 const LS_CASTLE_FRAMES_PREFIX = 'poe2nexus:frames:';
+const LS_ALVA_RATES = 'poe2nexus:alva_rates_v1';
+const ALVA_RATES_EVENT = 'nexus:alva-rates-changed';
+
+export type DesktopAppSettings = AppSettings & {
+  minimizeToTray?: boolean;
+  priceCheckOnlyInGame?: boolean;
+};
+
+export interface SharedAlvaRatesSnapshot {
+  league: string;
+  coreRates: AlvaOverviewPayload['coreRates'];
+  updatedAt: string;
+  updatedAtMs: number;
+}
+
+export function saveSharedAlvaRates(
+  league: string,
+  coreRates: AlvaOverviewPayload['coreRates']
+): void {
+  const nowMs = Date.now();
+  const payload: SharedAlvaRatesSnapshot = {
+    league,
+    coreRates,
+    updatedAt: new Date(nowMs).toISOString(),
+    updatedAtMs: nowMs,
+  };
+  writeLS(LS_ALVA_RATES, payload);
+  try {
+    window.dispatchEvent(new CustomEvent(ALVA_RATES_EVENT, { detail: payload }));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadSharedAlvaRates(leagueFilter?: string): SharedAlvaRatesSnapshot | null {
+  const raw = readLS<Partial<SharedAlvaRatesSnapshot> | null>(LS_ALVA_RATES, null);
+  if (
+    !raw ||
+    typeof raw.league !== 'string' ||
+    !raw.coreRates ||
+    typeof raw.coreRates.exaltedPerDivine !== 'number'
+  ) {
+    return null;
+  }
+  if (leagueFilter && raw.league !== leagueFilter) return null;
+  const updatedAt =
+    typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString();
+  const parsedMs =
+    typeof raw.updatedAtMs === 'number' && Number.isFinite(raw.updatedAtMs)
+      ? raw.updatedAtMs
+      : Date.parse(updatedAt);
+  return {
+    league: raw.league,
+    coreRates: raw.coreRates,
+    updatedAt,
+    updatedAtMs: Number.isFinite(parsedMs) ? parsedMs : Date.now(),
+  };
+}
+
+export function subscribeSharedAlvaRates(
+  handler: (snap: SharedAlvaRatesSnapshot) => void
+): () => void {
+  const onCustom = (e: Event) => {
+    const detail = (e as CustomEvent<SharedAlvaRatesSnapshot>).detail;
+    if (detail?.coreRates) handler(detail);
+  };
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === null || e.key === LS_ALVA_RATES) {
+      const snap = loadSharedAlvaRates();
+      if (snap) handler(snap);
+    }
+  };
+  window.addEventListener(ALVA_RATES_EVENT, onCustom);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener(ALVA_RATES_EVENT, onCustom);
+    window.removeEventListener('storage', onStorage);
+  };
+}
 
 // In-memory cache of loaded Alva batches for instant item history charts in direct mode
 const directAlvaBatchesCache = new Map<string, HourlyAlvaBatch[]>();
@@ -77,39 +156,88 @@ function detectDefaultLocale(): Locale {
   }
 }
 
-export async function loadSettings(): Promise<AppSettings> {
-  const baseDefaults: AppSettings = {
+export function mergeSettings(
+  partial: Partial<DesktopAppSettings> | null | undefined,
+  base?: DesktopAppSettings
+): DesktopAppSettings {
+  const baseDefaults: DesktopAppSettings = base ?? {
     ...DEFAULT_SETTINGS,
     locale: detectDefaultLocale(),
+    minimizeToTray: true,
+    priceCheckOnlyInGame: true,
   };
-  if (isTauriRuntime()) {
-    const res = await invoke<Partial<AppSettings> | null>('load_settings');
-    if (res) {
-      return {
-        ...baseDefaults,
-        ...res,
-        hotkeys: { ...baseDefaults.hotkeys, ...(res.hotkeys || {}) },
-        hud: { ...baseDefaults.hud, ...(res.hud || {}) },
-      };
-    }
-    return baseDefaults;
+  if (!partial || typeof partial !== 'object') {
+    return {
+      ...baseDefaults,
+      hotkeys: { ...baseDefaults.hotkeys },
+      hud: { ...baseDefaults.hud },
+    };
   }
-  const saved = readLS<Partial<AppSettings>>(LS_SETTINGS, {});
+  const rawHotkeys: Partial<DesktopAppSettings['hotkeys']> =
+    partial.hotkeys && typeof partial.hotkeys === 'object' ? partial.hotkeys : {};
+  const rawHud: Partial<DesktopAppSettings['hud']> =
+    partial.hud && typeof partial.hud === 'object' ? partial.hud : {};
+  const safeOpacity =
+    typeof rawHud.opacity === 'number' && Number.isFinite(rawHud.opacity)
+      ? Math.max(0.4, Math.min(1, rawHud.opacity))
+      : baseDefaults.hud.opacity;
+  const safeBudget =
+    typeof partial.upgradeBudgetDivine === 'number' &&
+    Number.isFinite(partial.upgradeBudgetDivine) &&
+    partial.upgradeBudgetDivine > 0
+      ? Math.max(0.1, Math.min(1000, partial.upgradeBudgetDivine))
+      : baseDefaults.upgradeBudgetDivine;
+
   return {
     ...baseDefaults,
-    ...saved,
-    hotkeys: { ...baseDefaults.hotkeys, ...(saved.hotkeys || {}) },
-    hud: { ...baseDefaults.hud, ...(saved.hud || {}) },
+    ...partial,
+    locale: partial.locale === 'fr' || partial.locale === 'en' ? partial.locale : baseDefaults.locale,
+    workerUrl: typeof partial.workerUrl === 'string' ? partial.workerUrl : baseDefaults.workerUrl,
+    poe2DocsPath:
+      typeof partial.poe2DocsPath === 'string' ? partial.poe2DocsPath : baseDefaults.poe2DocsPath,
+    clientLogPath:
+      typeof partial.clientLogPath === 'string'
+        ? partial.clientLogPath
+        : baseDefaults.clientLogPath,
+    oauthClientId:
+      typeof partial.oauthClientId === 'string'
+        ? partial.oauthClientId
+        : baseDefaults.oauthClientId,
+    oauthRedirectPort:
+      typeof partial.oauthRedirectPort === 'number' && Number.isFinite(partial.oauthRedirectPort)
+        ? partial.oauthRedirectPort
+        : baseDefaults.oauthRedirectPort,
+    upgradeBudgetDivine: safeBudget,
+    minimizeToTray:
+      typeof partial.minimizeToTray === 'boolean'
+        ? partial.minimizeToTray
+        : baseDefaults.minimizeToTray ?? true,
+    priceCheckOnlyInGame:
+      typeof partial.priceCheckOnlyInGame === 'boolean'
+        ? partial.priceCheckOnlyInGame
+        : baseDefaults.priceCheckOnlyInGame ?? true,
+    hotkeys: { ...baseDefaults.hotkeys, ...rawHotkeys },
+    hud: { ...baseDefaults.hud, ...rawHud, opacity: safeOpacity },
   };
 }
 
-export async function saveSettings(settings: AppSettings): Promise<string[]> {
+export async function loadSettings(): Promise<DesktopAppSettings> {
   if (isTauriRuntime()) {
-    const warnings = await invoke<string[] | null>('save_settings', { settings });
+    const res = await invoke<Partial<DesktopAppSettings> | null>('load_settings');
+    return mergeSettings(res);
+  }
+  const saved = readLS<Partial<DesktopAppSettings>>(LS_SETTINGS, {});
+  return mergeSettings(saved);
+}
+
+export async function saveSettings(settings: DesktopAppSettings): Promise<string[]> {
+  const clean = mergeSettings(settings);
+  if (isTauriRuntime()) {
+    const warnings = await invoke<string[] | null>('save_settings', { settings: clean });
     return Array.isArray(warnings) ? warnings : [];
   }
-  writeLS(LS_SETTINGS, settings);
-  window.dispatchEvent(new CustomEvent('nexus://settings-updated', { detail: settings }));
+  writeLS(LS_SETTINGS, clean);
+  window.dispatchEvent(new CustomEvent('nexus://settings-updated', { detail: clean }));
   return [];
 }
 
@@ -444,13 +572,9 @@ export async function saveHudPosition(x: number, y: number): Promise<void> {
     await invoke('save_hud_position', { x, y });
     return;
   }
-  const saved = readLS<Partial<AppSettings>>(LS_SETTINGS, {});
-  const merged: AppSettings = {
-    ...DEFAULT_SETTINGS,
-    ...saved,
-    hotkeys: { ...DEFAULT_SETTINGS.hotkeys, ...(saved.hotkeys || {}) },
-    hud: { ...DEFAULT_SETTINGS.hud, ...(saved.hud || {}), x, y },
-  };
+  const saved = readLS<Partial<DesktopAppSettings>>(LS_SETTINGS, {});
+  const base = mergeSettings(saved);
+  const merged = mergeSettings({ hud: { ...base.hud, x, y } }, base);
   writeLS(LS_SETTINGS, merged);
   window.dispatchEvent(new CustomEvent('nexus://settings-updated', { detail: merged }));
 }
@@ -535,6 +659,37 @@ export interface ClientLogTailPayload {
 export interface SessionTrackerPrefs {
   resetAtIso: string | null;
   scope: 'current' | 'all';
+}
+
+export interface Poe2GameStatusPayload {
+  running: boolean;
+  closedAt: string | null;
+  changedAt: string | null;
+  seq: number;
+}
+
+export interface ClientLogLinesPayload {
+  path: string;
+  lines: string[];
+  reset: boolean;
+  sizeBytes: number;
+}
+
+export interface OverlayVisibilityPayload {
+  label: string;
+  visible: boolean;
+}
+
+export function subscribeClientLogLines(
+  handler: (payload: ClientLogLinesPayload) => void
+): Promise<UnlistenFn> {
+  return subscribeTauriEvent<ClientLogLinesPayload>('nexus://client-log-lines', handler);
+}
+
+export function subscribeOverlayVisibility(
+  handler: (payload: OverlayVisibilityPayload) => void
+): Promise<UnlistenFn> {
+  return subscribeTauriEvent<OverlayVisibilityPayload>('nexus://overlay-visibility', handler);
 }
 
 const LS_SESSION_PREFS = 'poe2nexus:session_prefs_v1';
@@ -830,6 +985,23 @@ export async function readClientLogTailIfChanged(
   };
 }
 
+export async function getPoe2GameStatus(): Promise<Poe2GameStatusPayload> {
+  if (isTauriRuntime()) {
+    try {
+      const res = await invoke<Partial<Poe2GameStatusPayload>>('get_poe2_game_status');
+      return {
+        running: typeof res?.running === 'boolean' ? res.running : true,
+        closedAt: typeof res?.closedAt === 'string' ? res.closedAt : null,
+        changedAt: typeof res?.changedAt === 'string' ? res.changedAt : null,
+        seq: typeof res?.seq === 'number' && Number.isFinite(res.seq) ? res.seq : 0,
+      };
+    } catch {
+      return { running: true, closedAt: null, changedAt: null, seq: 0 };
+    }
+  }
+  return { running: true, closedAt: null, changedAt: null, seq: 0 };
+}
+
 export async function loadSessionState(): Promise<SessionTrackerPrefs> {
   if (isTauriRuntime()) {
     try {
@@ -1027,6 +1199,9 @@ export async function fetchPoeCharacters(): Promise<PoeCharacterSummary[]> {
 export async function fetchPoeCharacterDetail(
   characterName: string
 ): Promise<Record<string, unknown>> {
+  if (!isTauriRuntime()) {
+    throw new Error('Character export runs in the native Windows desktop app.');
+  }
   return await invoke<Record<string, unknown>>('fetch_poe_character_detail', { characterName });
 }
 
@@ -1041,6 +1216,9 @@ export async function pushPoeCloudFilter(
   description: string,
   filterText: string
 ): Promise<unknown> {
+  if (!isTauriRuntime()) {
+    throw new Error('GGG Cloud Filter sync runs in the native Windows desktop app.');
+  }
   return await invoke('push_poe_cloud_filter', { filterName, description, filterText });
 }
 
@@ -1219,7 +1397,11 @@ export async function listPob2Builds(): Promise<
 export async function setActivePob2Build(buildPath: string): Promise<{
   build: import('@poe2-nexus/shared').Pob2BuildDetail;
   localChanges: import('@poe2-nexus/shared').LocalEquipChange[];
+  statWeights?: import('@poe2-nexus/shared').Pob2BuildStatWeights | null;
 }> {
+  if (!isTauriRuntime()) {
+    throw new Error('PoB2 headless bridge runs in the native Windows desktop app.');
+  }
   return await invoke('set_active_pob2_build', { buildPath });
 }
 
@@ -1251,6 +1433,29 @@ export async function compareItemWithPob2(
   };
 }
 
+export interface BatchPob2CompareRequestItem {
+  id: string;
+  itemText: string;
+  slotHint?: string | null;
+}
+
+export interface BatchPob2CompareResultItem {
+  id: string;
+  ok: boolean;
+  result?: Record<string, unknown>;
+  error?: string;
+}
+
+export async function compareItemsBatchWithPob2(
+  items: readonly BatchPob2CompareRequestItem[]
+): Promise<BatchPob2CompareResultItem[]> {
+  if (!isTauriRuntime() || items.length === 0) return [];
+  const res = await invoke<BatchPob2CompareResultItem[]>('compare_items_batch_with_pob2', {
+    items: items.slice(0, 12),
+  });
+  return Array.isArray(res) ? res : [];
+}
+
 export async function auditPob2BuildItems(): Promise<Record<string, unknown>> {
   if (isTauriRuntime()) {
     return await invoke('audit_pob2_build_items');
@@ -1265,6 +1470,9 @@ export async function equipLocalPob2Item(args: {
   weaponSet?: number | null;
   translatedText?: string | null;
 }): Promise<import('@poe2-nexus/shared').LocalEquipChange[]> {
+  if (!isTauriRuntime()) {
+    throw new Error('Local PoB2 equip diff runs in the native Windows desktop app.');
+  }
   return await invoke('equip_local_pob2_item', {
     slot: args.slot,
     itemName: args.itemName,
@@ -1277,6 +1485,9 @@ export async function equipLocalPob2Item(args: {
 export async function undoLocalPob2Changes(
   slot?: string
 ): Promise<import('@poe2-nexus/shared').LocalEquipChange[]> {
+  if (!isTauriRuntime()) {
+    throw new Error('Local PoB2 equip diff runs in the native Windows desktop app.');
+  }
   return await invoke('undo_local_pob2_changes', { slot: slot ?? null });
 }
 

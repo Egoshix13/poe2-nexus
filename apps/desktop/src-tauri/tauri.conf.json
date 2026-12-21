@@ -55,7 +55,8 @@
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "visible": false,
-        "shadow": false
+        "shadow": false,
+        "focus": false
       },
       {
         "label": "toast",

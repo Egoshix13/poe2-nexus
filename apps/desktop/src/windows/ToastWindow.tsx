@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { AlertNotification, AppSettings } from '@poe2-nexus/shared';
 import { Flame, ShieldAlert, TrendingUp } from 'lucide-react';
-import { hideToastWindow, loadSettings, subscribeTauriEvent } from '../lib/bridge';
+import { hideToastWindow, loadSettings, mergeSettings, subscribeTauriEvent } from '../lib/bridge';
 import { playAlertChime } from '../lib/sound';
 
 export const ToastWindow: React.FC = () => {
@@ -38,8 +38,8 @@ export const ToastWindow: React.FC = () => {
         .catch(() => {});
     };
 
-    register<AppSettings>('nexus://settings-updated', (s) => {
-      if (s) soundEnabled = s.soundEnabled;
+    register<Partial<AppSettings>>('nexus://settings-updated', (s) => {
+      if (s) soundEnabled = mergeSettings(s).soundEnabled;
     });
 
     register<AlertNotification>('nexus://toast', (notif) => {

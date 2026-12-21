@@ -71,10 +71,22 @@ export function computeCoreRates(markets: RawAlvaMarket[]): {
     }
   }
 
-  // Fill any missing leg via cross-rate
+  // Fill any missing leg via cross-rate, keeping the 3-currency FX triangle internally consistent
   if (!exaPerDiv && chaPerDiv && exaPerCha) exaPerDiv = chaPerDiv * exaPerCha;
   if (!chaPerDiv && exaPerDiv && exaPerCha) chaPerDiv = exaPerDiv / exaPerCha;
   if (!exaPerCha && exaPerDiv && chaPerDiv) exaPerCha = exaPerDiv / chaPerDiv;
+
+  // When only 1 of 3 legs traded in a quiet hour, derive the remaining two consistently
+  if (exaPerDiv && !chaPerDiv && !exaPerCha) {
+    exaPerCha = 8;
+    chaPerDiv = exaPerDiv / exaPerCha;
+  } else if (chaPerDiv && !exaPerDiv && !exaPerCha) {
+    exaPerCha = 8;
+    exaPerDiv = chaPerDiv * exaPerCha;
+  } else if (exaPerCha && !exaPerDiv && !chaPerDiv) {
+    chaPerDiv = 25;
+    exaPerDiv = chaPerDiv * exaPerCha;
+  }
 
   const valid = (v: number | null, fallback: number) =>
     v !== null && Number.isFinite(v) && v > 0 ? v : fallback;
@@ -229,10 +241,55 @@ export function priceItemsForHour(
   return out;
 }
 
+const ANCHOR_IDS = new Set<string>([DIV, CHA, EXA]);
+
+function estimateMarketVolumeDivine(
+  a: string,
+  b: string,
+  va: number,
+  vb: number,
+  itemDivPrices: Map<string, { priceInDivine: number }>
+): number {
+  const pA = itemDivPrices.get(a)?.priceInDivine;
+  const pB = itemDivPrices.get(b)?.priceInDivine;
+  // Prefer the exact anchor leg (Divine > Chaos > Exalted) so a noisy item price never distorts market volume
+  if (a === DIV && pA !== undefined) return va * pA;
+  if (b === DIV && pB !== undefined) return vb * pB;
+  if (ANCHOR_IDS.has(a) && pA !== undefined) return va * pA;
+  if (ANCHOR_IDS.has(b) && pB !== undefined) return vb * pB;
+  if (pA !== undefined && pB !== undefined) return Math.min(va * pA, vb * pB);
+  if (pA !== undefined) return va * pA;
+  if (pB !== undefined) return vb * pB;
+  return 0;
+}
+
+function deduplicateChronologicalBatches(
+  league: string,
+  batches: HourlyAlvaBatch[]
+): HourlyAlvaBatch[] {
+  const byHour = new Map<number, Map<string, RawAlvaMarket>>();
+  for (const b of batches) {
+    if (!Number.isFinite(b.hourTs)) continue;
+    let map = byHour.get(b.hourTs);
+    for (const m of b.markets) {
+      if (m.league !== league) continue;
+      if (!map) {
+        map = new Map<string, RawAlvaMarket>();
+        byHour.set(b.hourTs, map);
+      }
+      map.set(m.market_id, m);
+    }
+  }
+  return Array.from(byHour.entries())
+    .map(([hourTs, marketMap]) => ({ hourTs, markets: Array.from(marketMap.values()) }))
+    .filter((b) => b.markets.length > 0)
+    .sort((a, b) => a.hourTs - b.hourTs);
+}
+
 /**
  * Computes spread opportunities from the latest hour's markets.
  * Protects against single-trade fat-finger outliers by detecting extreme
- * deviations from hourly VWAP (> 3.5x or < 1/3.5x) and flagging/clipping them.
+ * deviations from hourly VWAP (> 2.5x or < 1/2.5x), clipping them, and penalizing their rank.
  */
 export function scanSpreadOpportunities(
   markets: RawAlvaMarket[],
@@ -255,14 +312,7 @@ export function scanSpreadOpportunities(
     const minStockB = readFiniteNonNeg(m.lowest_stock, b);
     if (minStockA < minStock || minStockB < minStock) continue;
 
-    const priceA = itemDivPrices.get(a)?.priceInDivine;
-    const priceB = itemDivPrices.get(b)?.priceInDivine;
-    const volumeDivine =
-      priceA !== undefined
-        ? va * priceA
-        : priceB !== undefined
-          ? vb * priceB
-          : 0;
+    const volumeDivine = estimateMarketVolumeDivine(a, b, va, vb, itemDivPrices);
     if (!Number.isFinite(volumeDivine) || volumeDivine < minVolumeDivine) continue;
 
     const vwapBPerA = safeRatio(vb, va);
@@ -308,8 +358,11 @@ export function scanSpreadOpportunities(
     });
   }
 
+  const scoreSpread = (s: SpreadOpportunity) =>
+    s.spreadPct * Math.log10(1 + s.volumeDivine) * (s.isOutlierClipped ? 0.25 : 1);
+
   return opportunities
-    .sort((x, y) => y.spreadPct * Math.log10(1 + y.volumeDivine) - x.spreadPct * Math.log10(1 + x.volumeDivine))
+    .sort((x, y) => scoreSpread(y) - scoreSpread(x))
     .slice(0, limit);
 }
 
@@ -343,9 +396,7 @@ export function scanTriangularArbitrage(
     const vb = readFiniteNonNeg(m.volume_traded, b);
     if (va < 2 || vb < 2) continue;
 
-    const pA = itemDivPrices.get(a)?.priceInDivine;
-    const pB = itemDivPrices.get(b)?.priceInDivine;
-    const volDiv = pA !== undefined ? va * pA : pB !== undefined ? vb * pB : 0;
+    const volDiv = estimateMarketVolumeDivine(a, b, va, vb, itemDivPrices);
     if (!Number.isFinite(volDiv) || volDiv < minVolumeDivine) continue;
 
     const sa = readFiniteNonNeg(m.lowest_stock, a);
@@ -356,8 +407,13 @@ export function scanTriangularArbitrage(
     const rBA = safeRatio(va, vb);
     if (!rAB || !rBA) continue;
 
-    addEdge({ from: a, to: b, rate: rAB, volFrom: volDiv, volTo: volDiv, stockFrom: sa, stockTo: sb });
-    addEdge({ from: b, to: a, rate: rBA, volFrom: volDiv, volTo: volDiv, stockFrom: sb, stockTo: sa });
+    const pA = itemDivPrices.get(a)?.priceInDivine;
+    const pB = itemDivPrices.get(b)?.priceInDivine;
+    const stockDivA = pA !== undefined && Number.isFinite(pA) && pA > 0 ? sa * pA : sa;
+    const stockDivB = pB !== undefined && Number.isFinite(pB) && pB > 0 ? sb * pB : sb;
+
+    addEdge({ from: a, to: b, rate: rAB, volFrom: volDiv, volTo: volDiv, stockFrom: stockDivA, stockTo: stockDivB });
+    addEdge({ from: b, to: a, rate: rBA, volFrom: volDiv, volTo: volDiv, stockFrom: stockDivB, stockTo: stockDivA });
   }
 
   const bases = [DIV, CHA, EXA];
@@ -396,10 +452,8 @@ export function scanTriangularArbitrage(
         const key = `${base}->${mid1}->${mid2}->${base}`;
 
         const bottleneckVolumeDivine = Math.min(leg1.volFrom, leg2.volFrom, leg3.volFrom);
-        const bottleneckStockScore = Math.min(
-          leg1.stockTo,
-          leg2.stockTo,
-          leg3.stockTo
+        const bottleneckStockScore = Number(
+          Math.min(leg1.stockTo, leg2.stockTo, leg3.stockTo).toFixed(2)
         );
 
         results.push({
@@ -432,13 +486,7 @@ export function buildAlvaOverview(
   source: 'worker' | 'direct' | 'cache' = 'direct',
   itemResolver: (metadataId: string) => CatalogItem = resolveFallbackItem
 ): AlvaOverviewPayload {
-  const sorted = [...batches]
-    .map((b) => ({
-      hourTs: b.hourTs,
-      markets: b.markets.filter((m) => m.league === league),
-    }))
-    .filter((b) => b.markets.length > 0)
-    .sort((a, b) => a.hourTs - b.hourTs);
+  const sorted = deduplicateChronologicalBatches(league, batches);
 
   if (sorted.length === 0) {
     return {
@@ -485,13 +533,12 @@ export function buildAlvaOverview(
     const va = readFiniteNonNeg(m.volume_traded, a);
     const vb = readFiniteNonNeg(m.volume_traded, b);
     if (va <= 0 || vb <= 0) continue;
-    const pA = latestPriced.get(a)?.priceInDivine;
-    const pB = latestPriced.get(b)?.priceInDivine;
-    const volDiv = pA !== undefined ? va * pA : pB !== undefined ? vb * pB : 0;
+    const volDiv = estimateMarketVolumeDivine(a, b, va, vb, latestPriced);
     const sa = readFiniteNonNeg(m.highest_stock, a);
     const sb = readFiniteNonNeg(m.highest_stock, b);
 
-    const pushPair = (from: string, to: string, rate: number, sFrom: number, sTo: number) => {
+    const pushPair = (from: string, to: string, rate: number | null, sFrom: number, sTo: number) => {
+      if (rate === null) return;
       let arr = topPairsMap.get(from);
       if (!arr) {
         arr = [];
@@ -505,8 +552,8 @@ export function buildAlvaOverview(
         stockCounter: sTo,
       });
     };
-    pushPair(a, b, vb / va, sa, sb);
-    pushPair(b, a, va / vb, sb, sa);
+    pushPair(a, b, safeRatio(vb, va), sa, sb);
+    pushPair(b, a, safeRatio(va, vb), sb, sa);
   }
   for (const list of topPairsMap.values()) {
     list.sort((x, y) => y.volume1hDivine - x.volume1hDivine);
@@ -617,13 +664,7 @@ export function extractItemHistory(
   itemId: string,
   batches: HourlyAlvaBatch[]
 ): AlvaItemHistoryPoint[] {
-  const sorted = [...batches]
-    .map((b) => ({
-      hourTs: b.hourTs,
-      markets: b.markets.filter((m) => m.league === league),
-    }))
-    .filter((b) => b.markets.length > 0)
-    .sort((a, b) => a.hourTs - b.hourTs);
+  const sorted = deduplicateChronologicalBatches(league, batches);
 
   const points: AlvaItemHistoryPoint[] = [];
   for (const b of sorted) {

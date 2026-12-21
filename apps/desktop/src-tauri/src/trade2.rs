@@ -321,6 +321,7 @@ impl SlidingWindowRule {
 struct PolicyBucket {
     rules: Vec<SlidingWindowRule>,
     blocked_until: Option<Instant>,
+    in_flight: u32,
 }
 
 impl PolicyBucket {
@@ -331,6 +332,7 @@ impl PolicyBucket {
                 .map(|&(max_h, win_s)| SlidingWindowRule::new("ip", max_h, win_s))
                 .collect(),
             blocked_until: None,
+            in_flight: 0,
         }
     }
 
@@ -382,6 +384,11 @@ impl PolicyBucket {
         for r in &mut self.rules {
             r.own_hits.push_back(now);
         }
+        self.in_flight = self.in_flight.saturating_add(1);
+    }
+
+    fn finish_in_flight(&mut self) {
+        self.in_flight = self.in_flight.saturating_sub(1);
     }
 
     fn update_from_parsed(&mut self, parsed: &[ParsedRateRule]) {
@@ -398,6 +405,9 @@ impl PolicyBucket {
             .max_by_key(|r| r.own_hits.len())
             .map(|r| r.own_hits.clone())
             .unwrap_or_default();
+
+        // Keep reservations for other concurrent in-flight requests whose responses haven't arrived yet!
+        let other_in_flight = self.in_flight.saturating_sub(1) as usize;
 
         let mut next_rules = Vec::with_capacity(parsed.len());
         for p in parsed {
@@ -420,8 +430,10 @@ impl PolicyBucket {
                     break;
                 }
             }
-            // If server reports fewer active hits than our local timestamps, trim oldest local hits
-            while existing_own.len() > p.used_hits as usize {
+            // Only trim oldest local hits above `server_used + other_in_flight` so an older
+            // response never erases a concurrent request's fresh slot reservation.
+            let min_expected_own = (p.used_hits as usize).saturating_add(other_in_flight);
+            while existing_own.len() > min_expected_own {
                 existing_own.pop_front();
             }
             let external_hits = p.used_hits.saturating_sub(existing_own.len() as u32);
@@ -487,6 +499,10 @@ impl Trade2RateBudget {
         bucket.check_wait_ms(reserve_headroom)?;
         bucket.record_sent();
         Ok(())
+    }
+
+    pub fn finish_in_flight(&mut self, policy: RatePolicy) {
+        self.bucket_mut(policy).finish_in_flight();
     }
 
     pub fn update_from_headers(&mut self, policy: RatePolicy, headers: &HeaderMap) {
@@ -749,10 +765,114 @@ pub fn is_poe2_item_text(text: &str) -> bool {
         || check_prefix("아이템 희귀도")
 }
 
+pub fn is_poe2_running_window_class(class_name: &str) -> bool {
+    class_name.eq_ignore_ascii_case("poewindowclass")
+}
+
+/// Strictly matches a genuine Path of Exile 2 client window:
+/// - Requires Win32 class `POEWindowClass` (immune to Chrome/Firefox/Explorer tabs mentioning "Path of Exile 2"!)
+/// - Explicitly excludes Path of Exile 1 (which shares `POEWindowClass` with exact title `"Path of Exile"`).
 pub fn matches_poe_window_title_or_class(title: &str, class_name: &str) -> bool {
-    let tl = title.to_ascii_lowercase();
-    let cl = class_name.to_ascii_lowercase();
-    cl == "poewindowclass" || tl.contains("path of exile 2") || tl == "path of exile"
+    if !is_poe2_running_window_class(class_name) {
+        return false;
+    }
+    let tl = title.trim().to_ascii_lowercase();
+    tl != "path of exile"
+}
+
+#[cfg(target_os = "windows")]
+const POE_WINDOW_CLASS_W: [u16; 15] = [
+    b'P' as u16,
+    b'O' as u16,
+    b'E' as u16,
+    b'W' as u16,
+    b'i' as u16,
+    b'n' as u16,
+    b'd' as u16,
+    b'o' as u16,
+    b'w' as u16,
+    b'C' as u16,
+    b'l' as u16,
+    b'a' as u16,
+    b's' as u16,
+    b's' as u16,
+    0,
+];
+
+/// Finds the active Path of Exile 2 top-level HWND by enumerating all `POEWindowClass` windows
+/// via `FindWindowExW` and excluding Path of Exile 1 (`"Path of Exile"`).
+#[cfg(target_os = "windows")]
+fn find_poe2_window_hwnd() -> windows_sys::Win32::Foundation::HWND {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowTextW};
+    unsafe {
+        let mut prev = std::ptr::null_mut();
+        for _ in 0..32 {
+            let hwnd = FindWindowExW(
+                std::ptr::null_mut(),
+                prev,
+                POE_WINDOW_CLASS_W.as_ptr(),
+                std::ptr::null(),
+            );
+            if hwnd.is_null() {
+                break;
+            }
+            let mut title_buf = [0u16; 128];
+            let tlen = GetWindowTextW(hwnd, title_buf.as_mut_ptr(), title_buf.len() as i32);
+            let title = if tlen > 0 {
+                String::from_utf16_lossy(&title_buf[..tlen as usize])
+            } else {
+                String::new()
+            };
+            if matches_poe_window_title_or_class(&title, "POEWindowClass") {
+                return hwnd;
+            }
+            prev = hwnd;
+        }
+    }
+    std::ptr::null_mut()
+}
+
+/// Returns true if a Path of Exile 2 client window currently exists on Windows (excluding PoE1 and browsers).
+/// Read-only Win32 `FindWindowExW` lookup (< 50 µs): zero process/memory inspection, zero AV heuristics.
+pub fn is_poe2_game_running() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        !find_poe2_window_hwnd().is_null()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        true
+    }
+}
+
+/// Returns the screen bounding rectangle `(left, top, right, bottom)` of the PoE2 window if running,
+/// so Toast notifications can appear on the exact monitor where the user is playing PoE2.
+pub fn get_poe2_window_rect() -> Option<(i32, i32, i32, i32)> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::Foundation::RECT;
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
+        let hwnd = find_poe2_window_hwnd();
+        if hwnd.is_null() {
+            return None;
+        }
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        let ok = unsafe { GetWindowRect(hwnd, &mut rect) };
+        if ok != 0 && rect.right > rect.left && rect.bottom > rect.top {
+            Some((rect.left, rect.top, rect.right, rect.bottom))
+        } else {
+            None
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        None
+    }
 }
 
 /// Returns true if the Path of Exile 2 game window is currently focused in Windows.
@@ -955,14 +1075,49 @@ pub fn write_clipboard_text(text: &str) -> Result<(), String> {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClipboardCaptureOutcome {
+    Captured(String),
+    NonTextSkipped,
+    EmptyOrNotItem,
+}
+
+/// Parses the non-modifier trigger key VK code(s) from a configured shortcut (e.g. `"Ctrl+Q"` -> `0x51`)
+/// so `send_item_copy_keystroke` dynamically releases the actual user hotkey instead of hardcoded `E`/`D`.
+pub fn parse_hotkey_trigger_vk(hotkey: &str) -> Option<u16> {
+    let key = hotkey
+        .split('+')
+        .next_back()?
+        .trim()
+        .to_ascii_uppercase();
+    if key.len() == 1 {
+        let b = key.as_bytes()[0];
+        if b.is_ascii_alphanumeric() {
+            return Some(b as u16);
+        }
+    }
+    if let Some(num) = key.strip_prefix('F') {
+        if let Ok(n) = num.parse::<u16>() {
+            if (1..=24).contains(&n) {
+                return Some(0x6F + n); // VK_F1 = 0x70
+            }
+        }
+    }
+    match key.as_str() {
+        "SPACE" => Some(0x20),
+        "TAB" => Some(0x09),
+        "BACKQUOTE" | "`" => Some(0xC0),
+        _ => None,
+    }
+}
+
 /// Send a single read-only `Ctrl+Alt+C` (or `Ctrl+C` fallback) keystroke to PoE2 via Win32 SendInput.
-/// `Ctrl+Alt+C` copies PoE2's full Advanced Mod Descriptions (Prefix/Suffix, Tier T1/T2, roll ranges)
-/// — the exact compliant single-action read-only copy pattern used by Exiled Exchange 2.
+/// Dynamically releases the actual configured trigger key so custom hotkeys work cleanly without stuck keys.
 #[cfg(target_os = "windows")]
-fn send_item_copy_keystroke(include_alt: bool) {
+fn send_item_copy_keystroke(include_alt: bool, trigger_vk: Option<u16>) {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_C, VK_CONTROL,
-        VK_D, VK_E, VK_MENU, VK_SHIFT,
+        VK_D, VK_E, VK_LMENU, VK_LSHIFT, VK_MENU, VK_RMENU, VK_RSHIFT, VK_SHIFT,
     };
 
     fn kb_input(vk: u16, key_up: bool) -> INPUT {
@@ -980,13 +1135,20 @@ fn send_item_copy_keystroke(include_alt: bool) {
         }
     }
 
-    // 1) Release any held trigger keys (Alt, Shift, E, D) so PoE2 receives clean keystroke
-    let release_triggers = [
-        kb_input(VK_E, true),
-        kb_input(VK_D, true),
-        kb_input(VK_MENU, true),
-        kb_input(VK_SHIFT, true),
-    ];
+    // 1) Release the actual trigger key (plus Alt/Shift variants) so PoE2 receives clean keystroke
+    let mut release_triggers = Vec::with_capacity(8);
+    if let Some(vk) = trigger_vk {
+        release_triggers.push(kb_input(vk, true));
+    } else {
+        release_triggers.push(kb_input(VK_E, true));
+        release_triggers.push(kb_input(VK_D, true));
+    }
+    release_triggers.push(kb_input(VK_LMENU, true));
+    release_triggers.push(kb_input(VK_RMENU, true));
+    release_triggers.push(kb_input(VK_MENU, true));
+    release_triggers.push(kb_input(VK_LSHIFT, true));
+    release_triggers.push(kb_input(VK_RSHIFT, true));
+    release_triggers.push(kb_input(VK_SHIFT, true));
     unsafe {
         SendInput(
             release_triggers.len() as u32,
@@ -1032,7 +1194,17 @@ fn send_item_copy_keystroke(include_alt: bool) {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn send_item_copy_keystroke(_include_alt: bool) {}
+fn send_item_copy_keystroke(_include_alt: bool, _trigger_vk: Option<u16>) {}
+
+#[cfg(target_os = "windows")]
+fn clipboard_seq_num() -> u32 {
+    unsafe { windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn clipboard_seq_num() -> u32 {
+    0
+}
 
 struct CaptureInFlightGuard;
 
@@ -1042,20 +1214,24 @@ impl Drop for CaptureInFlightGuard {
     }
 }
 
-/// Smart competitor-grade PoE2 item capture:
-/// - Single-flight protected so rapid Ctrl+E repeats never collide on Windows clipboard.
-/// - If PoE2 is foreground: saves clipboard -> sends single Ctrl+Alt+C -> polls up to 340ms -> restores user clipboard.
-/// - If PoE2 is not foreground: reads existing clipboard if it contains a valid PoE2 item.
-pub async fn capture_poe2_item_clipboard() -> Result<Option<String>, String> {
+/// Lock-free PoE2 item capture:
+/// - Single-flight protected so rapid hotkey repeats never collide on Windows clipboard.
+/// - Polls lock-free `GetClipboardSequenceNumber()` instead of hammering `OpenClipboard()` while PoE2 writes!
+/// - Dynamically releases the actual configured hotkey trigger key.
+/// - Explicitly reports `NonTextSkipped` when clipboard holds a screenshot/image so UI can inform the user.
+pub async fn capture_poe2_item_clipboard_for_hotkey(
+    hotkey: &str,
+) -> Result<ClipboardCaptureOutcome, String> {
     if CAPTURE_IN_FLIGHT
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
     {
-        return Ok(None);
+        return Ok(ClipboardCaptureOutcome::EmptyOrNotItem);
     }
     let _in_flight = CaptureInFlightGuard;
+    let trigger_vk = parse_hotkey_trigger_vk(hotkey);
 
-    tokio::task::spawn_blocking(|| {
+    tokio::task::spawn_blocking(move || {
         let in_game = is_poe2_foreground();
         let prev_res = read_clipboard_text();
         let prev = prev_res.as_ref().ok().cloned();
@@ -1063,32 +1239,38 @@ pub async fn capture_poe2_item_clipboard() -> Result<Option<String>, String> {
         if !in_game {
             if let Some(ref p) = prev {
                 if is_poe2_item_text(p) {
-                    return Ok(Some(p.clone()));
+                    return Ok(ClipboardCaptureOutcome::Captured(p.clone()));
                 }
             }
-            return Ok(None);
+            return Ok(ClipboardCaptureOutcome::EmptyOrNotItem);
         }
-        // Refuse to overwrite non-text or >64KB clipboard contents that cannot be restored safely
+        // Refuse to overwrite non-text (screenshots/images) or >64KB clipboard contents that cannot be restored safely
         if prev_res.is_err() {
-            return Ok(None);
+            return Ok(ClipboardCaptureOutcome::NonTextSkipped);
         }
         let prev_str = prev.unwrap_or_default();
 
         let _ = write_clipboard_text(CAPTURE_SENTINEL);
+        let mut last_seq = clipboard_seq_num();
         // Primary: Ctrl+Alt+C captures full Prefix/Suffix + Tiers + Roll ranges
-        send_item_copy_keystroke(true);
+        send_item_copy_keystroke(true, trigger_vk);
 
         let mut captured: Option<String> = None;
-        for tick in 0..42 {
-            if tick == 20 {
-                // Fallback to standard Ctrl+C if PoE2 ignored Alt in a special screen
-                send_item_copy_keystroke(false);
+        for tick in 0..56 {
+            if tick == 30 {
+                // Fallback after ~180ms to standard Ctrl+C if PoE2 ignored Alt in a special screen
+                last_seq = clipboard_seq_num();
+                send_item_copy_keystroke(false, trigger_vk);
             }
-            std::thread::sleep(std::time::Duration::from_millis(8));
-            if let Ok(cur) = read_clipboard_text() {
-                if cur != CAPTURE_SENTINEL && is_poe2_item_text(&cur) {
-                    captured = Some(cur);
-                    break;
+            std::thread::sleep(std::time::Duration::from_millis(6));
+            let cur_seq = clipboard_seq_num();
+            if cur_seq != last_seq {
+                last_seq = cur_seq;
+                if let Ok(cur) = read_clipboard_text() {
+                    if cur != CAPTURE_SENTINEL && is_poe2_item_text(&cur) {
+                        captured = Some(cur);
+                        break;
+                    }
                 }
             }
         }
@@ -1100,7 +1282,10 @@ pub async fn capture_poe2_item_clipboard() -> Result<Option<String>, String> {
             let _ = write_clipboard_text("");
         }
 
-        Ok(captured)
+        Ok(match captured {
+            Some(c) => ClipboardCaptureOutcome::Captured(c),
+            None => ClipboardCaptureOutcome::EmptyOrNotItem,
+        })
     })
     .await
     .map_err(|e| format!("Clipboard capture task error: {e}"))?
@@ -1143,17 +1328,24 @@ impl Drop for StatsInFlightGuard {
     }
 }
 
-fn read_cached_trade2_stats(db_mutex: &Mutex<Connection>, cache_key: &str) -> (Option<Value>, bool) {
+fn is_stats_cache_fresh(fetched_ts: i64) -> bool {
+    let age = Utc::now().timestamp() - fetched_ts;
+    (0..86400).contains(&age)
+}
+
+async fn read_cached_trade2_stats_async(
+    db_mutex: &Mutex<Connection>,
+    cache_key: &str,
+) -> (Option<Value>, bool) {
     // 1) Fast <1ms in-memory cache (avoids holding SQLite mutex or re-parsing 1.5 MB JSON across windows!)
     let mem = STATS_MEM_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(guard) = mem.lock() {
         if let Some((fetched_ts, val)) = guard.get(cache_key) {
-            let fresh = Utc::now().timestamp() - *fetched_ts < 86400;
-            return (Some(val.clone()), fresh);
+            return (Some(val.clone()), is_stats_cache_fresh(*fetched_ts));
         }
     }
 
-    // 2) Read raw string from SQLite and immediately drop DB lock BEFORE multi-MB JSON parse
+    // 2) Read raw string from SQLite and immediately drop DB lock BEFORE offloading multi-MB JSON parse
     let raw_opt = if let Ok(conn) = db_mutex.lock() {
         db::get_kv(&conn, cache_key).ok().flatten()
     } else {
@@ -1161,7 +1353,9 @@ fn read_cached_trade2_stats(db_mutex: &Mutex<Connection>, cache_key: &str) -> (O
     };
 
     if let Some(cached) = raw_opt {
-        if let Ok(val) = serde_json::from_str::<Value>(&cached) {
+        if let Ok(Ok(val)) =
+            tokio::task::spawn_blocking(move || serde_json::from_str::<Value>(&cached)).await
+        {
             let has_entries = val
                 .get("entries")
                 .and_then(|v| v.as_array())
@@ -1172,7 +1366,7 @@ fn read_cached_trade2_stats(db_mutex: &Mutex<Connection>, cache_key: &str) -> (O
                     .get("fetchedAtTs")
                     .and_then(|v| v.as_i64())
                     .unwrap_or(0);
-                let fresh = Utc::now().timestamp() - fetched_ts < 86400;
+                let fresh = is_stats_cache_fresh(fetched_ts);
                 if let Ok(mut guard) = mem.lock() {
                     guard.insert(cache_key.to_string(), (fetched_ts, val.clone()));
                 }
@@ -1192,17 +1386,16 @@ pub async fn load_or_fetch_trade2_stats(
     let (lang, _) = trade2_host_for_locale(Some(locale));
     let cache_key = format!("trade2_stats_{lang}_v1");
 
-    let (mut stale_cached_val, is_fresh) = read_cached_trade2_stats(db_mutex, &cache_key);
+    let (mut stale_cached_val, is_fresh) = read_cached_trade2_stats_async(db_mutex, &cache_key).await;
     if !force_refresh && is_fresh {
         if let Some(val) = stale_cached_val {
             return Ok(val);
         }
     }
 
-    // Single-flight deduplication per locale: prevents startup warm-up, PriceCheckPopup, and PriceCheckView
-    // from firing up to 6 concurrent 3 MB stats downloads to pathofexile.com on cold start / cache expiry!
+    // Single-flight deduplication per locale with bounded wait timeout
     let in_flight_set = STATS_IN_FLIGHT.get_or_init(|| Mutex::new(HashSet::new()));
-    let mut waited_for_peer = false;
+    let mut waited_ms = 0u64;
     let guard = loop {
         let acquired = {
             let mut set = in_flight_set.lock().unwrap_or_else(|e| e.into_inner());
@@ -1211,11 +1404,16 @@ pub async fn load_or_fetch_trade2_stats(
         if acquired {
             break StatsInFlightGuard(lang.to_string());
         }
-        waited_for_peer = true;
+        if waited_ms >= 20_000 {
+            if let Some(stale) = stale_cached_val {
+                return Ok(stale);
+            }
+            return Err(format!("Timed out waiting for Trade2 stats ({lang}) download"));
+        }
         tokio::time::sleep(Duration::from_millis(80)).await;
-        // Re-check cache after peer finishes
+        waited_ms += 80;
         if !force_refresh {
-            let (peer_val, peer_fresh) = read_cached_trade2_stats(db_mutex, &cache_key);
+            let (peer_val, peer_fresh) = read_cached_trade2_stats_async(db_mutex, &cache_key).await;
             if peer_fresh {
                 if let Some(val) = peer_val {
                     return Ok(val);
@@ -1223,8 +1421,8 @@ pub async fn load_or_fetch_trade2_stats(
             }
         }
     };
-    if waited_for_peer && !force_refresh {
-        let (peer_val, peer_fresh) = read_cached_trade2_stats(db_mutex, &cache_key);
+    if waited_ms > 0 && !force_refresh {
+        let (peer_val, peer_fresh) = read_cached_trade2_stats_async(db_mutex, &cache_key).await;
         if peer_fresh {
             if let Some(val) = peer_val {
                 drop(guard);
@@ -1341,7 +1539,8 @@ pub async fn load_or_fetch_trade2_stats(
         guard.insert(cache_key.clone(), (fetched_ts, payload.clone()));
     }
 
-    if let Ok(raw) = serde_json::to_string(&payload) {
+    let payload_for_ser = payload.clone();
+    if let Ok(Ok(raw)) = tokio::task::spawn_blocking(move || serde_json::to_string(&payload_for_ser)).await {
         if let Ok(conn) = db_mutex.lock() {
             let _ = db::set_kv(&conn, &cache_key, &raw);
         }
@@ -1447,7 +1646,10 @@ pub fn parse_rate_limit_headers(headers: &HeaderMap) -> Option<RateLimitSnapshot
     })
 }
 
-pub async fn fetch_trade2_leagues(client: &Client, worker_url: &str) -> Result<Value, String> {
+pub async fn fetch_trade2_leagues(
+    client: &Client,
+    worker_url: &str,
+) -> Result<Value, String> {
     if let Ok(Some(base)) = ggg::validate_worker_url(worker_url) {
         let url = format!("{base}/api/leagues");
         if let Ok(resp) = client.get(&url).send().await {
@@ -1493,9 +1695,44 @@ pub async fn fetch_trade2_leagues(client: &Client, worker_url: &str) -> Result<V
     } else {
         poe2_only
     };
-    Ok(serde_json::json!({
+    let payload = serde_json::json!({
         "leagues": leagues
-    }))
+    });
+    Ok(payload)
+}
+
+struct InFlightPolicyGuard<'a> {
+    rate_budget: &'a Mutex<Trade2RateBudget>,
+    policy: RatePolicy,
+    active: bool,
+}
+
+impl<'a> InFlightPolicyGuard<'a> {
+    fn new(rate_budget: &'a Mutex<Trade2RateBudget>, policy: RatePolicy) -> Self {
+        Self {
+            rate_budget,
+            policy,
+            active: true,
+        }
+    }
+
+    fn release(mut self) {
+        if self.active {
+            self.active = false;
+            let mut budget = self.rate_budget.lock().unwrap_or_else(|e| e.into_inner());
+            budget.finish_in_flight(self.policy);
+        }
+    }
+}
+
+impl Drop for InFlightPolicyGuard<'_> {
+    fn drop(&mut self) {
+        if self.active {
+            self.active = false;
+            let mut budget = self.rate_budget.lock().unwrap_or_else(|e| e.into_inner());
+            budget.finish_in_flight(self.policy);
+        }
+    }
 }
 
 async fn execute_trade2_search_post(
@@ -1503,6 +1740,7 @@ async fn execute_trade2_search_post(
     search_url: &str,
     body_str: String,
     rate_budget: &Mutex<Trade2RateBudget>,
+    in_flight_guard: InFlightPolicyGuard<'_>,
 ) -> Result<(u16, Option<RateLimitSnapshot>, Option<String>, Vec<u8>), String> {
     let resp = client
         .post(search_url)
@@ -1519,6 +1757,7 @@ async fn execute_trade2_search_post(
         let mut budget = rate_budget.lock().unwrap_or_else(|e| e.into_inner());
         budget.update_from_headers(RatePolicy::Search, resp.headers());
     }
+    in_flight_guard.release();
     let retry_after = resp
         .headers()
         .get("retry-after")
@@ -1532,27 +1771,26 @@ async fn execute_trade2_search_post(
     Ok((status, rate_limit, retry_after, bytes))
 }
 
-/// Smoothly wait for a rate-limit slot (up to `TRADE2_MAX_AUTO_QUEUE_WAIT_MS` = 12s) with live
+/// Smoothly wait for a rate-limit slot (up to `TRADE2_MAX_AUTO_QUEUE_WAIT_MS` = 12s) with targeted
 /// `"stage": "queued"` progress updates and instant cancellation whenever a newer request supersedes this one.
-/// Returns `Ok(true)` when the slot has been reserved, `Ok(false)` when superseded, or `Err((wait_secs, hard_server_block))`
-/// when the cooldown exceeds auto-queue threshold.
 #[allow(clippy::too_many_arguments)]
-async fn wait_for_policy_slot(
+async fn wait_for_policy_slot<'a>(
     app: &AppHandle,
-    rate_budget: &Mutex<Trade2RateBudget>,
+    target_window: &str,
+    rate_budget: &'a Mutex<Trade2RateBudget>,
     req_seq: &AtomicU64,
     my_seq: u64,
     req_id: Option<&str>,
     valid_league: &str,
     policy: RatePolicy,
     reserve_headroom: bool,
-) -> Result<bool, (u64, bool)> {
+) -> Result<Option<InFlightPolicyGuard<'a>>, (u64, bool)> {
     let mut last_emitted_secs: Option<u64> = None;
     let queue_deadline = Instant::now() + Duration::from_millis(TRADE2_MAX_AUTO_QUEUE_WAIT_MS + 1500);
 
     loop {
         if req_seq.load(Ordering::SeqCst) != my_seq {
-            return Ok(false);
+            return Ok(None);
         }
 
         let check = {
@@ -1561,7 +1799,7 @@ async fn wait_for_policy_slot(
         };
 
         match check {
-            Ok(()) => return Ok(true),
+            Ok(()) => return Ok(Some(InFlightPolicyGuard::new(rate_budget, policy))),
             Err((wait_ms, hard_block)) => {
                 let wait_secs = wait_ms.div_ceil(1000).max(1);
                 if wait_ms > TRADE2_MAX_AUTO_QUEUE_WAIT_MS || Instant::now() >= queue_deadline {
@@ -1569,7 +1807,8 @@ async fn wait_for_policy_slot(
                 }
                 if last_emitted_secs != Some(wait_secs) {
                     last_emitted_secs = Some(wait_secs);
-                    let _ = app.emit(
+                    let _ = app.emit_to(
+                        target_window,
                         "nexus://trade2-search-progress",
                         serde_json::json!({
                             "reqId": req_id,
@@ -1598,10 +1837,11 @@ struct ResilientSearchOutcome {
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn execute_trade2_search_with_retry(
+async fn execute_trade2_search_with_retry<'a>(
     app: &AppHandle,
+    target_window: &str,
     client: &Client,
-    rate_budget: &Mutex<Trade2RateBudget>,
+    rate_budget: &'a Mutex<Trade2RateBudget>,
     req_seq: &AtomicU64,
     my_seq: u64,
     req_id: Option<&str>,
@@ -1610,13 +1850,11 @@ async fn execute_trade2_search_with_retry(
     allow_alt_host: bool,
     body_str: &str,
     reserve_headroom: bool,
-    first_slot_reserved: bool,
+    mut first_slot_guard: Option<InFlightPolicyGuard<'a>>,
 ) -> Result<ResilientSearchOutcome, String> {
-    let alt_host = if primary_host == TRADE2_HOST_EN {
-        TRADE2_HOST_FR
-    } else {
-        TRADE2_HOST_EN
-    };
+    // Non-EN locale-agnostic queries fail over to `www.pathofexile.com` during regional 502 spikes,
+    // while EN primary queries ALWAYS stay on `www.pathofexile.com` so EN users never receive French mods!
+    let alt_host = TRADE2_HOST_EN;
     let backoff_ms: [u64; 1] = [750];
     let mut last_net_err: Option<String> = None;
 
@@ -1634,9 +1872,12 @@ async fn execute_trade2_search_with_retry(
         }
 
         // Account for every retry/fallback HTTP request through the sliding-window limiter so retries never trip 429!
-        if attempt > 0 || !first_slot_reserved {
+        let slot_guard = if let Some(g) = first_slot_guard.take() {
+            g
+        } else {
             match wait_for_policy_slot(
                 app,
+                target_window,
                 rate_budget,
                 req_seq,
                 my_seq,
@@ -1647,8 +1888,8 @@ async fn execute_trade2_search_with_retry(
             )
             .await
             {
-                Ok(true) => {}
-                Ok(false) => {
+                Ok(Some(g)) => g,
+                Ok(None) => {
                     return Ok(ResilientSearchOutcome {
                         status: 0,
                         rate_limit: None,
@@ -1665,10 +1906,9 @@ async fn execute_trade2_search_with_retry(
                     ));
                 }
             }
-        }
+        };
 
-        // On retry of a locale-agnostic query (no localized base/unique name), fail over to alternate regional host
-        let chosen_host = if attempt > 0 && allow_alt_host {
+        let chosen_host = if attempt > 0 && allow_alt_host && primary_host != TRADE2_HOST_EN {
             alt_host
         } else {
             primary_host
@@ -1678,11 +1918,20 @@ async fn execute_trade2_search_with_retry(
             urlencoding::encode(valid_league)
         );
 
-        match execute_trade2_search_post(client, &search_url, body_str.to_string(), rate_budget).await {
+        match execute_trade2_search_post(
+            client,
+            &search_url,
+            body_str.to_string(),
+            rate_budget,
+            slot_guard,
+        )
+        .await
+        {
             Ok((status, rate_limit, retry_after, bytes)) => {
                 if is_transient_gateway_status(status) && attempt < TRADE2_SEARCH_MAX_RETRIES {
                     let next_attempt = attempt + 1;
-                    let _ = app.emit(
+                    let _ = app.emit_to(
+                        target_window,
                         "nexus://trade2-search-progress",
                         serde_json::json!({
                             "reqId": req_id,
@@ -1710,7 +1959,8 @@ async fn execute_trade2_search_with_retry(
                 last_net_err = Some(err);
                 if attempt < TRADE2_SEARCH_MAX_RETRIES {
                     let next_attempt = attempt + 1;
-                    let _ = app.emit(
+                    let _ = app.emit_to(
+                        target_window,
                         "nexus://trade2-search-progress",
                         serde_json::json!({
                             "reqId": req_id,
@@ -1731,9 +1981,144 @@ async fn execute_trade2_search_with_retry(
     Err(last_net_err.unwrap_or_else(|| "Trade2 search network error".to_string()))
 }
 
+fn strip_poe_brackets(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(open) = rest.find('[') {
+        out.push_str(&rest[..open]);
+        let after_open = &rest[open + 1..];
+        if let Some(close) = after_open.find(']') {
+            let inner = &after_open[..close];
+            let display = inner.rsplit('|').next().unwrap_or(inner);
+            out.push_str(display);
+            rest = &after_open[close + 1..];
+        } else {
+            out.push('[');
+            rest = after_open;
+        }
+    }
+    out.push_str(rest);
+    out.trim().to_string()
+}
+
+/// Maps localized PoE2 Trade2 item property names (EN/FR/DE/ES/RU/PT) to canonical English names
+/// so Upgrade Sniper & PoB2 listing evaluation preserve weapon DPS & armor defenses in every language!
+pub fn canonicalize_trade2_property_name(raw_name: &str) -> Option<String> {
+    let clean_name = strip_poe_brackets(raw_name.trim());
+    let clean_low = clean_name
+        .replace('’', "'")
+        .trim_end_matches(':')
+        .trim()
+        .to_lowercase();
+
+    if clean_low == "quality"
+        || clean_low.starts_with("quality (")
+        || clean_low == "qualité"
+        || clean_low.starts_with("qualité (")
+        || clean_low == "qualität"
+        || clean_low.starts_with("qualität (")
+        || clean_low == "calidad"
+        || clean_low.starts_with("calidad (")
+        || clean_low == "качество"
+        || clean_low.starts_with("качество (")
+        || clean_low == "qualidade"
+        || clean_low.starts_with("qualidade (")
+    {
+        return Some(if let Some(paren_idx) = clean_name.find('(') {
+            format!("Quality {}", &clean_name[paren_idx..])
+        } else {
+            "Quality".to_string()
+        });
+    }
+
+    let mapped = match clean_low.as_str() {
+        "armour" | "armure" | "rüstung" | "armadura" | "броня" => "Armour",
+        "evasion rating"
+        | "evasion"
+        | "score d'évasion"
+        | "évasion"
+        | "ausweichwert"
+        | "evasión"
+        | "evasión de ataque"
+        | "уклонение"
+        | "evasão" => "Evasion Rating",
+        "energy shield"
+        | "bouclier d'énergie"
+        | "energieschild"
+        | "escudo de energía"
+        | "энергетический щит"
+        | "escudo de energia" => "Energy Shield",
+        "block chance"
+        | "chance to block"
+        | "chances de blocage"
+        | "blockchance"
+        | "probabilidad de bloqueo"
+        | "шанс блока"
+        | "chance de bloqueio" => "Block chance",
+        "physical damage"
+        | "dégâts physiques"
+        | "physischer schaden"
+        | "daño físico"
+        | "физический урон"
+        | "dano físico" => "Physical Damage",
+        "elemental damage"
+        | "dégâts élémentaires"
+        | "elementarschaden"
+        | "daño elemental"
+        | "урон от стихий"
+        | "dano elemental" => "Elemental Damage",
+        "fire damage"
+        | "dégâts de feu"
+        | "feuerschaden"
+        | "daño de fuego"
+        | "урон от огня"
+        | "dano de fogo" => "Fire Damage",
+        "cold damage"
+        | "dégâts de froid"
+        | "kälteschaden"
+        | "daño de frío"
+        | "урон от холода"
+        | "dano de gelo" => "Cold Damage",
+        "lightning damage"
+        | "dégâts de foudre"
+        | "blitzschaden"
+        | "daño de rayo"
+        | "урон от молнии"
+        | "dano de raio" => "Lightning Damage",
+        "chaos damage"
+        | "dégâts du chaos"
+        | "chaosschaden"
+        | "daño de caos"
+        | "урон хаосом"
+        | "dano de caos" => "Chaos Damage",
+        "critical hit chance"
+        | "critical strike chance"
+        | "chances de coup critique"
+        | "kritische trefferchance"
+        | "probabilidad de golpe crítico"
+        | "шанс критического удара"
+        | "chance de acerto crítico" => "Critical Hit Chance",
+        "attacks per second"
+        | "attaques par seconde"
+        | "angriffe pro sekunde"
+        | "ataques por segundo"
+        | "атак в секунду" => "Attacks per Second",
+        "spirit" | "esprit" | "wille" | "espíritu" | "дух" | "espírito" => "Spirit",
+        "charm slots"
+        | "emplacements de charme"
+        | "talisman-plätze"
+        | "ranuras de talismán"
+        | "гнёзда оберегов"
+        | "espaços de amuleto" => "Charm Slots",
+        _ => return None,
+    };
+    Some(mapped.to_string())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn query_trade2_price_check(
     app: &AppHandle,
+    target_window: &str,
     client: &Client,
     cache: &Mutex<Trade2QueryCache>,
     rate_budget: &Mutex<Trade2RateBudget>,
@@ -1745,7 +2130,7 @@ pub async fn query_trade2_price_check(
     search_locale: Option<&str>,
     respect_half_rate_limit: bool,
 ) -> Result<Value, String> {
-    let valid_league = ggg::validate_alva_league(league)?;
+    let valid_league = ggg::validate_trade2_league(league)?;
     if !query_payload.is_object() {
         return Err("Trade2 query payload must be a JSON object".to_string());
     }
@@ -1756,6 +2141,10 @@ pub async fn query_trade2_price_check(
 
     let (host_lang, host_base) = trade2_host_for_locale(search_locale);
     let cache_key = format!("{host_lang}::{valid_league}::{body_str}");
+
+    // Increment sequence BEFORE cache lookup so a fast cached result immediately supersedes
+    // any slower in-flight request from the same window (saving /fetch budget & stale UI updates!)
+    let my_seq = req_seq.fetch_add(1, Ordering::SeqCst) + 1;
 
     // 1) Serve instant <1ms result from 180s TTL LRU cache (zero GGG rate-limit usage!)
     if !force_refresh {
@@ -1771,24 +2160,24 @@ pub async fn query_trade2_price_check(
         }
     }
 
-    let my_seq = req_seq.fetch_add(1, Ordering::SeqCst) + 1;
     let t_start = Instant::now();
 
     // 1b) Acquire sliding-window /search slot (smoothly auto-queues waits <= 12s; falls back cleanly if > 12s!)
-    match wait_for_policy_slot(
+    let first_slot_guard = match wait_for_policy_slot(
         app,
+        target_window,
         rate_budget,
         req_seq,
         my_seq,
         req_id,
-        valid_league,
+        &valid_league,
         RatePolicy::Search,
         respect_half_rate_limit,
     )
     .await
     {
-        Ok(true) => {}
-        Ok(false) => {
+        Ok(Some(g)) => g,
+        Ok(None) => {
             return Ok(serde_json::json!({
                 "league": valid_league,
                 "queryId": "",
@@ -1830,23 +2219,24 @@ pub async fn query_trade2_price_check(
                 ))
             };
         }
-    }
+    };
 
     let allow_alt_host = is_locale_agnostic_query(&query_payload);
 
     let outcome = match execute_trade2_search_with_retry(
         app,
+        target_window,
         client,
         rate_budget,
         req_seq,
         my_seq,
         req_id,
-        valid_league,
+        &valid_league,
         host_base,
         allow_alt_host,
         &body_str,
         respect_half_rate_limit,
-        true,
+        Some(first_slot_guard),
     )
     .await
     {
@@ -1909,17 +2299,18 @@ pub async fn query_trade2_price_check(
                     if let Ok(broad_str) = serde_json::to_string(&broadened) {
                         if let Ok(res2) = execute_trade2_search_with_retry(
                             app,
+                            target_window,
                             client,
                             rate_budget,
                             req_seq,
                             my_seq,
                             req_id,
-                            valid_league,
+                            &valid_league,
                             active_host,
                             is_locale_agnostic_query(&broadened),
                             &broad_str,
                             respect_half_rate_limit,
-                            false,
+                            None,
                         )
                         .await
                         {
@@ -1960,6 +2351,22 @@ pub async fn query_trade2_price_check(
         {
             let mut budget = rate_budget.lock().unwrap_or_else(|e| e.into_inner());
             budget.record_policy_block_secs(RatePolicy::Search, secs);
+        }
+        if let Ok(mut guard) = cache.lock() {
+            if let Some(mut stale) = guard.get_stale(&cache_key) {
+                if let Some(obj) = stale.as_object_mut() {
+                    obj.insert("cached".to_string(), Value::Bool(true));
+                    obj.insert("staleFallback".to_string(), Value::Bool(true));
+                    obj.insert("fallbackKind".to_string(), Value::String("rate_limit".to_string()));
+                    obj.insert(
+                        "fallbackNote".to_string(),
+                        Value::String(format!(
+                            "GGG Trade2 rate limit ({secs}s) — showing recent cached prices"
+                        )),
+                    );
+                }
+                return Ok(stale);
+            }
         }
         return Err(format!("GGG Trade2 rate limit reached — retry after {secs}s"));
     }
@@ -2017,7 +2424,7 @@ pub async fn query_trade2_price_check(
 
     let trade_url = format!(
         "{active_host}/trade2/search/poe2/{}/{}",
-        urlencoding::encode(valid_league),
+        urlencoding::encode(&valid_league),
         urlencoding::encode(query_id)
     );
 
@@ -2064,8 +2471,9 @@ pub async fn query_trade2_price_check(
         return Ok(empty_res);
     }
 
-    // 3) Emit progressive search milestone IMMEDIATELY so UI shows match count & Trade2 link while /fetch streams in!
-    let _ = app.emit(
+    // 3) Emit progressive search milestone IMMEDIATELY (targeted to requesting window only!)
+    let _ = app.emit_to(
+        target_window,
         "nexus://trade2-search-progress",
         serde_json::json!({
             "reqId": req_id,
@@ -2113,20 +2521,21 @@ pub async fn query_trade2_price_check(
         }
 
         // Track independent GGG `trade-fetch-request-limit` policy before calling /fetch
-        match wait_for_policy_slot(
+        let fetch_guard = match wait_for_policy_slot(
             app,
+            target_window,
             rate_budget,
             req_seq,
             my_seq,
             req_id,
-            valid_league,
+            &valid_league,
             RatePolicy::Fetch,
             respect_half_rate_limit,
         )
         .await
         {
-            Ok(true) => {}
-            Ok(false) => {
+            Ok(Some(g)) => g,
+            Ok(None) => {
                 return Ok(serde_json::json!({
                     "league": valid_league,
                     "queryId": query_id,
@@ -2150,7 +2559,7 @@ pub async fn query_trade2_price_check(
                 ));
                 break;
             }
-        }
+        };
 
         match client
             .get(&fetch_url)
@@ -2164,6 +2573,7 @@ pub async fn query_trade2_price_check(
                     let mut budget = rate_budget.lock().unwrap_or_else(|e| e.into_inner());
                     budget.update_from_headers(RatePolicy::Fetch, resp.headers());
                 }
+                fetch_guard.release();
                 if f_status == 429 {
                     let retry = resp
                         .headers()
@@ -2175,9 +2585,11 @@ pub async fn query_trade2_price_check(
                         let mut budget = rate_budget.lock().unwrap_or_else(|e| e.into_inner());
                         budget.record_policy_block_secs(RatePolicy::Fetch, secs);
                     }
-                    return Err(format!(
-                        "GGG Trade2 fetch rate limit reached ({total} matches found) — retry after {secs}s"
+                    // Preserve already-succeeded search match count & Trade2 link instead of throwing away results!
+                    fetch_err_msg = Some(format!(
+                        "GGG Trade2 /fetch rate limit reached ({total} matches found) — retry after {secs}s"
                     ));
+                    break;
                 }
                 if resp.status().is_success() {
                     match ggg::read_bounded_bytes(resp, MAX_TRADE2_BYTES).await {
@@ -2199,7 +2611,8 @@ pub async fn query_trade2_price_check(
                     if is_transient_gateway_status(f_status) && f_attempt < TRADE2_FETCH_MAX_RETRIES
                     {
                         total_retries = total_retries.saturating_add(1);
-                        let _ = app.emit(
+                        let _ = app.emit_to(
+                            target_window,
                             "nexus://trade2-search-progress",
                             serde_json::json!({
                                 "reqId": req_id,
@@ -2224,6 +2637,7 @@ pub async fn query_trade2_price_check(
                 }
             }
             Err(e) => {
+                fetch_guard.release();
                 fetch_err_msg = Some(format!("Trade2 fetch error: {e}"));
                 if f_attempt < TRADE2_FETCH_MAX_RETRIES {
                     total_retries = total_retries.saturating_add(1);
@@ -2269,6 +2683,9 @@ pub async fn query_trade2_price_check(
                     let listing = entry.get("listing")?;
                     let price = listing.get("price")?;
                     let amount = price.get("amount")?.as_f64()?;
+                    if !amount.is_finite() || amount <= 0.0 {
+                        return None;
+                    }
                     let currency = price.get("currency")?.as_str()?.to_string();
                     let fee = listing.get("fee").and_then(|v| v.as_u64());
                     let is_instant = fee.is_some();
@@ -2331,25 +2748,6 @@ pub async fn query_trade2_price_check(
                         Some(3 | 9 | 10) => "Unique",
                         _ => "Rare",
                     };
-                    let strip_poe_brackets = |raw: &str| -> String {
-                        let mut out = String::with_capacity(raw.len());
-                        let mut rest = raw;
-                        while let Some(open) = rest.find('[') {
-                            out.push_str(&rest[..open]);
-                            let after_open = &rest[open + 1..];
-                            if let Some(close) = after_open.find(']') {
-                                let inner = &after_open[..close];
-                                let display = inner.rsplit('|').next().unwrap_or(inner);
-                                out.push_str(display);
-                                rest = &after_open[close + 1..];
-                            } else {
-                                out.push('[');
-                                rest = after_open;
-                            }
-                        }
-                        out.push_str(rest);
-                        out.trim().to_string()
-                    };
                     let collect_mods = |field: &str| -> Vec<String> {
                         item.and_then(|i| i.get(field))
                             .and_then(|v| v.as_array())
@@ -2403,43 +2801,7 @@ pub async fn query_trade2_price_check(
                             arr.iter()
                                 .filter_map(|p| {
                                     let raw_name = p.get("name")?.as_str()?.trim();
-                                    let clean_name = strip_poe_brackets(raw_name);
-                                    let clean_low = clean_name.to_ascii_lowercase();
-                                    let canonical_name = if clean_low == "quality"
-                                        || clean_low.starts_with("quality (")
-                                    {
-                                        clean_name.as_str()
-                                    } else if clean_low == "armour" {
-                                        "Armour"
-                                    } else if clean_low == "evasion rating" {
-                                        "Evasion Rating"
-                                    } else if clean_low == "energy shield" {
-                                        "Energy Shield"
-                                    } else if clean_low == "block chance" {
-                                        "Block chance"
-                                    } else if clean_low == "physical damage" {
-                                        "Physical Damage"
-                                    } else if clean_low == "elemental damage" {
-                                        "Elemental Damage"
-                                    } else if clean_low == "fire damage" {
-                                        "Fire Damage"
-                                    } else if clean_low == "cold damage" {
-                                        "Cold Damage"
-                                    } else if clean_low == "lightning damage" {
-                                        "Lightning Damage"
-                                    } else if clean_low == "chaos damage" {
-                                        "Chaos Damage"
-                                    } else if clean_low == "critical hit chance" {
-                                        "Critical Hit Chance"
-                                    } else if clean_low == "attacks per second" {
-                                        "Attacks per Second"
-                                    } else if clean_low == "spirit" {
-                                        "Spirit"
-                                    } else if clean_low == "charm slots" {
-                                        "Charm Slots"
-                                    } else {
-                                        return None;
-                                    };
+                                    let canonical_name = canonicalize_trade2_property_name(raw_name)?;
                                     let vals: Vec<String> = p
                                         .get("values")
                                         .and_then(|v| v.as_array())
@@ -2813,6 +3175,60 @@ mod tests {
             wait <= 500,
             "sliding window expiry near boundary must wait <= 500ms, got {}ms",
             wait
+        );
+    }
+
+    #[test]
+    fn poe2_running_window_class_matches_strictly_without_browser_false_positives() {
+        assert!(is_poe2_running_window_class("POEWindowClass"));
+        assert!(is_poe2_running_window_class("poewindowclass"));
+        assert!(!is_poe2_running_window_class("Chrome_WidgetWin_1"));
+        assert!(!is_poe2_running_window_class("MozillaWindowClass"));
+        assert!(!is_poe2_running_window_class("CabinetWClass"));
+        assert!(!is_poe2_running_window_class(""));
+
+        // PoE2 vs PoE1 vs Browser tab mentioning "Path of Exile 2"
+        assert!(matches_poe_window_title_or_class("Path of Exile 2", "POEWindowClass"));
+        assert!(!matches_poe_window_title_or_class("Path of Exile", "POEWindowClass"));
+        assert!(!matches_poe_window_title_or_class("Path of Exile 2 Trade - Google Chrome", "Chrome_WidgetWin_1"));
+        assert!(!matches_poe_window_title_or_class("Path of Exile 2 Wiki", "MozillaWindowClass"));
+    }
+
+    #[test]
+    fn canonicalizes_localized_trade2_properties_and_preserves_in_flight_rate_budget() {
+        // 6-locale property canonicalization
+        assert_eq!(canonicalize_trade2_property_name("[Armour]"), Some("Armour".to_string()));
+        assert_eq!(canonicalize_trade2_property_name("Armure"), Some("Armour".to_string()));
+        assert_eq!(canonicalize_trade2_property_name("Rüstung"), Some("Armour".to_string()));
+        assert_eq!(canonicalize_trade2_property_name("Броня"), Some("Armour".to_string()));
+        assert_eq!(canonicalize_trade2_property_name("Bouclier d’énergie"), Some("Energy Shield".to_string()));
+        assert_eq!(canonicalize_trade2_property_name("Dégâts physiques"), Some("Physical Damage".to_string()));
+        assert_eq!(canonicalize_trade2_property_name("Attaques par seconde"), Some("Attacks per Second".to_string()));
+        assert_eq!(canonicalize_trade2_property_name("Angriffe pro Sekunde"), Some("Attacks per Second".to_string()));
+        assert_eq!(canonicalize_trade2_property_name("Атак в секунду"), Some("Attacks per Second".to_string()));
+        assert_eq!(canonicalize_trade2_property_name("Qualité (Modificateurs élémentaires)"), Some("Quality (Modificateurs élémentaires)".to_string()));
+        assert_eq!(canonicalize_trade2_property_name("Esprit"), Some("Spirit".to_string()));
+        assert_eq!(canonicalize_trade2_property_name("Wille"), Some("Spirit".to_string()));
+        assert_eq!(canonicalize_trade2_property_name("Unknown Prop"), None);
+
+        // Trigger key parser for custom hotkeys
+        assert_eq!(parse_hotkey_trigger_vk("Ctrl+E"), Some(b'E' as u16));
+        assert_eq!(parse_hotkey_trigger_vk("Alt+Shift+Q"), Some(b'Q' as u16));
+        assert_eq!(parse_hotkey_trigger_vk("Alt+F5"), Some(0x74));
+
+        // Concurrent in-flight search reservation must NOT be trimmed away by an older server header
+        let mut budget = Trade2RateBudget::new();
+        assert!(budget.try_reserve_slot(RatePolicy::Search, true).is_ok()); // Req A (in_flight=1)
+        assert!(budget.try_reserve_slot(RatePolicy::Search, true).is_ok()); // Req B (in_flight=2)
+        let mut hdrs = HeaderMap::new();
+        hdrs.insert("x-rate-limit-ip", HeaderValue::from_static("5:10:60"));
+        hdrs.insert("x-rate-limit-ip-state", HeaderValue::from_static("1:10:0"));
+        budget.update_from_headers(RatePolicy::Search, &hdrs); // Req A returns used=1 while Req B is still in flight
+        budget.finish_in_flight(RatePolicy::Search);
+        assert_eq!(
+            budget.search.rules[0].own_hits.len(),
+            2,
+            "Req B's in-flight reservation must be preserved when Req A's older response arrives"
         );
     }
 }

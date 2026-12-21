@@ -1,9 +1,16 @@
--- PoE2 Nexus — Minimal Read-Only Headless Host for Installed Path of Building 2
--- Stubs SimpleGraphic UI callbacks, blocks updater/network/process spawning,
--- isolates GetUserPath() to a throwaway temp dir (never touches real PoB2 files),
--- reads JSON request from NEXUS_REQ_PATH and writes JSON response to NEXUS_RESP_PATH.
+-- PoE2 Nexus — Minimal Read-Only Headless Host & Warm Daemon for Installed Path of Building 2
+-- Stubs SimpleGraphic UI callbacks, blocks updater/network/process spawning/FFI/bytecode,
+-- confines filesystem access strictly to PoB2 install (read-only) and throwaway temp user dir,
+-- supports both classic one-shot file mode (NEXUS_REQ_PATH/NEXUS_RESP_PATH) and persistent warm
+-- stdin/stdout NDJSON daemon mode (NEXUS_DAEMON_MODE == "1") with in-VM build caching.
 
 local raw_io_open = io.open
+local raw_stdin = io.stdin
+local raw_stdout = io.stdout
+local raw_loadstring = loadstring
+local raw_load = load
+
+local DAEMON_FRAME_PREFIX = "__NX_POB2_FRAME__"
 
 local function normalizePath(p)
 	if type(p) ~= "string" then return "" end
@@ -27,11 +34,11 @@ local function loadLuaTextFile(path)
 	local data = f:read("*a")
 	f:close()
 	if not data then return nil, "cannot read file" end
-	-- Block precompiled Lua bytecode (\27Lua / \27LJ)
+	-- Block precompiled Lua / LuaJIT bytecode (\27Lua / \27LJ)
 	if data:sub(1, 1) == "\27" then
 		return nil, "bytecode loading disabled"
 	end
-	return loadstring(data, "@" .. path)
+	return raw_loadstring(data, "@" .. path)
 end
 
 local function isPathInside(target, base)
@@ -164,8 +171,10 @@ function GetCloudProvider() return nil end
 
 arg = arg or { }
 
+-- Hardened module / DLL / FFI sandbox
 local l_require = require
 local BLOCKED_MODULES = {
+	["debug"] = true,
 	["lcurl"] = true,
 	["lcurl.safe"] = true,
 	["ffi"] = true,
@@ -173,18 +182,53 @@ local BLOCKED_MODULES = {
 	["socket.http"] = true,
 	["ssl.https"] = true,
 }
-package.loaded["lcurl"] = false
-package.loaded["lcurl.safe"] = false
-package.loaded["ffi"] = false
+local ALLOWED_C_MODULES = {
+	["lua-utf8"] = true,
+	["utf8"] = true,
+	["lzip"] = true,
+}
+local BLOCKED_SENTINEL = { __nexus_blocked = true }
+for modName, _ in pairs(BLOCKED_MODULES) do
+	if package.preload then
+		package.preload[modName] = nil
+	end
+	package.loaded[modName] = BLOCKED_SENTINEL
+end
 package.loadlib = function() return nil, "loadlib disabled" end
+
+-- Restrict LuaJIT C DLL loaders (loaders[3] & loaders[4]) strictly to PoB2's safe helper DLLs
+if type(package.loaders) == "table" then
+	for idx = 3, #package.loaders do
+		local origLoader = package.loaders[idx]
+		if type(origLoader) == "function" then
+			package.loaders[idx] = function(name)
+				if type(name) ~= "string" then
+					return "\n\tinvalid C module name"
+				end
+				local key = normalizePath(name):lower():gsub("/", "."):gsub("%.dll$", "")
+				if not ALLOWED_C_MODULES[key] then
+					return "\n\tC module '" .. key .. "' blocked by PoE2 Nexus sandbox"
+				end
+				return origLoader(name)
+			end
+		end
+	end
+end
+
 function require(name)
 	if type(name) ~= "string" then return nil end
 	local key = normalizePath(name):lower():gsub("/", "."):gsub("%.lua$", "")
-	if BLOCKED_MODULES[key] or key:sub(1, 6) == "lcurl." then return nil end
-	return l_require(name)
+	if BLOCKED_MODULES[key] or key:sub(1, 6) == "lcurl." or key:sub(1, 7) == "socket." or key:sub(1, 6) == "debug." then
+		return nil
+	end
+	local res = l_require(name)
+	if res == BLOCKED_SENTINEL then
+		return nil
+	end
+	return res
 end
 
--- Confine filesystem/process access before loading external scripts or XML
+-- Confine filesystem, process, and bytecode execution before loading external scripts or XML
 if os then
 	os.execute = function() return -1 end
 	os.remove = function() return nil, "disabled" end
@@ -193,28 +237,43 @@ if os then
 	os.exit = function() error("os.exit disabled") end
 end
 if io then
+	-- Neuter stdio handles & stream helpers after capturing raw locals so sandboxed Lua
+	-- cannot forge daemon stdout frames or desync stdin.
+	io.stdin = nil
+	io.stdout = nil
+	io.stderr = nil
+	io.read = function() return nil, "io.read disabled" end
+	io.write = function() return nil, "io.write disabled" end
+	io.flush = function() return true end
+	io.close = function() return nil, "io.close disabled" end
 	io.popen = function() return nil, "popen disabled" end
+	io.tmpfile = function() return nil, "tmpfile disabled" end
+	io.input = function() error("io.input disabled") end
+	io.output = function() error("io.output disabled") end
+	io.lines = function() error("io.lines disabled") end
 	io.open = function(path, mode)
 		local p = normalizePath(path)
-		if type(p) ~= "string" or p == "" or p:find("..", 1, true) then
+		if type(p) ~= "string" or p == "" or p:find("[%c]") or p:find("..", 1, true) then
 			return nil, "path rejected"
 		end
 		local m = tostring(mode or "r")
 		local isWrite = m:find("[wa+]") ~= nil
-		local isAbs = p:match("^%a:/") ~= nil or p:match("^/") ~= nil
+		-- Catch both absolute ("C:/...", "/...") and Windows drive-relative ("C:foo") paths
+		local isAbsOrDrive = p:match("^%a:") ~= nil or p:match("^/") ~= nil
 		if isWrite then
 			if isPathInside(p, NEXUS_USER_PATH) then
 				return raw_io_open(path, mode)
 			end
 			return nil, "write access denied outside temp user dir"
 		end
-		if not isAbs or isPathInside(p, NEXUS_INSTALL_PATH) or isPathInside(p, NEXUS_USER_PATH) then
+		if not isAbsOrDrive or isPathInside(p, NEXUS_INSTALL_PATH) or isPathInside(p, NEXUS_USER_PATH) then
 			return raw_io_open(path, mode)
 		end
 		return nil, "read access denied outside PoB2 dir"
 	end
 end
 debug = nil
+
 loadfile = function(path)
 	if type(path) ~= "string" or not isSafeRelativeModule(path) then
 		return nil, "loadfile restricted"
@@ -222,29 +281,82 @@ loadfile = function(path)
 	return loadLuaTextFile(path)
 end
 
+dofile = function(path)
+	local fn, err = loadfile(path)
+	if not fn then
+		error("dofile restricted: " .. tostring(err))
+	end
+	return fn()
+end
+
+loadstring = function(str, chunkname)
+	if type(str) == "string" and str:sub(1, 1) == "\27" then
+		return nil, "bytecode loading disabled"
+	end
+	return raw_loadstring(str, chunkname)
+end
+
+load = function(ld, chunkname, mode, env)
+	if type(ld) == "string" then
+		if ld:sub(1, 1) == "\27" then
+			return nil, "bytecode loading disabled"
+		end
+		if raw_load then
+			return raw_load(ld, chunkname, "t", env)
+		end
+		return raw_loadstring(ld, chunkname)
+	elseif type(ld) == "function" then
+		local checked = false
+		local safeReader = function()
+			local chunk = ld()
+			if not checked and type(chunk) == "string" and #chunk > 0 then
+				checked = true
+				if chunk:sub(1, 1) == "\27" then
+					error("bytecode loading disabled")
+				end
+			end
+			return chunk
+		end
+		if raw_load then
+			return raw_load(safeReader, chunkname, "t", env)
+		end
+	end
+	return nil, "load restricted"
+end
+
+-- Strictly confine package.path and package.cpath without inheriting host LUA_PATH / LUA_CPATH
 if isSafeInstallPath(NEXUS_INSTALL_PATH) then
-	package.path = NEXUS_INSTALL_PATH .. "/lua/?.lua;" .. NEXUS_INSTALL_PATH .. "/lua/?/init.lua;" .. NEXUS_INSTALL_PATH .. "/?.lua;" .. package.path
+	package.path = NEXUS_INSTALL_PATH .. "/lua/?.lua;" .. NEXUS_INSTALL_PATH .. "/lua/?/init.lua;" .. NEXUS_INSTALL_PATH .. "/?.lua"
 	package.cpath = NEXUS_INSTALL_PATH .. "/?.dll"
 elseif NEXUS_INSTALL_PATH and NEXUS_INSTALL_PATH ~= "" then
-	writeAll(NEXUS_RESP_PATH, '{"ok":false,"error":"Unsafe characters in NEXUS_INSTALL_PATH"}')
+	if NEXUS_DAEMON_MODE == "1" then
+		raw_stdout:write(DAEMON_FRAME_PREFIX .. '{"ok":false,"error":"Unsafe characters in NEXUS_INSTALL_PATH"}\n')
+		raw_stdout:flush()
+	else
+		writeAll(NEXUS_RESP_PATH, '{"ok":false,"error":"Unsafe characters in NEXUS_INSTALL_PATH"}')
+	end
 	return
 end
 
+local isDaemon = (NEXUS_DAEMON_MODE == "1")
 local json
-local function finish(obj)
+
+local function encodeOneLine(obj)
+	local encoded = json.encode(obj)
+	return (encoded:gsub("[\r\n]", " "))
+end
+
+local function writeDaemonFrame(obj)
+	raw_stdout:write(DAEMON_FRAME_PREFIX .. encodeOneLine(obj) .. "\n")
+	raw_stdout:flush()
+end
+
+local function finishOneShot(obj)
 	writeAll(NEXUS_RESP_PATH, json.encode(obj))
 end
 
 local ok_boot, boot_err = pcall(function()
 	json = l_require("dkjson")
-	local reqRaw = readAll(NEXUS_REQ_PATH)
-	if not reqRaw or reqRaw == "" then
-		error("Empty PoB2 request file")
-	end
-	local req = json.decode(reqRaw)
-	if type(req) ~= "table" then
-		error("Malformed PoB2 request JSON")
-	end
 
 	local launchFn, launchErr = loadLuaTextFile("Launch.lua")
 	if not launchFn then
@@ -355,6 +467,16 @@ local ok_boot, boot_err = pcall(function()
 		return true
 	end
 
+	local function isAllocatedJewelSocket(build, item, slotName, slot)
+		if not slot or not slot.nodeId or slot.inactive then return false end
+		local alloc = build.spec and build.spec.allocNodes
+		if not alloc or not alloc[slot.nodeId] then return false end
+		local okValid, valid = pcall(function()
+			return build.itemsTab:IsItemValidForSlot(item, slotName)
+		end)
+		return okValid and valid == true
+	end
+
 	local function applyLocalChanges(build, changes)
 		local warnings = { }
 		if type(changes) ~= "table" or #changes == 0 then
@@ -363,15 +485,35 @@ local ok_boot, boot_err = pcall(function()
 		local itemsTab = build.itemsTab
 		local ws = activeWeaponSet(build)
 		for _, ch in ipairs(changes) do
-			if type(ch) == "table" and type(ch.slot) == "string" and type(ch.rawItemText) == "string" then
+			local rawText = type(ch) == "table" and (
+				(type(ch.rawItemText) == "string" and ch.rawItemText)
+				or (type(ch.itemText) == "string" and ch.itemText)
+				or nil
+			) or nil
+			if type(ch) == "table" and type(ch.slot) == "string" and rawText then
 				local slot = itemsTab.slots[ch.slot]
-				if slot and not slot.nodeId and not slot.inactive and (not slot.weaponSet or slot.weaponSet == ws) then
-					local it, parseErr = buildItemObject(ch.rawItemText)
-					if it and itemsTab:IsItemValidForSlot(it, ch.slot) then
+				if not slot then
+					warnings[#warnings + 1] = "Skipped local change for unknown slot " .. ch.slot
+				elseif slot.inactive then
+					warnings[#warnings + 1] = "Skipped local change for inactive slot " .. ch.slot
+				elseif slot.weaponSet and slot.weaponSet ~= ws then
+					warnings[#warnings + 1] = "Skipped local change for " .. ch.slot .. " (inactive weapon set " .. tostring(slot.weaponSet) .. ", active=" .. tostring(ws) .. ")"
+				else
+					local it, parseErr = buildItemObject(rawText)
+					if not it then
+						warnings[#warnings + 1] = "Skipped local change for " .. ch.slot .. ": " .. tostring(parseErr or "invalid item")
+					elseif slot.nodeId then
+						if isAllocatedJewelSocket(build, it, ch.slot, slot) then
+							itemsTab:AddItem(it, true)
+							slot:SetSelItemId(it.id)
+						else
+							warnings[#warnings + 1] = "Skipped local change for unallocated or incompatible jewel socket " .. ch.slot
+						end
+					elseif itemsTab:IsItemValidForSlot(it, ch.slot) then
 						itemsTab:AddItem(it, true)
 						slot:SetSelItemId(it.id)
 					else
-						warnings[#warnings + 1] = "Skipped local change for " .. ch.slot .. ": " .. tostring(parseErr or "invalid for slot")
+						warnings[#warnings + 1] = "Skipped local change for " .. ch.slot .. ": invalid for slot"
 					end
 				end
 			end
@@ -382,47 +524,60 @@ local ok_boot, boot_err = pcall(function()
 		return currentBuild(), warnings
 	end
 
-	if type(req.xml) ~= "string" or req.xml == "" then
-		finish({ ok = false, error = "Missing or non-string PoB2 XML payload" })
-		return
-	end
-	local build, loadErr = loadBuildXml(req.xml)
-	if not build then
-		finish({ ok = false, error = loadErr or "Failed loading build XML" })
-		return
-	end
+	-- In-VM build cache for warm daemon mode (keyed by SHA-256 of XML + localChanges)
+	local cachedBuildKey = nil
+	local cachedState = nil
 
-	local localChangeWarnings = { }
-	if type(req.localChanges) == "table" and #req.localChanges > 0 then
-		build, localChangeWarnings = applyLocalChanges(build, req.localChanges)
-		if not build or not build.calcsTab or not build.calcsTab.mainOutput then
-			finish({ ok = false, error = "PoB2 could not recalculate after applying local changes." })
-			return
+	local function ensureBuildState(req)
+		local key = (type(req.buildKey) == "string" and req.buildKey ~= "") and req.buildKey or nil
+		if isDaemon and key ~= nil and cachedBuildKey == key and cachedState ~= nil then
+			return cachedState, nil
 		end
-	end
-
-	local ws = activeWeaponSet(build)
-	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
-	local useFullDPS = (calcBase and (calcBase.FullDPS or 0) > 0) or false
-	local baseOutput = calcBase
-	local dpsStat = useFullDPS and "FullDPS" or "CombinedDPS"
-	local baseStats = pickStats(baseOutput)
-
-	if req.action == "inspect" then
-		finish({
-			ok = true,
-			weaponSet = ws,
+		if type(req.xml) ~= "string" or req.xml == "" then
+			return nil, "Missing or non-string PoB2 XML payload"
+		end
+		local build, loadErr = loadBuildXml(req.xml)
+		if not build then
+			cachedBuildKey = nil
+			cachedState = nil
+			return nil, loadErr or "Failed loading build XML"
+		end
+		local localChangeWarnings = { }
+		if type(req.localChanges) == "table" and #req.localChanges > 0 then
+			build, localChangeWarnings = applyLocalChanges(build, req.localChanges)
+			if not build or not build.calcsTab or not build.calcsTab.mainOutput then
+				cachedBuildKey = nil
+				cachedState = nil
+				return nil, "PoB2 could not recalculate after applying local changes."
+			end
+		end
+		local ws = activeWeaponSet(build)
+		local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
+		local useFullDPS = (calcBase and (calcBase.FullDPS or 0) > 0) or false
+		local dpsStat = useFullDPS and "FullDPS" or "CombinedDPS"
+		local baseStats = pickStats(calcBase)
+		local st = {
+			build = build,
+			ws = ws,
+			calcFunc = calcFunc,
+			calcBase = calcBase,
+			useFullDPS = useFullDPS,
 			dpsStat = dpsStat,
-			stats = baseStats,
-		})
-		return
+			baseStats = baseStats,
+			localChangeWarnings = localChangeWarnings,
+		}
+		if isDaemon and key ~= nil then
+			cachedBuildKey = key
+			cachedState = st
+		end
+		return st, nil
 	end
 
-	if req.action == "compare" then
-		local item, parseErr = buildItemObject(req.itemText or "")
+	local function compareSingleItem(st, itemText, slotHint)
+		local build = st.build
+		local item, parseErr = buildItemObject(itemText or "")
 		if not item then
-			finish({ ok = false, error = parseErr or "PoB2 could not parse this item." })
-			return
+			return { ok = false, error = parseErr or "PoB2 could not parse this item." }
 		end
 		local unsupported = { }
 		for _, list in ipairs({ item.runeModLines, item.enchantModLines, item.implicitModLines, item.explicitModLines }) do
@@ -432,37 +587,88 @@ local ok_boot, boot_err = pcall(function()
 				end
 			end
 		end
-		local slots = { }
-		for slotName, slot in pairs(build.itemsTab.slots) do
-			if not slot.nodeId and not slotName:find("Jewel Socket", 1, true) and slotAccepts(build, item, slotName, slot) then
-				local sel = build.itemsTab.items[slot.selItemId]
-				local okCmp, out = pcall(function()
-					return calcFunc({ repSlotName = slotName, repItem = item }, useFullDPS)
-				end)
-				if okCmp and out then
-					slots[#slots + 1] = {
-						slot = slotName,
-						equipped = sel and sel.name or nil,
-						stats = pickStats(out),
-					}
+		local isJewel = (item.type == "Jewel") or (item.base and item.base.type == "Jewel")
+		local candidateSlots = { }
+		local hintMatched = false
+
+		if type(slotHint) == "string" and slotHint ~= "" then
+			local hintSlot = build.itemsTab.slots[slotHint]
+			if hintSlot then
+				local accepted = false
+				if isJewel then
+					accepted = isAllocatedJewelSocket(build, item, slotHint, hintSlot)
+				else
+					accepted = (not hintSlot.nodeId)
+						and (not slotHint:find("Jewel Socket", 1, true))
+						and slotAccepts(build, item, slotHint, hintSlot)
+				end
+				if accepted then
+					candidateSlots[#candidateSlots + 1] = { name = slotHint, slot = hintSlot }
+					hintMatched = true
 				end
 			end
 		end
+
+		if not hintMatched then
+			if isJewel then
+				local jewelNames = { }
+				for slotName, slot in pairs(build.itemsTab.slots) do
+					if isAllocatedJewelSocket(build, item, slotName, slot) then
+						jewelNames[#jewelNames + 1] = slotName
+					end
+				end
+				table.sort(jewelNames)
+				for i = 1, math.min(#jewelNames, 8) do
+					local sName = jewelNames[i]
+					candidateSlots[#candidateSlots + 1] = { name = sName, slot = build.itemsTab.slots[sName] }
+				end
+			else
+				for slotName, slot in pairs(build.itemsTab.slots) do
+					if not slot.nodeId and not slotName:find("Jewel Socket", 1, true) and slotAccepts(build, item, slotName, slot) then
+						candidateSlots[#candidateSlots + 1] = { name = slotName, slot = slot }
+					end
+				end
+			end
+		end
+
+		local slots = { }
+		for _, entry in ipairs(candidateSlots) do
+			local slotName = entry.name
+			local slot = entry.slot
+			local sel = build.itemsTab.items[slot.selItemId]
+			local okCmp, out = pcall(function()
+				return st.calcFunc({ repSlotName = slotName, repItem = item }, st.useFullDPS)
+			end)
+			if okCmp and out then
+				slots[#slots + 1] = {
+					slot = slotName,
+					equipped = sel and sel.name or nil,
+					stats = pickStats(out),
+				}
+			end
+		end
 		table.sort(slots, function(a, b) return a.slot < b.slot end)
-		finish({
+		return {
 			ok = true,
 			itemName = item.name or "",
-			weaponSet = ws,
-			dpsStat = dpsStat,
-			base = baseStats,
+			weaponSet = st.ws,
+			dpsStat = st.dpsStat,
+			base = st.baseStats,
 			slots = slots,
 			unsupportedMods = unsupported,
-			localChangeWarnings = localChangeWarnings,
-		})
-		return
+			localChangeWarnings = st.localChangeWarnings,
+		}
 	end
 
-	if req.action == "audit" then
+	local function runAudit(st)
+		local build = st.build
+		local ws = st.ws
+		local calcFunc = st.calcFunc
+		local useFullDPS = st.useFullDPS
+		local baseOutput = st.calcBase
+		local dpsStat = st.dpsStat
+		local baseStats = st.baseStats
+
 		local impacts = { }
 		for slotName, slot in pairs(build.itemsTab.slots) do
 			if not slot.nodeId
@@ -481,8 +687,8 @@ local ok_boot, boot_err = pcall(function()
 			end
 		end
 
-		-- Probe real marginal DPS % and EHP % per stat unit on a neutral ring/belt slot
-		-- (avoids Amulet / Quiver bonus-effect multipliers distorting stat weights)
+		-- Probe real marginal DPS % and EHP % per stat unit on a neutral belt/ring slot
+		-- (avoids Amulet / Quiver / Ingenuity bonus-effect multipliers distorting stat weights)
 		local STAT_PROBES = {
 			{ key = "life",            unit = 100, line = "+100 to maximum Life" },
 			{ key = "energyShield",    unit = 100, line = "+100 to maximum Energy Shield" },
@@ -516,7 +722,7 @@ local ok_boot, boot_err = pcall(function()
 			local lines = { }
 			local inserted = false
 			for line in (cleaned .. "\n"):gmatch("(.-)\n") do
-				if not inserted and line:match("^%s*Corrupted%s*$") then
+				if not inserted and (line:match("^%s*Corrupted%s*$") or line:match("^%s*Mirrored%s*$") or line:match("^%s*Sanctified%s*$")) then
 					lines[#lines + 1] = modLine
 					inserted = true
 				end
@@ -528,8 +734,6 @@ local ok_boot, boot_err = pcall(function()
 			return table.concat(lines, "\n")
 		end
 
-		-- Prefer a neutral slot that isn't disabled or overridden by ring-disabling/mirroring uniques
-		-- (e.g. Kalandra's Touch mirrors Ring 1; Thief's Torment disables Ring 2).
 		local function slotItemNameLower(slotName)
 			local s = build.itemsTab.slots[slotName]
 			local eq = s and s.selItemId and build.itemsTab.items[s.selItemId]
@@ -607,28 +811,133 @@ local ok_boot, boot_err = pcall(function()
 			}
 		end
 
-		finish({
+		return {
 			ok = true,
 			weaponSet = ws,
 			dpsStat = dpsStat,
 			stats = baseStats,
 			withoutSlot = impacts,
 			statWeights = statWeights,
-			localChangeWarnings = localChangeWarnings,
-		})
+			localChangeWarnings = st.localChangeWarnings,
+		}
+	end
+
+	local function handleRequest(req)
+		if type(req) ~= "table" then
+			return { ok = false, error = "Malformed PoB2 request JSON" }
+		end
+		if req.action == "ping" then
+			return { ok = true, pong = true, cachedBuildKey = cachedBuildKey }
+		end
+		local st, loadErr = ensureBuildState(req)
+		if not st then
+			return { ok = false, error = loadErr or "Failed loading build XML" }
+		end
+		if req.action == "inspect" then
+			return {
+				ok = true,
+				weaponSet = st.ws,
+				dpsStat = st.dpsStat,
+				stats = st.baseStats,
+			}
+		end
+		if req.action == "compare" then
+			return compareSingleItem(st, req.itemText or "", req.slotHint)
+		end
+		if req.action == "batch_compare" then
+			if type(req.items) ~= "table" then
+				return { ok = false, error = "Missing items array for batch_compare" }
+			end
+			if #req.items > 12 or req.items[13] ~= nil then
+				return { ok = false, error = "batch_compare supports at most 12 items per request" }
+			end
+			local results = { }
+			for i = 1, #req.items do
+				local entry = req.items[i]
+				if type(entry) == "table" and type(entry.id) == "string" then
+					local cmp = compareSingleItem(st, entry.itemText or "", entry.slotHint)
+					if cmp.ok then
+						results[#results + 1] = {
+							id = entry.id,
+							ok = true,
+							result = cmp,
+						}
+					else
+						results[#results + 1] = {
+							id = entry.id,
+							ok = false,
+							error = cmp.error or "Comparison failed",
+						}
+					end
+				end
+			end
+			return {
+				ok = true,
+				results = results,
+			}
+		end
+		if req.action == "audit" then
+			return runAudit(st)
+		end
+		return { ok = false, error = "Unknown PoB2 headless action: " .. tostring(req.action) }
+	end
+
+	if isDaemon then
+		writeDaemonFrame({ ok = true, ready = true })
+		while true do
+			local line = raw_stdin:read("*l")
+			if not line then break end
+			line = (line:gsub("\r$", ""))
+			if line ~= "" then
+				conLogs = { }
+				local okDec, req = pcall(json.decode, line)
+				if not okDec or type(req) ~= "table" then
+					writeDaemonFrame({ ok = false, error = "Malformed PoB2 daemon request JSON" })
+				elseif req.action == "shutdown" then
+					writeDaemonFrame({ ok = true, shutdown = true })
+					break
+				else
+					local okRun, resp = pcall(handleRequest, req)
+					if okRun and type(resp) == "table" then
+						writeDaemonFrame(resp)
+					else
+						writeDaemonFrame({ ok = false, error = tostring(resp) })
+					end
+				end
+			end
+		end
 		return
 	end
 
-	finish({ ok = false, error = "Unknown PoB2 headless action: " .. tostring(req.action) })
+	-- Classic one-shot file mode
+	local reqRaw = readAll(NEXUS_REQ_PATH)
+	if not reqRaw or reqRaw == "" then
+		error("Empty PoB2 request file")
+	end
+	local req = json.decode(reqRaw)
+	if type(req) ~= "table" then
+		error("Malformed PoB2 request JSON")
+	end
+	finishOneShot(handleRequest(req))
 end)
 
 if not ok_boot then
 	pcall(function()
-		if json then
-			finish({ ok = false, error = tostring(boot_err) })
+		if isDaemon then
+			if json then
+				writeDaemonFrame({ ok = false, error = tostring(boot_err) })
+			else
+				local safe = tostring(boot_err):gsub('[\\"\r\n]', " ")
+				raw_stdout:write(DAEMON_FRAME_PREFIX .. '{"ok":false,"error":"' .. safe .. '"}\n')
+				raw_stdout:flush()
+			end
 		else
-			local safe = tostring(boot_err):gsub('[\\"\r\n]', " ")
-			writeAll(NEXUS_RESP_PATH, '{"ok":false,"error":"' .. safe .. '"}')
+			if json then
+				finishOneShot({ ok = false, error = tostring(boot_err) })
+			else
+				local safe = tostring(boot_err):gsub('[\\"\r\n]', " ")
+				writeAll(NEXUS_RESP_PATH, '{"ok":false,"error":"' .. safe .. '"}')
+			end
 		end
 	end)
 end

@@ -35,6 +35,32 @@ pub const ALLOWED_ALVA_LEAGUES: &[&str] = &[
     "Hardcore",
 ];
 
+/// Validates a Trade2 / OAuth Stash league name using strict URL-path-segment syntax checks
+/// (max 64 chars, rejects traversal/URL injection/control characters) so seasonal, event, and
+/// private PoE2 leagues work automatically on day 1 without requiring a binary update.
+pub fn validate_trade2_league(league: &str) -> Result<String, String> {
+    let trimmed = league.trim();
+    if trimmed.is_empty() || trimmed.len() > 64 {
+        return Err("Invalid PoE2 league name length".to_string());
+    }
+    if trimmed.contains("..")
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains('?')
+        || trimmed.contains('#')
+        || trimmed.contains('%')
+        || trimmed.chars().any(|c| c.is_control())
+    {
+        return Err(format!("Unsafe characters in PoE2 league name: {trimmed}"));
+    }
+    if !trimmed.chars().all(|c| {
+        c.is_alphanumeric() || matches!(c, ' ' | '-' | '\'' | '(' | ')' | ':' | '.')
+    }) {
+        return Err(format!("Unsupported characters in PoE2 league name: {trimmed}"));
+    }
+    Ok(trimmed.to_string())
+}
+
 pub fn build_http_client() -> Client {
     Client::builder()
         .user_agent(USER_AGENT)
@@ -344,16 +370,15 @@ pub async fn fetch_castles_history(
     db::load_local_castle_history(&conn, valid_league, hours)
 }
 
-async fn load_or_fetch_alva_hours(
+async fn fetch_missing_alva_hours_to_db(
     client: &Client,
     db_mutex: &Mutex<Connection>,
-    hours: i64,
-) -> Result<Vec<(i64, String)>, String> {
-    let clamped_hours = hours.clamp(1, 72);
+    clamped_hours: i64,
+) -> Result<Vec<i64>, String> {
     let now_sec = chrono::Utc::now().timestamp() - 3900;
     let latest_hour = now_sec - (now_sec % 3600);
 
-    let mut out: Vec<(i64, String)> = Vec::new();
+    let mut target_hours: Vec<i64> = Vec::with_capacity(clamped_hours as usize);
     let mut missing: Vec<i64> = Vec::new();
 
     {
@@ -362,15 +387,15 @@ async fn load_or_fetch_alva_hours(
             .map_err(|_| "DB lock poisoned".to_string())?;
         for offset in (0..clamped_hours).rev() {
             let hour_ts = latest_hour - offset * 3600;
-            if let Some(hit) = db::get_cached_alva_hour(&conn, hour_ts)? {
-                out.push((hour_ts, hit));
-            } else {
+            target_hours.push(hour_ts);
+            if db::get_cached_alva_hour(&conn, hour_ts)?.is_none() {
                 missing.push(hour_ts);
             }
         }
     }
 
-    // Fetch missing hours concurrently in waves of 4 with strict response size cap
+    // Fetch missing hours concurrently in waves of 4 and persist compressed immediately
+    // (avoids holding 72 multi-MB raw JSON strings simultaneously in RAM!).
     for chunk in missing.chunks(4) {
         let mut join_set = tokio::task::JoinSet::new();
         for &hour_ts in chunk {
@@ -396,13 +421,11 @@ async fn load_or_fetch_alva_hours(
                 if let Ok(conn) = db_mutex.lock() {
                     let _ = db::save_cached_alva_hour(&conn, hour_ts, &text);
                 }
-                out.push((hour_ts, text));
             }
         }
     }
 
-    out.sort_by_key(|(h, _)| *h);
-    Ok(out)
+    Ok(target_hours)
 }
 
 pub async fn fetch_alva_data(
@@ -435,12 +458,35 @@ pub async fn fetch_alva_data(
         }
     }
 
-    let raw_hours = load_or_fetch_alva_hours(client, db_mutex, clamped_hours).await?;
-    let league_owned = valid_league.to_string();
-    let overview =
-        tokio::task::spawn_blocking(move || alva::aggregate_overview(&league_owned, &raw_hours))
+    let target_hours = fetch_missing_alva_hours_to_db(client, db_mutex, clamped_hours).await?;
+    // Parse one cached hour at a time, discarding each multi-MB raw JSON immediately after filtering to `valid_league`.
+    let mut parsed_hours: Vec<(i64, Vec<alva::RawMarket>)> = Vec::with_capacity(target_hours.len());
+    for hour_ts in target_hours {
+        let raw_opt = {
+            let conn = db_mutex
+                .lock()
+                .map_err(|_| "DB lock poisoned".to_string())?;
+            db::get_cached_alva_hour(&conn, hour_ts)?
+        };
+        if let Some(raw_json) = raw_opt {
+            let league_owned = valid_league.to_string();
+            let filtered = tokio::task::spawn_blocking(move || {
+                alva::parse_hour_markets_for_league(&league_owned, &raw_json)
+            })
             .await
-            .map_err(|e| format!("Alva aggregation task error: {e}"))?;
+            .map_err(|e| format!("Alva hour parse task error: {e}"))?;
+            if !filtered.is_empty() {
+                parsed_hours.push((hour_ts, filtered));
+            }
+        }
+    }
+
+    let league_owned = valid_league.to_string();
+    let overview = tokio::task::spawn_blocking(move || {
+        alva::aggregate_overview_from_parsed(&league_owned, parsed_hours)
+    })
+    .await
+    .map_err(|e| format!("Alva aggregation task error: {e}"))?;
 
     Ok(serde_json::json!({
         "mode": "native_overview",
@@ -478,14 +524,28 @@ pub async fn fetch_alva_item_history(
         }
     }
 
-    let raw_hours = load_or_fetch_alva_hours(client, db_mutex, hours.clamp(1, 72)).await?;
-    let league_owned = valid_league.to_string();
-    let item_owned = item_id.to_string();
-    let points = tokio::task::spawn_blocking(move || {
-        alva::extract_item_history(&league_owned, &item_owned, &raw_hours)
-    })
-    .await
-    .map_err(|e| format!("Alva history task error: {e}"))?;
+    let target_hours = fetch_missing_alva_hours_to_db(client, db_mutex, hours.clamp(1, 72)).await?;
+    let mut points = Vec::new();
+    for hour_ts in target_hours {
+        let raw_opt = {
+            let conn = db_mutex
+                .lock()
+                .map_err(|_| "DB lock poisoned".to_string())?;
+            db::get_cached_alva_hour(&conn, hour_ts)?
+        };
+        if let Some(raw_json) = raw_opt {
+            let league_owned = valid_league.to_string();
+            let item_owned = item_id.to_string();
+            if let Some(pt) = tokio::task::spawn_blocking(move || {
+                alva::extract_item_history_point(&league_owned, &item_owned, hour_ts, &raw_json)
+            })
+            .await
+            .map_err(|e| format!("Alva history task error: {e}"))?
+            {
+                points.push(pt);
+            }
+        }
+    }
 
     Ok(serde_json::json!({
         "league": valid_league,
@@ -573,12 +633,14 @@ pub async fn check_latest_release(client: &Client) -> Result<Value, String> {
     let body: Value =
         serde_json::from_slice(&bytes).map_err(|e| format!("Invalid GitHub JSON: {e}"))?;
 
+    let is_draft_or_pre = body.get("draft").and_then(|v| v.as_bool()).unwrap_or(false)
+        || body.get("prerelease").and_then(|v| v.as_bool()).unwrap_or(false);
     let tag = body
         .get("tag_name")
         .and_then(|v| v.as_str())
         .unwrap_or(CURRENT_VERSION);
     let latest_clean = tag.trim().trim_start_matches(['v', 'V']);
-    let update_available = is_newer_semver(CURRENT_VERSION, tag);
+    let update_available = !is_draft_or_pre && is_newer_semver(CURRENT_VERSION, tag);
 
     let release_url = body
         .get("html_url")
@@ -746,6 +808,15 @@ mod tests {
         assert!(validate_alva_league("Standard").is_ok());
         assert!(validate_alva_league("Conquerors of Wraeclast").is_ok());
         assert!(validate_alva_league("Unknown").is_err());
+
+        // Dynamic Trade2 league validator accepts future/event leagues while rejecting traversal/injection
+        assert!(validate_trade2_league("Conquerors of Wraeclast").is_ok());
+        assert!(validate_trade2_league("Dawn of the Hunt").is_ok());
+        assert!(validate_trade2_league("HC SSF Fate of the Vaal").is_ok());
+        assert!(validate_trade2_league("../Standard").is_err());
+        assert!(validate_trade2_league("Standard?foo=1").is_err());
+        assert!(validate_trade2_league("Standard#frag").is_err());
+        assert!(validate_trade2_league("").is_err());
 
         assert!(validate_item_id("Metadata/Items/Currency/CurrencyModValues").is_ok());
         assert!(validate_item_id("Metadata/Items/Currency/RuneOlrothsLegacyMjölner").is_ok());

@@ -9,6 +9,7 @@
  * - Deaths per map, level-ups, character/ascendancy detection, loading screen durations & whispers
  */
 
+import { CORE_CURRENCY_IDS } from './brand.js';
 import { resolveCatalogItem } from './catalog.js';
 import type { AlvaItemPrice, AlvaOverviewPayload } from './types.js';
 
@@ -19,6 +20,8 @@ export interface ParseClientLogOptions {
   nowMs?: number;
   scope?: ClientSessionScope;
   sessionResetAtIso?: string | null;
+  /** Freeze ongoing zone & session elapsed clocks at the final parsed log line (used when PoE2 is closed on startup). */
+  freezeAtLastLog?: boolean;
 }
 
 export interface ClientZoneRun {
@@ -63,6 +66,7 @@ export type TradeCurrencyKind =
   | 'divine'
   | 'exalted'
   | 'chaos'
+  | 'annul'
   | 'alchemy'
   | 'regal'
   | 'vaal'
@@ -142,68 +146,133 @@ export interface SessionProfitSummary {
 
 /**
  * Normalizes localized PoE2 currency names (EN / FR / DE / ES / PT / RU) into canonical keys.
+ * Rejects shards and tiered Greater/Perfect PoE2 1.0 currencies from being mispriced as base orbs.
  */
 export function normalizeTradeCurrency(raw: string): TradeCurrencyKind {
   const s = raw
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    .replace(/ß/g, 'ss')
     .trim();
   if (!s) return 'other';
-  if (/\b(?:divine|divin|div|gottlich|divina)|божествен/.test(s)) return 'divine';
-  if (/\b(?:exalted|exalte|exalt|ex|erhaben)|возвышен/.test(s)) return 'exalted';
-  if (/\b(?:chaos|caos)|хаос/.test(s)) return 'chaos';
-  if (/\b(?:mirror|miroir|spiegel|espejo)|зеркал/.test(s)) return 'mirror';
-  if (/\b(alch|alchemy|alchimie)/.test(s)) return 'alchemy';
-  if (/\b(regal|royal)/.test(s)) return 'regal';
-  if (/\b(vaal)/.test(s)) return 'vaal';
-  if (/\b(chance)/.test(s)) return 'chance';
+  // Never misprice shards or Greater/Perfect/Tainted/Eldritch/Cultivation tiered currencies as base orbs!
+  if (
+    /(?:^|[^a-z])(?:shard|shards|eclat|eclats|splitter|fragmento|fragmentos|estilhaco|estilhacos|greater|perfect|majeur|majeure|majeurs|majeures|parfait|parfaite|parfaits|parfaites|gross(?:e|er|es|en)?|perfekt(?:e|er|es|en)?|mayor|mayores|perfect[oa]s?|maior|maiores|perfeit[oa]s?|tainted|eldritch|cultivation)(?=$|[^a-z])|оскол|велико|велик(?:ая|ий|ое|ие)|больш(?:ая|ой|ое|ие)|совершен|испорчен/.test(
+      s
+    )
+  ) {
+    return 'other';
+  }
+  if (/(?:^|[^a-z])(?:divine|divin|div|divs|divino|divina|gottliche?)(?=$|[^a-z])|божествен/.test(s)) {
+    return 'divine';
+  }
+  if (
+    /(?:^|[^a-z])(?:exalted|exalte|exalt|exalts|exaltation|exaltado|ex|erhabene?)(?=$|[^a-z])|возвышен/.test(
+      s
+    )
+  ) {
+    return 'exalted';
+  }
+  if (/(?:^|[^a-z])(?:chaos|caos|chaossphare)(?=$|[^a-z])|хаос/.test(s)) return 'chaos';
+  if (/(?:^|[^a-z])(?:mirror|mirrors|miroir|spiegel|espejo|espelho)(?=$|[^a-z])|зеркал/.test(s)) {
+    return 'mirror';
+  }
+  if (/(?:^|[^a-z])(?:annul|annulment|annulation|annullierung|anulacion|anulacao)(?=$|[^a-z])|аннулир/.test(s)) {
+    return 'annul';
+  }
+  if (/(?:^|[^a-z])(?:alch|alchemy|alchimie|alchemie|alquimia)(?=$|[^a-z])|алхим/.test(s)) {
+    return 'alchemy';
+  }
+  if (/(?:^|[^a-z])(?:regal|royal|koniglich)(?=$|[^a-z])|царск/.test(s)) return 'regal';
+  if (/(?:^|[^a-z])(?:vaal)(?=$|[^a-z])|ваал/.test(s)) return 'vaal';
+  if (/(?:^|[^a-z])(?:chance|gluck|suerte|sorte)(?=$|[^a-z])|удач/.test(s)) return 'chance';
   return 'other';
 }
 
+function lookupAlvaCurrencyDivinePrice(
+  currency: TradeCurrencyKind,
+  alvaOverview?: AlvaOverviewPayload | null
+): number | null {
+  if (!alvaOverview || !alvaOverview.items.length) return null;
+  const idMap: Partial<Record<TradeCurrencyKind, string>> = {
+    mirror: CORE_CURRENCY_IDS.mirror,
+    annul: CORE_CURRENCY_IDS.annul,
+    vaal: CORE_CURRENCY_IDS.vaal,
+    alchemy: CORE_CURRENCY_IDS.alchemy,
+    regal: CORE_CURRENCY_IDS.regal,
+  };
+  const targetId = idMap[currency];
+  if (!targetId) return null;
+  const hit = alvaOverview.items.find((it) => it.itemId === targetId);
+  if (hit && typeof hit.priceInDivine === 'number' && Number.isFinite(hit.priceInDivine) && hit.priceInDivine > 0) {
+    return hit.priceInDivine;
+  }
+  return null;
+}
+
 /**
- * Converts a trade or drop price into Divine & Exalted using live Alva core rates.
+ * Converts a trade or drop price into Divine & Exalted using live Alva core rates (and live item prices when provided).
  */
 export function convertPriceToDivine(
   amount: number,
   currency: TradeCurrencyKind,
-  rates?: SessionProfitRates | null
+  rates?: SessionProfitRates | null,
+  alvaOverview?: AlvaOverviewPayload | null
 ): { divine: number; exalted: number } {
   if (!Number.isFinite(amount) || amount <= 0) return { divine: 0, exalted: 0 };
   const exPerDiv =
     rates && Number.isFinite(rates.exaltedPerDivine) && rates.exaltedPerDivine > 0
       ? rates.exaltedPerDivine
-      : 220;
+      : alvaOverview?.coreRates?.exaltedPerDivine &&
+          Number.isFinite(alvaOverview.coreRates.exaltedPerDivine) &&
+          alvaOverview.coreRates.exaltedPerDivine > 0
+        ? alvaOverview.coreRates.exaltedPerDivine
+        : 220;
   const chPerDiv =
     rates && Number.isFinite(rates.chaosPerDivine) && rates.chaosPerDivine > 0
       ? rates.chaosPerDivine
-      : 24;
+      : alvaOverview?.coreRates?.chaosPerDivine &&
+          Number.isFinite(alvaOverview.coreRates.chaosPerDivine) &&
+          alvaOverview.coreRates.chaosPerDivine > 0
+        ? alvaOverview.coreRates.chaosPerDivine
+        : 24;
 
+  const liveUnitDiv = lookupAlvaCurrencyDivinePrice(currency, alvaOverview);
   let divine = 0;
-  switch (currency) {
-    case 'divine':
-      divine = amount;
-      break;
-    case 'exalted':
-      divine = amount / exPerDiv;
-      break;
-    case 'chaos':
-      divine = amount / chPerDiv;
-      break;
-    case 'mirror':
-      divine = amount * 600;
-      break;
-    case 'vaal':
-      divine = (amount * 2) / exPerDiv;
-      break;
-    case 'alchemy':
-    case 'regal':
-    case 'chance':
-      divine = (amount * 0.5) / exPerDiv;
-      break;
-    default:
-      divine = 0;
-      break;
+  if (liveUnitDiv !== null) {
+    divine = amount * liveUnitDiv;
+  } else {
+    switch (currency) {
+      case 'divine':
+        divine = amount;
+        break;
+      case 'exalted':
+        divine = amount / exPerDiv;
+        break;
+      case 'chaos':
+        divine = amount / chPerDiv;
+        break;
+      case 'mirror':
+        divine = amount * 800;
+        break;
+      case 'annul':
+        divine = amount * 0.2;
+        break;
+      case 'vaal':
+        divine = (amount * 0.35) / exPerDiv;
+        break;
+      case 'alchemy':
+      case 'regal':
+        divine = (amount * 0.35) / exPerDiv;
+        break;
+      case 'chance':
+        divine = (amount * 0.5) / exPerDiv;
+        break;
+      default:
+        divine = 0;
+        break;
+    }
   }
   return {
     divine: Number(divine.toFixed(4)),
@@ -220,16 +289,21 @@ export function computeSessionProfitSummary(
     ClientSessionSummary,
     'totalMapTimeSec' | 'totalHideoutTimeSec' | 'sessionDurationSec' | 'totalMapsRun' | 'whispers'
   > &
-    Partial<Pick<ClientSessionSummary, 'recentZones'>>,
+    Partial<Pick<ClientSessionSummary, 'recentZones' | 'isAfk'>>,
   confirmedSaleWhisperIds: ReadonlySet<string>,
   manualEntries: readonly SessionLootEntry[],
   rates?: SessionProfitRates | null,
-  liveSessionSec?: number
+  liveSessionSec?: number,
+  alvaOverview?: AlvaOverviewPayload | null
 ): SessionProfitSummary {
   const exPerDiv =
     rates && Number.isFinite(rates.exaltedPerDivine) && rates.exaltedPerDivine > 0
       ? rates.exaltedPerDivine
-      : 220;
+      : alvaOverview?.coreRates?.exaltedPerDivine &&
+          Number.isFinite(alvaOverview.coreRates.exaltedPerDivine) &&
+          alvaOverview.coreRates.exaltedPerDivine > 0
+        ? alvaOverview.coreRates.exaltedPerDivine
+        : 220;
 
   const valued: Array<SessionLootEntry & { valueDivine: number; valueExalted: number }> = [];
   const seenWhisperIds = new Set<string>();
@@ -238,7 +312,7 @@ export function computeSessionProfitSummary(
     if (w.direction !== 'in' || !w.isTrade || !confirmedSaleWhisperIds.has(w.id)) continue;
     if (!w.tradeAmount || !w.tradeCurrency) continue;
     seenWhisperIds.add(w.id);
-    const conv = convertPriceToDivine(w.tradeAmount, w.tradeCurrency, rates);
+    const conv = convertPriceToDivine(w.tradeAmount, w.tradeCurrency, rates, alvaOverview);
     if (conv.divine <= 0) continue;
     valued.push({
       id: `sale:${w.id}`,
@@ -255,7 +329,7 @@ export function computeSessionProfitSummary(
 
   for (const entry of manualEntries) {
     if (entry.sourceWhisperId && seenWhisperIds.has(entry.sourceWhisperId)) continue;
-    const conv = convertPriceToDivine(entry.amount, entry.currency, rates);
+    const conv = convertPriceToDivine(entry.amount, entry.currency, rates, alvaOverview);
     if (conv.divine <= 0) continue;
     valued.push({
       ...entry,
@@ -281,12 +355,28 @@ export function computeSessionProfitSummary(
   const totalDivine = salesDivine + dropsDivine;
   const totalExalted = totalDivine * exPerDiv;
 
-  // Prefer actual active map+hideout time (including ongoing non-AFK zone time capped at 1h);
-  // fall back to live session elapsed so early sales still yield a realistic rate
+  // Prefer actual active map+hideout time (plus live elapsed delta since last parse so long maps don't freeze Div/h!)
   const ongoingZone = summary.recentZones?.[0]?.isOngoing ? summary.recentZones[0] : null;
-  const ongoingActiveSec = ongoingZone ? Math.min(3600, Math.max(0, ongoingZone.activeDurationSec)) : 0;
-  const trackedActiveSec = summary.totalMapTimeSec + summary.totalHideoutTimeSec + ongoingActiveSec;
-  const elapsedFallbackSec = Math.max(0, liveSessionSec ?? summary.sessionDurationSec ?? 0);
+  const parsedSessionSec = Math.max(0, summary.sessionDurationSec ?? 0);
+  const liveDeltaSinceParse =
+    !summary.isAfk &&
+    typeof liveSessionSec === 'number' &&
+    Number.isFinite(liveSessionSec) &&
+    liveSessionSec > parsedSessionSec
+      ? Math.min(3600, liveSessionSec - parsedSessionSec)
+      : 0;
+  const ongoingActiveSec = ongoingZone
+    ? Math.min(3600, Math.max(0, ongoingZone.activeDurationSec) + liveDeltaSinceParse)
+    : liveDeltaSinceParse;
+  const completedCampaignSec =
+    summary.totalMapsRun === 0 && summary.recentZones
+      ? summary.recentZones
+          .filter((z) => z.kind === 'campaign' && !z.isOngoing && z.activeDurationSec <= 3600)
+          .reduce((acc, z) => acc + Math.max(0, z.activeDurationSec), 0)
+      : 0;
+  const trackedActiveSec =
+    summary.totalMapTimeSec + summary.totalHideoutTimeSec + completedCampaignSec + ongoingActiveSec;
+  const elapsedFallbackSec = Math.max(0, liveSessionSec ?? parsedSessionSec);
   const effectiveSec = trackedActiveSec >= 60 ? trackedActiveSec : elapsedFallbackSec;
   const activeHours = effectiveSec > 0 ? effectiveSec / 3600 : 0;
 
@@ -298,9 +388,11 @@ export function computeSessionProfitSummary(
   const exaltedPerMap =
     summary.totalMapsRun > 0 ? Number((totalExalted / summary.totalMapsRun).toFixed(1)) : 0;
 
-  const entries = [...valued].sort(
-    (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)
-  );
+  const safeTs = (iso: string) => {
+    const ms = Date.parse(iso);
+    return Number.isFinite(ms) ? ms : 0;
+  };
+  const entries = [...valued].sort((a, b) => safeTs(b.timestamp) - safeTs(a.timestamp));
   const topEntries = [...valued].sort((a, b) => b.valueDivine - a.valueDivine).slice(0, 5);
 
   return {
@@ -375,10 +467,14 @@ const GEN_AREA_RE = /^Generating level (\d+) area "([^"]+)" with seed (\d+)/i;
 const SCENE_SOURCE_RE = /^\[SCENE\]\s+Set Source \[([^\]]+)\]/i;
 const LOAD_SCREEN_RE = /^\[LOADING SCREEN\]\s+\(([^)]+)\)\s+Duration\s*=\s*([0-9.]+)\s+seconds/i;
 const WHISPER_RE = /^@(From|To|De|À|Von|An|Para|От кого|Кому)\s+(?:<[^>]+>\s+)?([^:]+):\s*(.*)$/i;
-const SLAIN_RE = /^:\s+(.+?)\s+(?:has been slain|a été tuée?|est morte?|a péri)[.!]?$/i;
-const LEVEL_UP_RE = /^:\s+(.+?)\s+\(([^)]+)\)\s+(?:is now level|a atteint le niveau)\s+(\d+)/i;
-const AFK_ON_RE = /^:\s+(?:AFK mode is now ON|Le mode AFK est maintenant ACTIV)/i;
-const AFK_OFF_RE = /^:\s+(?:AFK mode is now OFF|Le mode AFK est maintenant D[ÉE]SACTIV)/i;
+const SLAIN_RE =
+  /^:\s+(.+?)\s+(?:has been slain|a été tuée?|est morte?|a péri|wurde getötet|ist gefallen|ha sido asesinad[oa]|ha muerto|foi mort[oa]|morreu|погиб(?:ла)?|(?:был[а]?\s+)?убит[а]?)[.!]?$/i;
+const LEVEL_UP_RE =
+  /^:\s+(.+?)\s+\(([^)]+)\)\s+(?:is now level|a atteint le niveau|ist jetzt Stufe|ahora es nivel|agora é nível|теперь\s+|достиг(?:ла)?\s+уровня)\s*(\d+)/i;
+const AFK_ON_RE =
+  /^:\s+(?:AFK mode is now ON|Le mode AFK est maintenant ACTIV|AFK-Modus ist jetzt AN|El modo AFK ahora est[áa] ACTIV|O modo AFK agora est[áa] ATIV|Режим AFK теперь ВКЛЮЧ)/i;
+const AFK_OFF_RE =
+  /^:\s+(?:AFK mode is now OFF|Le mode AFK est maintenant D[ÉE]SACTIV|AFK-Modus ist jetzt AUS|El modo AFK ahora est[áa] DESACTIV|O modo AFK agora est[áa] DESATIV|Режим AFK теперь ВЫКЛЮЧ)/i;
 
 const IGNORED_SCENES = new Set([
   '(null)',
@@ -386,15 +482,34 @@ const IGNORED_SCENES = new Set([
   'atlas',
   'character select',
   'sélection de personnage',
+  'charakterauswahl',
+  'selección de personaje',
+  'seleção de personagem',
+  'выбор персонажа',
   'login',
   'connexion',
+  'anmeldung',
+  'inicio de sesión',
+  'вход',
   'title',
   'passive skill tree',
   'arbre des talents passifs',
+  'passiver fertigkeitenbaum',
+  'árbol de habilidades pasivas',
+  'árvore de habilidades passivas',
+  'дерево пассивных умений',
   'world map',
   'carte du monde',
+  'weltkarte',
+  'mapa del mundo',
+  'mapa-múndi',
+  'карта мира',
   'loading',
   'chargement',
+  'laden',
+  'cargando',
+  'carregando',
+  'загрузка',
 ]);
 
 function parseLogTimestamp(ts: string): Date {
@@ -438,7 +553,12 @@ export function classifyZoneKind(zoneName: string, areaId?: string, areaLevel?: 
     a.startsWith('hideout') ||
     a.includes('hideout') ||
     z.includes('hideout') ||
-    z.includes('repaire')
+    z.includes('repaire') ||
+    z.includes('versteck') ||
+    z.includes('guarida') ||
+    z.includes('refúgio') ||
+    z.includes('refugio') ||
+    z.includes('убежище')
   ) {
     return 'hideout';
   }
@@ -451,11 +571,21 @@ export function classifyZoneKind(zoneName: string, areaId?: string, areaLevel?: 
       (a.includes('town') ||
         z.includes('encampment') ||
         z.includes('campement') ||
+        z.includes('lager') ||
+        z.includes('campamento') ||
+        z.includes('acampamento') ||
+        z.includes('лагерь') ||
         z.includes('refuge') ||
+        z.includes('zuflucht') ||
         z.includes('caravan') ||
         z.includes('caravane') ||
+        z.includes('karawane') ||
+        z.includes('caravana') ||
+        z.includes('караван') ||
         z.includes('ziggurat') ||
         z.includes('ziggourat') ||
+        z.includes('зикурат') ||
+        z.includes('зиккурат') ||
         z.includes('last bastion')))
   ) {
     return 'town';
@@ -594,6 +724,70 @@ function parseTradeWhisperMeta(msg: string): {
     };
   }
 
+  // German (DE): "Hi, ich möchte deinen <item> zum Preis von / gelistet für <price> in <league> kaufen (Truhenfach ...)"
+  const mDe =
+    /m[öo]chte\s+dein(?:en?|e)?\s+([^\r\n]{1,120}?)\s+(?:zum Preis von|gelistet f[üu]r)\s+([0-9.,]+\s+[\p{L}'’\- ]{1,40}?)(?:\s+in\s+([^(\r\n]{1,64}?))?(?:\s+kaufen)?(?:\s*\(|$)/iu.exec(
+      bounded
+    );
+  if (mDe) {
+    const tradePrice = mDe[2].trim();
+    return {
+      tradeItem: mDe[1].trim(),
+      tradePrice,
+      ...parseTradePriceParts(tradePrice),
+      ...(mDe[3]?.trim() ? { tradeLeague: mDe[3].trim() } : {}),
+      ...stash,
+    };
+  }
+
+  // Spanish (ES): "Hola, quisiera comprar tu <item> listado por <price> en <league>"
+  const mEs =
+    /comprar\s+tu\s+([^\r\n]{1,120}?)\s+(?:listad[oa]|publicad[oa])\s+por\s+([0-9.,]+\s+[\p{L}'’\- ]{1,40}?)(?:\s+en\s+([^(\r\n]{1,64}?))?(?:\s*\(|$)/iu.exec(
+      bounded
+    );
+  if (mEs) {
+    const tradePrice = mEs[2].trim();
+    return {
+      tradeItem: mEs[1].trim(),
+      tradePrice,
+      ...parseTradePriceParts(tradePrice),
+      ...(mEs[3]?.trim() ? { tradeLeague: mEs[3].trim() } : {}),
+      ...stash,
+    };
+  }
+
+  // Portuguese (PT-BR): "Olá, eu gostaria de comprar o seu item <item> listado por <price> na liga <league>"
+  const mPt =
+    /comprar\s+(?:o\s+seu\s+(?:item\s+)?|seu\s+|sua\s+)([^\r\n]{1,120}?)\s+listad[oa]\s+por\s+([0-9.,]+\s+[\p{L}'’\- ]{1,40}?)(?:\s+(?:na liga|em)\s+([^(\r\n]{1,64}?))?(?:\s*\(|$)/iu.exec(
+      bounded
+    );
+  if (mPt) {
+    const tradePrice = mPt[2].trim();
+    return {
+      tradeItem: mPt[1].trim(),
+      tradePrice,
+      ...parseTradePriceParts(tradePrice),
+      ...(mPt[3]?.trim() ? { tradeLeague: mPt[3].trim() } : {}),
+      ...stash,
+    };
+  }
+
+  // Russian (RU): "Здравствуйте, хочу купить у вас <item> за <price> в лиге <league>"
+  const mRu =
+    /купить\s+(?:у\s+вас\s+|ваш[уаеи]?\s+)([^\r\n]{1,120}?)\s+за\s+([0-9.,]+\s+[\p{L}'’\- ]{1,48}?)(?:\s+в\s+лиге\s+([^(\r\n]{1,64}?))?(?:\s*\(|$)/iu.exec(
+      bounded
+    );
+  if (mRu) {
+    const tradePrice = mRu[2].trim();
+    return {
+      tradeItem: mRu[1].trim(),
+      tradePrice,
+      ...parseTradePriceParts(tradePrice),
+      ...(mRu[3]?.trim() ? { tradeLeague: mRu[3].trim() } : {}),
+      ...stash,
+    };
+  }
+
   return stash;
 }
 
@@ -632,6 +826,7 @@ function fnv1aHex(input: string): string {
 }
 
 export function formatClockDuration(totalSec: number): string {
+  if (!Number.isFinite(totalSec)) return '00:00';
   const safe = Math.max(0, Math.floor(totalSec));
   const h = Math.floor(safe / 3600);
   const m = Math.floor((safe % 3600) / 60);
@@ -643,16 +838,17 @@ export function formatClockDuration(totalSec: number): string {
 
 /**
  * Computes the live 1-second active chrono for the current zone (excluding accumulated AFK time).
- * If currently AFK, freezes the active chrono at the moment AFK started.
+ * If currently AFK, freezes the active chrono at the moment AFK started (never exceeding `nowMs`).
  */
 export function computeLiveZoneElapsedSec(summary: ClientSessionSummary, nowMs = Date.now()): number {
-  if (!summary.currentZoneEnteredAt) return 0;
+  if (!summary.currentZoneEnteredAt || !Number.isFinite(nowMs)) return 0;
   const enteredMs = new Date(summary.currentZoneEnteredAt).getTime();
   if (Number.isNaN(enteredMs)) return 0;
-  const endMs =
-    summary.isAfk && summary.afkStartedAt
-      ? Math.max(enteredMs, new Date(summary.afkStartedAt).getTime())
-      : nowMs;
+  const afkMs =
+    summary.isAfk && summary.afkStartedAt ? new Date(summary.afkStartedAt).getTime() : Number.NaN;
+  const endMs = Number.isFinite(afkMs)
+    ? Math.max(enteredMs, Math.min(nowMs, afkMs))
+    : nowMs;
   const wallSec = Math.max(0, Math.floor((endMs - enteredMs) / 1000));
   return Math.max(0, wallSec - (summary.currentZoneAfkSec || 0));
 }
@@ -690,6 +886,7 @@ export function parseClientLogLines(
   };
 
   let currentSessionIdx = 0;
+  let pendingIdleSessionSplit = false;
   let lastPid: string | null = null;
   let lastLineMs: number | null = null;
   let lastLogTimestamp: string | undefined;
@@ -743,10 +940,13 @@ export function parseClientLogLines(
     if (lastPid !== null && lastLineMs !== null && clientPid !== lastPid) {
       closeActiveZoneAt(lastLineMs, new Date(lastLineMs).toISOString());
       currentSessionIdx++;
+      pendingIdleSessionSplit = false;
     } else if (lastLineMs !== null && tsMs - lastLineMs > 45 * 60 * 1000) {
-      // >45m silence without a single log line (PC sleep / idle disconnect) starts a fresh session boundary
+      // >45m silence without a single log line (PC sleep / idle disconnect): close the active zone now,
+      // and defer incrementing currentSessionIdx until a new zone transition actually happens so a lone
+      // trailing shutdown/disconnect line never wipes the previous 'current' session!
       closeActiveZoneAt(lastLineMs, new Date(lastLineMs).toISOString());
-      currentSessionIdx++;
+      pendingIdleSessionSplit = true;
     }
 
     lastPid = clientPid;
@@ -756,6 +956,10 @@ export function parseClientLogLines(
     // 1) Instance generation: canonical real PoE2 1.0 zone transition with exact level & seed
     const gen = GEN_AREA_RE.exec(body);
     if (gen) {
+      if (pendingIdleSessionSplit) {
+        currentSessionIdx++;
+        pendingIdleSessionSplit = false;
+      }
       const areaLevel = Number(gen[1]);
       const areaId = gen[2].trim();
       const areaSeed = gen[3].trim();
@@ -793,6 +997,10 @@ export function parseClientLogLines(
       const lower = zoneName.toLowerCase();
       if (!zoneName || IGNORED_SCENES.has(lower)) {
         continue;
+      }
+      if (pendingIdleSessionSplit) {
+        currentSessionIdx++;
+        pendingIdleSessionSplit = false;
       }
       const prev = allZones[allZones.length - 1];
       // If `Generating level` just fired within 12s, attach the official localized scene name to that exact zone!
@@ -934,12 +1142,15 @@ export function parseClientLogLines(
   const latestSessionIdx = currentSessionIdx;
   const sessionCountInLog = latestSessionIdx + 1;
 
+  const effectiveNowMs =
+    opts.freezeAtLastLog && lastLineMs !== null ? lastLineMs : nowMs;
+
   // Update the ongoing (last) zone elapsed duration
   const ongoingAfk =
-    isAfk && afkStartMs !== null ? Math.max(0, Math.round((nowMs - afkStartMs) / 1000)) : 0;
+    isAfk && afkStartMs !== null ? Math.max(0, Math.round((effectiveNowMs - afkStartMs) / 1000)) : 0;
   const lastOverall = allZones[allZones.length - 1];
   if (lastOverall && !lastOverall.leftAt) {
-    lastOverall.durationSec = Math.max(0, Math.round((nowMs - lastOverall.enteredMs) / 1000));
+    lastOverall.durationSec = Math.max(0, Math.round((effectiveNowMs - lastOverall.enteredMs) / 1000));
     lastOverall.activeDurationSec = Math.max(
       0,
       lastOverall.durationSec - lastOverall.afkSec - ongoingAfk
@@ -950,8 +1161,13 @@ export function parseClientLogLines(
   const inScopeZone = (z: InternalZone): boolean => {
     if (scope === 'current' && z.sessionIdx !== latestSessionIdx) return false;
     if (resetMs !== null) {
-      // Keep zones entered after reset, or the currently active zone if still ongoing
-      if (z.enteredMs < resetMs && z.leftAt) return false;
+      // Keep zones entered after reset, or an actively-played ongoing zone —
+      // EXCEPT when frozen offline (`freezeAtLastLog`) with reset AFTER the last log line,
+      // so clicking Reset while PoE2 is closed cleanly clears yesterday's phantom active zone!
+      const resetAfterLastLog = Boolean(
+        opts.freezeAtLastLog && (lastLineMs === null || resetMs > lastLineMs)
+      );
+      if (z.enteredMs < resetMs && (z.leftAt || resetAfterLastLog)) return false;
     }
     return true;
   };
@@ -1112,7 +1328,7 @@ export function parseClientLogLines(
       ? new Date(resetMs).toISOString()
       : zones[0]?.enteredAt ?? lastLogTimestamp;
   const sessionDurationSec = sessionStartedAt
-    ? Math.max(0, Math.round((nowMs - new Date(sessionStartedAt).getTime()) / 1000))
+    ? Math.max(0, Math.round((effectiveNowMs - new Date(sessionStartedAt).getTime()) / 1000))
     : 0;
 
   const cleanRecentZones: ClientZoneRun[] = zones
@@ -1220,7 +1436,7 @@ function normalizeDumpItemLookup(raw: string): string {
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 }
 
@@ -1228,16 +1444,29 @@ function isFungibleStashItem(
   it: PoeStashItemRecord,
   alvaByNorm?: ReadonlyMap<string, AlvaItemPrice>
 ): boolean {
-  // PoE frameType: 0=Normal, 1=Magic, 2=Rare, 3=Unique, 4=Gem, 5=Currency, 6=DivinationCard, 8=Omen
-  // Skip non-stackable Magic/Rare/Unique equipment (frameType 1/2/3 with stackSize <= 1)
+  // PoE frameType: 0=Normal, 1=Magic, 2=Rare, 3=Unique, 4=Gem, 5=Currency, 6=DivinationCard, 8=Omen, 10=Foil Unique
+  // Skip non-stackable Magic/Rare/Unique/Foil equipment (frameType 1/2/3/10 with stackSize <= 1)
   const stack = it.stackSize || 1;
-  if ((it.frameType === 1 || it.frameType === 2 || it.frameType === 3) && stack <= 1) {
+  if ((it.frameType === 1 || it.frameType === 2 || it.frameType === 3 || it.frameType === 10) && stack <= 1) {
     return false;
   }
   const base = (it.baseType || it.typeLine || it.name || '').trim();
   if (!base) return false;
-  // Skip white Normal non-stackable gear (e.g. white bases with ilvl > 0) unless explicitly listed on Alva
-  if (it.frameType === 0 && stack <= 1 && typeof it.ilvl === 'number' && it.ilvl > 0) {
+  // Cut Skill/Support Gems (frameType 4) are non-fungible gear unless they are Uncut Gems or explicitly on Alva
+  if (it.frameType === 4 && stack <= 1) {
+    const isUncut = /uncut|gemme.*brute|ungeschnitten|sin tallar|необработан|brut[ao]/i.test(base);
+    const nk = normalizeDumpItemLookup(base);
+    if (!isUncut && (!alvaByNorm || !alvaByNorm.has(nk))) {
+      return false;
+    }
+  }
+  // Skip white Normal non-stackable gear/waystones (e.g. white bases with ilvl > 0 or Waystones) unless explicitly listed on Alva
+  if (
+    it.frameType === 0 &&
+    stack <= 1 &&
+    ((typeof it.ilvl === 'number' && it.ilvl > 0) ||
+      /waystone|pierre de (?:voie|t[ée]l[ée]portation)|wegstein|piedra de v[íi]a|путевой камень|pedra de via/i.test(base))
+  ) {
     const nk = normalizeDumpItemLookup(base);
     if (!alvaByNorm || !alvaByNorm.has(nk)) {
       return false;
@@ -1246,15 +1475,23 @@ function isFungibleStashItem(
   return true;
 }
 
-function stashItemAggregateKey(it: PoeStashItemRecord): { key: string; displayName: string } {
+function stashItemAggregateKey(it: PoeStashItemRecord): { key: string; displayName: string; altKeys: string[] } {
   const base = (it.baseType || it.typeLine || it.name || '').trim();
+  const isUncut = /uncut|gemme.*brute|ungeschnitten|sin tallar|необработан|brut[ao]/i.test(base);
+  const hasLevelSuffix = /\((?:Level|Niveau|Stufe|Nivel|Уровень|N[íi]vel)\s+\d+\)/i.test(base);
   const displayName =
-    it.gemLevel && it.gemLevel >= 1 && /uncut/i.test(base) && !/\(Level\s+\d+\)/i.test(base)
+    it.gemLevel && it.gemLevel >= 1 && isUncut && !hasLevelSuffix
       ? `${base} (Level ${it.gemLevel})`
       : base;
+  const key = normalizeDumpItemLookup(displayName);
+  const altKeys: string[] = [];
+  if (it.gemLevel && it.gemLevel >= 1 && isUncut && !hasLevelSuffix) {
+    altKeys.push(normalizeDumpItemLookup(`${base} (Niveau ${it.gemLevel})`));
+  }
   return {
-    key: normalizeDumpItemLookup(displayName),
+    key,
     displayName,
+    altKeys,
   };
 }
 
@@ -1291,31 +1528,37 @@ export function diffDumpTabSnapshots(
       ? alvaOverview.coreRates.chaosPerDivine
       : 24;
 
-  // Build normalized Alva lookup map once for O(1) matching
+  // Build normalized Alva lookup map once for O(1) matching, preferring entries with valid positive prices
+  const hasPositivePrice = (it: AlvaItemPrice): boolean =>
+    (typeof it.priceInDivine === 'number' && Number.isFinite(it.priceInDivine) && it.priceInDivine > 0) ||
+    (typeof it.priceInExalted === 'number' && Number.isFinite(it.priceInExalted) && it.priceInExalted > 0);
   const alvaByNorm = new Map<string, AlvaItemPrice>();
   for (const item of alvaOverview?.items ?? []) {
     const meta = resolveCatalogItem(item.itemId);
+    const itemPriced = hasPositivePrice(item);
     for (const alias of [item.name, meta.name, item.nameFr, meta.nameFr]) {
       if (!alias) continue;
       const nk = normalizeDumpItemLookup(alias);
-      if (nk && !alvaByNorm.has(nk)) {
+      if (!nk) continue;
+      const existing = alvaByNorm.get(nk);
+      if (!existing || (!hasPositivePrice(existing) && itemPriced)) {
         alvaByNorm.set(nk, item);
       }
     }
   }
 
   const sumCounts = (list: readonly PoeStashItemRecord[]) => {
-    const counts = new Map<string, { displayName: string; count: number }>();
+    const counts = new Map<string, { displayName: string; count: number; altKeys: string[] }>();
     for (const it of list) {
       if (!isFungibleStashItem(it, alvaByNorm)) continue;
-      const { key, displayName } = stashItemAggregateKey(it);
+      const { key, displayName, altKeys } = stashItemAggregateKey(it);
       if (!key) continue;
       const stack = Number.isFinite(it.stackSize) && it.stackSize > 0 ? Math.floor(it.stackSize) : 1;
       const prev = counts.get(key);
       if (prev) {
         prev.count += stack;
       } else {
-        counts.set(key, { displayName, count: stack });
+        counts.set(key, { displayName, count: stack, altKeys });
       }
     }
     return counts;
@@ -1325,9 +1568,19 @@ export function diffDumpTabSnapshots(
   const afterMap = sumCounts(afterItems);
 
   const resolveUnitPrice = (
-    key: string
+    key: string,
+    altKeys: readonly string[] = []
   ): { unitDivine: number; unitExalted: number } | null => {
-    const alvaHit = alvaByNorm.get(key);
+    let alvaHit = alvaByNorm.get(key);
+    if (!alvaHit) {
+      for (const ak of altKeys) {
+        const hit = alvaByNorm.get(ak);
+        if (hit) {
+          alvaHit = hit;
+          break;
+        }
+      }
+    }
     if (alvaHit) {
       const div =
         typeof alvaHit.priceInDivine === 'number' &&
@@ -1343,13 +1596,33 @@ export function diffDumpTabSnapshots(
         return { unitDivine: div, unitExalted: div * exPerDiv };
       }
     }
-    if (key === 'divine orb' || key === 'orbe divin') {
+    if (
+      key === 'divine orb' ||
+      key === 'orbe divin' ||
+      key === 'gottliche sphare' ||
+      key === 'orbe divino' ||
+      key === 'божественная сфера'
+    ) {
       return { unitDivine: 1, unitExalted: exPerDiv };
     }
-    if (key === 'exalted orb' || key === 'orbe exalte') {
+    if (
+      key === 'exalted orb' ||
+      key === 'orbe exalte' ||
+      key === 'orbe d exaltation' ||
+      key === 'erhabene sphare' ||
+      key === 'orbe exaltado' ||
+      key === 'сфера возвышения'
+    ) {
       return { unitDivine: 1 / exPerDiv, unitExalted: 1 };
     }
-    if (key === 'chaos orb' || key === 'orbe du chaos') {
+    if (
+      key === 'chaos orb' ||
+      key === 'orbe du chaos' ||
+      key === 'chaossphare' ||
+      key === 'orbe del caos' ||
+      key === 'orbe do caos' ||
+      key === 'сфера хаоса'
+    ) {
       return { unitDivine: 1 / chPerDiv, unitExalted: exPerDiv / chPerDiv };
     }
     return null;
@@ -1365,7 +1638,7 @@ export function diffDumpTabSnapshots(
     const deltaCount = afterEntry.count - prevCount;
     if (deltaCount <= 0) continue;
 
-    const unit = resolveUnitPrice(key);
+    const unit = resolveUnitPrice(key, afterEntry.altKeys);
     if (!unit) {
       unpricedItems.push({ name: afterEntry.displayName, deltaCount });
       continue;
@@ -1395,8 +1668,10 @@ export function diffDumpTabSnapshots(
   // Build ledger entries in descending Divine value order so top drops are never truncated
   const sortedLedgerEntries: SessionLootEntry[] = pricedItems.map((it) => {
     const useExalted = it.totalDivine < 0.1;
+    const safeKey =
+      it.key.length <= 48 ? it.key : `${it.key.slice(0, 39)}_${fnv1aHex(it.key)}`;
     return {
-      id: `dump:${baselineKey}:${it.key.slice(0, 48)}`,
+      id: `dump:${baselineKey}:${safeKey}`,
       label: `Dump: +${it.deltaCount}× ${it.name}`,
       amount: useExalted
         ? Math.max(0.1, Number(it.totalExalted.toFixed(1)))

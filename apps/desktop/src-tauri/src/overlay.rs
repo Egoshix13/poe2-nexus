@@ -1,8 +1,12 @@
 use crate::{db, trade2, AppState};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::str::FromStr;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
+use std::sync::atomic::{AtomicU64, Ordering};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+static PRICECHECK_NONCE: AtomicU64 = AtomicU64::new(1);
 
 const ALLOWED_OVERLAY_TABS: &[&str] = &[
     "war-map",
@@ -22,7 +26,7 @@ fn default_price_check_hotkey() -> String {
     "Ctrl+E".to_string()
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HotkeyConfig {
     #[serde(rename = "toggleOverlay")]
     pub toggle_overlay: String,
@@ -36,8 +40,135 @@ pub struct HotkeyConfig {
     pub price_check: String,
 }
 
-/// Validates that a global shortcut combo is well-formed and includes at least one
-/// modifier key (Alt/Ctrl/Shift/Super) so bare gameplay keys cannot be hijacked.
+impl Default for HotkeyConfig {
+    fn default() -> Self {
+        Self {
+            toggle_overlay: "Alt+Shift+N".to_string(),
+            open_war_map: "Alt+W".to_string(),
+            open_alva: "Alt+E".to_string(),
+            toggle_hud: "Alt+H".to_string(),
+            price_check: default_price_check_hotkey(),
+        }
+    }
+}
+
+/// Returns the complete baseline AppSettings JSON object (1:1 parity with
+/// `packages/shared/src/types.ts:DEFAULT_SETTINGS`) so every `nexus://settings-updated`
+/// event (including early `Alt+H` or HUD drag on first launch) is always complete and never drifts.
+pub fn default_app_settings_json() -> Value {
+    serde_json::json!({
+        "locale": "en",
+        "defaultWarLeague": "Conquerors of Wraeclast",
+        "defaultAlvaLeague": "Conquerors of Wraeclast",
+        "defaultCurrencyRef": "divine",
+        "workerUrl": crate::DEFAULT_WORKER_URL,
+        "soundEnabled": true,
+        "toastsEnabled": true,
+        "autoCheckUpdates": true,
+        "minimizeToTray": true,
+        "priceCheckOnlyInGame": true,
+        "poe2DocsPath": "",
+        "clientLogPath": "",
+        "pob2InstallDir": "",
+        "pob2BuildsPath": "",
+        "respectHalfRateLimit": true,
+        "tradeStatsLocales": ["en", "fr"],
+        "upgradeBudgetDivine": 2,
+        "oauthClientId": "",
+        "oauthRedirectPort": 48291,
+        "hotkeys": {
+            "toggleOverlay": "Alt+Shift+N",
+            "openWarMap": "Alt+W",
+            "openAlva": "Alt+E",
+            "toggleHud": "Alt+H",
+            "priceCheck": "Ctrl+E"
+        },
+        "hud": {
+            "enabled": false,
+            "locked": false,
+            "opacity": 0.9,
+            "x": 24,
+            "y": 24,
+            "showFactions": true,
+            "showAlerts": true,
+            "showWatchedCount": true,
+            "showSessionTimer": true
+        }
+    })
+}
+
+/// Recursively merges a partial settings object onto `default_app_settings_json()` so every
+/// persisted and emitted settings payload has all required nested keys (`hotkeys`, `hud`, etc.).
+pub fn merge_with_default_settings(partial: Value) -> Value {
+    fn merge_obj(base: &mut serde_json::Map<String, Value>, patch: serde_json::Map<String, Value>) {
+        for (k, v) in patch {
+            match (base.get_mut(&k), v) {
+                (Some(Value::Object(base_map)), Value::Object(patch_map)) => {
+                    merge_obj(base_map, patch_map);
+                }
+                (_, val) => {
+                    base.insert(k, val);
+                }
+            }
+        }
+    }
+    let mut full = default_app_settings_json();
+    if let (Some(base_map), Value::Object(patch_map)) = (full.as_object_mut(), partial) {
+        merge_obj(base_map, patch_map);
+    }
+    full
+}
+
+/// Applies Win32 `WS_EX_NOACTIVATE` so passive overlay windows (`hud`, `toast`) NEVER steal
+/// keyboard focus from Path of Exile 2 when shown or updated mid-map.
+pub fn apply_no_activate_style(win: &WebviewWindow) {
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongW, SetWindowLongW, GWL_EXSTYLE, WS_EX_NOACTIVATE,
+        };
+        if let Ok(hwnd) = win.hwnd() {
+            unsafe {
+                let raw_hwnd = hwnd.0;
+                let style = GetWindowLongW(raw_hwnd, GWL_EXSTYLE);
+                if (style as u32 & WS_EX_NOACTIVATE) == 0 {
+                    SetWindowLongW(raw_hwnd, GWL_EXSTYLE, (style as u32 | WS_EX_NOACTIVATE) as i32);
+                }
+            }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = win;
+    }
+}
+
+/// Shows a window without activating or stealing OS focus on Windows (`SW_SHOWNOACTIVATE`).
+fn show_window_no_activate(win: &WebviewWindow) {
+    apply_no_activate_style(win);
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
+        if let Ok(hwnd) = win.hwnd() {
+            unsafe {
+                ShowWindow(hwnd.0, SW_SHOWNOACTIVATE);
+            }
+            return;
+        }
+    }
+    let _ = win.show();
+}
+
+/// Emits Contract A `nexus://overlay-visibility` strictly to `["overlay", "hud"]`.
+pub fn emit_overlay_visibility(app: &AppHandle, label: &str, visible: bool) {
+    let payload = serde_json::json!({ "label": label, "visible": visible });
+    for target in ["overlay", "hud"] {
+        let _ = app.emit_to(target, "nexus://overlay-visibility", &payload);
+    }
+}
+
+/// Validates that a global shortcut combo is well-formed, includes at least one modifier key,
+/// and does NOT collide with essential OS/PoE2 clipboard or window shortcuts (preventing self-bricking).
 pub fn validate_hotkey_combo(combo: &str) -> Result<(), String> {
     let trimmed = combo.trim();
     if trimmed.is_empty() {
@@ -67,9 +198,96 @@ pub fn validate_hotkey_combo(combo: &str) -> Result<(), String> {
             "Shortcut '{trimmed}' must include at least one modifier key"
         ));
     }
+
+    // Block self-bricking / system-critical combos (`Ctrl+C`, `Ctrl+Alt+C`, `Ctrl+V`, `Alt+F4`, `Alt+Tab`)
+    let mut mods: Vec<&str> = parts[..parts.len() - 1]
+        .iter()
+        .map(|m| match m.as_str() {
+            "control" => "ctrl",
+            "command" | "cmd" | "meta" => "super",
+            other => other,
+        })
+        .collect();
+    mods.sort_unstable();
+    mods.dedup();
+    let key = parts[parts.len() - 1].as_str();
+    let is_reserved = matches!(
+        (mods.as_slice(), key),
+        (["ctrl"], "c" | "v" | "x" | "z" | "a")
+            | (["alt", "ctrl"], "c" | "delete" | "del")
+            | (["alt"], "f4" | "tab" | "escape" | "esc")
+    );
+    if is_reserved {
+        return Err(format!(
+            "Shortcut '{trimmed}' is reserved by Windows or PoE2 item copying"
+        ));
+    }
+
     Shortcut::from_str(trimmed)
         .map(|_| ())
         .map_err(|_| format!("Unrecognized shortcut syntax: '{trimmed}'"))
+}
+
+pub fn validate_hotkey_config(cfg: &HotkeyConfig) -> Result<(), String> {
+    for (name, val) in [
+        ("toggleOverlay", &cfg.toggle_overlay),
+        ("openWarMap", &cfg.open_war_map),
+        ("openAlva", &cfg.open_alva),
+        ("toggleHud", &cfg.toggle_hud),
+        ("priceCheck", &cfg.price_check),
+    ] {
+        validate_hotkey_combo(val).map_err(|e| format!("{name}: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Ensures saved HUD coordinates land inside a currently connected monitor (prevents stranding
+/// the Mini-HUD off-screen when a user unplugs a secondary display!).
+pub fn clamp_hud_position_to_monitors(win: &WebviewWindow, x: i32, y: i32) -> (i32, i32) {
+    let monitors = win.available_monitors().unwrap_or_default();
+    let hud_w = win
+        .outer_size()
+        .ok()
+        .filter(|s| s.width > 0)
+        .map(|s| s.width as i32)
+        .unwrap_or(424);
+    let hud_h = win
+        .outer_size()
+        .ok()
+        .filter(|s| s.height > 0)
+        .map(|s| s.height as i32)
+        .unwrap_or(196);
+
+    let on_any_monitor = monitors.iter().any(|m| {
+        let p = m.position();
+        let s = m.size();
+        let mx2 = p.x + s.width as i32;
+        let my2 = p.y + s.height as i32;
+        // Require at least 80x40 visible inside the monitor bounds
+        x + hud_w > p.x + 80 && x < mx2 - 80 && y + hud_h > p.y + 40 && y < my2 - 40
+    });
+
+    if on_any_monitor {
+        return (x, y);
+    }
+
+    if let Some(primary) = win
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| monitors.into_iter().next())
+    {
+        let p = primary.position();
+        let s = primary.size();
+        let max_x = (p.x + s.width as i32 - hud_w - 16).max(p.x + 16);
+        let max_y = (p.y + s.height as i32 - hud_h - 48).max(p.y + 16);
+        return (
+            x.clamp(p.x + 16, max_x),
+            y.clamp(p.y + 16, max_y),
+        );
+    }
+
+    (x.clamp(16, 1400), y.clamp(16, 800))
 }
 
 pub fn show_overlay_with_tab(app: &AppHandle, tab: Option<&str>) {
@@ -82,12 +300,14 @@ pub fn show_overlay_with_tab(app: &AppHandle, tab: Option<&str>) {
         let _ = win.show();
         let _ = win.unminimize();
         let _ = win.set_focus();
+        emit_overlay_visibility(app, "overlay", true);
     }
 }
 
 pub fn hide_overlay_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("overlay") {
         let _ = win.hide();
+        emit_overlay_visibility(app, "overlay", false);
     }
 }
 
@@ -96,9 +316,11 @@ pub fn toggle_overlay_window(app: &AppHandle) {
         let visible = win.is_visible().unwrap_or(false);
         if visible {
             let _ = win.hide();
+            emit_overlay_visibility(app, "overlay", false);
         } else {
             let _ = win.show();
             let _ = win.set_focus();
+            emit_overlay_visibility(app, "overlay", true);
         }
     }
 }
@@ -106,13 +328,12 @@ pub fn toggle_overlay_window(app: &AppHandle) {
 pub fn set_hud_state(app: &AppHandle, visible: bool, locked: bool, x: Option<i32>, y: Option<i32>) {
     if let Some(win) = app.get_webview_window("hud") {
         if let (Some(px), Some(py)) = (x, y) {
-            let safe_x = px.clamp(-3840, 7680);
-            let safe_y = py.clamp(-2160, 4320);
+            let (safe_x, safe_y) = clamp_hud_position_to_monitors(&win, px, py);
             let _ = win.set_position(PhysicalPosition::new(safe_x, safe_y));
         }
         let _ = win.set_ignore_cursor_events(locked);
         if visible {
-            let _ = win.show();
+            show_window_no_activate(&win);
         } else {
             let _ = win.hide();
         }
@@ -121,14 +342,16 @@ pub fn set_hud_state(app: &AppHandle, visible: bool, locked: bool, x: Option<i32
             "nexus://hud-lock-changed",
             serde_json::json!({ "locked": locked, "visible": visible }),
         );
+        emit_overlay_visibility(app, "hud", visible);
     }
 }
 
-pub fn emit_settings_updated(app: &AppHandle, settings: &serde_json::Value) {
+pub fn emit_settings_updated(app: &AppHandle, settings: &Value) {
+    let full = merge_with_default_settings(settings.clone());
     for label in ["main", "overlay", "hud", "pricecheck"] {
-        let _ = app.emit_to(label, "nexus://settings-updated", settings);
+        let _ = app.emit_to(label, "nexus://settings-updated", &full);
     }
-    let sound_enabled = settings
+    let sound_enabled = full
         .get("soundEnabled")
         .and_then(|v| v.as_bool())
         .unwrap_or(true);
@@ -143,62 +366,86 @@ pub fn toggle_hud_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("hud") {
         let was_visible = win.is_visible().unwrap_or(false);
         let next_visible = !was_visible;
-        if next_visible {
-            let _ = win.show();
-        } else {
-            let _ = win.hide();
-        }
 
-        // Persist the toggled HUD visibility in SQLite and notify all windows so TopBar/Settings stay in sync
+        let mut updated_settings: Option<Value> = None;
+        let mut locked = false;
+        let mut saved_pos: Option<(i32, i32)> = None;
+
         if let Some(state) = app.try_state::<AppState>() {
-            let mut updated_settings: Option<serde_json::Value> = None;
-            let mut locked = false;
             if let Ok(conn) = state.db.lock() {
-                let mut settings = db::get_kv(&conn, "app_settings")
+                let raw_val = db::get_kv(&conn, "app_settings")
                     .ok()
                     .flatten()
-                    .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+                    .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
                     .filter(|v| v.is_object())
-                    .unwrap_or_else(|| serde_json::json!({ "hud": {} }));
-                if !settings.get("hud").map(|v| v.is_object()).unwrap_or(false) {
-                    if let Some(obj) = settings.as_object_mut() {
-                        obj.insert("hud".to_string(), serde_json::json!({}));
-                    }
-                }
+                    .unwrap_or_else(|| serde_json::json!({}));
+                let mut settings = merge_with_default_settings(raw_val);
                 if let Some(hud) = settings.get_mut("hud").and_then(|v| v.as_object_mut()) {
-                    hud.insert("enabled".to_string(), serde_json::Value::Bool(next_visible));
+                    hud.insert("enabled".to_string(), Value::Bool(next_visible));
                     locked = hud.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
+                    if let (Some(hx), Some(hy)) = (
+                        hud.get("x").and_then(|v| v.as_i64()),
+                        hud.get("y").and_then(|v| v.as_i64()),
+                    ) {
+                        saved_pos = Some((hx as i32, hy as i32));
+                    }
                     if let Ok(serialized) = serde_json::to_string(&settings) {
                         let _ = db::set_kv(&conn, "app_settings", &serialized);
                     }
                     updated_settings = Some(settings);
                 }
             }
-            let _ = app.emit_to(
-                "hud",
-                "nexus://hud-lock-changed",
-                serde_json::json!({ "locked": locked, "visible": next_visible }),
-            );
-            if let Some(settings) = updated_settings {
-                emit_settings_updated(app, &settings);
-            }
+        }
+
+        if let Some((px, py)) = saved_pos {
+            let (safe_x, safe_y) = clamp_hud_position_to_monitors(&win, px, py);
+            let _ = win.set_position(PhysicalPosition::new(safe_x, safe_y));
+        }
+        // Always reapply click-through state and show without stealing focus from PoE2!
+        let _ = win.set_ignore_cursor_events(locked);
+        if next_visible {
+            show_window_no_activate(&win);
+        } else {
+            let _ = win.hide();
+        }
+
+        let _ = app.emit_to(
+            "hud",
+            "nexus://hud-lock-changed",
+            serde_json::json!({ "locked": locked, "visible": next_visible }),
+        );
+        emit_overlay_visibility(app, "hud", next_visible);
+        if let Some(settings) = updated_settings {
+            emit_settings_updated(app, &settings);
         }
     }
 }
 
-pub fn show_toast_notification(app: &AppHandle, notification: &serde_json::Value) {
+pub fn show_toast_notification(app: &AppHandle, notification: &Value) {
     if let Some(win) = app.get_webview_window("toast") {
-        if let Ok(Some(monitor)) = win.primary_monitor() {
+        // Position Toast on the exact monitor where PoE2 is running (falling back to primary monitor)
+        let monitors = win.available_monitors().unwrap_or_default();
+        let target_mon = trade2::get_poe2_window_rect()
+            .and_then(|(l, t, r, b)| {
+                let cx = (l + r) / 2;
+                let cy = (t + b) / 2;
+                monitors.into_iter().find(|m| {
+                    let p = m.position();
+                    let s = m.size();
+                    cx >= p.x
+                        && cx < p.x + s.width as i32
+                        && cy >= p.y
+                        && cy < p.y + s.height as i32
+                })
+            })
+            .or_else(|| win.primary_monitor().ok().flatten());
+
+        if let Some(monitor) = target_mon {
             let size = monitor.size();
             let pos = monitor.position();
             let scale = monitor.scale_factor().max(1.0);
-            let win_size = win.outer_size().ok().filter(|s| s.width > 0 && s.height > 0);
-            let win_w = win_size
-                .map(|s| s.width as i32)
-                .unwrap_or_else(|| (392.0 * scale).round() as i32);
-            let win_h = win_size
-                .map(|s| s.height as i32)
-                .unwrap_or_else(|| (300.0 * scale).round() as i32);
+            let win_w = (380.0 * scale).round() as i32;
+            let win_h = (300.0 * scale).round() as i32;
             let margin_x = (16.0 * scale).round() as i32;
             let margin_y = (48.0 * scale).round() as i32;
             let x = (pos.x + (size.width as i32) - win_w - margin_x).max(pos.x + 8);
@@ -206,7 +453,7 @@ pub fn show_toast_notification(app: &AppHandle, notification: &serde_json::Value
             let _ = win.set_position(PhysicalPosition::new(x, y));
         }
         let _ = win.set_ignore_cursor_events(true);
-        let _ = win.show();
+        show_window_no_activate(&win);
         let _ = app.emit_to("toast", "nexus://toast", notification);
     }
 }
@@ -217,12 +464,13 @@ pub fn hide_pricecheck_window(app: &AppHandle) {
     }
 }
 
-/// Show compact 456x580 Quick Price Check popup right beside cursor, clamped inside active monitor (DPI-aware).
+/// Show compact Quick Price Check popup right beside cursor, clamped accurately inside the target
+/// monitor even across mixed-DPI multi-monitor setups.
 pub fn show_pricecheck_popup_at(app: &AppHandle, cursor: Option<(i32, i32)>, clip_text: String) {
     if let Some(win) = app.get_webview_window("pricecheck") {
         let (cx, cy) = cursor.unwrap_or((640, 360));
 
-        // Locate the monitor containing the cursor (or fallback to primary monitor) so DPI offsets scale accurately
+        // Locate the monitor containing the cursor (or fallback to primary monitor)
         let monitors = win.available_monitors().unwrap_or_default();
         let chosen = monitors
             .into_iter()
@@ -233,21 +481,25 @@ pub fn show_pricecheck_popup_at(app: &AppHandle, cursor: Option<(i32, i32)>, cli
             })
             .or_else(|| win.primary_monitor().ok().flatten());
 
-        let scale = chosen
+        let target_scale = chosen
             .as_ref()
             .map(|m| m.scale_factor().max(1.0))
             .unwrap_or(1.0);
-        let pop_size = win.outer_size().ok().filter(|s| s.width > 0 && s.height > 0);
-        let pop_w = pop_size
-            .map(|s| s.width as i32)
-            .unwrap_or_else(|| (456.0 * scale).round() as i32);
-        let pop_h = pop_size
-            .map(|s| s.height as i32)
-            .unwrap_or_else(|| (580.0 * scale).round() as i32);
-        let off_x = (22.0 * scale).round() as i32;
-        let off_y = (48.0 * scale).round() as i32;
-        let margin = (12.0 * scale).round() as i32;
-        let taskbar_margin = (48.0 * scale).round() as i32;
+        // Convert existing physical window size to logical size on its *current* monitor,
+        // then project to target monitor's DPI so moving 100% -> 150% never clips off-screen!
+        let cur_scale = win.scale_factor().unwrap_or(target_scale).max(1.0);
+        let (logical_w, logical_h) = win
+            .outer_size()
+            .ok()
+            .filter(|s| s.width > 0 && s.height > 0)
+            .map(|s| (s.width as f64 / cur_scale, s.height as f64 / cur_scale))
+            .unwrap_or((456.0, 580.0));
+        let pop_w = (logical_w * target_scale).round() as i32;
+        let pop_h = (logical_h * target_scale).round() as i32;
+        let off_x = (22.0 * target_scale).round() as i32;
+        let off_y = (48.0 * target_scale).round() as i32;
+        let margin = (12.0 * target_scale).round() as i32;
+        let taskbar_margin = (48.0 * target_scale).round() as i32;
 
         let mut target_x = cx + off_x;
         let mut target_y = cy - off_y;
@@ -267,7 +519,7 @@ pub fn show_pricecheck_popup_at(app: &AppHandle, cursor: Option<(i32, i32)>, cli
 
         // Emit payload BEFORE showing window so JS starts parsing & firing Trade2 IPC
         // in parallel with Windows DWM rendering the popup frame!
-        let nonce = chrono::Utc::now().timestamp_millis();
+        let nonce = PRICECHECK_NONCE.fetch_add(1, Ordering::Relaxed);
         let _ = app.emit_to(
             "pricecheck",
             "nexus://quick-price-check",
@@ -281,8 +533,14 @@ pub fn show_pricecheck_popup_at(app: &AppHandle, cursor: Option<(i32, i32)>, cli
     }
 }
 
-/// Registers all configured global hotkeys and returns any validation/OS conflict warnings.
-pub fn register_hotkeys(app: &AppHandle, cfg: &HotkeyConfig) -> Vec<String> {
+/// Registers configured global hotkeys. When `price_check_only_in_game` is enabled and PoE2 is closed,
+/// skips binding `priceCheck` (e.g. `Ctrl+E`) so browsers/IDEs keep their native `Ctrl+E` shortcut!
+pub fn register_hotkeys_with_game_state(
+    app: &AppHandle,
+    cfg: &HotkeyConfig,
+    price_check_only_in_game: bool,
+    poe2_running: bool,
+) -> Vec<String> {
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
     let mut warnings = Vec::new();
@@ -307,21 +565,77 @@ pub fn register_hotkeys(app: &AppHandle, cfg: &HotkeyConfig) -> Vec<String> {
     }) {
         warnings.push(format!("toggleHud: {e}"));
     }
-    if let Err(e) = bind_one(app, &cfg.price_check, |handle| {
-        let h = handle.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Ok(Some(clip)) = trade2::capture_poe2_item_clipboard().await {
-                let cursor = trade2::get_cursor_screen_pos();
-                show_pricecheck_popup_at(&h, cursor, clip.clone());
-                let _ = h.emit_to("main", "nexus://price-check-clipboard", &clip);
-                let _ = h.emit_to("overlay", "nexus://price-check-clipboard", clip);
-            }
-        });
-    }) {
-        warnings.push(format!("priceCheck: {e}"));
+
+    if !price_check_only_in_game || poe2_running {
+        let pc_combo = cfg.price_check.clone();
+        if let Err(e) = bind_price_check_shortcut(app, &pc_combo) {
+            warnings.push(format!("priceCheck: {e}"));
+        }
     }
 
     warnings
+}
+
+fn bind_price_check_shortcut(app: &AppHandle, combo: &str) -> Result<(), String> {
+    let hotkey_trimmed = combo.trim();
+    let hotkey_owned = hotkey_trimmed.to_string();
+    bind_one(app, hotkey_trimmed, move |handle| {
+        let h = handle.clone();
+        let hk = hotkey_owned.clone();
+        tauri::async_runtime::spawn(async move {
+            match trade2::capture_poe2_item_clipboard_for_hotkey(&hk).await {
+                Ok(trade2::ClipboardCaptureOutcome::Captured(clip)) => {
+                    let cursor = trade2::get_cursor_screen_pos();
+                    show_pricecheck_popup_at(&h, cursor, clip.clone());
+                    let _ = h.emit_to("main", "nexus://price-check-clipboard", &clip);
+                    let _ = h.emit_to("overlay", "nexus://price-check-clipboard", clip);
+                }
+                Ok(trade2::ClipboardCaptureOutcome::NonTextSkipped) => {
+                    show_toast_notification(
+                        &h,
+                        &serde_json::json!({
+                            "id": format!("clip-skip-{}", PRICECHECK_NONCE.fetch_add(1, Ordering::Relaxed)),
+                            "kind": "info",
+                            "severity": "info",
+                            "title": "Price Check paused to protect clipboard",
+                            "message": "Your clipboard contains an image/file. Copy text or clear clipboard to use in-game Price Check.",
+                            "timestamp": db::now_rfc3339_utc()
+                        }),
+                    );
+                }
+                _ => {}
+            }
+        });
+    })
+}
+
+/// Dynamically registers or unregisters ONLY the `priceCheck` global shortcut when PoE2 launches
+/// or closes while `priceCheckOnlyInGame` is enabled (never interrupts other hotkeys!).
+pub fn sync_price_check_hotkey_for_game_state(app: &AppHandle, poe2_running: bool) {
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    let (combo, only_in_game) = {
+        let guard = state
+            .hotkey_state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        (guard.0.price_check.clone(), guard.1)
+    };
+    if !only_in_game || combo.trim().is_empty() {
+        return;
+    }
+    let Ok(sc) = Shortcut::from_str(combo.trim()) else {
+        return;
+    };
+    let gs = app.global_shortcut();
+    if poe2_running {
+        if !gs.is_registered(sc) {
+            let _ = bind_price_check_shortcut(app, &combo);
+        }
+    } else if gs.is_registered(sc) {
+        let _ = gs.unregister(sc);
+    }
 }
 
 fn bind_one<F>(app: &AppHandle, combo: &str, action: F) -> Result<(), String>
@@ -354,12 +668,114 @@ mod tests {
         assert!(validate_hotkey_combo("Alt+W").is_ok());
         assert!(validate_hotkey_combo("Alt+Shift+N").is_ok());
         assert!(validate_hotkey_combo("Ctrl+Alt+H").is_ok());
+        assert!(validate_hotkey_combo("Ctrl+E").is_ok());
 
-        for bad in ["W", "Escape", "Space", "F1", "A+B", "Alt+"] {
+        for bad in [
+            "W",
+            "Escape",
+            "Space",
+            "F1",
+            "A+B",
+            "Alt+",
+            "Ctrl+C",
+            "Ctrl+Alt+C",
+            "Alt+Ctrl+C",
+            "Ctrl+V",
+            "Ctrl+X",
+            "Alt+F4",
+            "Alt+Tab",
+        ] {
             assert!(
                 validate_hotkey_combo(bad).is_err(),
                 "Expected hotkey to be rejected: {bad}"
             );
         }
+    }
+
+    #[test]
+    fn default_app_settings_matches_shared_schema_exactly() {
+        let defaults = default_app_settings_json();
+        let top = defaults.as_object().expect("top-level settings must be object");
+        let mut top_keys: Vec<&str> = top.keys().map(String::as_str).collect();
+        top_keys.sort_unstable();
+        let mut expected_top = vec![
+            "autoCheckUpdates",
+            "clientLogPath",
+            "defaultAlvaLeague",
+            "defaultCurrencyRef",
+            "defaultWarLeague",
+            "hotkeys",
+            "hud",
+            "locale",
+            "minimizeToTray",
+            "oauthClientId",
+            "oauthRedirectPort",
+            "pob2BuildsPath",
+            "pob2InstallDir",
+            "poe2DocsPath",
+            "priceCheckOnlyInGame",
+            "respectHalfRateLimit",
+            "soundEnabled",
+            "toastsEnabled",
+            "tradeStatsLocales",
+            "upgradeBudgetDivine",
+            "workerUrl",
+        ];
+        expected_top.sort_unstable();
+        assert_eq!(top_keys, expected_top);
+
+        let hk = defaults["hotkeys"].as_object().expect("hotkeys must be object");
+        let mut hk_keys: Vec<&str> = hk.keys().map(String::as_str).collect();
+        hk_keys.sort_unstable();
+        assert_eq!(
+            hk_keys,
+            vec!["openAlva", "openWarMap", "priceCheck", "toggleHud", "toggleOverlay"]
+        );
+
+        let hud = defaults["hud"].as_object().expect("hud must be object");
+        let mut hud_keys: Vec<&str> = hud.keys().map(String::as_str).collect();
+        hud_keys.sort_unstable();
+        assert_eq!(
+            hud_keys,
+            vec![
+                "enabled",
+                "locked",
+                "opacity",
+                "showAlerts",
+                "showFactions",
+                "showSessionTimer",
+                "showWatchedCount",
+                "x",
+                "y",
+            ]
+        );
+
+        assert_eq!(defaults["locale"], "en");
+        assert_eq!(defaults["defaultCurrencyRef"], "divine");
+        assert_eq!(defaults["tradeStatsLocales"], serde_json::json!(["en", "fr"]));
+        assert_eq!(defaults["upgradeBudgetDivine"], 2);
+        assert_eq!(defaults["oauthRedirectPort"], 48291);
+        assert_eq!(defaults["hud"]["opacity"], 0.9);
+        assert_eq!(defaults["hud"]["x"], 24);
+        assert_eq!(defaults["hud"]["y"], 24);
+    }
+
+    #[test]
+    fn merge_with_default_settings_preserves_partial_overrides_and_fills_required_keys() {
+        let merged = merge_with_default_settings(serde_json::json!({
+            "locale": "fr",
+            "hud": { "enabled": true }
+        }));
+        assert_eq!(merged["locale"], "fr");
+        assert_eq!(merged["hud"]["enabled"], true);
+        assert_eq!(merged["hud"]["locked"], false);
+        assert_eq!(merged["hud"]["opacity"], 0.9);
+        assert_eq!(merged["hud"]["showAlerts"], true);
+        assert_eq!(merged["hud"]["showWatchedCount"], true);
+        assert_eq!(merged["hotkeys"]["priceCheck"], "Ctrl+E");
+        assert_eq!(merged["minimizeToTray"], true);
+        assert_eq!(merged["priceCheckOnlyInGame"], true);
+        assert!(merged.get("language").is_none());
+        assert!(merged["hud"].get("showDivRates").is_none());
     }
 }

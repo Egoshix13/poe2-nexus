@@ -5,6 +5,9 @@
  */
 import type { Locale } from './types.js';
 import type { ParsedClipboardItem } from './price-check.js';
+import type { Trade2Locale } from './build-audit.js';
+
+export type RegexLocale = 'en' | 'fr' | 'de' | 'es' | 'ru' | 'pt';
 
 export type BuildArchetypeId = 'balanced' | 'es_ci' | 'life_armour' | 'evasion' | 'hc_safe';
 export type HazardLevel = 'fatal' | 'warn' | 'safe';
@@ -13,9 +16,11 @@ export interface WaystoneModDefinition {
   id: string;
   labelEn: string;
   labelFr: string;
-  /** Short PoE2 in-game search token (<= 14 chars, safe inside !"a|b|c") */
+  /** Short PoE2 in-game search token (<= 14 chars, safe inside "!a|b|c") */
   regexToken: string;
-  /** Regex matching EN or FR tooltip lines */
+  /** Optional localized search tokens for FR/DE/ES/RU/PT game clients */
+  tokensByLocale?: Partial<Record<RegexLocale, string>>;
+  /** Regex matching EN / FR / DE / ES / RU / PT tooltip lines */
   matcher: RegExp;
   category: 'damage' | 'defense' | 'recovery' | 'curse' | 'ground';
   defaultSeverity: 'critical' | 'warning' | 'info';
@@ -31,7 +36,8 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Monsters Penetrate Elemental Resistances',
     labelFr: 'Pénétration des résistances élémentaires',
     regexToken: 'penetr',
-    matcher: /penetrat(?:e|ing)[^.\n]{0,40}(?:elemental|resistance)|p[ée]n[èe]trent[^.\n]{0,40}r[ée]sistance/i,
+    tokensByLocale: { fr: 'pénètr', de: 'durchdring', es: 'penetr', ru: 'пробива', pt: 'penetr' },
+    matcher: /penetrat(?:e|ing)[^.\n]{0,40}(?:elemental|resistance)|p[ée]n[èe]trent[^.\n]{0,40}r[ée]sistance|durchdringen[^.\n]{0,40}widerst|penetran[^.\n]{0,40}resist|пробивают[^.\n]{0,40}сопротивл|penetram[^.\n]{0,40}resist/i,
     category: 'damage',
     defaultSeverity: 'critical',
     fatalFor: ['balanced', 'es_ci', 'life_armour', 'evasion', 'hc_safe'],
@@ -41,7 +47,8 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: '-X% to Maximum Player Resistances',
     labelFr: '-X% aux résistances maximales',
     regexToken: 'aximum res',
-    matcher: /maximum[^.\n]{0,32}resistances?|r[ée]sistances? maximales?/i,
+    tokensByLocale: { fr: 'résistances max', de: 'maximalen wid', es: 'resistencias máx', ru: 'макс.*сопротив', pt: 'resistências máx' },
+    matcher: /(?:-\d+%|players?[^.\n]{0,24})[^.\n]{0,24}maximum[^.\n]{0,20}resistances?|(?:-\d+\s*%|joueurs?[^.\n]{0,24})[^.\n]{0,24}r[ée]sistances? maximales?|(?:-\d+%|spieler)[^.\n]{0,24}maximalen[^.\n]{0,20}widerst|-\d+%[^.\n]{0,24}(?:resistencias? m[áa]ximas?|макс[^\n]{0,20}сопротивл|resist[êe]ncias? m[áa]ximas?)/i,
     category: 'defense',
     defaultSeverity: 'critical',
     fatalFor: ['balanced', 'es_ci', 'life_armour', 'evasion', 'hc_safe'],
@@ -51,7 +58,8 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Less Recovery Rate of Life & Energy Shield',
     labelFr: 'Taux de récupération de Vie / ES réduit',
     regexToken: 'ecovery',
-    matcher: /less recovery rate|cannot regenerate|taux de r[ée]cup[ée]ration|ne peuvent pas r[ée]g[ée]n[ée]rer/i,
+    tokensByLocale: { fr: 'récupération', de: 'erholungsrate', es: 'recuperación', ru: 'восстановлен', pt: 'recuperação' },
+    matcher: /less recovery rate|cannot regenerate|taux de r[ée]cup[ée]ration|ne peuvent pas r[ée]g[ée]n[ée]rer|weniger erholungsrate|menor tasa de recuperaci[óo]n|меньше скорость восстановления|menor taxa de recupera[çc][ãa]o/i,
     category: 'recovery',
     defaultSeverity: 'critical',
     fatalFor: ['balanced', 'es_ci', 'life_armour', 'hc_safe'],
@@ -61,7 +69,8 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Players are Cursed with Temporal Chains',
     labelFr: 'Maudit par Chaînes temporelles',
     regexToken: 'temporal',
-    matcher: /temporal chains|cha[îi]nes temporelles/i,
+    tokensByLocale: { fr: 'chaînes temp', de: 'zeitliche ket', es: 'cadenas temp', ru: 'путы времени', pt: 'correntes temp' },
+    matcher: /temporal chains|cha[îi]nes temporelles|zeitliche ketten|cadenas temporales|путы времени|correntes temporais/i,
     category: 'curse',
     defaultSeverity: 'critical',
     fatalFor: ['balanced', 'evasion', 'hc_safe'],
@@ -71,7 +80,8 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Players are Cursed with Elemental Weakness',
     labelFr: 'Maudit par Faiblesse élémentaire',
     regexToken: 'elemental w',
-    matcher: /elemental weakness|faiblesse [ée]l[ée]mentaire/i,
+    tokensByLocale: { fr: 'faiblesse élém', de: 'elementarschw', es: 'debilidad elem', ru: 'уязвимость к стих', pt: 'fraqueza elem' },
+    matcher: /elemental weakness|faiblesse [ée]l[ée]mentaire|elementarschw[äa]che|debilidad elemental|уязвимость к стихиям|fraqueza elemental/i,
     category: 'curse',
     defaultSeverity: 'warning',
     fatalFor: ['hc_safe'],
@@ -81,7 +91,8 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Players are Cursed with Enfeeble',
     labelFr: 'Maudit par Affaiblissement',
     regexToken: 'enfeeb',
-    matcher: /enfeeble|affaiblissement/i,
+    tokensByLocale: { fr: 'affaibliss', de: 'entkräft', es: 'debilitam', ru: 'слабост', pt: 'enfraquec' },
+    matcher: /enfeeble|affaiblissement|entkr[äa]ftung|debilitamiento|слабость|enfraquecimento/i,
     category: 'curse',
     defaultSeverity: 'warning',
     fatalFor: [],
@@ -91,7 +102,8 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Monster Critical Hit Chance & Bonus',
     labelFr: 'Coups critiques & dégâts critiques monstres',
     regexToken: 'crit',
-    matcher: /monsters?[^.\n]{0,32}critical|critical hit chance[^.\n]{0,40}bonus|coups? critiques?[^.\n]{0,32}monstres?/i,
+    tokensByLocale: { fr: 'critique', de: 'kritisch', es: 'crític', ru: 'критич', pt: 'crític' },
+    matcher: /monsters?[^.\n]{0,32}critical|critical hit chance[^.\n]{0,40}bonus|coups? critiques?[^.\n]{0,32}monstres?|monster[^.\n]{0,32}kritisch|monstruos[^.\n]{0,32}cr[íi]tic|монстры[^.\n]{0,32}критич/i,
     category: 'damage',
     defaultSeverity: 'critical',
     fatalFor: ['evasion', 'hc_safe'],
@@ -101,7 +113,8 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Monsters gain % Damage as Extra Chaos',
     labelFr: 'Dégâts de Chaos supplémentaires',
     regexToken: 'as extra ch',
-    matcher: /extra chaos damage|d[ée]g[âa]ts de chaos suppl[ée]mentaires/i,
+    tokensByLocale: { fr: 'chaos suppl', de: 'zusätzlichen chaos', es: 'caos adicional', ru: 'доп.*хаосом', pt: 'caos extra' },
+    matcher: /extra chaos damage|d[ée]g[âa]ts de chaos suppl[ée]mentaires|zus[äa]tzlichen chaosschaden|da[ñn]o de caos adicional|дополнительн[^\n]{0,20}урон[^\n]{0,16}хаос|dano de caos extra/i,
     category: 'damage',
     defaultSeverity: 'critical',
     fatalFor: ['life_armour', 'evasion', 'hc_safe'],
@@ -112,7 +125,8 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Monsters gain % Damage as Extra Fire',
     labelFr: 'Dégâts de Feu supplémentaires',
     regexToken: 'as extra f',
-    matcher: /extra fire damage|d[ée]g[âa]ts de feu suppl[ée]mentaires/i,
+    tokensByLocale: { fr: 'feu suppl', de: 'zusätzlichen feuer', es: 'fuego adicional', ru: 'доп.*огн', pt: 'fogo extra' },
+    matcher: /extra fire damage|d[ée]g[âa]ts de feu suppl[ée]mentaires|zus[äa]tzlichen feuerschaden|da[ñn]o de fuego adicional|дополнительн[^\n]{0,20}урон[^\n]{0,16}огн|dano de fogo extra/i,
     category: 'damage',
     defaultSeverity: 'warning',
     fatalFor: ['hc_safe'],
@@ -122,7 +136,8 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Monsters gain % Damage as Extra Cold',
     labelFr: 'Dégâts de Froid supplémentaires',
     regexToken: 'as extra co',
-    matcher: /extra cold damage|d[ée]g[âa]ts de froid suppl[ée]mentaires/i,
+    tokensByLocale: { fr: 'froid suppl', de: 'zusätzlichen kälte', es: 'hielo adicional', ru: 'доп.*холод', pt: 'gelo extra' },
+    matcher: /extra cold damage|d[ée]g[âa]ts de froid suppl[ée]mentaires|zus[äa]tzlichen k[äa]lteschaden|da[ñn]o de hielo adicional|дополнительн[^\n]{0,20}урон[^\n]{0,16}холод|dano de gelo extra/i,
     category: 'damage',
     defaultSeverity: 'warning',
     fatalFor: ['hc_safe'],
@@ -132,7 +147,8 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Monsters gain % Damage as Extra Lightning',
     labelFr: 'Dégâts de Foudre supplémentaires',
     regexToken: 'as extra l',
-    matcher: /extra lightning damage|d[ée]g[âa]ts de foudre suppl[ée]mentaires/i,
+    tokensByLocale: { fr: 'foudre suppl', de: 'zusätzlichen blitz', es: 'rayo adicional', ru: 'доп.*молни', pt: 'raio extra' },
+    matcher: /extra lightning damage|d[ée]g[âa]ts de foudre suppl[ée]mentaires|zus[äa]tzlichen blitzschaden|da[ñn]o de rayo adicional|дополнительн[^\n]{0,20}урон[^\n]{0,16}молни|dano de raio extra/i,
     category: 'damage',
     defaultSeverity: 'warning',
     fatalFor: ['hc_safe'],
@@ -142,7 +158,8 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Patches of Burning Ground',
     labelFr: 'Zones de Sol enflammé',
     regexToken: 'burning g',
-    matcher: /burning ground|sol enflamm[ée]/i,
+    tokensByLocale: { fr: 'sol enflamm', de: 'brennender bod', es: 'suelo ardient', ru: 'горящая земл', pt: 'solo ardente' },
+    matcher: /burning ground|sol enflamm[ée]|brennender boden|suelo ardiente|горящая земля|solo ardente/i,
     category: 'ground',
     defaultSeverity: 'critical',
     fatalFor: ['es_ci', 'hc_safe'],
@@ -152,7 +169,8 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Patches of Chilled Ground',
     labelFr: 'Zones de Sol glacé',
     regexToken: 'chilled g',
-    matcher: /chilled ground|sol glac[ée]/i,
+    tokensByLocale: { fr: 'sol glac', de: 'unterkühlter bod', es: 'suelo helado', ru: 'ледяная земл', pt: 'solo gélido' },
+    matcher: /chilled ground|sol glac[ée]|unterk[üu]hlter boden|suelo helado|ледяная земля|solo g[ée]lido/i,
     category: 'ground',
     defaultSeverity: 'warning',
     fatalFor: [],
@@ -162,7 +180,8 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Patches of Shocked Ground',
     labelFr: 'Zones de Sol électrifié',
     regexToken: 'shocked g',
-    matcher: /shocked ground|sol [ée]lectrifi[ée]/i,
+    tokensByLocale: { fr: 'sol électrif', de: 'geschockter bod', es: 'suelo electr', ru: 'наэлектриз', pt: 'solo eletriz' },
+    matcher: /shocked ground|sol [ée]lectrifi[ée]|geschockter boden|suelo electrificado|наэлектризованная земля|solo eletrizado/i,
     category: 'ground',
     defaultSeverity: 'warning',
     fatalFor: ['hc_safe'],
@@ -172,7 +191,8 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Monsters fire additional Projectiles',
     labelFr: 'Projectiles supplémentaires des monstres',
     regexToken: 'projectil',
-    matcher: /additional projectiles?|projectiles? suppl[ée]mentaires?/i,
+    tokensByLocale: { fr: 'projectil', de: 'projektil', es: 'proyectil', ru: 'снаряд', pt: 'projét' },
+    matcher: /additional projectiles?|projectiles? suppl[ée]mentaires?|zus[äa]tzliche projektile|proyectiles adicionales|дополнительн[^\n]{0,16}снаряд|proj[ée]teis adicionais/i,
     category: 'damage',
     defaultSeverity: 'warning',
     fatalFor: ['hc_safe'],
@@ -182,7 +202,8 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Increased Monster Attack / Cast / Move Speed',
     labelFr: 'Vitesse accrue des monstres',
     regexToken: 'cast and m',
-    matcher: /attack,?\s*cast and movement speed|vitesse d'attaque[^.\n]{0,40}d[ée]placement/i,
+    tokensByLocale: { fr: 'incantation et', de: 'zauber- und bew', es: 'lanzamiento y m', ru: 'сотворения и пер', pt: 'conjuração e m' },
+    matcher: /attack,?\s*cast and movement speed|vitesse d'attaque[^.\n]{0,40}d[ée]placement|angriffs-, zauber- und bewegungsgeschwindigkeit|velocidad de ataque[^.\n]{0,40}movimiento|скорость атаки[^.\n]{0,40}передвижения/i,
     category: 'damage',
     defaultSeverity: 'warning',
     fatalFor: ['hc_safe'],
@@ -192,7 +213,8 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Monsters Poison on Hit',
     labelFr: 'Monstres empoisonnent à l’impact',
     regexToken: 'poison on',
-    matcher: /poison on hit|empoisonnent/i,
+    tokensByLocale: { fr: 'empoisonn', de: 'vergiften bei', es: 'envenenan al', ru: 'отравляют при', pt: 'envenenam ao' },
+    matcher: /poison on hit|empoisonnent|vergiften bei treffer|envenenan al golpear|отравляют при попадании|envenenam ao acertar/i,
     category: 'damage',
     defaultSeverity: 'warning',
     fatalFor: [],
@@ -203,17 +225,20 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Monsters inflict Bleeding on Hit',
     labelFr: 'Monstres infligent Saignement',
     regexToken: 'bleed',
-    matcher: /bleeding on hit|saignement/i,
+    tokensByLocale: { fr: 'saignement', de: 'blutung', es: 'sangrado', ru: 'кровотечен', pt: 'sangramento' },
+    matcher: /bleeding on hit|saignement|blutung bei treffer|sangrado al golpear|кровотечение при попадании|sangramento ao acertar/i,
     category: 'damage',
     defaultSeverity: 'warning',
     fatalFor: [],
   },
   {
     id: 'ailment_thresh',
-    labelEn: 'Reduced Stun / Elemental Ailment Threshold',
-    labelFr: 'Seuil d’étourdissement / altérations réduit',
+    labelEn: 'Reduced Player Stun / Elemental Ailment Threshold',
+    labelFr: 'Seuil d’étourdissement / altérations joueur réduit',
     regexToken: 'threshold',
-    matcher: /(?:stun|ailment) threshold|seuil d'(?:[ée]tourdissement|alt[ée]ration)/i,
+    tokensByLocale: { fr: 'seuil d', de: 'schwelle', es: 'umbral de', ru: 'порог оглуш', pt: 'limiar de' },
+    // Strictly require player-scoped or negative phrasing so "Monsters have +60% increased Stun Threshold" NEVER false-triggers!
+    matcher: /(?:players?[^.\n]{0,40}(?:less|reduced)|(?:less|reduced)\s+(?:player\s+)?)(?:(?:stun|elemental ailment|ailment)[^.\n]{0,20})?threshold|les joueurs[^.\n]{0,40}seuil d'(?:[ée]tourdissement|alt[ée]ration)|seuil d'(?:[ée]tourdissement|alt[ée]ration)[^.\n]{0,24}r[ée]duit|spieler[^.\n]{0,36}(?:bet[äa]ubungs|beeintr[äa]chtigungs)schwelle/i,
     category: 'defense',
     defaultSeverity: 'warning',
     fatalFor: ['es_ci'],
@@ -223,7 +248,8 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Players have less Armour',
     labelFr: 'Armure des joueurs réduite',
     regexToken: 'less arm',
-    matcher: /less armour|armure r[ée]duite/i,
+    tokensByLocale: { fr: 'armure réduite', de: 'weniger rüst', es: 'menos armad', ru: 'меньше брон', pt: 'menos armad' },
+    matcher: /less armour|armure r[ée]duite|weniger r[üu]stung|menos armadura|меньше брони/i,
     category: 'defense',
     defaultSeverity: 'warning',
     fatalFor: ['life_armour'],
@@ -234,7 +260,8 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Players have less Evasion',
     labelFr: 'Évasion des joueurs réduite',
     regexToken: 'less eva',
-    matcher: /less evasion|[ée]vasion r[ée]duite/i,
+    tokensByLocale: { fr: 'évasion réduite', de: 'weniger ausweich', es: 'menos evas', ru: 'меньше уклон', pt: 'menos evas' },
+    matcher: /less evasion|[ée]vasion r[ée]duite|weniger ausweichwert|menos evasi[óo]n|меньше уклонения|menos evas[ãa]o/i,
     category: 'defense',
     defaultSeverity: 'warning',
     fatalFor: ['evasion'],
@@ -245,7 +272,8 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelEn: 'Monsters have +% Elemental Resistances',
     labelFr: 'Monstres +X% Résistances Élémentaires',
     regexToken: 'monster.*res',
-    matcher: /monsters? have[^.\n]{0,32}elemental resistances?|monstres? ont[^.\n]{0,32}r[ée]sistances?/i,
+    tokensByLocale: { fr: 'monstres.*résist', de: 'monster.*widerst', es: 'monstruos.*resist', ru: 'монстры.*сопротив', pt: 'monstros.*resist' },
+    matcher: /monsters? have[^.\n]{0,32}elemental resistances?|monstres? ont[^.\n]{0,32}r[ée]sistances?|monster haben[^.\n]{0,32}widerst|monstruos tienen[^.\n]{0,32}resist|монстры имеют[^.\n]{0,32}сопротив/i,
     category: 'defense',
     defaultSeverity: 'info',
     fatalFor: [],
@@ -466,6 +494,80 @@ export interface WaystoneRegexOptions {
   minPackSizePct?: number; // e.g. 20, 30
   rarityFilter?: 'any' | 'rare' | 'magic' | 'normal';
   corruptedFilter?: 'any' | 'yes' | 'no';
+  locale?: Trade2Locale;
+}
+
+const REGEX_LABELS: Record<
+  RegexLocale,
+  {
+    tier: string;
+    dropChance: string;
+    itemRarity: string;
+    packSize: string;
+    rarityPrefix: string;
+    rarities: Record<'rare' | 'magic' | 'normal', string>;
+    corrupted: string;
+  }
+> = {
+  en: {
+    tier: 'tier: ',
+    dropChance: 'drop chance: ',
+    itemRarity: 'item rarity: ',
+    packSize: 'pack size: ',
+    rarityPrefix: 'rarity: ',
+    rarities: { rare: 'rare', magic: 'magic', normal: 'normal' },
+    corrupted: 'corrupted',
+  },
+  fr: {
+    tier: 'palier.*: ',
+    dropChance: 'pierres de.*: ',
+    itemRarity: 'rareté des objets.*: ',
+    packSize: 'groupes de monstres.*: ',
+    rarityPrefix: 'rareté.*: ',
+    rarities: { rare: 'rare', magic: 'magique', normal: 'normal' },
+    corrupted: 'corrompu',
+  },
+  de: {
+    tier: 'wegsteinstufe: ',
+    dropChance: 'wegstein-beutechance: ',
+    itemRarity: 'gegenstandsseltenheit: ',
+    packSize: 'monstergruppengröße: ',
+    rarityPrefix: 'seltenheit: ',
+    rarities: { rare: 'selten', magic: 'magisch', normal: 'gewöhnlich' },
+    corrupted: 'verderbt',
+  },
+  es: {
+    tier: 'grado.*: ',
+    dropChance: 'piedra.*: ',
+    itemRarity: 'rareza de objetos: ',
+    packSize: 'tamaño de grupo: ',
+    rarityPrefix: 'rareza: ',
+    rarities: { rare: 'rar', magic: 'mágic', normal: 'normal' },
+    corrupted: 'corrupt',
+  },
+  ru: {
+    tier: 'уровень путевого камня: ',
+    dropChance: 'шанс выпадения путевых камней: ',
+    itemRarity: 'редкость предметов: ',
+    packSize: 'размер групп монстров: ',
+    rarityPrefix: 'редкость: ',
+    rarities: { rare: 'редк', magic: 'волшебн', normal: 'обычн' },
+    corrupted: 'осквернено',
+  },
+  pt: {
+    tier: 'grau.*: ',
+    dropChance: 'pedras de via: ',
+    itemRarity: 'raridade de itens: ',
+    packSize: 'tamanho do grupo: ',
+    rarityPrefix: 'raridade: ',
+    rarities: { rare: 'rar', magic: 'mágic', normal: 'normal' },
+    corrupted: 'corrompid',
+  },
+};
+
+function resolveRegexLocale(locale?: Trade2Locale): RegexLocale {
+  if (locale && locale in REGEX_LABELS) return locale as RegexLocale;
+  return 'en';
 }
 
 export interface GeneratedRegexResult {
@@ -515,14 +617,23 @@ function buildNumberGtePattern(minVal: number): string {
   return `(${chunks.join('|')})`;
 }
 
-export function buildWaystoneRegex(opts: WaystoneRegexOptions): GeneratedRegexResult {
+export function buildWaystoneRegex(
+  opts: WaystoneRegexOptions,
+  locale?: Trade2Locale
+): GeneratedRegexResult {
+  const loc = resolveRegexLocale(locale ?? opts.locale);
+  const lbl = REGEX_LABELS[loc];
   const parts: string[] = [];
 
   if (opts.excludeModIds.length > 0) {
     const tokens = Array.from(
       new Set(
         opts.excludeModIds
-          .map((id) => WAYSTONE_MOD_CATALOG.find((m) => m.id === id)?.regexToken)
+          .map((id) => {
+            const def = WAYSTONE_MOD_CATALOG.find((m) => m.id === id);
+            if (!def) return undefined;
+            return (loc !== 'en' ? def.tokensByLocale?.[loc] : undefined) ?? def.regexToken;
+          })
           .filter((t): t is string => Boolean(t))
       )
     );
@@ -537,37 +648,37 @@ export function buildWaystoneRegex(opts: WaystoneRegexOptions): GeneratedRegexRe
       : undefined;
   if (minTier && minTier >= 2) {
     if (minTier >= 16) {
-      parts.push(`"tier: 16"`);
+      parts.push(`"${lbl.tier}16"`);
     } else if (minTier === 15) {
-      parts.push(`"tier: (1[5-6])"`);
+      parts.push(`"${lbl.tier}(1[5-6])"`);
     } else if (minTier >= 10) {
       const ones = minTier - 10;
-      parts.push(`"tier: (1[${ones}-6])"`);
+      parts.push(`"${lbl.tier}(1[${ones}-6])"`);
     } else {
-      parts.push(`"tier: ([${minTier}-9]|1[0-6])"`);
+      parts.push(`"${lbl.tier}([${minTier}-9]|1[0-6])"`);
     }
   }
 
   if (opts.minWaystoneDropPct && opts.minWaystoneDropPct > 0) {
-    parts.push(`"drop chance: \\+${buildNumberGtePattern(opts.minWaystoneDropPct)}%"`);
+    parts.push(`"${lbl.dropChance}\\+${buildNumberGtePattern(opts.minWaystoneDropPct)}%"`);
   }
 
   if (opts.minRarityPct && opts.minRarityPct > 0) {
-    parts.push(`"item rarity: \\+${buildNumberGtePattern(opts.minRarityPct)}%"`);
+    parts.push(`"${lbl.itemRarity}\\+${buildNumberGtePattern(opts.minRarityPct)}%"`);
   }
 
   if (opts.minPackSizePct && opts.minPackSizePct > 0) {
-    parts.push(`"pack size: \\+${buildNumberGtePattern(opts.minPackSizePct)}%"`);
+    parts.push(`"${lbl.packSize}\\+${buildNumberGtePattern(opts.minPackSizePct)}%"`);
   }
 
   if (opts.rarityFilter && opts.rarityFilter !== 'any') {
-    parts.push(`"rarity: ${opts.rarityFilter}"`);
+    parts.push(`"${lbl.rarityPrefix}${lbl.rarities[opts.rarityFilter]}"`);
   }
 
   if (opts.corruptedFilter === 'no') {
-    parts.push('"!corrupted"');
+    parts.push(`"!${lbl.corrupted}"`);
   } else if (opts.corruptedFilter === 'yes') {
-    parts.push('"corrupted"');
+    parts.push(`"${lbl.corrupted}"`);
   }
 
   const regex = parts.join(' ');
@@ -586,38 +697,207 @@ export interface VendorStashToken {
   labelFr: string;
   group: 'campaign' | 'offense' | 'defense' | 'economy';
   token: string;
+  tokensByLocale?: Partial<Record<RegexLocale, string>>;
 }
 
 export const VENDOR_STASH_TOKENS: readonly VendorStashToken[] = [
-  { id: 'ms_any', labelEn: 'Movement Speed (Any)', labelFr: 'Vitesse de déplacement (Tout)', group: 'campaign', token: 'movement speed' },
-  { id: 'ms_20', labelEn: 'Movement Speed 20%+', labelFr: 'Vitesse de déplacement 20%+', group: 'campaign', token: '[2-3][0-9]%.*movement speed' },
-  { id: 'ms_30', labelEn: 'Movement Speed 30%+', labelFr: 'Vitesse de déplacement 30%+', group: 'campaign', token: '3[0-5]%.*movement speed' },
-  { id: 'sockets_any', labelEn: 'Has Sockets (Salvage)', labelFr: 'Avec Châsses (Recyclage)', group: 'campaign', token: 'sockets: s' },
-  { id: 'sockets_2', labelEn: '2+ Sockets', labelFr: '2+ Châsses', group: 'campaign', token: 'sockets: s s' },
-  { id: 'quality_any', labelEn: 'Has Quality (Salvage)', labelFr: 'Avec Qualité (Recyclage)', group: 'campaign', token: 'quality: \\+' },
-  { id: 'skill_lvl', labelEn: '+Level of Skills', labelFr: '+Niveau aux Aptitudes', group: 'offense', token: 'to level of all' },
-  { id: 'phys_pct', labelEn: 'Increased Physical Damage', labelFr: 'Dégâts Physiques augmentés', group: 'offense', token: 'increased physical' },
-  { id: 'attack_speed', labelEn: 'Attack Speed', labelFr: 'Vitesse d’attaque', group: 'offense', token: 'attack speed' },
-  { id: 'cast_speed', labelEn: 'Cast Speed', labelFr: 'Vitesse d’incantation', group: 'offense', token: 'cast speed' },
-  { id: 'crit_any', labelEn: 'Critical Hit / Bonus', labelFr: 'Critique / Bonus critique', group: 'offense', token: 'critical' },
-  { id: 'spirit', labelEn: '+Spirit', labelFr: '+Esprit', group: 'defense', token: 'to spirit' },
-  { id: 'max_life', labelEn: 'Maximum Life', labelFr: 'Vie Maximale', group: 'defense', token: 'to maximum life' },
-  { id: 'ele_res', labelEn: 'Elemental Resistances', labelFr: 'Résistances Élémentaires', group: 'defense', token: 'fire|cold|lightning|all elemental' },
-  { id: 'chaos_res', labelEn: 'Chaos Resistance', labelFr: 'Résistance au Chaos', group: 'defense', token: 'chaos resistance' },
-  { id: 'rarity_found', labelEn: 'Item Rarity Found', labelFr: 'Rareté des objets trouvés', group: 'economy', token: 'rarity of items' },
-  { id: 'ilvl_81', labelEn: 'Item Level 81+', labelFr: 'Niveau d’objet 81+', group: 'economy', token: 'item level: (8[1-9]|9\\d|100)' },
-  { id: 'uniques', labelEn: 'Uniques Only', labelFr: 'Uniques seulement', group: 'economy', token: 'rarity: unique' },
+  {
+    id: 'ms_any',
+    labelEn: 'Movement Speed (Any)',
+    labelFr: 'Vitesse de déplacement (Tout)',
+    group: 'campaign',
+    token: 'movement speed',
+    tokensByLocale: { fr: 'vitesse de déplacement', de: 'bewegungsgeschw', es: 'velocidad de movimiento', ru: 'скорост.*передвиж', pt: 'velocidade de mov' },
+  },
+  {
+    id: 'ms_20',
+    labelEn: 'Movement Speed 20%+',
+    labelFr: 'Vitesse de déplacement 20%+',
+    group: 'campaign',
+    token: '([2-9]\\d|1\\d{2})%.*movement speed',
+    tokensByLocale: { fr: '([2-9]\\d|1\\d{2})%.*vitesse de déplacement', de: '([2-9]\\d|1\\d{2})%.*bewegungsgeschw', es: '([2-9]\\d|1\\d{2})%.*velocidad de movimiento', ru: '([2-9]\\d|1\\d{2})%.*передвиж', pt: '([2-9]\\d|1\\d{2})%.*velocidade de mov' },
+  },
+  {
+    id: 'ms_30',
+    labelEn: 'Movement Speed 30%+',
+    labelFr: 'Vitesse de déplacement 30%+',
+    group: 'campaign',
+    token: '([3-9]\\d|1\\d{2})%.*movement speed',
+    tokensByLocale: { fr: '([3-9]\\d|1\\d{2})%.*vitesse de déplacement', de: '([3-9]\\d|1\\d{2})%.*bewegungsgeschw', es: '([3-9]\\d|1\\d{2})%.*velocidad de movimiento', ru: '([3-9]\\d|1\\d{2})%.*передвиж', pt: '([3-9]\\d|1\\d{2})%.*velocidade de mov' },
+  },
+  {
+    id: 'sockets_any',
+    labelEn: 'Has Sockets (Salvage)',
+    labelFr: 'Avec Châsses (Recyclage)',
+    group: 'campaign',
+    token: 'sockets: s',
+    tokensByLocale: { fr: 'châsses.*: s', de: 'fassungen: s', es: 'engarces: s', ru: 'гнезда: s', pt: 'encaixes: s' },
+  },
+  {
+    id: 'sockets_2',
+    labelEn: '2+ Sockets',
+    labelFr: '2+ Châsses',
+    group: 'campaign',
+    token: 'sockets: s s',
+    tokensByLocale: { fr: 'châsses.*: s s', de: 'fassungen: s s', es: 'engarces: s s', ru: 'гнезда: s s', pt: 'encaixes: s s' },
+  },
+  {
+    id: 'quality_any',
+    labelEn: 'Has Quality (Salvage)',
+    labelFr: 'Avec Qualité (Recyclage)',
+    group: 'campaign',
+    token: 'quality: \\+',
+    tokensByLocale: { fr: 'qualité.*: \\+', de: 'qualität: \\+', es: 'calidad: \\+', ru: 'качество: \\+', pt: 'qualidade: \\+' },
+  },
+  {
+    id: 'skill_lvl',
+    labelEn: '+Level of Skills',
+    labelFr: '+Niveau aux Aptitudes',
+    group: 'offense',
+    token: 'to level of all',
+    tokensByLocale: { fr: 'au niveau de toutes les', de: 'stufe aller', es: 'al nivel de todas las', ru: 'к уровню всех', pt: 'ao nível de todas as' },
+  },
+  {
+    id: 'phys_pct',
+    labelEn: 'Increased Physical Damage',
+    labelFr: 'Dégâts Physiques augmentés',
+    group: 'offense',
+    token: 'increased physical',
+    tokensByLocale: { fr: 'dégâts physiques', de: 'erhöhter physischer', es: 'daño físico aumentado', ru: 'увеличение физического', pt: 'dano físico aumentado' },
+  },
+  {
+    id: 'attack_speed',
+    labelEn: 'Attack Speed',
+    labelFr: 'Vitesse d’attaque',
+    group: 'offense',
+    token: 'attack speed',
+    tokensByLocale: { fr: "vitesse d'attaque", de: 'angriffsgeschw', es: 'velocidad de ataque', ru: 'скорост.*атаки', pt: 'velocidade de ataque' },
+  },
+  {
+    id: 'cast_speed',
+    labelEn: 'Cast Speed',
+    labelFr: 'Vitesse d’incantation',
+    group: 'offense',
+    token: 'cast speed',
+    tokensByLocale: { fr: "vitesse d'incantation", de: 'zaubergeschw', es: 'velocidad de lanzamiento', ru: 'скорост.*сотворения', pt: 'velocidade de conjuração' },
+  },
+  {
+    id: 'crit_any',
+    labelEn: 'Critical Hit / Bonus',
+    labelFr: 'Critique / Bonus critique',
+    group: 'offense',
+    token: 'critical',
+    tokensByLocale: { fr: 'critique', de: 'kritisch', es: 'crític', ru: 'критич', pt: 'crític' },
+  },
+  {
+    id: 'spirit',
+    labelEn: '+Spirit',
+    labelFr: '+Esprit',
+    group: 'defense',
+    token: 'to spirit',
+    tokensByLocale: { fr: "à l'esprit", de: 'zu wille', es: 'al espíritu', ru: 'к духу', pt: 'ao espírito' },
+  },
+  {
+    id: 'max_life',
+    labelEn: 'Maximum Life',
+    labelFr: 'Vie Maximale',
+    group: 'defense',
+    token: 'to maximum life',
+    tokensByLocale: { fr: 'vie maximale', de: 'maximalem leben', es: 'vida máxima', ru: 'максимуму здоровья', pt: 'vida máxima' },
+  },
+  {
+    id: 'ele_res',
+    labelEn: 'Elemental Resistances',
+    labelFr: 'Résistances Élémentaires',
+    group: 'defense',
+    token: '(?:fire|cold|lightning|all elemental) res',
+    tokensByLocale: { fr: 'résistance.*(?:feu|froid|foudre|élémentaire)', de: '(?:feuer|kälte|blitz|elementar)widerstand', es: 'resistencia.*(?:fuego|hielo|rayo|elemental)', ru: 'сопротивлен.*(?:огн|холод|молни|стихи)', pt: 'resistência.*(?:fogo|gelo|raio|elemental)' },
+  },
+  {
+    id: 'chaos_res',
+    labelEn: 'Chaos Resistance',
+    labelFr: 'Résistance au Chaos',
+    group: 'defense',
+    token: 'chaos resistance',
+    tokensByLocale: { fr: 'résistance au chaos', de: 'chaoswiderstand', es: 'resistencia al caos', ru: 'сопротивлению хаосу', pt: 'resistência a caos' },
+  },
+  {
+    id: 'rarity_found',
+    labelEn: 'Item Rarity Found',
+    labelFr: 'Rareté des objets trouvés',
+    group: 'economy',
+    token: 'rarity of items',
+    tokensByLocale: { fr: 'rareté des objets', de: 'seltenheit gefundener', es: 'rareza de objetos', ru: 'редкость найденных', pt: 'raridade de itens' },
+  },
+  {
+    id: 'ilvl_81',
+    labelEn: 'Item Level 81+',
+    labelFr: 'Niveau d’objet 81+',
+    group: 'economy',
+    token: 'item level: (8[1-9]|9\\d|100)',
+    tokensByLocale: { fr: "niveau de l'objet.*: (8[1-9]|9\\d|100)", de: 'gegenstandsstufe: (8[1-9]|9\\d|100)', es: 'nivel de objeto: (8[1-9]|9\\d|100)', ru: 'уровень предмета: (8[1-9]|9\\d|100)', pt: 'nível do item: (8[1-9]|9\\d|100)' },
+  },
+  {
+    id: 'uniques',
+    labelEn: 'Uniques Only',
+    labelFr: 'Uniques seulement',
+    group: 'economy',
+    token: 'rarity: unique',
+    tokensByLocale: { fr: 'rareté.*: unique', de: 'seltenheit: einzigartig', es: 'rareza: únic', ru: 'редкость: уникальн', pt: 'raridade: únic' },
+  },
 ];
+
+export interface VendorStashRegexOptions {
+  includeIds: readonly string[];
+  mode?: 'or' | 'and';
+  excludeCorrupted?: boolean;
+  locale?: Trade2Locale;
+}
 
 export function buildVendorStashRegex(
   includeIds: readonly string[],
-  mode: 'or' | 'and' = 'or',
-  excludeCorrupted = false
+  mode?: 'or' | 'and',
+  excludeCorrupted?: boolean,
+  locale?: Trade2Locale
+): GeneratedRegexResult;
+export function buildVendorStashRegex(
+  opts: VendorStashRegexOptions,
+  locale?: Trade2Locale
+): GeneratedRegexResult;
+export function buildVendorStashRegex(
+  includeIdsOrOpts: readonly string[] | VendorStashRegexOptions,
+  modeOrLocale: 'or' | 'and' | Trade2Locale = 'or',
+  excludeCorruptedArg = false,
+  localeArg?: Trade2Locale
 ): GeneratedRegexResult {
+  const optsObj: VendorStashRegexOptions | null =
+    !Array.isArray(includeIdsOrOpts) ? (includeIdsOrOpts as VendorStashRegexOptions) : null;
+  const includeIds: readonly string[] = optsObj
+    ? optsObj.includeIds
+    : (includeIdsOrOpts as readonly string[]);
+  const mode: 'or' | 'and' = optsObj
+    ? (optsObj.mode ?? 'or')
+    : modeOrLocale === 'and'
+      ? 'and'
+      : 'or';
+  const excludeCorrupted = optsObj ? Boolean(optsObj.excludeCorrupted) : excludeCorruptedArg;
+  const loc = resolveRegexLocale(
+    optsObj
+      ? ((typeof modeOrLocale === 'string' && modeOrLocale !== 'or' && modeOrLocale !== 'and'
+          ? (modeOrLocale as Trade2Locale)
+          : undefined) ?? optsObj.locale)
+      : localeArg
+  );
+  const lbl = REGEX_LABELS[loc];
+
   const tokens = Array.from(
     new Set(
       includeIds
-        .map((id) => VENDOR_STASH_TOKENS.find((t) => t.id === id)?.token)
+        .map((id) => {
+          const def = VENDOR_STASH_TOKENS.find((t) => t.id === id);
+          if (!def) return undefined;
+          return (loc !== 'en' ? def.tokensByLocale?.[loc] : undefined) ?? def.token;
+        })
         .filter((t): t is string => Boolean(t))
     )
   );
@@ -633,7 +913,7 @@ export function buildVendorStashRegex(
     }
   }
   if (excludeCorrupted) {
-    parts.push('"!corrupted"');
+    parts.push(`"!${lbl.corrupted}"`);
   }
 
   const regex = parts.join(' ');

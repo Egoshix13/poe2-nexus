@@ -21,9 +21,10 @@ import {
   type PriceAlert,
   type WatchedCastle,
 } from '@poe2-nexus/shared';
-import { Flame } from 'lucide-react';
-import { ErrorBoundary } from './components/chrome/ErrorBoundary';
+import { Flame, ShieldAlert, TrendingUp } from 'lucide-react';
+import { ErrorBoundary, SecondaryErrorBoundary } from './components/chrome/ErrorBoundary';
 import { TopBar, type PrimaryTab } from './components/chrome/TopBar';
+import { useUpgradeSniperMonitor } from './hooks/useUpgradeSniperMonitor';
 import { ONBOARDING_STORAGE_KEY } from './lib/constants';
 import { WarMapView } from './components/war/WarMapView';
 import {
@@ -42,17 +43,26 @@ import {
   listPriceAlerts,
   listWatchedCastles,
   loadSettings,
+  mergeSettings,
   pushAlertNotification,
   removePriceAlert,
   removeWatchedCastle,
   savePriceAlert,
   saveSettings,
+  saveSharedAlvaRates,
   saveWatchedCastle,
   showOverlay,
+  subscribeOverlayVisibility,
   subscribeTauriEvent,
+  type DesktopAppSettings,
   type ReleaseCheckResult,
 } from './lib/bridge';
 import { currencyLabel, formatPrice } from './lib/format';
+import {
+  loadSniperUnreadCount,
+  setSniperUnreadCount,
+  subscribeSniperUnreadCount,
+} from './lib/sniperStore';
 import { playAlertChime } from './lib/sound';
 
 // Code-split secondary windows & non-default tabs so Hud, Toast, Ctrl+E PriceCheckPopup, and main cold-start fast!
@@ -91,6 +101,11 @@ const UpdateModal = lazy(() =>
 const WelcomeGuideModal = lazy(() =>
   import('./components/chrome/WelcomeGuideModal').then((m) => ({ default: m.WelcomeGuideModal }))
 );
+const CommandPaletteModal = lazy(() =>
+  import('./components/chrome/CommandPaletteModal').then((m) => ({
+    default: m.CommandPaletteModal,
+  }))
+);
 const HudWindow = lazy(() => import('./windows/HudWindow').then((m) => ({ default: m.HudWindow })));
 const PriceCheckPopup = lazy(() =>
   import('./windows/PriceCheckPopup').then((m) => ({ default: m.PriceCheckPopup }))
@@ -123,33 +138,56 @@ export const App: React.FC = () => {
 
   if (mode === 'hud') {
     return (
-      <Suspense fallback={null}>
-        <HudWindow />
-      </Suspense>
+      <SecondaryErrorBoundary mode="hud">
+        <Suspense fallback={null}>
+          <HudWindow />
+        </Suspense>
+      </SecondaryErrorBoundary>
     );
   }
   if (mode === 'toast') {
     return (
-      <Suspense fallback={null}>
-        <ToastWindow />
-      </Suspense>
+      <SecondaryErrorBoundary mode="toast">
+        <Suspense fallback={null}>
+          <ToastWindow />
+        </Suspense>
+      </SecondaryErrorBoundary>
     );
   }
   if (mode === 'pricecheck') {
     return (
-      <Suspense fallback={null}>
-        <PriceCheckPopup />
-      </Suspense>
+      <SecondaryErrorBoundary mode="pricecheck">
+        <Suspense fallback={null}>
+          <PriceCheckPopup />
+        </Suspense>
+      </SecondaryErrorBoundary>
     );
   }
   return <CommandCenterApp isOverlay={mode === 'overlay'} />;
 };
 
 const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<DesktopAppSettings>(() =>
+    mergeSettings(DEFAULT_SETTINGS)
+  );
   const [activeTab, setActiveTab] = useState<PrimaryTab>('war-map');
+  const [overlayVisible, setOverlayVisible] = useState<boolean>(
+    () => !isOverlay || !isTauriRuntime()
+  );
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [sniperUnreadCount, setSniperUnreadCountState] = useState<number>(() =>
+    loadSniperUnreadCount()
+  );
   const [externalFocusCastle, setExternalFocusCastle] = useState<{
     index: number;
+    nonce: number;
+  } | null>(null);
+  const [externalAlvaItem, setExternalAlvaItem] = useState<{
+    itemId: string;
+    nonce: number;
+  } | null>(null);
+  const [externalBuildSubTab, setExternalBuildSubTab] = useState<{
+    subTab: 'summary' | 'tree' | 'pob2-audit' | 'meta';
     nonce: number;
   } | null>(null);
 
@@ -218,13 +256,58 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
   // Monotonic request IDs prevent stale out-of-order responses overwriting newer league/timeframe selections
   const warReqIdRef = useRef(0);
   const alvaReqIdRef = useRef(0);
+  const inFlightAlertKeysRef = useRef<Set<string>>(new Set());
   const warLeagueRef = useRef(warLeague);
   warLeagueRef.current = warLeague;
+  const castlesSnapLeagueRef = useRef<CoWLeague | null>(null);
+  castlesSnapLeagueRef.current = castlesSnap?.league ?? null;
   const alvaLeagueRef = useRef(alvaLeague);
   alvaLeagueRef.current = alvaLeague;
   const alvaHoursRef = useRef(alvaHours);
   alvaHoursRef.current = alvaHours;
   const [bootstrapped, setBootstrapped] = useState(false);
+
+  // Sync unread Upgrade Sniper count across windows
+  useEffect(() => subscribeSniperUnreadCount(setSniperUnreadCountState), []);
+
+  // Always-on background Upgrade Sniper monitor (runs only in main window, paused when hidden or PoE2 closed)
+  useUpgradeSniperMonitor({
+    enabled: !isOverlay && bootstrapped,
+    alvaOverview,
+    locale: settings.locale,
+    toastsEnabled: settings.toastsEnabled,
+  });
+
+  // Track overlay visibility so hidden overlay does zero network/CPU work until actually opened
+  useEffect(() => {
+    if (!isOverlay || !isTauriRuntime()) return;
+    let active = true;
+    let unsub: (() => void) | null = null;
+    void subscribeOverlayVisibility((payload) => {
+      if (!active || payload.label !== 'overlay') return;
+      setOverlayVisible(payload.visible);
+    }).then((fn) => {
+      if (!active) fn();
+      else unsub = fn;
+    });
+    return () => {
+      active = false;
+      unsub?.();
+    };
+  }, [isOverlay]);
+
+  // Global Ctrl+K Command Palette shortcut
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // Bootstrap settings & local SQLite tables before initial network fetches (prevents cold-start race)
   useEffect(() => {
@@ -371,26 +454,26 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
     };
   }, [isOverlay, bootstrapped, settings.autoCheckUpdates, emitNotification]);
 
-  // Automatic PoE2 official patch notes & news polling (on launch + every 30m)
+  // Automatic PoE2 official patch notes & news polling (on launch + every 30m, gated on overlay visibility)
   useEffect(() => {
-    if (!bootstrapped) return;
+    if (!bootstrapped || !overlayVisible) return;
     void loadPoe2News(false);
     if (isOverlay) return;
     const id = window.setInterval(() => {
       void loadPoe2News(false);
     }, 30 * 60 * 1000);
     return () => window.clearInterval(id);
-  }, [bootstrapped, isOverlay, loadPoe2News]);
+  }, [bootstrapped, overlayVisible, isOverlay, loadPoe2News]);
 
   // Idle prefetch of the two hottest secondary tabs so switching feels instant (0ms!)
   useEffect(() => {
-    if (!bootstrapped) return;
+    if (!bootstrapped || !overlayVisible) return;
     const t = window.setTimeout(() => {
       void loadAlvaView();
       void loadPriceCheckView();
     }, 1500);
     return () => window.clearTimeout(t);
-  }, [bootstrapped]);
+  }, [bootstrapped, overlayVisible]);
 
   // Mark latest PoE2 news as seen when opening the News tab
   useEffect(() => {
@@ -523,30 +606,39 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
 
         const lastHourKey = String(overview.latestHourTs);
         if (a.lastTriggeredAt === lastHourKey) continue;
+        const dedupKey = `${a.id}:${lastHourKey}`;
+        if (inFlightAlertKeysRef.current.has(dedupKey)) continue;
+        inFlightAlertKeysRef.current.add(dedupKey);
 
-        const meta = resolveCatalogItem(a.itemId);
-        const isFr = settingsRef.current.locale === 'fr';
-        const name = getLocalizedItemName(meta, settingsRef.current.locale);
-        const dirLabel = isFr
-          ? a.direction === 'above'
-            ? 'au-dessus de'
-            : 'en dessous de'
-          : a.direction;
-        await emitNotification({
-          id: `price:${a.id}:${lastHourKey}`,
-          kind: 'price_alert',
-          severity: 'profit',
-          title: isFr ? `ALERTE ALVA — ${name}` : `ALVA ALERT — ${name}`,
-          message: isFr
-            ? `${name} a atteint ${formatPrice(price)} ${currencyLabel(a.refCurrency)} (${dirLabel} ${a.threshold})`
-            : `${name} hit ${formatPrice(price)} ${currencyLabel(a.refCurrency)} (${dirLabel} ${a.threshold})`,
-          league: overview.league,
-          timestamp: new Date().toISOString(),
-        });
+        try {
+          const meta = resolveCatalogItem(a.itemId);
+          const isFr = settingsRef.current.locale === 'fr';
+          const name = getLocalizedItemName(meta, settingsRef.current.locale);
+          const dirLabel = isFr
+            ? a.direction === 'above'
+              ? 'au-dessus de'
+              : 'en dessous de'
+            : a.direction;
+          await emitNotification({
+            id: `price:${a.id}:${lastHourKey}`,
+            kind: 'price_alert',
+            severity: 'profit',
+            title: isFr ? `ALERTE ALVA — ${name}` : `ALVA ALERT — ${name}`,
+            message: isFr
+              ? `${name} a atteint ${formatPrice(price)} ${currencyLabel(a.refCurrency)} (${dirLabel} ${a.threshold})`
+              : `${name} hit ${formatPrice(price)} ${currencyLabel(a.refCurrency)} (${dirLabel} ${a.threshold})`,
+            league: overview.league,
+            timestamp: new Date().toISOString(),
+          });
 
-        const updated: PriceAlert = { ...a, lastTriggeredAt: lastHourKey };
-        await savePriceAlert(updated);
-        setPriceAlerts((prev) => prev.map((x) => (x.id === a.id ? updated : x)));
+          const updated: PriceAlert = { ...a, lastTriggeredAt: lastHourKey };
+          await savePriceAlert(updated);
+          setPriceAlerts((prev) => prev.map((x) => (x.id === a.id ? updated : x)));
+        } catch {
+          // ignore transient save failure
+        } finally {
+          inFlightAlertKeysRef.current.delete(dedupKey);
+        }
       }
     },
     [emitNotification]
@@ -556,15 +648,36 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
     const reqId = ++warReqIdRef.current;
     setWarLoading(true);
     setWarError(null);
+    // Clear stale cross-league history immediately so WarMapView never blends two leagues
+    if (castlesSnapLeagueRef.current && castlesSnapLeagueRef.current !== league) {
+      setCastlesSnap(null);
+      setWarFrames([]);
+      setWarEvents([]);
+      setFactionTimeline([]);
+    }
     try {
-      const snap = await fetchCastlesLatest(league, workerUrl);
+      const [snapRes, histRes] = await Promise.allSettled([
+        fetchCastlesLatest(league, workerUrl),
+        fetchCastlesHistory(league, 48, workerUrl),
+      ]);
       if (reqId !== warReqIdRef.current) return;
-      setCastlesSnap(snap);
-      const hist = await fetchCastlesHistory(league, 48, workerUrl);
-      if (reqId !== warReqIdRef.current) return;
-      setWarFrames(hist.frames);
-      setWarEvents(hist.events);
-      setFactionTimeline(hist.factionTimeline);
+      if (snapRes.status === 'fulfilled') {
+        setCastlesSnap(snapRes.value);
+      } else {
+        setWarError(String(snapRes.reason));
+      }
+      if (histRes.status === 'fulfilled') {
+        setWarFrames(histRes.value.frames);
+        setWarEvents(histRes.value.events);
+        setFactionTimeline(histRes.value.factionTimeline);
+      } else {
+        setWarFrames([]);
+        setWarEvents([]);
+        setFactionTimeline([]);
+        if (snapRes.status === 'fulfilled') {
+          setWarError(String(histRes.reason));
+        }
+      }
     } catch (err) {
       if (reqId === warReqIdRef.current) setWarError(String(err));
     } finally {
@@ -582,6 +695,7 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
         if (reqId !== alvaReqIdRef.current) return;
         setAlvaOverview(overview);
         if (!isOverlay) {
+          saveSharedAlvaRates(overview.league, overview.coreRates);
           void evaluatePriceAlerts(overview);
         }
       } catch (err) {
@@ -594,14 +708,14 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
   );
 
   useEffect(() => {
-    if (!bootstrapped) return;
+    if (!bootstrapped || !overlayVisible) return;
     void loadWarData(warLeague, settings.workerUrl);
-  }, [bootstrapped, warLeague, settings.workerUrl, loadWarData]);
+  }, [bootstrapped, overlayVisible, warLeague, settings.workerUrl, loadWarData]);
 
   useEffect(() => {
-    if (!bootstrapped) return;
+    if (!bootstrapped || !overlayVisible) return;
     void loadAlvaData(alvaLeague, alvaHours, settings.workerUrl);
-  }, [bootstrapped, alvaLeague, alvaHours, settings.workerUrl, loadAlvaData]);
+  }, [bootstrapped, overlayVisible, alvaLeague, alvaHours, settings.workerUrl, loadAlvaData]);
 
   // Background hourly (15-min) Alva monitor in the main window so price alerts fire automatically
   useEffect(() => {
@@ -653,7 +767,10 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
       }
     };
 
-    register<string>('nexus://overlay-tab', applyTab);
+    register<string>('nexus://overlay-tab', (tab) => {
+      if (isOverlay) setOverlayVisible(true);
+      applyTab(tab);
+    });
     register<string>('nexus://main-tab', applyTab);
 
     // Store captured clipboard passively for PriceCheckView without hijacking active tab / unsaved edits!
@@ -672,8 +789,8 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
       if (!isOverlay && Array.isArray(evs) && evs.length > 0) void evaluateCastleEvents(evs);
     });
 
-    register<AppSettings>('nexus://settings-updated', (next) => {
-      if (next) setSettings(next);
+    register<Partial<AppSettings>>('nexus://settings-updated', (next) => {
+      if (next) setSettings((prev) => mergeSettings(next, prev));
     });
 
     // Cross-window state synchronization (keeps main & overlay in sync on watches, price alerts, feed)
@@ -716,64 +833,159 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
   }, [isOverlay, evaluateCastleEvents]);
 
   const handleToggleWatchCastle = async (league: CoWLeague, castleIndex: number) => {
-    const existing = watches.find(
+    const existing = watchesRef.current.find(
       (w) => w.league === league && w.targetType === 'castle' && w.castleIndex === castleIndex
     );
-    if (existing) {
-      await removeWatchedCastle(existing.id);
-      setWatches((prev) => prev.filter((w) => w.id !== existing.id));
-    } else {
-      const watch: WatchedCastle = {
-        id: `watch:castle:${league}:${castleIndex}`,
-        league,
-        targetType: 'castle',
-        castleIndex,
-        notifyOnCapture: true,
-        notifyOnAttack: true,
-        notifyOnBloodMoon: true,
-        createdAt: new Date().toISOString(),
-      };
-      await saveWatchedCastle(watch);
-      setWatches((prev) => [watch, ...prev]);
+    try {
+      if (existing) {
+        await removeWatchedCastle(existing.id);
+        setWatches((prev) => prev.filter((w) => w.id !== existing.id));
+      } else {
+        const watch: WatchedCastle = {
+          id: `watch:castle:${league}:${castleIndex}`,
+          league,
+          targetType: 'castle',
+          castleIndex,
+          notifyOnCapture: true,
+          notifyOnAttack: true,
+          notifyOnBloodMoon: true,
+          createdAt: new Date().toISOString(),
+        };
+        await saveWatchedCastle(watch);
+        setWatches((prev) => [watch, ...prev.filter((w) => w.id !== watch.id)]);
+      }
+    } catch (err) {
+      console.warn('[PoE2 Nexus] Watch castle update failed:', err);
     }
   };
 
   const handleToggleWatchAccount = async (league: CoWLeague, account: string) => {
-    const existing = watches.find(
+    const existing = watchesRef.current.find(
       (w) =>
         w.league === league &&
         w.targetType === 'account' &&
         w.account?.toLowerCase() === account.toLowerCase()
     );
-    if (existing) {
-      await removeWatchedCastle(existing.id);
-      setWatches((prev) => prev.filter((w) => w.id !== existing.id));
-    } else {
-      const watch: WatchedCastle = {
-        id: `watch:account:${league}:${account.toLowerCase()}`,
-        league,
-        targetType: 'account',
-        account,
-        notifyOnCapture: true,
-        notifyOnAttack: true,
-        notifyOnBloodMoon: true,
-        createdAt: new Date().toISOString(),
-      };
-      await saveWatchedCastle(watch);
-      setWatches((prev) => [watch, ...prev]);
+    try {
+      if (existing) {
+        await removeWatchedCastle(existing.id);
+        setWatches((prev) => prev.filter((w) => w.id !== existing.id));
+      } else {
+        const watch: WatchedCastle = {
+          id: `watch:account:${league}:${account.toLowerCase()}`,
+          league,
+          targetType: 'account',
+          account,
+          notifyOnCapture: true,
+          notifyOnAttack: true,
+          notifyOnBloodMoon: true,
+          createdAt: new Date().toISOString(),
+        };
+        await saveWatchedCastle(watch);
+        setWatches((prev) => [watch, ...prev.filter((w) => w.id !== watch.id)]);
+      }
+    } catch (err) {
+      console.warn('[PoE2 Nexus] Watch account update failed:', err);
     }
   };
 
   const handleUpdateWatch = async (watch: WatchedCastle) => {
-    await saveWatchedCastle(watch);
-    setWatches((prev) => prev.map((w) => (w.id === watch.id ? watch : w)));
+    try {
+      await saveWatchedCastle(watch);
+      setWatches((prev) => prev.map((w) => (w.id === watch.id ? watch : w)));
+    } catch (err) {
+      console.warn('[PoE2 Nexus] Update watch failed:', err);
+    }
   };
 
-  const handleJumpToCastle = (league: CoWLeague, castleIndex: number) => {
+  const handleRemoveWatch = async (id: string) => {
+    const prevSnapshot = watchesRef.current;
+    setWatches((prev) => prev.filter((w) => w.id !== id));
+    try {
+      await removeWatchedCastle(id);
+    } catch (err) {
+      console.warn('[PoE2 Nexus] Remove watch failed:', err);
+      setWatches(prevSnapshot);
+    }
+  };
+
+  const handleRemovePriceAlert = async (id: string) => {
+    const prevSnapshot = priceAlertsRef.current;
+    setPriceAlerts((prev) => prev.filter((a) => a.id !== id));
+    try {
+      await removePriceAlert(id);
+    } catch (err) {
+      console.warn('[PoE2 Nexus] Remove price alert failed:', err);
+      setPriceAlerts(prevSnapshot);
+    }
+  };
+
+  const handleTogglePriceAlert = async (alert: PriceAlert) => {
+    const updated = { ...alert, enabled: !alert.enabled };
+    setPriceAlerts((prev) => prev.map((a) => (a.id === alert.id ? updated : a)));
+    try {
+      await savePriceAlert(updated);
+    } catch (err) {
+      console.warn('[PoE2 Nexus] Toggle price alert failed:', err);
+      setPriceAlerts((prev) => prev.map((a) => (a.id === alert.id ? alert : a)));
+    }
+  };
+
+  const handleClearAlertFeed = async () => {
+    const prevSnapshot = alertFeed;
+    setAlertFeed([]);
+    try {
+      await clearAlertFeed();
+    } catch (err) {
+      console.warn('[PoE2 Nexus] Clear alert feed failed:', err);
+      setAlertFeed(prevSnapshot);
+    }
+  };
+
+  const handleJumpToCastle = useCallback((league: CoWLeague, castleIndex: number) => {
     setWarLeague(league);
     setActiveTab('war-map');
     setExternalFocusCastle({ index: castleIndex, nonce: Date.now() + Math.random() });
-  };
+  }, []);
+
+  const handleSelectAlvaItemFromPalette = useCallback((itemId: string) => {
+    setActiveTab('alva');
+    setExternalAlvaItem({ itemId, nonce: Date.now() + Math.random() });
+  }, []);
+
+  const handleOpenPob2Audit = useCallback(() => {
+    setSniperUnreadCount(0);
+    setActiveTab('build-planner');
+    setExternalBuildSubTab({ subTab: 'pob2-audit', nonce: Date.now() + Math.random() });
+  }, []);
+
+  const handleTryDemoPriceCheck = useCallback(() => {
+    const demoRare = `Item Class: Two Hand Swords
+Rarity: Rare
+Rapture Cleaver
+Flamberge
+--------
+Quality: +20% (augmented)
+Physical Damage: 245-465 (augmented)
+Elemental Damage: 40-110 (augmented)
+Critical Hit Chance: 8.20%
+Attacks per Second: 1.45
+--------
+Sockets: S S
+--------
+Item Level: 82
+--------
+{ Prefix Modifier "Merciless" (Tier: 1) — Damage, Physical }
+174(170-179)% increased Physical Damage
+{ Prefix Modifier "Flaring" (Tier: 1) — Damage, Physical }
+Adds 28(25-32) to 54(48-60) Physical Damage
+{ Suffix Modifier "of Celebration" (Tier: 1) — Attack, Speed }
+24(23-25)% increased Attack Speed
+{ Suffix Modifier "of Mastery" (Tier: 2) — Skill }
++3 to Level of all Melee Skills`;
+    setIncomingClipboard({ text: demoRare, nonce: Date.now() + Math.random() });
+    setActiveTab('price-check');
+  }, []);
 
   const handleCreatePriceAlert = async (
     itemId: string,
@@ -800,24 +1012,34 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
     }
   };
 
-  const handleSaveSettings = async (next: AppSettings): Promise<string[]> => {
-    const warnings = await saveSettings(next);
-    setSettings(next);
+  const handleSaveSettings = async (next: DesktopAppSettings): Promise<string[]> => {
+    const merged = mergeSettings(next, settingsRef.current);
+    const warnings = await saveSettings(merged);
+    setSettings(merged);
     return warnings;
   };
 
   const handleToggleHudQuick = async () => {
-    const nextEnabled = !settings.hud.enabled;
-    const next: AppSettings = { ...settings, hud: { ...settings.hud, enabled: nextEnabled } };
+    const cur = settingsRef.current;
+    const next: DesktopAppSettings = { ...cur, hud: { ...cur.hud, enabled: !cur.hud.enabled } };
     setSettings(next);
-    await saveSettings(next);
+    try {
+      await saveSettings(next);
+    } catch {
+      setSettings(cur);
+    }
   };
 
   const handleQuickLocaleToggle = async () => {
-    const nextLocale = settings.locale === 'en' ? 'fr' : 'en';
-    const next: AppSettings = { ...settings, locale: nextLocale };
+    const cur = settingsRef.current;
+    const nextLocale = cur.locale === 'en' ? 'fr' : 'en';
+    const next: DesktopAppSettings = { ...cur, locale: nextLocale };
     setSettings(next);
-    await saveSettings(next);
+    try {
+      await saveSettings(next);
+    } catch {
+      setSettings(cur);
+    }
   };
 
   const handleLoadItemHistory = useCallback(
@@ -856,6 +1078,9 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
         onOpenOverlay={() => void showOverlay(activeTab)}
         onToggleHud={() => void handleToggleHudQuick()}
         onOpenGuide={isOverlay ? undefined : () => setGuideOpen(true)}
+        onOpenCommandPalette={() => setPaletteOpen(true)}
+        sniperUnreadCount={sniperUnreadCount}
+        onOpenSniperAudit={handleOpenPob2Audit}
         releaseInfo={releaseInfo}
         onOpenUpdateModal={() => {
           if (isOverlay) {
@@ -905,10 +1130,9 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
             onLoadItemHistory={handleLoadItemHistory}
             priceAlerts={priceAlerts}
             onCreatePriceAlert={handleCreatePriceAlert}
-            onRemovePriceAlert={(id) => {
-              void removePriceAlert(id);
-              setPriceAlerts((prev) => prev.filter((a) => a.id !== id));
-            }}
+            onRemovePriceAlert={(id) => void handleRemovePriceAlert(id)}
+            externalSelectedItem={externalAlvaItem}
+            onConsumedExternalItem={() => setExternalAlvaItem(null)}
             locale={settings.locale}
           />
         )}
@@ -919,30 +1143,20 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
             priceAlerts={priceAlerts}
             feed={alertFeed}
             onUpdateWatch={(w) => void handleUpdateWatch(w)}
-            onRemoveWatch={(id) => {
-              void removeWatchedCastle(id);
-              setWatches((prev) => prev.filter((w) => w.id !== id));
-            }}
+            onRemoveWatch={(id) => void handleRemoveWatch(id)}
             onJumpToCastle={handleJumpToCastle}
-            onTogglePriceAlert={(alert) => {
-              const updated = { ...alert, enabled: !alert.enabled };
-              void savePriceAlert(updated);
-              setPriceAlerts((prev) => prev.map((a) => (a.id === alert.id ? updated : a)));
-            }}
-            onRemovePriceAlert={(id) => {
-              void removePriceAlert(id);
-              setPriceAlerts((prev) => prev.filter((a) => a.id !== id));
-            }}
-            onClearFeed={() => {
-              void clearAlertFeed();
-              setAlertFeed([]);
-            }}
+            onTogglePriceAlert={(alert) => void handleTogglePriceAlert(alert)}
+            onRemovePriceAlert={(id) => void handleRemovePriceAlert(id)}
+            onClearFeed={() => void handleClearAlertFeed()}
             onTestToast={() => {
               void emitNotification({
                 id: `test:${Date.now()}`,
                 kind: 'blood_moon',
                 severity: 'critical',
-                title: 'BLOOD MOON — CITADEL #18 (TEST)',
+                title:
+                  settings.locale === 'fr'
+                    ? 'LUNE DE SANG — CITADELLE #18 (TEST)'
+                    : 'BLOOD MOON — CITADEL #18 (TEST)',
                 message:
                   settings.locale === 'fr'
                     ? 'Alerte overlay active — Conquerors of Wraeclast'
@@ -960,14 +1174,11 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
             league={alvaLeague}
             onLeagueChange={setAlvaLeague}
             alvaOverview={alvaOverview}
-            clientLogPath={settings.clientLogPath}
             incomingClipboard={incomingClipboard}
             locale={settings.locale}
-            hudEnabled={settings.hud.enabled}
-            oauthStatus={oauthStatus}
-            onToggleHud={() => void handleToggleHudQuick()}
+            priceCheckHotkey={settings.hotkeys.priceCheck}
+            onOpenSession={() => setActiveTab('session')}
             onOpenSettings={() => setActiveTab('settings')}
-            onOpenAccount={() => setActiveTab('oauth-profile')}
           />
         )}
 
@@ -1000,6 +1211,11 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
                       }`}
                     >
                       {label}
+                      {id === 'build-planner' && sniperUnreadCount > 0 && (
+                        <span className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#4eae80] px-1 font-mono-num text-[9px] font-semibold text-[#111110]">
+                          {sniperUnreadCount > 9 ? '9+' : sniperUnreadCount}
+                        </span>
+                      )}
                       {active && (
                         <span className="absolute right-2 bottom-0 left-2 h-[2px] rounded-t-full bg-[#c99c5e]" />
                       )}
@@ -1028,7 +1244,12 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
                   onOpenAccount={() => setActiveTab('oauth-profile')}
                 />
               )}
-              {activeTab === 'tools' && <ToolsRegexView locale={settings.locale} />}
+              {activeTab === 'tools' && (
+                <ToolsRegexView
+                  locale={settings.locale}
+                  priceCheckHotkey={settings.hotkeys.priceCheck}
+                />
+              )}
               {activeTab === 'build-planner' && (
                 <BuildPlannerView
                   poe2DocsPath={settings.poe2DocsPath}
@@ -1036,6 +1257,8 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
                   isOverlay={isOverlay}
                   externalBuildToImport={externalBuildToImport}
                   onConsumedExternalBuild={() => setExternalBuildToImport(null)}
+                  externalSubTab={externalBuildSubTab}
+                  onConsumedExternalSubTab={() => setExternalBuildSubTab(null)}
                 />
               )}
               {activeTab === 'loot-filters' && (
@@ -1105,14 +1328,49 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
           <div
             role="status"
             aria-live="polite"
-            className="fixed right-4 bottom-6 z-50 w-80 rounded-lg border border-[var(--nx-border-strong)] border-l-2 border-l-[#d85c5c] bg-[#1a1a18]/96 px-3.5 py-2.5 text-xs shadow-2xl backdrop-blur-md"
+            className={`fixed right-4 bottom-6 z-50 w-80 rounded-lg border border-[var(--nx-border-strong)] border-l-2 bg-[#1a1a18]/96 px-3.5 py-2.5 text-xs shadow-2xl backdrop-blur-md ${
+              browserToast.severity === 'critical'
+                ? 'border-l-[#d85c5c]'
+                : browserToast.severity === 'profit'
+                  ? 'border-l-[#4eae80]'
+                  : browserToast.severity === 'warning'
+                    ? 'border-l-[#d69a47]'
+                    : 'border-l-[#c99c5e]'
+            }`}
           >
             <div className="flex items-center gap-2 text-[12px] font-semibold text-[#ece9e2]">
-              <Flame className="h-3.5 w-3.5 shrink-0 text-[#d85c5c]" />
+              {browserToast.kind === 'blood_moon' ? (
+                <Flame className="h-3.5 w-3.5 shrink-0 text-[#d85c5c]" />
+              ) : browserToast.kind === 'price_alert' ? (
+                <TrendingUp className="h-3.5 w-3.5 shrink-0 text-[#4eae80]" />
+              ) : (
+                <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#c99c5e]" />
+              )}
               <span>{browserToast.title}</span>
             </div>
             <p className="mt-1 text-[11.5px] leading-relaxed text-[#b5b0a6]">{browserToast.message}</p>
           </div>
+        )}
+
+        {paletteOpen && (
+          <CommandPaletteModal
+            open={paletteOpen}
+            onClose={() => setPaletteOpen(false)}
+            locale={settings.locale}
+            isOverlay={isOverlay}
+            hudEnabled={settings.hud.enabled}
+            alvaOverview={alvaOverview}
+            castlesSnap={castlesSnap}
+            warLeague={warLeague}
+            onSelectTab={setActiveTab}
+            onSelectAlvaItem={handleSelectAlvaItemFromPalette}
+            onJumpToCastle={handleJumpToCastle}
+            onOpenPob2Audit={handleOpenPob2Audit}
+            onToggleHud={() => void handleToggleHudQuick()}
+            onOpenOverlay={() => void showOverlay(activeTab)}
+            onToggleLocale={() => void handleQuickLocaleToggle()}
+            onTryDemoPriceCheck={handleTryDemoPriceCheck}
+          />
         )}
 
         {guideOpen && (
@@ -1126,33 +1384,7 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
               setWarLeague(next.defaultWarLeague);
             }}
             onJumpToTab={(tab) => setActiveTab(tab)}
-            onTryDemoPriceCheck={() => {
-              const demoRare = `Item Class: Two Hand Swords
-Rarity: Rare
-Rapture Cleaver
-Flamberge
---------
-Quality: +20% (augmented)
-Physical Damage: 245-465 (augmented)
-Elemental Damage: 40-110 (augmented)
-Critical Hit Chance: 8.20%
-Attacks per Second: 1.45
---------
-Sockets: S S
---------
-Item Level: 82
---------
-{ Prefix Modifier "Merciless" (Tier: 1) — Damage, Physical }
-174(170-179)% increased Physical Damage
-{ Prefix Modifier "Flaring" (Tier: 1) — Damage, Physical }
-Adds 28(25-32) to 54(48-60) Physical Damage
-{ Suffix Modifier "of Celebration" (Tier: 1) — Attack, Speed }
-24(23-25)% increased Attack Speed
-{ Suffix Modifier "of Mastery" (Tier: 2) — Skill }
-+3 to Level of all Melee Skills`;
-              setIncomingClipboard({ text: demoRare, nonce: Date.now() });
-              setActiveTab('price-check');
-            }}
+            onTryDemoPriceCheck={handleTryDemoPriceCheck}
           />
         )}
         </Suspense>

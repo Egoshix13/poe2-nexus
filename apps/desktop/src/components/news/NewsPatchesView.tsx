@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildNewsPlainExcerpt,
   parseSteamNewsBlocks,
@@ -105,15 +105,18 @@ export const NewsPatchesView: React.FC<NewsPatchesViewProps> = ({
   const [filter, setFilter] = useState<CategoryFilter>('all');
   const [query, setQuery] = useState('');
   const [selectedGid, setSelectedGid] = useState<string | null>(null);
+  const readerScrollRef = useRef<HTMLDivElement | null>(null);
 
   const items = useMemo(() => payload?.items ?? [], [payload]);
 
-  const excerptsByGid = useMemo(() => {
-    const map = new Map<string, string>();
+  const { excerptsByGid, plainTextByGid } = useMemo(() => {
+    const excerpts = new Map<string, string>();
+    const plain = new Map<string, string>();
     for (const it of items) {
-      map.set(it.gid, buildNewsPlainExcerpt(it.contents, 130));
+      excerpts.set(it.gid, buildNewsPlainExcerpt(it.contents, 130));
+      plain.set(it.gid, buildNewsPlainExcerpt(it.contents, 4000).toLowerCase());
     }
-    return map;
+    return { excerptsByGid: excerpts, plainTextByGid: plain };
   }, [items]);
 
   const filtered = useMemo(() => {
@@ -123,12 +126,12 @@ export const NewsPatchesView: React.FC<NewsPatchesViewProps> = ({
       if (filter === 'league' && it.category !== 'league') return false;
       if (filter === 'event' && it.category !== 'event') return false;
       if (q) {
-        const hay = `${it.title} ${it.author} ${it.contents}`.toLowerCase();
+        const hay = `${it.title.toLowerCase()} ${it.author.toLowerCase()} ${plainTextByGid.get(it.gid) || ''}`;
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [items, filter, query]);
+  }, [items, filter, query, plainTextByGid]);
 
   const activeItem: Poe2NewsItem | null = useMemo(() => {
     if (selectedGid) {
@@ -137,6 +140,13 @@ export const NewsPatchesView: React.FC<NewsPatchesViewProps> = ({
     }
     return filtered[0] ?? null;
   }, [filtered, selectedGid]);
+
+  // Reset reader scroll to top when switching articles
+  useEffect(() => {
+    if (readerScrollRef.current) {
+      readerScrollRef.current.scrollTop = 0;
+    }
+  }, [activeItem?.gid]);
 
   const activeBlocks = useMemo(
     () => (activeItem ? parseSteamNewsBlocks(activeItem.contents) : []),
@@ -350,7 +360,10 @@ export const NewsPatchesView: React.FC<NewsPatchesViewProps> = ({
                 </h2>
               </div>
 
-              <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-6 py-5 text-[13px] leading-relaxed text-[#b5b0a6]">
+              <div
+                ref={readerScrollRef}
+                className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-6 py-5 text-[13px] leading-relaxed text-[#b5b0a6]"
+              >
                 {activeBlocks.length === 0 ? (
                   <p className="text-[#747068]">
                     {isFr

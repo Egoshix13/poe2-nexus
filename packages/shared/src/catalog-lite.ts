@@ -27,6 +27,7 @@ export function inferCategoryFromId(metadataId: string): string {
   if (metadataId.includes('Omen') || metadataId.includes('Ritual')) return 'Ritual';
   if (metadataId.includes('Delirium') || metadataId.includes('Distilled')) return 'Delirium';
   if (metadataId.includes('Breach') || metadataId.includes('Catalyst')) return 'Breach';
+  if (metadataId.includes('Verisium')) return 'Verisium';
   if (metadataId.includes('Vaal')) return 'Vaal';
   return 'Currency';
 }

@@ -61,7 +61,8 @@ impl Drop for BusyGuard {
 
 async fn acquire_pob2_slot(flag: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> Result<BusyGuard, String> {
     use std::sync::atomic::Ordering;
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(18);
+    // Slightly exceeds the 20s worker timeout so queued requests wait cleanly instead of failing early
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(22);
     loop {
         if flag
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -72,7 +73,13 @@ async fn acquire_pob2_slot(flag: &std::sync::Arc<std::sync::atomic::AtomicBool>)
         if tokio::time::Instant::now() >= deadline {
             return Err("PoB2 calculation already running — retry in a moment".to_string());
         }
-        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
+fn emit_to_labels<S: serde::Serialize>(app: &AppHandle, labels: &[&str], event: &str, payload: &S) {
+    for label in labels {
+        let _ = app.emit_to(*label, event, payload);
     }
 }
 
@@ -94,9 +101,9 @@ pub async fn get_castles_latest(
     let (snapshot, new_events) =
         ggg::fetch_castles_latest(&state.http, &state.db, &league, &effective_worker).await?;
 
-    let _ = app.emit("nexus://castles-updated", &snapshot);
+    emit_to_labels(&app, &["main", "overlay", "hud"], "nexus://castles-updated", &snapshot);
     if !new_events.is_empty() {
-        let _ = app.emit("nexus://castle-events", &new_events);
+        emit_to_labels(&app, &["main", "overlay", "hud"], "nexus://castle-events", &new_events);
     }
     Ok(snapshot)
 }
@@ -170,7 +177,10 @@ pub fn load_settings(
     require_window(&window, &["main", "overlay", "hud", "toast", "pricecheck"])?;
     let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
     let parsed: Option<Value> = match db::get_kv(&conn, "app_settings")? {
-        Some(raw) => Some(serde_json::from_str(&raw).map_err(|e| e.to_string())?),
+        Some(raw) => serde_json::from_str::<Value>(&raw)
+            .ok()
+            .filter(|v| v.is_object())
+            .map(overlay::merge_with_default_settings),
         None => None,
     };
     if window.label() == "toast" {
@@ -194,7 +204,7 @@ pub fn save_settings(
     if !settings.is_object() {
         return Err("Settings payload must be a JSON object".to_string());
     }
-    let mut settings = settings;
+    let mut settings = overlay::merge_with_default_settings(settings);
     if let Some(obj) = settings.as_object_mut() {
         if let Some(url) = obj.get("workerUrl").and_then(|v| v.as_str()) {
             let trimmed = url.trim().to_string();
@@ -207,13 +217,9 @@ pub fn save_settings(
             }
         }
     }
-    let raw = serde_json::to_string(&settings).map_err(|e| e.to_string())?;
-    if raw.len() > MAX_SETTINGS_BYTES {
-        return Err("Settings payload exceeds size limit".to_string());
-    }
 
     // Load existing settings first so we can enforce main-window-only path override locks
-    // and only re-validate PoB2 directory overrides when they actually change.
+    // and validate ALL changed paths & hotkeys BEFORE writing to SQLite.
     let existing = {
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
         db::get_kv(&conn, "app_settings")?
@@ -231,6 +237,18 @@ pub fn save_settings(
         }
     }
 
+    if let Some(docs_dir) = settings.get("poe2DocsPath").and_then(|v| v.as_str()) {
+        let prev = existing.get("poe2DocsPath").and_then(|v| v.as_str()).unwrap_or("");
+        if !docs_dir.is_empty() && docs_dir != prev {
+            poe2_fs::validate_poe2_docs_override(docs_dir)?;
+        }
+    }
+    if let Some(log_path) = settings.get("clientLogPath").and_then(|v| v.as_str()) {
+        let prev = existing.get("clientLogPath").and_then(|v| v.as_str()).unwrap_or("");
+        if !log_path.is_empty() && log_path != prev {
+            poe2_fs::validate_client_log_override(log_path)?;
+        }
+    }
     if let Some(pob_dir) = settings.get("pob2InstallDir").and_then(|v| v.as_str()) {
         let prev = existing.get("pob2InstallDir").and_then(|v| v.as_str()).unwrap_or("");
         if !pob_dir.is_empty() && pob_dir != prev {
@@ -244,29 +262,58 @@ pub fn save_settings(
         }
     }
 
+    let parsed_hk: Option<overlay::HotkeyConfig> = match settings.get("hotkeys") {
+        Some(hk) => {
+            let cfg: overlay::HotkeyConfig = serde_json::from_value(hk.clone())
+                .map_err(|_| "Invalid hotkeys configuration".to_string())?;
+            overlay::validate_hotkey_config(&cfg)?;
+            Some(cfg)
+        }
+        None => None,
+    };
+
+    let raw = serde_json::to_string(&settings).map_err(|e| e.to_string())?;
+    if raw.len() > MAX_SETTINGS_BYTES {
+        return Err("Settings payload exceeds size limit".to_string());
+    }
+
     {
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
         db::set_kv(&conn, "app_settings", &raw)?;
     }
 
+    let price_check_only_in_game = settings
+        .get("priceCheckOnlyInGame")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let poe2_running = state
+        .poe2_game
+        .lock()
+        .map(|g| g.running)
+        .unwrap_or(true);
+
     let mut warnings = Vec::new();
-    if let Some(hk) = settings.get("hotkeys") {
-        if let Ok(cfg) = serde_json::from_value::<overlay::HotkeyConfig>(hk.clone()) {
-            warnings = overlay::register_hotkeys(&app, &cfg);
+    if let Some(cfg) = parsed_hk {
+        {
+            let mut hk_guard = state
+                .hotkey_state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            *hk_guard = (cfg.clone(), price_check_only_in_game);
         }
+        warnings = overlay::register_hotkeys_with_game_state(
+            &app,
+            &cfg,
+            price_check_only_in_game,
+            poe2_running,
+        );
     }
 
     if let Some(hud) = settings.get("hud") {
         let enabled = hud.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false);
         let locked = hud.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
-        let x = hud
-            .get("x")
-            .and_then(|v| v.as_i64())
-            .map(|v| v.clamp(-3840, 7680) as i32);
-        let y = hud
-            .get("y")
-            .and_then(|v| v.as_i64())
-            .map(|v| v.clamp(-2160, 4320) as i32);
+        let x = hud.get("x").and_then(|v| v.as_i64()).map(|v| v as i32);
+        let y = hud.get("y").and_then(|v| v.as_i64()).map(|v| v as i32);
         overlay::set_hud_state(&app, enabled, locked, x, y);
     }
 
@@ -309,7 +356,7 @@ pub fn save_watched_castle(
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
         db::upsert_watched_castle(&conn, id, &raw, created_at)?;
     }
-    let _ = app.emit("nexus://watches-updated", ());
+    emit_to_labels(&app, &["main", "overlay", "hud"], "nexus://watches-updated", &());
     Ok(())
 }
 
@@ -326,7 +373,7 @@ pub fn remove_watched_castle(
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
         db::delete_watched_castle(&conn, &id)?;
     }
-    let _ = app.emit("nexus://watches-updated", ());
+    emit_to_labels(&app, &["main", "overlay", "hud"], "nexus://watches-updated", &());
     Ok(())
 }
 
@@ -370,7 +417,7 @@ pub fn save_price_alert(
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
         db::upsert_price_alert(&conn, id, &raw, created_at)?;
     }
-    let _ = app.emit("nexus://price-alerts-updated", ());
+    emit_to_labels(&app, &["main", "overlay"], "nexus://price-alerts-updated", &());
     Ok(())
 }
 
@@ -387,7 +434,7 @@ pub fn remove_price_alert(
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
         db::delete_price_alert(&conn, &id)?;
     }
-    let _ = app.emit("nexus://price-alerts-updated", ());
+    emit_to_labels(&app, &["main", "overlay"], "nexus://price-alerts-updated", &());
     Ok(())
 }
 
@@ -427,7 +474,7 @@ pub fn push_alert_notification(
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
         db::push_alert_feed(&conn, id, &raw, ts)?;
     }
-    let _ = app.emit("nexus://alert-feed-updated", &notification);
+    emit_to_labels(&app, &["main", "overlay"], "nexus://alert-feed-updated", &notification);
     if show_toast {
         overlay::show_toast_notification(&app, &notification);
     }
@@ -445,7 +492,7 @@ pub fn clear_alerts(
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
         db::clear_alert_feed(&conn)?;
     }
-    let _ = app.emit("nexus://alert-feed-updated", Value::Null);
+    emit_to_labels(&app, &["main", "overlay"], "nexus://alert-feed-updated", &Value::Null);
     Ok(())
 }
 
@@ -476,25 +523,19 @@ pub fn save_hud_position(
     y: i32,
 ) -> Result<(), String> {
     require_window(&window, &["main", "overlay", "hud"])?;
-    let safe_x = x.clamp(-3840, 7680);
-    let safe_y = y.clamp(-2160, 4320);
+    let (safe_x, safe_y) = app
+        .get_webview_window("hud")
+        .map(|w| overlay::clamp_hud_position_to_monitors(&w, x, y))
+        .unwrap_or_else(|| (x.clamp(-3840, 7680), y.clamp(-2160, 4320)));
 
     let updated_settings = {
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
-        let mut settings: Value = db::get_kv(&conn, "app_settings")?
+        let raw_val: Value = db::get_kv(&conn, "app_settings")?
             .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
             .filter(|v| v.is_object())
             .unwrap_or_else(|| serde_json::json!({}));
-        let Some(root) = settings.as_object_mut() else {
-            return Ok(());
-        };
-        let hud_entry = root
-            .entry("hud".to_string())
-            .or_insert_with(|| serde_json::json!({ "enabled": true, "locked": false }));
-        if !hud_entry.is_object() {
-            *hud_entry = serde_json::json!({ "enabled": true, "locked": false });
-        }
-        if let Some(hud) = hud_entry.as_object_mut() {
+        let mut settings = overlay::merge_with_default_settings(raw_val);
+        if let Some(hud) = settings.get_mut("hud").and_then(|v| v.as_object_mut()) {
             hud.insert("x".to_string(), Value::from(safe_x));
             hud.insert("y".to_string(), Value::from(safe_y));
         }
@@ -674,6 +715,17 @@ pub fn read_client_log_tail_if_changed(
 }
 
 #[tauri::command]
+pub fn get_poe2_game_status(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<Value, String> {
+    require_window(&window, &["main", "overlay", "hud"])?;
+    let snap = crate::sync_poe2_game_status(&app, &state);
+    serde_json::to_value(snap).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub fn get_session_state(
     window: WebviewWindow,
     state: State<'_, AppState>,
@@ -707,7 +759,12 @@ pub fn save_session_state(
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
         db::set_kv(&conn, "session_tracker_state", &serialized)?;
     }
-    let _ = app.emit("nexus://session-state-updated", &session_state);
+    emit_to_labels(
+        &app,
+        &["main", "overlay", "hud"],
+        "nexus://session-state-updated",
+        &session_state,
+    );
     Ok(())
 }
 
@@ -786,6 +843,7 @@ pub async fn query_trade2_price_check(
     };
     trade2::query_trade2_price_check(
         &app,
+        window.label(),
         &state.http,
         &state.trade2_cache,
         &state.trade2_budget,
@@ -1019,8 +1077,27 @@ pub fn detect_pob2_info(
 ) -> Result<pob2::Pob2InstallInfo, String> {
     require_window(&window, &["main", "overlay"])?;
     let (install_ov, builds_ov) = load_pob2_overrides(&state);
-    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
-    Ok(pob2::detect_pob2_info(&conn, &install_ov, &builds_ov))
+    // Perform filesystem probing outside the DB mutex so concurrent IPC commands never stall
+    let install = pob2::auto_detect_pob2_install(&install_ov);
+    let builds = pob2::auto_detect_pob2_builds_dir(&builds_ov);
+    let active_loaded = pob2::load_active_pob2_build_and_xml_unlocked(&state.db, &builds_ov)
+        .ok()
+        .flatten();
+    let (active_build_path, local_changes_count) = match active_loaded {
+        Some((b, _, changes)) => (Some(b.path), changes.len()),
+        None => (None, 0),
+    };
+    Ok(pob2::Pob2InstallInfo {
+        installed: install.is_some(),
+        has_lua51: install
+            .as_ref()
+            .map(|d| d.join("lua51.dll").is_file())
+            .unwrap_or(false),
+        install_dir: install.map(|d| d.to_string_lossy().to_string()),
+        builds_dir: builds.map(|d| d.to_string_lossy().to_string()),
+        active_build_path,
+        local_changes_count,
+    })
 }
 
 #[tauri::command]
@@ -1049,10 +1126,7 @@ pub fn set_active_pob2_build(
 ) -> Result<Value, String> {
     require_window(&window, &["main", "overlay"])?;
     let (_install_ov, builds_ov) = load_pob2_overrides(&state);
-    let parsed = {
-        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
-        pob2::set_active_pob2_build(&conn, &build_path, &builds_ov)?
-    };
+    let parsed = pob2::set_active_pob2_build_unlocked(&state.db, &build_path, &builds_ov)?;
     emit_pob2_build_updated(&app, "build_changed");
     Ok(serde_json::json!({
         "build": parsed,
@@ -1067,11 +1141,12 @@ pub fn get_active_pob2_build(
 ) -> Result<Value, String> {
     require_window(&window, &["main", "overlay", "pricecheck"])?;
     let (_install_ov, builds_ov) = load_pob2_overrides(&state);
-    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
-    match pob2::get_active_pob2_build(&conn, &builds_ov)? {
-        Some((build, changes)) => {
-            let stat_weights =
-                pob2::load_cached_stat_weights(&conn, &build.path, changes.len());
+    match pob2::load_active_pob2_build_and_xml_unlocked(&state.db, &builds_ov)? {
+        Some((build, _xml, changes)) => {
+            let stat_weights = {
+                let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+                pob2::load_cached_stat_weights(&conn, &build.path, &changes)
+            };
             Ok(serde_json::json!({
                 "build": build,
                 "localChanges": changes,
@@ -1096,46 +1171,42 @@ pub async fn compare_item_with_pob2(
     if translated_text.as_deref().map(|s| s.len() > 32 * 1024).unwrap_or(false) {
         return Err("Translated item text exceeds 32 KB limit".to_string());
     }
+    if let Some(ref tr) = translated_text {
+        if !tr.trim().is_empty() {
+            pob2::verify_translated_numbers(&item_text, tr)?;
+        }
+    }
     let (install_ov, builds_ov) = load_pob2_overrides(&state);
-    type Pob2ComparePayload = (
-        std::path::PathBuf,
-        String,
-        String,
-        i64,
-        Vec<pob2::Pob2LocalEquipChange>,
-    );
-    let (xml_and_changes, reason_err): (Option<Pob2ComparePayload>, Option<String>) = {
-        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
-        if let Some(ref tr) = translated_text {
-            if !tr.trim().is_empty() {
-                pob2::verify_translated_numbers(&item_text, tr)?;
-            }
-        }
-        match pob2::auto_detect_pob2_install(&install_ov) {
-            None => (None, Some("Path of Building 2 installation not detected.".to_string())),
-            Some(install_dir) => match pob2::get_active_pob2_build(&conn, &builds_ov)? {
-                None => (None, Some("No PoB2 XML build found (save a build in PoB2 or check Build Planner → PoB2 Audit).".to_string())),
-                Some((build, changes)) => {
-                    let xml = pob2::read_safe_pob2_xml(std::path::Path::new(&build.path))?;
-                    (Some((install_dir, xml, build.name, build.level, changes)), None)
-                }
-            }
-        }
-    };
-    let Some((install_dir, xml, build_name, build_level, changes)) = xml_and_changes else {
+    let Some(install_dir) = pob2::auto_detect_pob2_install(&install_ov) else {
         return Ok(serde_json::json!({
             "ok": false,
             "source": "fallback_deterministic",
-            "reason": reason_err.unwrap_or_else(|| "PoB2 unavailable".to_string())
+            "reason": "Path of Building 2 installation not detected."
+        }));
+    };
+    let Some((build, xml, changes)) =
+        pob2::load_active_pob2_build_and_xml_unlocked(&state.db, &builds_ov)?
+    else {
+        return Ok(serde_json::json!({
+            "ok": false,
+            "source": "fallback_deterministic",
+            "reason": "No PoB2 XML build found (save a build in PoB2 or check Build Planner → PoB2 Audit)."
         }));
     };
     let effective = translated_text
         .filter(|s| !s.trim().is_empty())
         .unwrap_or(item_text);
-    let _pob2_guard = acquire_pob2_slot(&state.pob2_busy).await?;
+    let build_key = pob2::compute_build_cache_key(&xml, &changes);
+    let build_name = build.name;
+    let build_level = build.level;
+
+    // Move BusyGuard INSIDE spawn_blocking so cancelling the async future never releases pob2_busy early!
+    let pob2_guard = acquire_pob2_slot(&state.pob2_busy).await?;
     tokio::task::spawn_blocking(move || {
+        let _guard = pob2_guard;
         let req = serde_json::json!({
             "action": "compare",
+            "buildKey": build_key,
             "xml": xml,
             "itemText": effective,
             "localChanges": changes,
@@ -1154,6 +1225,108 @@ pub async fn compare_item_with_pob2(
     .map_err(|e| format!("PoB2 task error: {e}"))?
 }
 
+/// Evaluates up to 12 candidate items (e.g. Upgrade Sniper Trade2 listings) in ONE single warm
+/// PoB2 headless daemon round-trip (Contract A: `compare_items_batch_with_pob2`).
+#[tauri::command]
+pub async fn compare_items_batch_with_pob2(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    items: Vec<pob2::Pob2BatchCompareItem>,
+) -> Result<Vec<Value>, String> {
+    require_window(&window, &["main", "overlay", "pricecheck"])?;
+    if items.is_empty() {
+        return Ok(Vec::new());
+    }
+    if items.len() > 12 {
+        return Err("Batch compare supports at most 12 items per request".to_string());
+    }
+    for it in &items {
+        validate_record_id(&it.id)?;
+        if it.item_text.len() > 32 * 1024 {
+            return Err("Batch compare item text exceeds 32 KB limit".to_string());
+        }
+    }
+
+    let (install_ov, builds_ov) = load_pob2_overrides(&state);
+    let Some(install_dir) = pob2::auto_detect_pob2_install(&install_ov) else {
+        return Ok(items
+            .into_iter()
+            .map(|it| {
+                serde_json::json!({
+                    "id": it.id,
+                    "ok": false,
+                    "error": "Path of Building 2 installation not detected."
+                })
+            })
+            .collect());
+    };
+    let Some((build, xml, changes)) =
+        pob2::load_active_pob2_build_and_xml_unlocked(&state.db, &builds_ov)?
+    else {
+        return Ok(items
+            .into_iter()
+            .map(|it| {
+                serde_json::json!({
+                    "id": it.id,
+                    "ok": false,
+                    "error": "No active PoB2 build selected."
+                })
+            })
+            .collect());
+    };
+
+    let build_key = pob2::compute_build_cache_key(&xml, &changes);
+    let build_name = build.name;
+    let build_level = build.level;
+    let batch_payload: Vec<Value> = items
+        .iter()
+        .map(|it| {
+            serde_json::json!({
+                "id": it.id,
+                "itemText": it.item_text,
+                "slotHint": it.slot_hint,
+            })
+        })
+        .collect();
+
+    let pob2_guard = acquire_pob2_slot(&state.pob2_busy).await?;
+    tokio::task::spawn_blocking(move || {
+        let _guard = pob2_guard;
+        let req = serde_json::json!({
+            "action": "batch_compare",
+            "buildKey": build_key,
+            "xml": xml,
+            "localChanges": changes,
+            "items": batch_payload,
+        });
+        let resp = pob2::execute_pob2_headless(&install_dir, &req)?;
+        if resp.get("ok").and_then(|v| v.as_bool()) != Some(true) {
+            let err_msg = resp
+                .get("error")
+                .and_then(|v| v.as_str())
+                .unwrap_or("PoB2 batch comparison failed");
+            return Err(err_msg.to_string());
+        }
+        let mut results = resp
+            .get("results")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        for entry in &mut results {
+            if entry.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+                if let Some(res_obj) = entry.get_mut("result").and_then(|v| v.as_object_mut()) {
+                    res_obj.insert("source".to_string(), Value::String("pob2_headless".to_string()));
+                    res_obj.insert("buildName".to_string(), Value::String(build_name.clone()));
+                    res_obj.insert("buildLevel".to_string(), Value::from(build_level));
+                }
+            }
+        }
+        Ok(results)
+    })
+    .await
+    .map_err(|e| format!("PoB2 batch task error: {e}"))?
+}
+
 #[tauri::command]
 pub async fn audit_pob2_build_items(
     window: WebviewWindow,
@@ -1162,59 +1335,57 @@ pub async fn audit_pob2_build_items(
 ) -> Result<Value, String> {
     require_window(&window, &["main", "overlay"])?;
     let (install_ov, builds_ov) = load_pob2_overrides(&state);
-    let data = {
-        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
-        let Some(install_dir) = pob2::auto_detect_pob2_install(&install_ov) else {
-            return Ok(serde_json::json!({
-                "ok": false,
-                "reason": "PoB2 installation not detected — showing XML-based ratings."
-            }));
-        };
-        let Some((build, changes)) = pob2::get_active_pob2_build(&conn, &builds_ov)? else {
-            return Ok(serde_json::json!({
-                "ok": false,
-                "reason": "No active PoB2 build selected."
-            }));
-        };
-        let xml = pob2::read_safe_pob2_xml(std::path::Path::new(&build.path))?;
-        (install_dir, xml, build.path, changes)
+    let Some(install_dir) = pob2::auto_detect_pob2_install(&install_ov) else {
+        return Ok(serde_json::json!({
+            "ok": false,
+            "reason": "PoB2 installation not detected — showing XML-based ratings."
+        }));
     };
-    let build_path_for_cache = data.2.clone();
-    let changes_len_for_cache = data.3.len();
-    let _pob2_guard = acquire_pob2_slot(&state.pob2_busy).await?;
+    let Some((build, xml, changes)) =
+        pob2::load_active_pob2_build_and_xml_unlocked(&state.db, &builds_ov)?
+    else {
+        return Ok(serde_json::json!({
+            "ok": false,
+            "reason": "No active PoB2 build selected."
+        }));
+    };
+    let build_path_for_cache = build.path.clone();
+    let expected_changes_hash = pob2::local_changes_fingerprint(&changes);
+    let build_key = pob2::compute_build_cache_key(&xml, &changes);
+    let changes_for_cache = changes.clone();
+
+    let pob2_guard = acquire_pob2_slot(&state.pob2_busy).await?;
     let result = tokio::task::spawn_blocking(move || {
+        let _guard = pob2_guard;
         let req = serde_json::json!({
             "action": "audit",
-            "xml": data.1,
-            "localChanges": data.3,
+            "buildKey": build_key,
+            "xml": xml,
+            "localChanges": changes,
         });
-        pob2::execute_pob2_headless(&data.0, &req)
+        pob2::execute_pob2_headless(&install_dir, &req)
     })
     .await
     .map_err(|e| format!("PoB2 audit task error: {e}"))??;
 
     if result.get("ok").and_then(|v| v.as_bool()) == Some(true) {
         if let Some(weights) = result.get("statWeights").filter(|v| v.is_object()) {
-            let mut still_active = false;
-            if let Ok(conn) = state.db.lock() {
-                // Re-verify active build + local change count so a concurrent build switch
-                // or equip during headless evaluation never overwrites the newly active build's cache.
-                still_active = matches!(
-                    pob2::get_active_pob2_build(&conn, &builds_ov),
-                    Ok(Some((ref cur_build, ref cur_changes)))
-                        if cur_build.path == build_path_for_cache
-                            && cur_changes.len() == changes_len_for_cache
-                );
-                if still_active {
+            // Re-verify active build + exact content hash of local changes outside DB lock
+            let still_active = matches!(
+                pob2::load_active_pob2_build_and_xml_unlocked(&state.db, &builds_ov),
+                Ok(Some((ref cur_build, _, ref cur_changes)))
+                    if cur_build.path == build_path_for_cache
+                        && pob2::local_changes_fingerprint(cur_changes) == expected_changes_hash
+            );
+            if still_active {
+                if let Ok(conn) = state.db.lock() {
                     let _ = pob2::save_cached_stat_weights(
                         &conn,
                         &build_path_for_cache,
-                        changes_len_for_cache,
+                        &changes_for_cache,
                         weights,
                     );
                 }
-            }
-            if still_active {
                 for label in ["main", "overlay", "pricecheck"] {
                     let _ = app.emit_to(label, "nexus://pob2-weights-updated", weights);
                 }
@@ -1253,10 +1424,14 @@ pub fn equip_local_pob2_item(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or(&raw_item_text);
     let (_install_ov, builds_ov) = load_pob2_overrides(&state);
-    let changes = {
-        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
-        pob2::equip_local_item(&conn, &builds_ov, &slot, &item_name, effective_text, weapon_set)?
-    };
+    let changes = pob2::equip_local_item_unlocked(
+        &state.db,
+        &builds_ov,
+        &slot,
+        &item_name,
+        effective_text,
+        weapon_set,
+    )?;
     emit_pob2_build_updated(&app, "local_changes");
     Ok(changes)
 }

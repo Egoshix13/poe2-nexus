@@ -1,6 +1,23 @@
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use chrono::SecondsFormat;
+use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use std::io::{Read, Write};
 use std::path::Path;
+
+const GZIP_KV_PREFIX: &str = "gz:";
+const MAX_ALVA_DECOMPRESSED_BYTES: u64 = 16 * 1024 * 1024; // 16 MB safety cap
+
+/// Canonical UTC RFC3339 timestamp with `Z` suffix (`YYYY-MM-DDTHH:MM:SSZ`) so SQLite TEXT
+/// range comparisons (`>=`) and `ORDER BY` sort consistently alongside GGG's `Z` timestamps.
+pub fn now_rfc3339_utc() -> String {
+    chrono::Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)
+}
+
+fn format_utc_z(dt: chrono::DateTime<chrono::Utc>) -> String {
+    dt.to_rfc3339_opts(SecondsFormat::Secs, true)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LocalCastleFrame {
@@ -41,19 +58,7 @@ pub struct LocalFactionPoint {
     pub total_commanders: i64,
 }
 
-pub fn init_db(db_path: &Path) -> Result<Connection, String> {
-    if let Some(parent) = db_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("Failed creating db dir: {e}"))?;
-    }
-    let conn = Connection::open(db_path).map_err(|e| format!("Failed opening sqlite: {e}"))?;
-    conn.execute_batch(
-        r#"
-        PRAGMA journal_mode = WAL;
-        PRAGMA synchronous = NORMAL;
-        PRAGMA busy_timeout = 5000;
-        PRAGMA foreign_keys = ON;
-        PRAGMA temp_store = MEMORY;
-
+const SCHEMA_DDL: &str = r#"
         CREATE TABLE IF NOT EXISTS kv_store (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL,
@@ -77,6 +82,8 @@ pub fn init_db(db_path: &Path) -> Result<Connection, String> {
             payload_json TEXT NOT NULL,
             timestamp TEXT NOT NULL
         );
+        CREATE INDEX IF NOT EXISTS idx_alert_feed_time
+            ON alert_feed(timestamp DESC);
 
         CREATE TABLE IF NOT EXISTS local_castle_snapshots (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -112,10 +119,87 @@ pub fn init_db(db_path: &Path) -> Result<Connection, String> {
             raw_json TEXT NOT NULL,
             fetched_at TEXT NOT NULL
         );
+"#;
+
+pub fn init_db(db_path: &Path) -> Result<Connection, String> {
+    if let Some(parent) = db_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("Failed creating db dir: {e}"))?;
+    }
+    let conn = Connection::open(db_path).map_err(|e| format!("Failed opening sqlite: {e}"))?;
+    conn.execute_batch(
+        r#"
+        PRAGMA auto_vacuum = INCREMENTAL;
+        PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = NORMAL;
+        PRAGMA busy_timeout = 5000;
+        PRAGMA foreign_keys = ON;
+        PRAGMA temp_store = MEMORY;
         "#,
     )
-    .map_err(|e| format!("Failed initializing schema: {e}"))?;
+    .map_err(|e| format!("Failed configuring sqlite pragmas: {e}"))?;
+    conn.execute_batch(SCHEMA_DDL)
+        .map_err(|e| format!("Failed initializing schema: {e}"))?;
     Ok(conn)
+}
+
+/// Opens a last-resort in-memory SQLite database initialized with the exact same tables and
+/// indexes as `init_db` so the app remains fully functional even if disk storage is unavailable.
+pub fn init_in_memory_db() -> Result<Connection, String> {
+    let conn =
+        Connection::open_in_memory().map_err(|e| format!("Failed opening in-memory sqlite: {e}"))?;
+    conn.execute_batch("PRAGMA foreign_keys = ON;")
+        .map_err(|e| format!("Failed configuring in-memory sqlite: {e}"))?;
+    conn.execute_batch(SCHEMA_DDL)
+        .map_err(|e| format!("Failed initializing in-memory schema: {e}"))?;
+    Ok(conn)
+}
+
+fn verify_db_integrity(conn: &Connection) -> bool {
+    conn.query_row("PRAGMA quick_check(1)", [], |row| row.get::<_, String>(0))
+        .map(|res| res.eq_ignore_ascii_case("ok"))
+        .unwrap_or(false)
+}
+
+fn backup_corrupt_db_files(db_path: &Path) {
+    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+    let base_name = db_path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "poe2-nexus.sqlite".to_string());
+    if let Some(parent) = db_path.parent() {
+        for suffix in ["", "-wal", "-shm"] {
+            let src = if suffix.is_empty() {
+                db_path.to_path_buf()
+            } else {
+                parent.join(format!("{base_name}{suffix}"))
+            };
+            if src.exists() {
+                let dst = parent.join(format!("{base_name}.corrupt.{stamp}.bak{suffix}"));
+                let _ = std::fs::rename(&src, &dst);
+            }
+        }
+    }
+}
+
+/// Initializes SQLite and automatically recovers from on-disk corruption by backing up the
+/// corrupt database file and creating a clean database instead of panicking on startup.
+pub fn init_db_with_recovery(db_path: &Path) -> Result<Connection, String> {
+    match init_db(db_path) {
+        Ok(conn) if verify_db_integrity(&conn) => Ok(conn),
+        Ok(conn) => {
+            drop(conn);
+            backup_corrupt_db_files(db_path);
+            init_db(db_path)
+        }
+        Err(_first_err) => {
+            if db_path.exists() {
+                backup_corrupt_db_files(db_path);
+                init_db(db_path)
+            } else {
+                Err(_first_err)
+            }
+        }
+    }
 }
 
 pub fn get_kv(conn: &Connection, key: &str) -> Result<Option<String>, String> {
@@ -129,7 +213,7 @@ pub fn get_kv(conn: &Connection, key: &str) -> Result<Option<String>, String> {
 }
 
 pub fn set_kv(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
-    let now = chrono::Utc::now().to_rfc3339();
+    let now = now_rfc3339_utc();
     conn.execute(
         "INSERT OR REPLACE INTO kv_store (key, value, updated_at) VALUES (?1, ?2, ?3)",
         params![key, value, now],
@@ -269,7 +353,7 @@ pub fn save_castle_snapshot_and_diff(
         total_commanders += c.get("commanders").and_then(|v| v.as_i64()).unwrap_or(0);
     }
 
-    let now_iso = chrono::Utc::now().to_rfc3339();
+    let now_iso = now_rfc3339_utc();
     let serialized = serde_json::to_string(castles).map_err(|e| e.to_string())?;
 
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
@@ -421,7 +505,7 @@ pub fn load_local_castle_history(
     league: &str,
     hours: i64,
 ) -> Result<serde_json::Value, String> {
-    let since = (chrono::Utc::now() - chrono::Duration::hours(hours.clamp(1, 720))).to_rfc3339();
+    let since = format_utc_z(chrono::Utc::now() - chrono::Duration::hours(hours.clamp(1, 720)));
     // Query newest 120 snapshots DESC then reverse so timelapse always shows the most recent frames chronologically
     let mut stmt = conn
         .prepare(
@@ -505,29 +589,71 @@ pub fn load_local_castle_history(
     }))
 }
 
+fn compress_alva_json(raw_json: &str) -> Result<String, String> {
+    let mut enc = GzEncoder::new(Vec::new(), Compression::fast());
+    enc.write_all(raw_json.as_bytes())
+        .map_err(|e| format!("Alva gzip write error: {e}"))?;
+    let gz = enc
+        .finish()
+        .map_err(|e| format!("Alva gzip finish error: {e}"))?;
+    Ok(format!("{GZIP_KV_PREFIX}{}", STANDARD.encode(gz)))
+}
+
+fn decompress_alva_json(stored: String) -> Result<String, String> {
+    let Some(b64) = stored.strip_prefix(GZIP_KV_PREFIX) else {
+        // Backwards-compatible read of legacy uncompressed JSON rows
+        return Ok(stored);
+    };
+    let gz_bytes = STANDARD
+        .decode(b64.as_bytes())
+        .map_err(|e| format!("Corrupt cached Alva base64: {e}"))?;
+    let mut dec = GzDecoder::new(gz_bytes.as_slice()).take(MAX_ALVA_DECOMPRESSED_BYTES + 1);
+    let mut out = Vec::new();
+    dec.read_to_end(&mut out)
+        .map_err(|e| format!("Corrupt cached Alva gzip: {e}"))?;
+    if (out.len() as u64) > MAX_ALVA_DECOMPRESSED_BYTES {
+        return Err("Decompressed Alva hour exceeded 16 MB safety cap".to_string());
+    }
+    String::from_utf8(out).map_err(|_| "Decompressed Alva hour is invalid UTF-8".to_string())
+}
+
 pub fn get_cached_alva_hour(conn: &Connection, hour_ts: i64) -> Result<Option<String>, String> {
-    conn.query_row(
-        "SELECT raw_json FROM local_alva_hours WHERE hour_ts = ?1",
-        params![hour_ts],
-        |row| row.get::<_, String>(0),
-    )
-    .optional()
-    .map_err(|e| e.to_string())
+    let raw_opt = conn
+        .query_row(
+            "SELECT raw_json FROM local_alva_hours WHERE hour_ts = ?1",
+            params![hour_ts],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    match raw_opt {
+        Some(stored) => match decompress_alva_json(stored) {
+            Ok(json) => Ok(Some(json)),
+            Err(_) => Ok(None),
+        },
+        None => Ok(None),
+    }
 }
 
 pub fn save_cached_alva_hour(conn: &Connection, hour_ts: i64, raw_json: &str) -> Result<(), String> {
-    let now = chrono::Utc::now().to_rfc3339();
+    let now = now_rfc3339_utc();
+    let stored = compress_alva_json(raw_json).unwrap_or_else(|_| raw_json.to_string());
     conn.execute(
         "INSERT OR REPLACE INTO local_alva_hours (hour_ts, raw_json, fetched_at) VALUES (?1, ?2, ?3)",
-        params![hour_ts, raw_json, now],
+        params![hour_ts, stored, now],
     )
     .map_err(|e| e.to_string())?;
 
-    // Retain up to 240 cached hourly digests (~10 days) locally to keep DB compact
-    let _ = conn.execute(
-        "DELETE FROM local_alva_hours WHERE hour_ts NOT IN (SELECT hour_ts FROM local_alva_hours ORDER BY hour_ts DESC LIMIT 240)",
-        [],
-    );
+    // Retain up to 240 cached hourly digests (~10 days) locally and incrementally reclaim freed pages
+    let deleted = conn
+        .execute(
+            "DELETE FROM local_alva_hours WHERE hour_ts NOT IN (SELECT hour_ts FROM local_alva_hours ORDER BY hour_ts DESC LIMIT 240)",
+            [],
+        )
+        .unwrap_or(0);
+    if deleted > 0 {
+        let _ = conn.execute_batch("PRAGMA incremental_vacuum(32);");
+    }
     Ok(())
 }
 
@@ -593,5 +719,82 @@ mod tests {
 
         drop(conn);
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn alva_hour_gzip_roundtrip_legacy_compat_and_corrupt_db_recovery() {
+        let dir = std::env::temp_dir().join(format!(
+            "poe2_nexus_db_v2_{}",
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("test.sqlite");
+
+        // 1. Write garbage bytes to simulate BSOD-corrupted SQLite file -> auto-recovers cleanly
+        std::fs::write(&db_path, b"NOT A VALID SQLITE DATABASE HEADER CORRUPTED!").unwrap();
+        let conn = init_db_with_recovery(&db_path).expect("should recover corrupt sqlite db");
+
+        // Verify corrupt backup was created
+        let has_backup = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().contains(".corrupt."));
+        assert!(has_backup, "expected corrupt db backup file");
+
+        // 2. Gzip round-trip compression (stored with gz: prefix and much smaller than raw JSON)
+        let big_json = format!(r#"{{"markets":[{}]}}"#, r#"{"league":"Standard","x":1},"#.repeat(200).trim_end_matches(','));
+        save_cached_alva_hour(&conn, 1_797_501_600, &big_json).unwrap();
+        let raw_stored: String = conn
+            .query_row(
+                "SELECT raw_json FROM local_alva_hours WHERE hour_ts = 1797501600",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(raw_stored.starts_with(GZIP_KV_PREFIX));
+        assert!(raw_stored.len() < big_json.len() / 4);
+        assert_eq!(
+            get_cached_alva_hour(&conn, 1_797_501_600).unwrap().as_deref(),
+            Some(big_json.as_str())
+        );
+
+        // 3. Backwards compatibility with legacy uncompressed plain JSON rows
+        conn.execute(
+            "INSERT INTO local_alva_hours (hour_ts, raw_json, fetched_at) VALUES (1797498000, '{\"markets\":[]}', '2026-12-20T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            get_cached_alva_hour(&conn, 1_797_498_000).unwrap().as_deref(),
+            Some("{\"markets\":[]}")
+        );
+
+        // 4. Uniform Z timestamp formatting
+        let ts = now_rfc3339_utc();
+        assert!(ts.ends_with('Z'));
+        assert!(!ts.contains('+'));
+
+        // 5. In-memory fallback DB includes the exact same indexes as on-disk DB
+        let mem = init_in_memory_db().expect("in-memory db init failed");
+        let mut stmt = mem
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%'")
+            .unwrap();
+        let mut idx_names: Vec<String> = stmt
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .filter_map(|r| r.ok())
+            .collect();
+        idx_names.sort();
+        assert_eq!(
+            idx_names,
+            vec![
+                "idx_alert_feed_time",
+                "idx_local_castles_league_time",
+                "idx_local_events_league_time",
+            ]
+        );
+
+        drop(conn);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

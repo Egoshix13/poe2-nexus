@@ -10,6 +10,7 @@ import {
   getDefaultFatalIdsForArchetype,
   type BuildArchetypeId,
   type Locale,
+  type RegexLocale,
 } from '@poe2-nexus/shared';
 import {
   AlertTriangle,
@@ -24,73 +25,62 @@ import {
 } from 'lucide-react';
 import { copyClipboardText } from '../../lib/bridge';
 import {
+  loadRegexPresets,
+  saveRegexPresets,
+  subscribeRegexPresets,
+  type SavedRegexPreset,
+} from '../../lib/regexPresets';
+import {
   LS_WAYSTONE_PROFILE,
   loadWaystoneProfile,
   saveWaystoneProfile,
 } from '../../lib/waystoneProfile';
 
-const LS_REGEX_PRESETS = 'poe2nexus:regex_presets_v1';
-
-interface SavedRegexPreset {
-  id: string;
-  name: string;
-  kind: 'waystone' | 'vendor';
-  regex: string;
-  createdAt: string;
-}
-
-function loadRegexPresets(): SavedRegexPreset[] {
-  try {
-    const raw = localStorage.getItem(LS_REGEX_PRESETS);
-    if (raw) {
-      const arr = JSON.parse(raw) as SavedRegexPreset[];
-      if (Array.isArray(arr)) return arr;
-    }
-  } catch {
-    // ignore
-  }
-  return [
-    {
-      id: 'starter-t15-safe',
-      name: 'T15+ Safe Farm (No Pen/MaxRes/Recov)',
-      kind: 'waystone',
-      regex: '"!penetr|aximum res|ecovery|temporal" "tier: (1[5-6])"',
-      createdAt: new Date().toISOString(),
-    },
-    {
-      id: 'starter-vendor-boots',
-      name: 'Campaign Vendor: MS 20%+ / +Skills / 2S',
-      kind: 'vendor',
-      regex: '"[2-3][0-9]%.*movement speed|to level of all|sockets: s s"',
-      createdAt: new Date().toISOString(),
-    },
-    {
-      id: 'starter-salvage',
-      name: 'Stash Salvage: Quality or Sockets',
-      kind: 'vendor',
-      regex: '"sockets: s|quality: \\+"',
-      createdAt: new Date().toISOString(),
-    },
-  ];
-}
-
-function saveRegexPresets(presets: SavedRegexPreset[]): void {
-  try {
-    localStorage.setItem(LS_REGEX_PRESETS, JSON.stringify(presets.slice(0, 24)));
-  } catch {
-    // ignore
-  }
-}
-
 interface ToolsRegexViewProps {
   locale: Locale;
+  priceCheckHotkey?: string;
 }
 
 type ToolSubTab = 'waystone' | 'vendor' | 'cheatsheets';
 
-export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
+const LS_REGEX_LOCALE = 'poe2nexus:regex-locale';
+const REGEX_LOCALES: readonly { code: RegexLocale; label: string }[] = [
+  { code: 'en', label: 'EN' },
+  { code: 'fr', label: 'FR' },
+  { code: 'de', label: 'DE' },
+  { code: 'es', label: 'ES' },
+  { code: 'ru', label: 'RU' },
+  { code: 'pt', label: 'PT' },
+];
+
+function loadInitialRegexLocale(appLocale: Locale): RegexLocale {
+  try {
+    const saved = localStorage.getItem(LS_REGEX_LOCALE);
+    if (saved && REGEX_LOCALES.some((x) => x.code === saved)) {
+      return saved as RegexLocale;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return appLocale === 'fr' ? 'fr' : 'en';
+}
+
+export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({
+  locale,
+  priceCheckHotkey = 'Ctrl+E',
+}) => {
   const isFr = locale === 'fr';
   const [subTab, setSubTab] = useState<ToolSubTab>('waystone');
+  const [regexLocale, setRegexLocale] = useState<RegexLocale>(() => loadInitialRegexLocale(locale));
+
+  const handleChangeRegexLocale = (nextLoc: RegexLocale) => {
+    setRegexLocale(nextLoc);
+    try {
+      localStorage.setItem(LS_REGEX_LOCALE, nextLoc);
+    } catch {
+      // ignore
+    }
+  };
 
   const initialProfile = useMemo(() => loadWaystoneProfile(), []);
   const [archetype, setArchetype] = useState<BuildArchetypeId>(initialProfile.archetype);
@@ -127,12 +117,9 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
   }, []);
 
   useEffect(() => {
+    const unsubPresets = subscribeRegexPresets(setPresets);
     const syncFromExternal = (ev: Event) => {
       if (ev instanceof StorageEvent) {
-        if (ev.key === LS_REGEX_PRESETS) {
-          setPresets(loadRegexPresets());
-          return;
-        }
         if (ev.key !== null && ev.key !== LS_WAYSTONE_PROFILE) return;
       }
       if (ev instanceof CustomEvent && ev.detail?.source === 'tools') return;
@@ -143,6 +130,7 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
     window.addEventListener('storage', syncFromExternal);
     window.addEventListener('nexus:waystone-profile-changed', syncFromExternal);
     return () => {
+      unsubPresets();
       window.removeEventListener('storage', syncFromExternal);
       window.removeEventListener('nexus:waystone-profile-changed', syncFromExternal);
     };
@@ -150,21 +138,34 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
 
   const waystoneRegex = useMemo(
     () =>
-      buildWaystoneRegex({
-        excludeModIds,
-        minTier: minTier > 1 ? minTier : undefined,
-        minWaystoneDropPct: minDropPct > 0 ? minDropPct : undefined,
-        minRarityPct: minRarityPct > 0 ? minRarityPct : undefined,
-        minPackSizePct: minPackPct > 0 ? minPackPct : undefined,
-        rarityFilter,
-        corruptedFilter,
-      }),
-    [excludeModIds, minTier, minDropPct, minRarityPct, minPackPct, rarityFilter, corruptedFilter]
+      buildWaystoneRegex(
+        {
+          excludeModIds,
+          minTier: minTier > 1 ? minTier : undefined,
+          minWaystoneDropPct: minDropPct > 0 ? minDropPct : undefined,
+          minRarityPct: minRarityPct > 0 ? minRarityPct : undefined,
+          minPackSizePct: minPackPct > 0 ? minPackPct : undefined,
+          rarityFilter,
+          corruptedFilter,
+          locale: regexLocale,
+        },
+        regexLocale
+      ),
+    [
+      excludeModIds,
+      minTier,
+      minDropPct,
+      minRarityPct,
+      minPackPct,
+      rarityFilter,
+      corruptedFilter,
+      regexLocale,
+    ]
   );
 
   const vendorRegex = useMemo(
-    () => buildVendorStashRegex(vendorIds, vendorMode, vendorNoCorrupt),
-    [vendorIds, vendorMode, vendorNoCorrupt]
+    () => buildVendorStashRegex(vendorIds, vendorMode, vendorNoCorrupt, regexLocale),
+    [vendorIds, vendorMode, vendorNoCorrupt, regexLocale]
   );
 
   const activeRegex = subTab === 'waystone' ? waystoneRegex : vendorRegex;
@@ -220,16 +221,16 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
       regex: clean,
       createdAt: new Date().toISOString(),
     };
-    const nextList = [nextPreset, ...presets].slice(0, 24);
-    setPresets(nextList);
-    saveRegexPresets(nextList);
+    const latest = loadRegexPresets();
+    const saved = saveRegexPresets([nextPreset, ...latest]);
+    setPresets(saved);
     setPresetName('');
   };
 
   const handleDeletePreset = (id: string) => {
-    const next = presets.filter((p) => p.id !== id);
-    setPresets(next);
-    saveRegexPresets(next);
+    const latest = loadRegexPresets();
+    const saved = saveRegexPresets(latest.filter((p) => p.id !== id));
+    setPresets(saved);
   };
 
   const groupedWaystoneMods = useMemo(() => {
@@ -347,7 +348,9 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
 
         <span className="hidden items-center gap-1.5 rounded-md border border-[#4eae80]/25 bg-[#4eae80]/10 px-2.5 py-1 text-[11px] text-[#7fd1a8] md:inline-flex">
           <span className="h-1.5 w-1.5 rounded-full bg-[#4eae80]" />
-          {isFr ? 'Synchronisé avec le Radar Ctrl+E' : 'Synced with Ctrl+E Radar'}
+          {isFr
+            ? `Synchronisé avec le Radar ${priceCheckHotkey}`
+            : `Synced with ${priceCheckHotkey} Radar`}
         </span>
       </div>
 
@@ -361,6 +364,29 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                   ? 'Regex prêt à coller dans PoE2 (Ctrl+F)'
                   : 'PoE2 in-game search regex (Ctrl+F)'}
               </span>
+              <div
+                className="flex items-center gap-0.5 rounded-md border border-[rgba(245,240,230,0.09)] bg-[#131311] p-0.5 font-mono-num text-[10px]"
+                title={
+                  isFr
+                    ? 'Langue du client de jeu Path of Exile 2 (tokens Regex localisés)'
+                    : 'Path of Exile 2 game client language (localized Regex tokens)'
+                }
+              >
+                {REGEX_LOCALES.map((loc) => (
+                  <button
+                    key={loc.code}
+                    type="button"
+                    onClick={() => handleChangeRegexLocale(loc.code)}
+                    className={`rounded px-1.5 py-0.5 transition-colors ${
+                      regexLocale === loc.code
+                        ? 'bg-[#c99c5e]/20 font-semibold text-[#eed49f]'
+                        : 'text-[#847f76] hover:text-[#ece9e2]'
+                    }`}
+                  >
+                    {loc.label}
+                  </button>
+                ))}
+              </div>
               <span
                 className={`rounded-md border px-2 py-0.5 font-mono-num text-[10.5px] font-semibold ${
                   activeRegex.exceedsLimit
@@ -460,8 +486,8 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-display text-[13px] font-semibold text-[#ece9e2]">
                     {isFr
-                      ? 'Profil de build (synchronisé Ctrl+E)'
-                      : 'Build danger profile (synced to Ctrl+E)'}
+                      ? `Profil de build (synchronisé ${priceCheckHotkey})`
+                      : `Build danger profile (synced to ${priceCheckHotkey})`}
                   </span>
                   <div className="flex items-center gap-2">
                     {syncedFlash && (
@@ -537,7 +563,7 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                               <span className="truncate">{isFr ? m.labelFr : m.labelEn}</span>
                             </span>
                             <code className="shrink-0 rounded bg-[#111110]/80 px-1.5 py-0.5 font-mono-num text-[9.5px] text-[#747068]">
-                              !{m.regexToken}
+                              !{m.tokensByLocale?.[regexLocale] ?? m.regexToken}
                             </code>
                           </label>
                         );
@@ -556,7 +582,9 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                 </h2>
                 <div className="grid grid-cols-2 gap-3">
                   <label className="block space-y-1">
-                    <span className="text-[11px] text-[#938e85]">Min Tier (1–16)</span>
+                    <span className="text-[11px] text-[#938e85]">
+                      {isFr ? 'Palier min (1–16)' : 'Min Tier (1–16)'}
+                    </span>
                     <input
                       type="number"
                       min={1}
@@ -568,7 +596,9 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                     />
                   </label>
                   <label className="block space-y-1">
-                    <span className="text-[11px] text-[#938e85]">Min Drop %</span>
+                    <span className="text-[11px] text-[#938e85]">
+                      {isFr ? 'Drop Waystone min %' : 'Min Drop %'}
+                    </span>
                     <input
                       type="number"
                       min={0}
@@ -580,7 +610,9 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                     />
                   </label>
                   <label className="block space-y-1">
-                    <span className="text-[11px] text-[#938e85]">Min Rarity %</span>
+                    <span className="text-[11px] text-[#938e85]">
+                      {isFr ? 'Rareté min %' : 'Min Rarity %'}
+                    </span>
                     <input
                       type="number"
                       min={0}
@@ -592,7 +624,9 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                     />
                   </label>
                   <label className="block space-y-1">
-                    <span className="text-[11px] text-[#938e85]">Min Pack %</span>
+                    <span className="text-[11px] text-[#938e85]">
+                      {isFr ? 'Taille de packs min %' : 'Min Pack %'}
+                    </span>
                     <input
                       type="number"
                       min={0}
@@ -650,10 +684,22 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                   </span>
                   {(
                     [
-                      ['Campaign MS+ / +Skills', ['ms_any', 'skill_lvl', 'sockets_2']],
-                      ['Salvage (Sockets / Quality)', ['sockets_any', 'quality_any']],
-                      ['Endgame Life + Res + Spirit', ['max_life', 'ele_res', 'spirit']],
-                      ['iLvl 81+ Craft Bases', ['ilvl_81', 'rarity_found']],
+                      [
+                        isFr ? 'Campagne Vitesse / +Niv / 2S' : 'Campaign MS+ / +Skills',
+                        ['ms_any', 'skill_lvl', 'sockets_2'],
+                      ],
+                      [
+                        isFr ? 'Recyclage (Châsses / Qualité)' : 'Salvage (Sockets / Quality)',
+                        ['sockets_any', 'quality_any'],
+                      ],
+                      [
+                        isFr ? 'Endgame Vie + Rés + Esprit' : 'Endgame Life + Res + Spirit',
+                        ['max_life', 'ele_res', 'spirit'],
+                      ],
+                      [
+                        isFr ? 'Bases Craft iLvl 81+' : 'iLvl 81+ Craft Bases',
+                        ['ilvl_81', 'rarity_found'],
+                      ],
                     ] as const
                   ).map(([name, ids]) => (
                     <button
@@ -678,7 +724,7 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                           : 'text-[#938e85] hover:text-[#ece9e2]'
                       }`}
                     >
-                      Match any (OR)
+                      {isFr ? 'Au moins un (OU)' : 'Match any (OR)'}
                     </button>
                     <button
                       type="button"
@@ -689,7 +735,7 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                           : 'text-[#938e85] hover:text-[#ece9e2]'
                       }`}
                     >
-                      Match all (AND)
+                      {isFr ? 'Tous (ET)' : 'Match all (AND)'}
                     </button>
                   </div>
                   <label className="flex cursor-pointer items-center gap-1.5 rounded-md border border-[rgba(245,240,230,0.09)] bg-[#131311] px-2.5 py-1 text-[#b5b0a6]">
@@ -699,7 +745,7 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({ locale }) => {
                       onChange={(e) => setVendorNoCorrupt(e.target.checked)}
                       className="rounded accent-[#c99c5e]"
                     />
-                    !Corrupted
+                    {isFr ? 'Non corrompu' : '!Corrupted'}
                   </label>
                 </div>
               </div>

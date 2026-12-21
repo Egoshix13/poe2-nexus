@@ -38,16 +38,23 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   const [installing, setInstalling] = useState(false);
   const [progress, setProgress] = useState<UpdateProgressEvent | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
   const unlockTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (unlockTimerRef.current !== null) window.clearTimeout(unlockTimerRef.current);
     };
   }, []);
 
-  // Reset transient state whenever modal opens/closes or target release changes
+  // Reset transient state & clear unlock timer whenever modal opens/closes or target release changes
   useEffect(() => {
+    if (unlockTimerRef.current !== null) {
+      window.clearTimeout(unlockTimerRef.current);
+      unlockTimerRef.current = null;
+    }
     setInstalling(false);
     setProgress(null);
     setError(null);
@@ -56,7 +63,11 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   useEffect(() => {
     if (!open || installing) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -107,14 +118,17 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       );
       // If the installer launched asynchronously or UAC was cancelled without killing the process,
       // unlock the modal cleanly after a brief pause so the user is never trapped.
+      if (!mountedRef.current) return;
       if (unlockTimerRef.current !== null) window.clearTimeout(unlockTimerRef.current);
       unlockTimerRef.current = window.setTimeout(() => {
-        setInstalling(false);
+        if (mountedRef.current) setInstalling(false);
         unlockTimerRef.current = null;
       }, 3000);
     } catch (err) {
-      setError(String(err));
-      setInstalling(false);
+      if (mountedRef.current) {
+        setError(String(err));
+        setInstalling(false);
+      }
     }
   };
 

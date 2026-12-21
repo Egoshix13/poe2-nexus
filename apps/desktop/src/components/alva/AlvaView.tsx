@@ -48,6 +48,8 @@ interface AlvaViewProps {
     threshold: number
   ) => Promise<boolean> | void;
   onRemovePriceAlert: (id: string) => void;
+  externalSelectedItem?: { itemId: string; nonce: number } | null;
+  onConsumedExternalItem?: () => void;
   locale: Locale;
 }
 
@@ -69,33 +71,38 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
   priceAlerts,
   onCreatePriceAlert,
   onRemovePriceAlert,
+  externalSelectedItem,
+  onConsumedExternalItem,
   locale,
 }) => {
   const t = getDictionary(locale);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const alertFlashTimerRef = useRef<number | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
 
   const [subTab, setSubTab] = useState<'market' | 'spreads' | 'arbitrage'>('market');
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<string>('ALL');
   const [sortBy, setSortBy] = useState<MarketSortKey>('volume24h');
   const [sortDesc, setSortDesc] = useState(true);
-  const [showAllRows, setShowAllRows] = useState(false);
   const marketScrollRef = useRef<HTMLDivElement | null>(null);
   const [marketScrollTop, setMarketScrollTop] = useState(0);
   const [marketViewportH, setMarketViewportH] = useState(640);
   const [spreadLimit, setSpreadLimit] = useState(60);
   const [arbLimit, setArbLimit] = useState(40);
 
-  // Spread scanner controls
-  const [minSpreadVol, setMinSpreadVol] = useState(10);
+  // Spread scanner controls (string drafts let users backspace naturally)
+  const [minSpreadVolStr, setMinSpreadVolStr] = useState('10');
+  const minSpreadVol = Math.max(0, Number(minSpreadVolStr) || 0);
   const [hideClipped, setHideClipped] = useState(false);
   const [spreadSort, setSpreadSort] = useState<SpreadSortKey>('spread');
   const [spreadSortDesc, setSpreadSortDesc] = useState(true);
 
   // Arbitrage controls
-  const [minArbVol, setMinArbVol] = useState(15);
-  const [simCapitalDiv, setSimCapitalDiv] = useState(10);
+  const [minArbVolStr, setMinArbVolStr] = useState('15');
+  const minArbVol = Math.max(0, Number(minArbVolStr) || 0);
+  const [simCapitalDivStr, setSimCapitalDivStr] = useState('10');
+  const simCapitalDiv = Math.max(1, Number(simCapitalDivStr) || 1);
   const [arbSort, setArbSort] = useState<'score' | 'profit' | 'volume'>('score');
 
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
@@ -113,8 +120,20 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
   useEffect(() => {
     return () => {
       if (alertFlashTimerRef.current !== null) window.clearTimeout(alertFlashTimerRef.current);
+      if (scrollRafRef.current !== null) window.cancelAnimationFrame(scrollRafRef.current);
     };
   }, []);
+
+  // Support external deep-link from Command Palette (Ctrl+K)
+  useEffect(() => {
+    if (!externalSelectedItem) return;
+    setSubTab('market');
+    setInspectorDismissed(false);
+    setCategory('ALL');
+    setSearch('');
+    setSelectedItemId(externalSelectedItem.itemId);
+    onConsumedExternalItem?.();
+  }, [externalSelectedItem, onConsumedExternalItem]);
 
   // Keyboard shortcut `/` focuses search input
   useEffect(() => {
@@ -156,6 +175,11 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
     setAlertThreshold(p ? Number(p.toPrecision(4)).toString() : '1');
   }, [selectedItem?.itemId, league, refCurrency]);
 
+  const overviewItemIdSet = useMemo(
+    () => new Set((overview?.items || []).map((i) => i.itemId)),
+    [overview]
+  );
+
   useEffect(() => {
     if (!selectedItem) return;
     let cancelled = false;
@@ -173,7 +197,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [selectedItem?.itemId, league, hoursWindow, onLoadItemHistory]);
+  }, [selectedItem?.itemId, league, hoursWindow, overview?.latestHourTs, onLoadItemHistory]);
 
   const categories = useMemo(() => {
     const counts = new Map<string, number>();
@@ -238,7 +262,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
     });
   }, [overview, search, category, sortBy, sortDesc]);
 
-  const visibleItems = showAllRows ? filteredItems : filteredItems.slice(0, 200);
+  const visibleItems = filteredItems;
 
   useEffect(() => {
     const el = marketScrollRef.current;
@@ -255,7 +279,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
   useEffect(() => {
     setMarketScrollTop(0);
     if (marketScrollRef.current) marketScrollRef.current.scrollTop = 0;
-  }, [search, category, sortBy, sortDesc, showAllRows]);
+  }, [search, category, sortBy, sortDesc]);
 
   const MARKET_ROW_H = 42;
   const MARKET_OVERSCAN = 10;
@@ -286,8 +310,8 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
       if (s.volumeDivine < minSpreadVol) return false;
       if (hideClipped && s.isOutlierClipped) return false;
       if (!q) return true;
-      const a = resolveCatalogItem(s.itemA);
-      const b = resolveCatalogItem(s.itemB);
+      const a = catalogCache(s.itemA);
+      const b = catalogCache(s.itemB);
       return (
         a.name.toLowerCase().includes(q) ||
         b.name.toLowerCase().includes(q) ||
@@ -303,7 +327,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
       }
       return (a.spreadPct - b.spreadPct) * mult;
     });
-  }, [overview, minSpreadVol, hideClipped, search, spreadSort, spreadSortDesc]);
+  }, [overview, minSpreadVol, hideClipped, search, spreadSort, spreadSortDesc, catalogCache]);
 
   const filteredTriangular = useMemo(() => {
     const list = (overview?.triangular || []).filter(
@@ -435,10 +459,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
           {subTab === 'market' && (
             <select
               value={category}
-              onChange={(e) => {
-                setCategory(e.target.value);
-                setShowAllRows(false);
-              }}
+              onChange={(e) => setCategory(e.target.value)}
               className="nx-select h-8 px-2.5 text-[11.5px]"
             >
               <option value="ALL">
@@ -460,8 +481,9 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                   type="number"
                   min={0}
                   max={5000}
-                  value={minSpreadVol}
-                  onChange={(e) => setMinSpreadVol(Math.max(0, Number(e.target.value)))}
+                  value={minSpreadVolStr}
+                  onChange={(e) => setMinSpreadVolStr(e.target.value)}
+                  onBlur={() => setMinSpreadVolStr(String(minSpreadVol))}
                   className="nx-input h-8 w-16 px-2 font-mono-num text-[11.5px]"
                 />
               </label>
@@ -483,8 +505,9 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                   type="number"
                   min={0}
                   max={5000}
-                  value={minArbVol}
-                  onChange={(e) => setMinArbVol(Math.max(0, Number(e.target.value)))}
+                  value={minArbVolStr}
+                  onChange={(e) => setMinArbVolStr(e.target.value)}
+                  onBlur={() => setMinArbVolStr(String(minArbVol))}
                   className="nx-input h-8 w-16 px-2 font-mono-num text-[#7fd1a8]"
                 />
               </label>
@@ -494,8 +517,9 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                   type="number"
                   min={1}
                   max={10000}
-                  value={simCapitalDiv}
-                  onChange={(e) => setSimCapitalDiv(Math.max(1, Number(e.target.value)))}
+                  value={simCapitalDivStr}
+                  onChange={(e) => setSimCapitalDivStr(e.target.value)}
+                  onBlur={() => setSimCapitalDivStr(String(simCapitalDiv))}
                   className="nx-input h-8 w-16 px-2 font-mono-num"
                 />
               </label>
@@ -651,7 +675,14 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
             {/* Virtualized Market Table */}
             <div
               ref={marketScrollRef}
-              onScroll={(e) => setMarketScrollTop(e.currentTarget.scrollTop)}
+              onScroll={(e) => {
+                const top = e.currentTarget.scrollTop;
+                if (scrollRafRef.current !== null) return;
+                scrollRafRef.current = window.requestAnimationFrame(() => {
+                  scrollRafRef.current = null;
+                  setMarketScrollTop(marketScrollRef.current?.scrollTop ?? top);
+                });
+              }}
               className="min-w-0 flex-1 overflow-y-auto rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18]"
             >
               <table className="w-full border-collapse text-left text-[12px]">
@@ -769,26 +800,11 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                   )}
                 </tbody>
               </table>
-
-              {filteredItems.length > visibleItems.length && (
-                <div className="flex items-center justify-between border-t border-[rgba(245,240,230,0.08)] bg-[#1f1f1c] px-4 py-2.5 text-[11px] text-[#938e85]">
-                  <span>
-                    {t.alva.showingOf} {visibleItems.length} {t.alva.of} {filteredItems.length}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowAllRows(true)}
-                    className="nx-btn-primary px-3 py-1 text-[11px]"
-                  >
-                    {t.alva.showAll} ({filteredItems.length})
-                  </button>
-                </div>
-              )}
             </div>
 
             {/* Item Inspector */}
             {selectedItem && (
-              <aside className="flex w-[372px] shrink-0 flex-col gap-3 overflow-y-auto rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-4">
+              <aside className="flex w-[312px] shrink-0 flex-col gap-3 overflow-y-auto rounded-lg border border-[rgba(245,240,230,0.085)] bg-[#1a1a18] p-4 xl:w-[372px]">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-3">
                     {selectedItem.icon && (
@@ -967,13 +983,28 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                     </div>
                     <div className="space-y-1">
                       {selectedItem.topPairs.map((pair) => {
-                        const counter = resolveCatalogItem(pair.counterItemId);
+                        const counter = catalogCache(pair.counterItemId);
+                        const isListed = overviewItemIdSet.has(pair.counterItemId);
                         return (
                           <button
                             key={pair.counterItemId}
                             type="button"
-                            onClick={() => setSelectedItemId(pair.counterItemId)}
-                            className="flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left transition-colors hover:bg-[rgba(245,240,230,0.05)]"
+                            disabled={!isListed}
+                            onClick={() => {
+                              if (isListed) setSelectedItemId(pair.counterItemId);
+                            }}
+                            title={
+                              isListed
+                                ? undefined
+                                : locale === 'fr'
+                                  ? 'Objet non coté individuellement sur ce créneau'
+                                  : 'Counter item not individually listed in this window'
+                            }
+                            className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left transition-colors ${
+                              isListed
+                                ? 'hover:bg-[rgba(245,240,230,0.05)]'
+                                : 'cursor-default opacity-65'
+                            }`}
                           >
                             <span className="flex min-w-0 items-center gap-2">
                               {counter.icon && (

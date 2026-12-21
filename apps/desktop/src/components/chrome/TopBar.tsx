@@ -13,12 +13,14 @@ import {
   Bell,
   Coins,
   Compass,
+  Crosshair,
   Eye,
   Heart,
   HelpCircle,
   LayoutGrid,
   Minus,
   Newspaper,
+  Search,
   SearchCheck,
   Settings,
   Square,
@@ -64,6 +66,9 @@ interface TopBarProps {
   onOpenOverlay: () => void;
   onToggleHud: () => void;
   onOpenGuide?: () => void;
+  onOpenCommandPalette?: () => void;
+  sniperUnreadCount?: number;
+  onOpenSniperAudit?: () => void;
   releaseInfo?: ReleaseCheckResult | null;
   onOpenUpdateModal?: () => void;
   hasUnreadNews?: boolean;
@@ -86,6 +91,9 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
   onOpenOverlay,
   onToggleHud,
   onOpenGuide,
+  onOpenCommandPalette,
+  sniperUnreadCount = 0,
+  onOpenSniperAudit,
   releaseInfo,
   onOpenUpdateModal,
   hasUnreadNews,
@@ -159,7 +167,10 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
           </span>
         </div>
 
-        <nav className="flex h-full min-w-0 items-stretch gap-1 overflow-x-auto" aria-label="Primary">
+        <nav
+          className="nx-no-scrollbar flex h-full min-w-0 items-stretch gap-1 overflow-x-auto"
+          aria-label="Primary"
+        >
           {primaryNav.map((tab) => (
             <button
               key={tab.id}
@@ -184,7 +195,36 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
       </div>
 
       {/* Right: Anchor Currency Readout + Restrained Utility Controls */}
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1.5">
+        {onOpenCommandPalette && (
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            title={locale === 'fr' ? 'Palette de commandes (Ctrl+K)' : 'Command Palette (Ctrl+K)'}
+            aria-label={locale === 'fr' ? 'Palette de commandes' : 'Command Palette'}
+            className="flex h-7 items-center gap-1.5 rounded-md border border-[var(--nx-border)] bg-[#131311] px-2 text-[11px] text-[#938e85] transition-colors hover:border-[#c99c5e]/40 hover:text-[#ece9e2]"
+          >
+            <Search className="h-3 w-3 text-[#c99c5e]" />
+            <kbd className="hidden font-mono-num text-[10px] text-[#938e85] lg:inline">Ctrl+K</kbd>
+          </button>
+        )}
+
+        {sniperUnreadCount > 0 && onOpenSniperAudit && (
+          <button
+            type="button"
+            onClick={onOpenSniperAudit}
+            title={
+              locale === 'fr'
+                ? `${sniperUnreadCount} nouvelle(s) upgrade(s) Upgrade Sniper détectée(s)`
+                : `${sniperUnreadCount} new Upgrade Sniper upgrade(s) found`
+            }
+            className="flex h-7 items-center gap-1.5 rounded-md border border-[#4eae80]/45 bg-[#4eae80]/16 px-2 font-mono-num text-[11px] font-semibold text-[#8ed0b1] transition-colors hover:bg-[#4eae80]/26"
+          >
+            <Crosshair className="h-3.5 w-3.5" />
+            <span>+{sniperUnreadCount > 9 ? '9+' : sniperUnreadCount}</span>
+          </button>
+        )}
+
         {alvaOverview && alvaOverview.latestHourTs > 0 && (
           <div
             title={sourceMode === 'worker' ? t.app.workerMode : t.app.directMode}
@@ -233,7 +273,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
           className="flex h-7 items-center gap-1.5 rounded-md border border-[var(--nx-border)] bg-transparent px-2.5 text-[11.5px] font-medium text-[#b5b0a6] transition-colors hover:border-[#c99c5e]/40 hover:bg-[#c99c5e]/10 hover:text-[#ece9e2]"
         >
           <Heart className="h-3 w-3 text-[#c99c5e]" />
-          <span className="hidden md:inline">{locale === 'fr' ? 'Soutenir' : 'Support'}</span>
+          <span className="hidden lg:inline">{locale === 'fr' ? 'Soutenir' : 'Support'}</span>
         </button>
 
         <span className="mx-0.5 h-4 w-px bg-[var(--nx-border)]" aria-hidden="true" />
@@ -327,7 +367,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
               aria-label={locale === 'fr' ? 'Guide rapide & Raccourcis' : 'Quick-Start Guide & Hotkeys'}
               onClick={onOpenGuide}
               title={locale === 'fr' ? 'Guide rapide & Raccourcis' : 'Quick-Start Guide & Hotkeys'}
-              className="flex h-7 w-7 items-center justify-center rounded-md text-[#938e85] transition-colors hover:bg-[#232320] hover:text-[#ece9e2]"
+              className="hidden h-7 w-7 items-center justify-center rounded-md text-[#938e85] transition-colors hover:bg-[#232320] hover:text-[#ece9e2] sm:flex"
             >
               <HelpCircle className="h-3.5 w-3.5" />
             </button>

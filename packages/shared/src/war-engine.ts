@@ -30,6 +30,16 @@ export function buildCastleMap(castles: CastleRecord[]): Map<number, CastleRecor
   return map;
 }
 
+function finiteNonNeg(val: number | undefined): number {
+  return typeof val === 'number' && Number.isFinite(val) && val >= 0 ? val : 0;
+}
+
+function safeParseIsoMs(raw: string | undefined): number {
+  if (!raw) return 0;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
 export function extractEdges(castles: CastleRecord[]): FrontlineEdge[] {
   const map = buildCastleMap(castles);
   const seen = new Set<string>();
@@ -37,6 +47,7 @@ export function extractEdges(castles: CastleRecord[]): FrontlineEdge[] {
 
   for (const c of castles) {
     for (const adjIdx of c.adjacent_castle_indices || []) {
+      if (adjIdx === c.index) continue;
       const target = map.get(adjIdx);
       if (!target) continue;
       const a = Math.min(c.index, adjIdx);
@@ -75,8 +86,8 @@ export function computeFactionSummaries(castles: CastleRecord[]): FactionSummary
 
   return FACTION_LIST.map((faction) => {
     const owned = castles.filter((c) => c.faction === faction);
-    const commanders = owned.reduce((acc, c) => acc + (c.commanders || 0), 0);
-    const strengthSum = owned.reduce((acc, c) => acc + (c.relative_strength || 0), 0);
+    const commanders = owned.reduce((acc, c) => acc + finiteNonNeg(c.commanders), 0);
+    const strengthSum = owned.reduce((acc, c) => acc + finiteNonNeg(c.relative_strength), 0);
     const frontlineCastles = owned.filter((c) => frontline.has(c.index)).length;
     const underAttackCount = owned.filter(isUnderAttack).length;
     const bloodMoonCount = owned.filter(isBloodMoonActive).length;
@@ -139,7 +150,9 @@ export function computeAccountLeaderboard(castles: CastleRecord[]): AccountLeade
         0
       ) / group.castles.length;
     const strongest = [...group.castles].sort(
-      (a, b) => b.commanders - a.commanders || b.relative_strength - a.relative_strength
+      (a, b) =>
+        finiteNonNeg(b.commanders) - finiteNonNeg(a.commanders) ||
+        finiteNonNeg(b.relative_strength) - finiteNonNeg(a.relative_strength)
     )[0];
 
     results.push({
@@ -174,7 +187,7 @@ export function computeFactionPoint(
     if (c.faction === 'Ezomyte') Ezomyte++;
     else if (c.faction === 'Maraketh') Maraketh++;
     else if (c.faction === 'Karui') Karui++;
-    totalCommanders += c.commanders || 0;
+    totalCommanders += finiteNonNeg(c.commanders);
   }
 
   return { timestamp, Ezomyte, Maraketh, Karui, totalCommanders };
@@ -281,9 +294,13 @@ export function computeVulnerabilityScore(
   }
   if (enemyNeighbors === 0) return 0;
 
+  const relStrength =
+    typeof castle.relative_strength === 'number' && Number.isFinite(castle.relative_strength)
+      ? Math.max(0, Math.min(1, castle.relative_strength))
+      : 0;
   const exposure = enemyNeighbors / Math.max(1, totalNeighbors);
-  const weakness = 1 - Math.max(0, Math.min(1, castle.relative_strength));
-  const garrisonFactor = 1 / (1 + Math.log10(1 + Math.max(0, castle.commanders)));
+  const weakness = 1 - relStrength;
+  const garrisonFactor = 1 / (1 + Math.log10(1 + finiteNonNeg(castle.commanders)));
   const attackBoost = isUnderAttack(castle) ? 0.35 : 0;
 
   return Math.min(1, exposure * 0.45 + weakness * 0.35 + garrisonFactor * 0.2 + attackBoost);
@@ -295,7 +312,7 @@ export function computeVulnerabilityScore(
 export function getRecentCaptures(castles: CastleRecord[], limit = 25): CastleRecord[] {
   return [...castles]
     .filter((c) => Boolean(c.captured))
-    .sort((a, b) => Date.parse(b.captured) - Date.parse(a.captured))
+    .sort((a, b) => safeParseIsoMs(b.captured) - safeParseIsoMs(a.captured))
     .slice(0, limit);
 }
 
@@ -322,6 +339,10 @@ export function getFrontlineHotspots(
     });
   }
   return out
-    .sort((a, b) => b.vulnerability - a.vulnerability || a.castle.commanders - b.castle.commanders)
+    .sort(
+      (a, b) =>
+        b.vulnerability - a.vulnerability ||
+        finiteNonNeg(a.castle.commanders) - finiteNonNeg(b.castle.commanders)
+    )
     .slice(0, limit);
 }

@@ -10,6 +10,17 @@ static CACHED_CLIENT_LOG: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
 const MAX_BUILD_BYTES: usize = 512 * 1024; // 512 KB
 const MAX_FILTER_BYTES: usize = 4 * 1024 * 1024; // 4 MB
 const CLIENT_TAIL_BYTES: u64 = 768 * 1024; // Read last 768 KB of Client.txt
+const CLIENT_DELTA_MAX_BYTES: u64 = 256 * 1024; // Bounded delta read per incremental tick
+const MAX_FILTER_BACKUPS: usize = 25;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientLogDeltaEvent {
+    pub path: String,
+    pub lines: Vec<String>,
+    pub reset: bool,
+    pub size_bytes: u64,
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -133,10 +144,87 @@ fn write_atomic_new_file(target: &Path, dir: &Path, safe_name: &str, bytes: &[u8
         return Err(format!("Failed writing temp file: {e}"));
     }
     drop(f);
-    fs::rename(&tmp, target).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("Failed committing file: {e}")
-    })
+    // Retry transient Windows / OneDrive sharing violations (ERROR_ACCESS_DENIED=5, ERROR_SHARING_VIOLATION=32)
+    let retry_delays_ms = [20u64, 45, 90, 150];
+    let mut last_err = None;
+    for attempt in 0..=retry_delays_ms.len() {
+        match fs::rename(&tmp, target) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                let transient = e.kind() == std::io::ErrorKind::PermissionDenied
+                    || matches!(e.raw_os_error(), Some(5 | 32));
+                if transient && attempt < retry_delays_ms.len() {
+                    std::thread::sleep(std::time::Duration::from_millis(retry_delays_ms[attempt]));
+                    continue;
+                }
+                last_err = Some(e);
+                break;
+            }
+        }
+    }
+    let _ = fs::remove_file(&tmp);
+    Err(format!(
+        "Failed committing file: {}",
+        last_err
+            .map(|e| e.to_string())
+            .unwrap_or_else(|| "rename failed".to_string())
+    ))
+}
+
+/// Validates a user-configured PoE2 Documents override before persisting settings.
+pub fn validate_poe2_docs_override(override_dir: &str) -> Result<(), String> {
+    let trimmed = override_dir.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    if trimmed.len() > 512 {
+        return Err("PoE2 Documents path is too long".to_string());
+    }
+    let resolved = resolve_poe2_docs_dir(trimmed)?;
+    if !resolved.is_absolute() {
+        return Err("PoE2 Documents path must be an absolute directory path".to_string());
+    }
+    if resolved.exists() && !resolved.is_dir() {
+        return Err("PoE2 Documents path must point to a directory".to_string());
+    }
+    Ok(())
+}
+
+/// Validates a user-configured `Client.txt` override before persisting settings.
+pub fn validate_client_log_override(override_path: &str) -> Result<(), String> {
+    let trimmed = override_path.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    if trimmed.len() > 512
+        || trimmed.contains("..")
+        || trimmed.chars().any(|c| c.is_control())
+        || is_disallowed_override_dir(trimmed)
+    {
+        return Err("Invalid Client.txt path".to_string());
+    }
+    let p = PathBuf::from(trimmed);
+    let exact_name = p
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|n| n.eq_ignore_ascii_case("client.txt"))
+        .unwrap_or(false);
+    if !exact_name {
+        return Err("Client log path must point to a file named Client.txt".to_string());
+    }
+    if is_symlink_or_reparse_fs(&p) {
+        return Err("Symlink Client.txt paths are not allowed".to_string());
+    }
+    if p.exists() {
+        let canon = p
+            .canonicalize()
+            .map_err(|e| format!("Unable to resolve Client.txt path: {e}"))?;
+        let clean = clean_canonical_path_fs(canon);
+        if is_disallowed_override_dir(&clean.to_string_lossy()) || !clean.is_file() {
+            return Err("Resolved Client.txt path is disallowed or not a file".to_string());
+        }
+    }
+    Ok(())
 }
 
 /// Resolve `%USERPROFILE%\Documents\My Games\Path of Exile 2` (or user override)
@@ -149,7 +237,21 @@ pub fn resolve_poe2_docs_dir(override_dir: &str) -> Result<PathBuf, String> {
         {
             return Err("Invalid PoE2 Documents path".to_string());
         }
-        return Ok(PathBuf::from(trimmed));
+        let p = PathBuf::from(trimmed);
+        if p.exists() {
+            if is_symlink_or_reparse_fs(&p) {
+                return Err("Symlink PoE2 Documents directory is not allowed".to_string());
+            }
+            let canon = p
+                .canonicalize()
+                .map_err(|e| format!("Unable to resolve PoE2 Documents dir: {e}"))?;
+            let clean = clean_canonical_path_fs(canon);
+            if is_disallowed_override_dir(&clean.to_string_lossy()) {
+                return Err("Resolved PoE2 Documents path is disallowed".to_string());
+            }
+            return Ok(clean);
+        }
+        return Ok(p);
     }
 
     if let Some(profile) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
@@ -253,7 +355,10 @@ fn ensure_confined_child(parent: &Path, safe_file_name: &str) -> Result<PathBuf,
         return Err("Resolved directory path is disallowed".to_string());
     }
     let target = canonical_parent.join(safe_file_name);
-    if target.exists() {
+    if target.symlink_metadata().is_ok() {
+        if is_symlink_or_reparse_fs(&target) {
+            return Err("Symlink target files are not allowed in PoE2 directory".to_string());
+        }
         let canonical_target = target
             .canonicalize()
             .map_err(|e| format!("Target path error: {e}"))?;
@@ -293,6 +398,83 @@ pub fn parse_steam_library_paths(vdf_text: &str) -> Vec<PathBuf> {
     out
 }
 
+/// Reads `HKCU\Software\Valve\Steam\SteamPath` on Windows so non-C: Steam installs are discovered.
+#[cfg(target_os = "windows")]
+fn read_steam_install_dir_from_registry() -> Option<PathBuf> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegOpenKeyExW(
+            hkey: isize,
+            subkey: *const u16,
+            options: u32,
+            sam: u32,
+            phk_result: *mut isize,
+        ) -> i32;
+        fn RegQueryValueExW(
+            hkey: isize,
+            value_name: *const u16,
+            reserved: *mut u32,
+            val_type: *mut u32,
+            data: *mut u8,
+            data_len: *mut u32,
+        ) -> i32;
+        fn RegCloseKey(hkey: isize) -> i32;
+    }
+
+    const HKEY_CURRENT_USER: isize = -2147483647isize; // 0x80000001
+    const KEY_READ: u32 = 0x20019;
+    const REG_SZ: u32 = 1;
+
+    let subkey: Vec<u16> = OsStr::new(r"Software\Valve\Steam")
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    let val_name: Vec<u16> = OsStr::new("SteamPath")
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    let mut hkey: isize = 0;
+    let rc = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_READ, &mut hkey) };
+    if rc != 0 || hkey == 0 {
+        return None;
+    }
+    let mut reg_type: u32 = 0;
+    let mut buf = [0u16; 512];
+    let mut byte_len = (buf.len() * 2) as u32;
+    let qrc = unsafe {
+        RegQueryValueExW(
+            hkey,
+            val_name.as_ptr(),
+            std::ptr::null_mut(),
+            &mut reg_type,
+            buf.as_mut_ptr() as *mut u8,
+            &mut byte_len,
+        )
+    };
+    unsafe {
+        RegCloseKey(hkey);
+    }
+    if qrc != 0 || reg_type != REG_SZ || byte_len < 2 {
+        return None;
+    }
+    let u16_len = (byte_len as usize / 2).min(buf.len());
+    let nul = buf[..u16_len].iter().position(|&c| c == 0).unwrap_or(u16_len);
+    let raw = String::from_utf16_lossy(&buf[..nul]).trim().to_string();
+    if raw.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(raw.replace('/', "\\")))
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn read_steam_install_dir_from_registry() -> Option<PathBuf> {
+    None
+}
+
 pub fn auto_detect_client_log(override_path: &str) -> Option<PathBuf> {
     let trimmed = override_path.trim();
     if !trimmed.is_empty() {
@@ -320,7 +502,7 @@ pub fn auto_detect_client_log(override_path: &str) -> Option<PathBuf> {
         return None;
     }
 
-    // Fast-path cached auto-detected path (avoids re-reading Steam libraryfolders.vdf every 2s!)
+    // Fast-path cached auto-detected path (avoids re-reading Steam libraryfolders.vdf every tick!)
     let cache = CACHED_CLIENT_LOG.get_or_init(|| Mutex::new(None));
     if let Ok(guard) = cache.lock() {
         if let Some(ref cached_path) = *guard {
@@ -330,21 +512,52 @@ pub fn auto_detect_client_log(override_path: &str) -> Option<PathBuf> {
         }
     }
 
-    let default_candidates: [PathBuf; 5] = [
+    let default_candidates: [PathBuf; 9] = [
         PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\logs\Client.txt"),
         PathBuf::from(r"C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2\logs\Client.txt"),
         PathBuf::from(r"C:\Program Files\Grinding Gear Games\Path of Exile 2\logs\Client.txt"),
+        PathBuf::from(r"C:\Program Files\Epic Games\PathOfExile2\logs\Client.txt"),
         PathBuf::from(r"D:\SteamLibrary\steamapps\common\Path of Exile 2\logs\Client.txt"),
         PathBuf::from(r"E:\SteamLibrary\steamapps\common\Path of Exile 2\logs\Client.txt"),
+        PathBuf::from(r"D:\Steam\steamapps\common\Path of Exile 2\logs\Client.txt"),
+        PathBuf::from(r"D:\Games\Path of Exile 2\logs\Client.txt"),
+        PathBuf::from(r"E:\Games\Path of Exile 2\logs\Client.txt"),
     ];
 
     let found = default_candidates.into_iter().find(|p| p.is_file()).or_else(|| {
-        let vdf_path = PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\libraryfolders.vdf");
-        let vdf = fs::read_to_string(&vdf_path).ok()?;
-        parse_steam_library_paths(&vdf)
-            .into_iter()
-            .map(|lib| lib.join(r"steamapps\common\Path of Exile 2\logs\Client.txt"))
-            .find(|p| p.is_file())
+        let mut steam_roots = Vec::new();
+        if let Some(reg_root) = read_steam_install_dir_from_registry() {
+            steam_roots.push(reg_root);
+        }
+        for fallback in [
+            r"C:\Program Files (x86)\Steam",
+            r"C:\Steam",
+            r"D:\Steam",
+            r"E:\Steam",
+            r"F:\Steam",
+        ] {
+            let p = PathBuf::from(fallback);
+            if !steam_roots.contains(&p) {
+                steam_roots.push(p);
+            }
+        }
+        for root in steam_roots {
+            let direct = root.join(r"steamapps\common\Path of Exile 2\logs\Client.txt");
+            if direct.is_file() {
+                return Some(direct);
+            }
+            let vdf_path = root.join(r"steamapps\libraryfolders.vdf");
+            if let Ok(vdf) = fs::read_to_string(&vdf_path) {
+                if let Some(hit) = parse_steam_library_paths(&vdf)
+                    .into_iter()
+                    .map(|lib| lib.join(r"steamapps\common\Path of Exile 2\logs\Client.txt"))
+                    .find(|p| p.is_file())
+                {
+                    return Some(hit);
+                }
+            }
+        }
+        None
     });
 
     if let Some(ref path) = found {
@@ -660,6 +873,7 @@ pub fn save_local_filter(
                         use std::io::Write;
                         if dst.write_all(&buf).is_ok() {
                             backup_path = Some(bak.to_string_lossy().to_string());
+                            prune_old_filter_backups(&backup_dir, MAX_FILTER_BACKUPS);
                         }
                     }
                 }
@@ -676,12 +890,49 @@ pub fn save_local_filter(
     }))
 }
 
+fn prune_old_filter_backups(backup_dir: &Path, keep: usize) {
+    let Ok(rd) = fs::read_dir(backup_dir) else {
+        return;
+    };
+    let mut baks: Vec<(std::time::SystemTime, PathBuf)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            if is_symlink_or_reparse_fs(&p) || !p.is_file() {
+                return None;
+            }
+            let is_bak = p
+                .extension()
+                .and_then(|ex| ex.to_str())
+                .map(|ex| ex.eq_ignore_ascii_case("bak"))
+                .unwrap_or(false);
+            if !is_bak {
+                return None;
+            }
+            let mtime = e
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            Some((mtime, p))
+        })
+        .collect();
+    if baks.len() <= keep {
+        return;
+    }
+    baks.sort_by_key(|a| std::cmp::Reverse(a.0));
+    for (_, old_path) in baks.into_iter().skip(keep) {
+        let _ = fs::remove_file(old_path);
+    }
+}
+
 // ============================================================
-// Client.txt Read-Only Tail
+// Client.txt Read-Only Tail & Event-Driven Delta Watcher
 // ============================================================
 
-/// Metadata-gated read-only tail reader: checks `fs::metadata()` first so 2s live polling
-/// does zero disk reads when PoE2 hasn't appended new lines to `Client.txt`.
+/// Handle-based metadata-gated read-only tail reader: opens `Client.txt` read-only and queries
+/// `file.metadata()` (`GetFileInformationByHandle`, always live on Windows NTFS!) so polling never
+/// suffers from directory-entry caching staleness, handles mid-read truncation, and caps read size.
 pub fn read_client_log_tail_if_changed(
     log_override: &str,
     known_size: Option<u64>,
@@ -698,8 +949,12 @@ pub fn read_client_log_tail_if_changed(
         });
     };
 
-    let meta = fs::metadata(&path).map_err(|e| format!("Unable to stat Client.txt: {e}"))?;
-    let total_len = meta.len();
+    let mut file =
+        File::open(&path).map_err(|e| format!("Unable to open Client.txt read-only: {e}"))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("Unable to stat Client.txt handle: {e}"))?;
+    let mut total_len = meta.len();
     let modified_iso = system_time_iso(&meta);
 
     if let Some(prev_size) = known_size {
@@ -718,22 +973,36 @@ pub fn read_client_log_tail_if_changed(
         }
     }
 
-    let mut file =
-        File::open(&path).map_err(|e| format!("Unable to open Client.txt read-only: {e}"))?;
-
-    let start_pos = total_len.saturating_sub(CLIENT_TAIL_BYTES);
+    let mut start_pos = total_len.saturating_sub(CLIENT_TAIL_BYTES);
     file.seek(SeekFrom::Start(start_pos))
         .map_err(|e| format!("Unable to seek Client.txt: {e}"))?;
 
+    let read_cap = CLIENT_TAIL_BYTES + 64 * 1024;
     let mut buf = Vec::with_capacity((total_len - start_pos).min(CLIENT_TAIL_BYTES) as usize);
-    file.read_to_end(&mut buf)
+    (&file)
+        .take(read_cap)
+        .read_to_end(&mut buf)
         .map_err(|e| format!("Unable to read Client.txt tail: {e}"))?;
+
+    // Guard against log truncation/rotation between metadata() and seek() (seeking past EOF returns 0 bytes)
+    if start_pos > 0 && buf.is_empty() {
+        if let Ok(fresh_meta) = file.metadata() {
+            total_len = fresh_meta.len();
+            start_pos = total_len.saturating_sub(CLIENT_TAIL_BYTES);
+            let _ = file.seek(SeekFrom::Start(start_pos));
+            let _ = (&file).take(read_cap).read_to_end(&mut buf);
+        }
+    } else if buf.len() as u64 > total_len.saturating_sub(start_pos) {
+        total_len = start_pos.saturating_add(buf.len() as u64);
+    }
 
     let mut text = String::from_utf8_lossy(&buf).into_owned();
     if start_pos > 0 {
         if let Some(nl) = text.find('\n') {
             text = text[nl + 1..].to_string();
         }
+    } else if let Some(stripped) = text.strip_prefix('\u{feff}') {
+        text = stripped.to_string();
     }
 
     Ok(ClientLogTailPayload {
@@ -744,6 +1013,119 @@ pub fn read_client_log_tail_if_changed(
         modified_at: Some(modified_iso),
         tail_text: text,
     })
+}
+
+/// Lightweight incremental byte-offset delta watcher for `Client.txt`.
+/// Uses handle-based `file.metadata()` so appended lines (whispers, zone changes, boss kills)
+/// are emitted in <500ms while reading only the newly appended delta bytes (instead of 768 KB).
+#[derive(Default)]
+pub struct ClientLogDeltaWatcher {
+    tracked_path: Option<PathBuf>,
+    last_offset: u64,
+    partial_line: String,
+    initialized: bool,
+}
+
+impl ClientLogDeltaWatcher {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn poll_delta(&mut self, log_override: &str) -> Option<ClientLogDeltaEvent> {
+        let path = auto_detect_client_log(log_override)?;
+        let mut file = File::open(&path).ok()?;
+        let meta = file.metadata().ok()?;
+        let total_len = meta.len();
+
+        let path_changed = self.tracked_path.as_ref() != Some(&path);
+        if path_changed || !self.initialized {
+            self.tracked_path = Some(path);
+            self.last_offset = total_len;
+            self.partial_line.clear();
+            self.initialized = true;
+            return None;
+        }
+
+        let mut reset = false;
+        if total_len < self.last_offset {
+            // File was truncated or rotated
+            reset = true;
+            self.last_offset = total_len.saturating_sub(CLIENT_TAIL_BYTES);
+            self.partial_line.clear();
+        }
+
+        if total_len == self.last_offset && !reset {
+            return None;
+        }
+
+        let to_read = total_len
+            .saturating_sub(self.last_offset)
+            .min(CLIENT_DELTA_MAX_BYTES);
+        if to_read == 0 {
+            if reset {
+                return Some(ClientLogDeltaEvent {
+                    path: path.to_string_lossy().to_string(),
+                    lines: Vec::new(),
+                    reset: true,
+                    size_bytes: self.last_offset,
+                });
+            }
+            return None;
+        }
+
+        let start_pos = self.last_offset;
+        file.seek(SeekFrom::Start(start_pos)).ok()?;
+        let mut buf = Vec::with_capacity(to_read as usize);
+        (&file).take(to_read).read_to_end(&mut buf).ok()?;
+        if buf.is_empty() && !reset {
+            return None;
+        }
+        self.last_offset = start_pos.saturating_add(buf.len() as u64);
+
+        let mut chunk = String::from_utf8_lossy(&buf).into_owned();
+        if reset && start_pos > 0 {
+            if let Some(nl) = chunk.find('\n') {
+                chunk = chunk[nl + 1..].to_string();
+            }
+        }
+        if start_pos == 0 {
+            if let Some(stripped) = chunk.strip_prefix('\u{feff}') {
+                chunk = stripped.to_string();
+            }
+        }
+
+        let combined = if self.partial_line.is_empty() {
+            chunk
+        } else {
+            let mut s = std::mem::take(&mut self.partial_line);
+            s.push_str(&chunk);
+            s
+        };
+
+        let mut lines = Vec::new();
+        let mut cursor = combined.as_str();
+        while let Some(nl) = cursor.find('\n') {
+            let line = cursor[..nl].trim_end_matches('\r');
+            if !line.is_empty() {
+                lines.push(line.to_string());
+            }
+            cursor = &cursor[nl + 1..];
+        }
+        if !cursor.is_empty() && cursor.len() <= 16 * 1024 {
+            self.partial_line = cursor.to_string();
+        }
+
+        if lines.is_empty() && !reset {
+            return None;
+        }
+
+        Some(ClientLogDeltaEvent {
+            path: path.to_string_lossy().to_string(),
+            lines,
+            reset,
+            size_bytes: self.last_offset,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -838,6 +1220,52 @@ mod tests {
         assert!(third.found);
         assert!(third.changed);
         assert!(third.tail_text.contains("Frozen Falls"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn client_log_delta_watcher_emits_appends_buffers_partials_and_detects_truncation() {
+        let dir = std::env::temp_dir().join(format!(
+            "poe2_nexus_delta_test_{}",
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let log_path = dir.join("Client.txt");
+        let path_str = log_path.to_string_lossy().to_string();
+
+        fs::write(&log_path, "2026/12/21 10:00:00 1 a [INFO Client 1] Initial line\n").unwrap();
+        let mut watcher = ClientLogDeltaWatcher::new();
+        // First poll arms offset without flooding historical lines
+        assert!(watcher.poll_delta(&path_str).is_none());
+        // Unchanged -> None
+        assert!(watcher.poll_delta(&path_str).is_none());
+
+        // Append partial line without newline -> buffered, not emitted prematurely
+        {
+            use std::io::Write;
+            let mut f = fs::OpenOptions::new().append(true).open(&log_path).unwrap();
+            f.write_all(b"2026/12/21 10:00:05 2 b [INFO Client 1] @From Buyer: Hi").unwrap();
+        }
+        assert!(watcher.poll_delta(&path_str).is_none());
+
+        // Complete the line -> emitted cleanly
+        {
+            use std::io::Write;
+            let mut f = fs::OpenOptions::new().append(true).open(&log_path).unwrap();
+            f.write_all(b", I would like to buy your item\n").unwrap();
+        }
+        let ev = watcher.poll_delta(&path_str).expect("expected completed line delta");
+        assert!(!ev.reset);
+        assert_eq!(ev.lines.len(), 1);
+        assert!(ev.lines[0].contains("@From Buyer: Hi, I would like to buy your item"));
+
+        // Truncate/rotate Client.txt -> emits reset=true with fresh content
+        fs::write(&log_path, "2026/12/21 11:00:00 1 c [INFO Client 1] LOG FILE OPENING\n").unwrap();
+        let ev2 = watcher.poll_delta(&path_str).expect("expected truncation reset delta");
+        assert!(ev2.reset);
+        assert_eq!(ev2.lines.len(), 1);
+        assert!(ev2.lines[0].contains("LOG FILE OPENING"));
 
         let _ = fs::remove_dir_all(&dir);
     }

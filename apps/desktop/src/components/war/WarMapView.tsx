@@ -123,14 +123,18 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
     }
   }, [league, externalFocusCastleIndex]);
 
+  // Wait until the live snapshot actually matches the target league before consuming an external citadel jump
   useEffect(() => {
     if (!externalFocusCastleIndex) return;
+    if (!snapshot || snapshot.league !== league) return;
     focusCastle(externalFocusCastleIndex.index);
     onConsumedExternalFocus?.();
-  }, [externalFocusCastleIndex]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalFocusCastleIndex, snapshot, league]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -252,6 +256,15 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
           onCursorCoordsChange={handleCursorCoordsChange}
         />
 
+        {loading && activeCastles.length === 0 && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-[#111110]/70">
+            <div className="flex items-center gap-2.5 rounded-lg border border-[rgba(245,240,230,0.12)] bg-[#161614] px-4 py-2.5 text-[12px] text-[#b5b0a6] shadow-xl">
+              <RefreshCw className="h-4 w-4 animate-spin text-[#c99c5e]" />
+              <span>{locale === 'fr' ? 'Chargement de la Carte de Guerre…' : 'Loading War Map…'}</span>
+            </div>
+          </div>
+        )}
+
         {/* Floating Top-Left Control Bar */}
         <div className="pointer-events-none absolute top-3.5 left-3.5 z-20 flex max-w-[calc(100%-160px)] flex-col gap-2">
           <div className="nx-glass pointer-events-auto flex flex-wrap items-center gap-1.5 px-2 py-1.5 text-[11.5px]">
@@ -341,7 +354,11 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
         </div>
 
         {/* Floating Bottom-Left Faction Balance Card */}
-        <div className="nx-glass pointer-events-auto absolute bottom-3.5 left-3.5 z-20 px-3.5 py-2.5">
+        <div
+          className={`nx-glass pointer-events-auto absolute bottom-3.5 left-3.5 z-20 px-3.5 py-2.5 ${
+            drawerOpen ? 'max-w-[calc(100%-530px)]' : 'max-w-[calc(100%-260px)]'
+          }`}
+        >
           <div className="flex flex-wrap items-center gap-4 text-[11.5px]">
             {factionSummaries.map((fs) => (
               <div key={fs.faction} className="flex items-center gap-1.5">
@@ -404,28 +421,32 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
             type="button"
             onClick={() => setShowTerritories((v) => !v)}
             title={t.war.territories}
-            className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11px] font-medium transition-colors ${
+            className={`flex h-7 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium transition-colors ${
               showTerritories
                 ? 'bg-[#c99c5e]/16 text-[#eed49f]'
                 : 'text-[#938e85] hover:bg-[rgba(245,240,230,0.05)] hover:text-[#ece9e2]'
             }`}
           >
             <Layers className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{t.war.territories}</span>
+            <span className={drawerOpen ? 'hidden xl:inline' : 'hidden sm:inline'}>
+              {t.war.territories}
+            </span>
           </button>
 
           <button
             type="button"
             onClick={() => setFrontlinesOnly((v) => !v)}
             title={t.war.frontline}
-            className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11px] font-medium transition-colors ${
+            className={`flex h-7 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium transition-colors ${
               frontlinesOnly
                 ? 'bg-[#d85c5c]/18 text-[#f2b3b3]'
                 : 'text-[#938e85] hover:bg-[rgba(245,240,230,0.05)] hover:text-[#ece9e2]'
             }`}
           >
             <Swords className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{t.war.frontline}</span>
+            <span className={drawerOpen ? 'hidden xl:inline' : 'hidden sm:inline'}>
+              {t.war.frontline}
+            </span>
           </button>
 
           <span className="mx-0.5 h-4 w-px bg-[rgba(245,240,230,0.1)]" />

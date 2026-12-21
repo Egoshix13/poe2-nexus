@@ -50,6 +50,8 @@ interface BuildPlannerViewProps {
   isOverlay?: boolean;
   externalBuildToImport?: Poe2BuildFile | null;
   onConsumedExternalBuild?: () => void;
+  externalSubTab?: { subTab: 'summary' | 'tree' | 'pob2-audit' | 'meta'; nonce: number } | null;
+  onConsumedExternalSubTab?: () => void;
 }
 
 type BuildSubTab = 'meta' | 'pob2' | 'tree' | 'skills' | 'gear' | 'summary';
@@ -72,8 +74,11 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
   isOverlay = false,
   externalBuildToImport,
   onConsumedExternalBuild,
+  externalSubTab,
+  onConsumedExternalSubTab,
 }) => {
   const t = getDictionary(locale);
+  const isFr = locale === 'fr';
 
   const [subTab, setSubTab] = useState<BuildSubTab>('meta');
   const [localBuilds, setLocalBuilds] = useState<LocalBuildSummary[]>([]);
@@ -94,12 +99,14 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
   const [importError, setImportError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deletingFile, setDeletingFile] = useState<string | null>(null);
+  const [confirmDeleteFile, setConfirmDeleteFile] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
   const refreshSeqRef = useRef(0);
   const treeSeqRef = useRef(0);
   const openSeqRef = useRef(0);
   const copyTimerRef = useRef<number | null>(null);
+  const treeLoadedOnceRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -135,24 +142,47 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
 
   useEffect(() => {
     void refreshBuilds();
-    void loadSkillTree(false);
-  }, [refreshBuilds, loadSkillTree]);
+  }, [refreshBuilds]);
+
+  // Lazy-load the heavy PoE2 skill tree only when user actually opens Tree or Summary tab
+  useEffect(() => {
+    if ((subTab === 'tree' || subTab === 'summary') && !treeLoadedOnceRef.current) {
+      treeLoadedOnceRef.current = true;
+      void loadSkillTree(false);
+    }
+  }, [subTab, loadSkillTree]);
+
+  // Support external deep-links (e.g. Command Palette or Upgrade Sniper badge -> PoB2 Audit)
+  useEffect(() => {
+    if (!externalSubTab) return;
+    setSubTab(externalSubTab.subTab === 'pob2-audit' ? 'pob2' : externalSubTab.subTab);
+    onConsumedExternalSubTab?.();
+  }, [externalSubTab, onConsumedExternalSubTab]);
 
   const skillRowSeqRef = useRef(0);
   const makeSkillRowKey = () => `sk-${++skillRowSeqRef.current}`;
   const [skillRowKeys, setSkillRowKeys] = useState<string[]>([]);
   const [supportDrafts, setSupportDrafts] = useState<Record<string, string>>({});
 
-  const resetSkillsDraftState = useCallback((count: number) => {
-    setSkillRowKeys(Array.from({ length: count }, () => makeSkillRowKey()));
+  const slotRowSeqRef = useRef(0);
+  const makeSlotRowKey = () => `sl-${++slotRowSeqRef.current}`;
+  const [slotRowKeys, setSlotRowKeys] = useState<string[]>([]);
+
+  const resetSkillsDraftState = useCallback((skillCount: number, slotCount = 0) => {
+    setSkillRowKeys(Array.from({ length: skillCount }, () => makeSkillRowKey()));
+    setSlotRowKeys(Array.from({ length: slotCount }, () => makeSlotRowKey()));
     setSupportDrafts({});
   }, []);
 
   const getSkillRowKey = (idx: number) => skillRowKeys[idx] ?? `idx-${idx}`;
+  const getSlotRowKey = (idx: number) => slotRowKeys[idx] ?? `slot-${idx}`;
 
   useEffect(() => {
     if (!externalBuildToImport) return;
-    resetSkillsDraftState(externalBuildToImport.skills?.length ?? 0);
+    resetSkillsDraftState(
+      externalBuildToImport.skills?.length ?? 0,
+      externalBuildToImport.inventory_slots?.length ?? 0
+    );
     setBuild(externalBuildToImport);
     setActiveFileName(null);
     setSubTab('tree');
@@ -251,10 +281,17 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       if (!mountedRef.current || seq !== openSeqRef.current) return;
       const { build: parsed, errors } = parseBuildFileJson(raw);
       if (parsed) {
-        resetSkillsDraftState(parsed.skills?.length ?? 0);
+        resetSkillsDraftState(parsed.skills?.length ?? 0, parsed.inventory_slots?.length ?? 0);
         setBuild(parsed);
         setActiveFileName(fileName);
-        setStatusBanner(errors.length ? `Loaded with warnings: ${errors.join('; ')}` : null);
+        setConfirmDeleteFile(null);
+        setStatusBanner(
+          errors.length
+            ? isFr
+              ? `Chargé avec avertissements : ${errors.join('; ')}`
+              : `Loaded with warnings: ${errors.join('; ')}`
+            : null
+        );
       } else {
         setStatusBanner(errors.join('; '));
       }
@@ -263,24 +300,27 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
     }
   };
 
+  const commitPendingSupportDrafts = (): { buildToCommit: Poe2BuildFile; jsonToCommit: string } => {
+    if (Object.keys(supportDrafts).length === 0) {
+      return { buildToCommit: build, jsonToCommit: serializedJson };
+    }
+    const committedSkills = normalizedSkills.map((sk, idx) => {
+      const rowKey = getSkillRowKey(idx);
+      const draft = supportDrafts[rowKey];
+      if (draft === undefined) return sk;
+      return { ...sk, support_skills: parseSupportsForSkill(sk, draft) };
+    });
+    const nextBuild: Poe2BuildFile = { ...build, skills: committedSkills };
+    setBuild(nextBuild);
+    setSupportDrafts({});
+    return { buildToCommit: nextBuild, jsonToCommit: serializeBuildFile(nextBuild) };
+  };
+
   const handleSaveBuild = async () => {
     if (saving) return;
     setSaving(true);
     try {
-      let buildToSave = build;
-      let jsonToSave = serializedJson;
-      if (Object.keys(supportDrafts).length > 0) {
-        const committedSkills = normalizedSkills.map((sk, idx) => {
-          const rowKey = getSkillRowKey(idx);
-          const draft = supportDrafts[rowKey];
-          if (draft === undefined) return sk;
-          return { ...sk, support_skills: parseSupportsForSkill(sk, draft) };
-        });
-        buildToSave = { ...build, skills: committedSkills };
-        jsonToSave = serializeBuildFile(buildToSave);
-        setBuild(buildToSave);
-        setSupportDrafts({});
-      }
+      const { buildToCommit: buildToSave, jsonToCommit: jsonToSave } = commitPendingSupportDrafts();
       const fileName = activeFileName || sanitizeBuildFilename(buildToSave.name);
       const savedPath = await saveLocalBuild(poe2DocsPath, fileName, jsonToSave);
       if (!mountedRef.current) return;
@@ -288,7 +328,11 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       setStatusBanner(`${t.builds.savedSuccess} (${savedPath})`);
       await refreshBuilds();
     } catch (err) {
-      if (mountedRef.current) setStatusBanner(`Save failed: ${String(err)}`);
+      if (mountedRef.current) {
+        setStatusBanner(
+          isFr ? `Échec de la sauvegarde : ${String(err)}` : `Save failed: ${String(err)}`
+        );
+      }
     } finally {
       if (mountedRef.current) setSaving(false);
     }
@@ -297,12 +341,13 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
   const handleDeleteBuild = async (fileName: string) => {
     if (deletingFile) return;
     setDeletingFile(fileName);
+    setConfirmDeleteFile(null);
     try {
       await deleteLocalBuild(poe2DocsPath, fileName);
       if (!mountedRef.current) return;
       if (activeFileName === fileName) {
         setActiveFileName(null);
-        resetSkillsDraftState(0);
+        resetSkillsDraftState(0, 0);
         setBuild(createBlankBuild());
       }
       await refreshBuilds();
@@ -381,13 +426,17 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       setImportError(errors.join('; '));
       return;
     }
-    resetSkillsDraftState(parsed.skills?.length ?? 0);
+    resetSkillsDraftState(parsed.skills?.length ?? 0, parsed.inventory_slots?.length ?? 0);
     setBuild(parsed);
     setActiveFileName(null);
     setImportOpen(false);
     setImportRaw('');
     setImportError(null);
-    setStatusBanner(`Imported "${parsed.name}" — ready to save into PoE2 BuildPlanner/.`);
+    setStatusBanner(
+      isFr
+        ? `« ${parsed.name} » importé — prêt à sauvegarder dans PoE2 BuildPlanner/.`
+        : `Imported "${parsed.name}" — ready to save into PoE2 BuildPlanner/.`
+    );
   };
 
   const updateSkills = (next: BuildSkillObject[]) =>
@@ -456,7 +505,8 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
           <button
             type="button"
             onClick={() => {
-              void copyClipboardText(serializedJson).catch(() => {});
+              const { jsonToCommit } = commitPendingSupportDrafts();
+              void copyClipboardText(jsonToCommit).catch(() => {});
               setCopiedJson(true);
               if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
               copyTimerRef.current = window.setTimeout(() => {
@@ -634,16 +684,37 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                             <span>{item.skillCount} gems</span>
                           </div>
                         </button>
-                        <button
-                          type="button"
-                          disabled={deletingFile === item.fileName}
-                          onClick={() => void handleDeleteBuild(item.fileName)}
-                          className="rounded-md p-1 text-[#747068] opacity-60 transition-colors hover:bg-[#d85c5c]/14 hover:text-[#f0a5a5] group-hover:opacity-100 disabled:opacity-30"
-                          title={t.builds.deleteBuild}
-                          aria-label={t.builds.deleteBuild}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {confirmDeleteFile === item.fileName ? (
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={deletingFile === item.fileName}
+                              onClick={() => void handleDeleteBuild(item.fileName)}
+                              className="rounded border border-[#d85c5c]/55 bg-[#d85c5c]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#f2b3b3] hover:bg-[#d85c5c]/30 disabled:opacity-40"
+                            >
+                              {isFr ? 'Suppr.' : 'Delete'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteFile(null)}
+                              aria-label={isFr ? 'Annuler' : 'Cancel'}
+                              className="rounded px-1 py-0.5 text-[10px] text-[#938e85] hover:text-[#ece9e2]"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={deletingFile === item.fileName}
+                            onClick={() => setConfirmDeleteFile(item.fileName)}
+                            className="rounded-md p-1 text-[#747068] opacity-60 transition-colors hover:bg-[#d85c5c]/14 hover:text-[#f0a5a5] group-hover:opacity-100 disabled:opacity-30"
+                            title={t.builds.deleteBuild}
+                            aria-label={t.builds.deleteBuild}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     );
                   })
@@ -771,6 +842,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                       searchQuery={searchQuery}
                       selectedAscendancyId={selectedAscendancy?.id}
                       focusClassIndex={selectedClass?.index}
+                      locale={locale}
                       onClickNode={handleClickTreeNode}
                     />
                   ) : (
@@ -870,7 +942,11 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                             <input
                               type="text"
                               value={sk.id}
-                              placeholder="Active Skill Gem ID / Name (e.g. Lightning Spear)"
+                              placeholder={
+                                isFr
+                                  ? 'Compétence active (ex. Lightning Spear)'
+                                  : 'Active Skill Gem ID / Name (e.g. Lightning Spear)'
+                              }
                               onChange={(e) => {
                                 const copy = [...normalizedSkills];
                                 copy[idx] = { ...sk, id: e.target.value };
@@ -881,7 +957,11 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                             <input
                               type="text"
                               value={sk.additional_text || ''}
-                              placeholder="Notes (e.g. Lv 18, 20% Quality)"
+                              placeholder={
+                                isFr
+                                  ? 'Notes (ex. Niv 18, Qualité 20%)'
+                                  : 'Notes (e.g. Lv 18, 20% Quality)'
+                              }
                               onChange={(e) => {
                                 const copy = [...normalizedSkills];
                                 copy[idx] = { ...sk, additional_text: e.target.value };
@@ -957,12 +1037,20 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                   </h2>
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      const cur = build.inventory_slots || [];
+                      setSlotRowKeys((prev) => {
+                        const aligned =
+                          prev.length === cur.length
+                            ? prev
+                            : cur.map((_, i) => prev[i] ?? makeSlotRowKey());
+                        return [...aligned, makeSlotRowKey()];
+                      });
                       updateSlots([
-                        ...(build.inventory_slots || []),
+                        ...cur,
                         { slot: POE2_INVENTORY_SLOTS[0], item_name: '', notes: '' },
-                      ])
-                    }
+                      ]);
+                    }}
                     className="nx-btn-primary flex items-center gap-1.5 px-3 py-1.5 text-[11.5px]"
                   >
                     <Plus className="h-3.5 w-3.5" />
@@ -979,7 +1067,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                   <div className="space-y-2.5">
                     {(build.inventory_slots || []).map((slot, idx) => (
                       <div
-                        key={idx}
+                        key={getSlotRowKey(idx)}
                         className="grid grid-cols-12 gap-2 rounded-lg border border-[rgba(245,240,230,0.08)] bg-[#131311] p-3"
                       >
                         <select
@@ -1000,7 +1088,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                         <input
                           type="text"
                           value={slot.item_name || ''}
-                          placeholder="Base / Unique Item"
+                          placeholder={isFr ? 'Base / Objet unique' : 'Base / Unique Item'}
                           onChange={(e) => {
                             const copy = [...(build.inventory_slots || [])];
                             copy[idx] = { ...slot, item_name: e.target.value };
@@ -1011,7 +1099,11 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                         <input
                           type="text"
                           value={slot.notes || ''}
-                          placeholder="Stat priorities & crafting target…"
+                          placeholder={
+                            isFr
+                              ? 'Priorités de stats & objectif de craft…'
+                              : 'Stat priorities & crafting target…'
+                          }
                           onChange={(e) => {
                             const copy = [...(build.inventory_slots || [])];
                             copy[idx] = { ...slot, notes: e.target.value };
@@ -1021,10 +1113,11 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                         />
                         <button
                           type="button"
-                          aria-label="Remove slot"
-                          onClick={() =>
-                            updateSlots((build.inventory_slots || []).filter((_, i) => i !== idx))
-                          }
+                          aria-label={isFr ? 'Supprimer cet emplacement' : 'Remove slot'}
+                          onClick={() => {
+                            setSlotRowKeys((prev) => prev.filter((_, i) => i !== idx));
+                            updateSlots((build.inventory_slots || []).filter((_, i) => i !== idx));
+                          }}
                           className="col-span-1 flex items-center justify-center rounded-md border border-[rgba(245,240,230,0.09)] text-[#938e85] transition-colors hover:border-[#d85c5c]/45 hover:bg-[#d85c5c]/12 hover:text-[#f0a5a5]"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -1047,7 +1140,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                   <div className="grid grid-cols-3 gap-2.5 font-mono-num">
                     <div className="rounded-lg border border-[#d85c5c]/30 bg-[#d85c5c]/10 p-3 text-center">
                       <div className="font-sans text-[10.5px] font-medium text-[#f0a5a5]">
-                        Strength
+                        {isFr ? 'Force' : 'Strength'}
                       </div>
                       <div className="mt-0.5 text-lg font-semibold text-[#ece9e2]">
                         +{summary.attributes.str}
@@ -1055,7 +1148,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                     </div>
                     <div className="rounded-lg border border-[#4eae80]/30 bg-[#4eae80]/10 p-3 text-center">
                       <div className="font-sans text-[10.5px] font-medium text-[#7fd1a8]">
-                        Dexterity
+                        {isFr ? 'Dextérité' : 'Dexterity'}
                       </div>
                       <div className="mt-0.5 text-lg font-semibold text-[#ece9e2]">
                         +{summary.attributes.dex}

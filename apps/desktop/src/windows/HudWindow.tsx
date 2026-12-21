@@ -37,9 +37,15 @@ import {
   isTauriRuntime,
   listWatchedCastles,
   loadSettings,
+  loadSharedAlvaRates,
+  mergeSettings,
   saveHudPosition,
+  saveSharedAlvaRates,
   startDraggingCurrentWindow,
+  subscribeOverlayVisibility,
+  subscribeSharedAlvaRates,
   subscribeTauriEvent,
+  type DesktopAppSettings,
 } from '../lib/bridge';
 import {
   clearSessionLedger,
@@ -51,47 +57,86 @@ import {
 } from '../lib/sessionLedger';
 
 export const HudWindow: React.FC = () => {
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<DesktopAppSettings>(() => mergeSettings(DEFAULT_SETTINGS));
   const [snapshot, setSnapshot] = useState<CastlesSnapshot | null>(null);
-  const [alvaOverview, setAlvaOverview] = useState<AlvaOverviewPayload | null>(null);
+  const [alvaRates, setAlvaRates] = useState<AlvaOverviewPayload['coreRates'] | undefined>(() => {
+    const cached = loadSharedAlvaRates(DEFAULT_SETTINGS.defaultAlvaLeague);
+    return cached?.coreRates;
+  });
   const [ledger, setLedger] = useState<SessionLedgerState>(() => loadSessionLedger());
   const [hudCopied, setHudCopied] = useState<string | null>(null);
   const [watchCount, setWatchCount] = useState(0);
   const [locked, setLocked] = useState(false);
   const [hudVisible, setHudVisible] = useState(!isTauriRuntime());
+  const [whisperTick, setWhisperTick] = useState(0);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const snapshotRef = useRef(snapshot);
+  snapshotRef.current = snapshot;
+  const hudVisibleRef = useRef(hudVisible);
+  hudVisibleRef.current = hudVisible;
+  const lastAlvaFetchRef = useRef<number>(0);
+  const castlesInFlightRef = useRef(false);
+  const alvaInFlightRef = useRef(false);
   const hudCopyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const unsubLedger = subscribeSessionLedger(setLedger);
+    const unsubRates = subscribeSharedAlvaRates((snap) => {
+      if (snap.league === settingsRef.current.defaultAlvaLeague) {
+        setAlvaRates(snap.coreRates);
+        lastAlvaFetchRef.current = Date.now();
+      }
+    });
     return () => {
       unsubLedger();
+      unsubRates();
       if (hudCopyTimerRef.current !== null) window.clearTimeout(hudCopyTimerRef.current);
     };
   }, []);
 
   useEffect(() => {
     let active = true;
-    void (async () => {
-      const s = await loadSettings();
-      if (!active) return;
-      setSettings(s);
-      setLocked(s.hud.locked);
-      setHudVisible(!isTauriRuntime() ? true : s.hud.enabled);
-      const watches = await listWatchedCastles();
-      if (active) setWatchCount(watches.length);
-      try {
-        const snap = await fetchCastlesLatest(s.defaultWarLeague, s.workerUrl);
-        if (active) setSnapshot(snap);
-      } catch {
-        // wait for live push
+    const fetchAlvaRatesIfNeeded = async (s: DesktopAppSettings, force = false) => {
+      const cached = loadSharedAlvaRates(s.defaultAlvaLeague);
+      if (!force && cached && Date.now() - cached.updatedAtMs < 15 * 60 * 1000) {
+        if (active) setAlvaRates(cached.coreRates);
+        lastAlvaFetchRef.current = cached.updatedAtMs;
+        return;
       }
-      void fetchAlvaOverview(s.defaultAlvaLeague, 12, s.workerUrl)
-        .then((ov) => {
-          if (active) setAlvaOverview(ov);
-        })
-        .catch(() => {});
+      try {
+        const ov = await fetchAlvaOverview(s.defaultAlvaLeague, 12, s.workerUrl);
+        if (!active) return;
+        setAlvaRates(ov.coreRates);
+        lastAlvaFetchRef.current = Date.now();
+        saveSharedAlvaRates(ov.league, ov.coreRates);
+      } catch {
+        // keep last known rates
+      }
+    };
+
+    void (async () => {
+      try {
+        const [sRes, wRes] = await Promise.allSettled([loadSettings(), listWatchedCastles()]);
+        if (!active) return;
+        const s = sRes.status === 'fulfilled' ? sRes.value : mergeSettings(DEFAULT_SETTINGS);
+        settingsRef.current = s;
+        setSettings(s);
+        setLocked(s.hud.locked);
+        const initialVisible = !isTauriRuntime() ? true : s.hud.enabled;
+        setHudVisible(initialVisible);
+        hudVisibleRef.current = initialVisible;
+        if (wRes.status === 'fulfilled') setWatchCount(wRes.value.length);
+
+        const cached = loadSharedAlvaRates(s.defaultAlvaLeague);
+        if (cached) {
+          setAlvaRates(cached.coreRates);
+          lastAlvaFetchRef.current = cached.updatedAtMs;
+        }
+        // Visibility-gated effect below handles the single initial + periodic fetch when HUD becomes visible
+      } catch {
+        // fail-soft on startup
+      }
     })();
 
     const unsubs: (() => void)[] = [];
@@ -105,6 +150,13 @@ export const HudWindow: React.FC = () => {
     };
 
     registerUnsub(
+      subscribeOverlayVisibility((payload) => {
+        if (!active || payload.label !== 'hud') return;
+        setHudVisible(payload.visible);
+        hudVisibleRef.current = payload.visible;
+      })
+    );
+    registerUnsub(
       subscribeTauriEvent<CastlesSnapshot>('nexus://castles-updated', (snap) => {
         if (!active) return;
         if (snap.league === settingsRef.current.defaultWarLeague) {
@@ -113,29 +165,29 @@ export const HudWindow: React.FC = () => {
       })
     );
     registerUnsub(
-      subscribeTauriEvent<AppSettings>('nexus://settings-updated', (s) => {
-        if (!active) return;
+      subscribeTauriEvent<Partial<AppSettings>>('nexus://settings-updated', (raw) => {
+        if (!active || !raw) return;
         const prev = settingsRef.current;
+        const s = mergeSettings(raw, prev);
         const leagueOrWorkerChanged =
           s.defaultWarLeague !== prev.defaultWarLeague || s.workerUrl !== prev.workerUrl;
         const alvaChanged =
           s.defaultAlvaLeague !== prev.defaultAlvaLeague || s.workerUrl !== prev.workerUrl;
         setSettings(s);
         setLocked(s.hud.locked);
-        if (isTauriRuntime()) setHudVisible(s.hud.enabled);
-        if (leagueOrWorkerChanged) {
+        if (isTauriRuntime()) {
+          setHudVisible(s.hud.enabled);
+          hudVisibleRef.current = s.hud.enabled;
+        }
+        if (leagueOrWorkerChanged && hudVisibleRef.current) {
           void fetchCastlesLatest(s.defaultWarLeague, s.workerUrl)
             .then((snap) => {
               if (active) setSnapshot(snap);
             })
             .catch(() => {});
         }
-        if (alvaChanged) {
-          void fetchAlvaOverview(s.defaultAlvaLeague, 12, s.workerUrl)
-            .then((ov) => {
-              if (active) setAlvaOverview(ov);
-            })
-            .catch(() => {});
+        if (alvaChanged && hudVisibleRef.current) {
+          void fetchAlvaRatesIfNeeded(s, true);
         }
       })
     );
@@ -143,7 +195,10 @@ export const HudWindow: React.FC = () => {
       subscribeTauriEvent<{ locked: boolean; visible?: boolean }>('nexus://hud-lock-changed', (p) => {
         if (!active) return;
         setLocked(p.locked);
-        if (typeof p.visible === 'boolean') setHudVisible(p.visible);
+        if (typeof p.visible === 'boolean') {
+          setHudVisible(p.visible);
+          hudVisibleRef.current = p.visible;
+        }
       })
     );
     registerUnsub(
@@ -183,15 +238,77 @@ export const HudWindow: React.FC = () => {
     };
   }, []);
 
+  // When HUD transitions to visible (or every 15m while visible), ensure live Castles & Alva rates stay fresh
+  useEffect(() => {
+    if (!hudVisible) return;
+    let active = true;
+    const ensureFresh = () => {
+      const s = settingsRef.current;
+      if (!snapshotRef.current && !castlesInFlightRef.current) {
+        castlesInFlightRef.current = true;
+        void fetchCastlesLatest(s.defaultWarLeague, s.workerUrl)
+          .then((snap) => {
+            if (active) setSnapshot(snap);
+          })
+          .catch(() => {})
+          .finally(() => {
+            castlesInFlightRef.current = false;
+          });
+      }
+      if (!alvaInFlightRef.current && Date.now() - lastAlvaFetchRef.current >= 15 * 60 * 1000) {
+        const cached = loadSharedAlvaRates(s.defaultAlvaLeague);
+        if (cached && Date.now() - cached.updatedAtMs < 15 * 60 * 1000) {
+          setAlvaRates(cached.coreRates);
+          lastAlvaFetchRef.current = cached.updatedAtMs;
+        } else {
+          alvaInFlightRef.current = true;
+          void fetchAlvaOverview(s.defaultAlvaLeague, 12, s.workerUrl)
+            .then((ov) => {
+              if (!active) return;
+              setAlvaRates(ov.coreRates);
+              lastAlvaFetchRef.current = Date.now();
+              saveSharedAlvaRates(ov.league, ov.coreRates);
+            })
+            .catch(() => {})
+            .finally(() => {
+              alvaInFlightRef.current = false;
+            });
+        }
+      }
+    };
+    ensureFresh();
+    const id = window.setInterval(ensureFresh, 15 * 60 * 1000);
+    return () => {
+      active = false;
+      window.clearInterval(id);
+    };
+  }, [hudVisible]);
+
   const showSessionTimer = settings.hud.showSessionTimer ?? true;
   const showFactions = settings.hud.showFactions ?? true;
 
-  // Metadata-gated 2s Client.txt tail + 1s live chrono (completely idle when HUD is hidden!)
-  const { summary, liveZoneSec, liveSessionSec, logFound, resetSession } = useSessionTracker({
+  // Metadata-gated Client.txt stream/tail + 1s live chrono (completely idle when HUD is hidden or PoE2 is closed!)
+  const {
+    summary,
+    liveZoneSec,
+    liveSessionSec,
+    gameRunning,
+    gameStatusReady,
+    awaitingFreshLog,
+    logFound,
+    resetSession,
+  } = useSessionTracker({
     clientLogPath: settings.clientLogPath,
     enabled: hudVisible && showSessionTimer,
     pollIntervalMs: 2000,
   });
+
+  // Independent 30s tick so 5-min trade whisper auto-expiry still fires even when liveSessionSec === 0 (e.g. after reset)
+  useEffect(() => {
+    if (!hudVisible || !gameRunning || summary.whispers.length === 0) return;
+    const id = window.setInterval(() => setWhisperTick((n) => n + 1), 30_000);
+    return () => window.clearInterval(id);
+  }, [hudVisible, gameRunning, summary.whispers.length]);
 
   const confirmedSaleSet = useMemo(
     () => new Set(ledger.confirmedWhisperIds),
@@ -208,16 +325,16 @@ export const HudWindow: React.FC = () => {
         summary,
         confirmedSaleSet,
         ledger.manualDrops,
-        alvaOverview?.coreRates,
+        alvaRates,
         liveSessionSec
       ),
-    [summary, confirmedSaleSet, ledger.manualDrops, alvaOverview, liveSessionSec]
+    [summary, confirmedSaleSet, ledger.manualDrops, alvaRates, liveSessionSec]
   );
 
   // Surface the newest unconfirmed incoming trade whisper from the last 5 minutes right on the Mini-HUD
-  const whisperExpiryBucket = Math.floor(liveSessionSec / 30);
   const activeTradeWhisper = useMemo(() => {
-    void whisperExpiryBucket;
+    void whisperTick;
+    if (!gameRunning) return null;
     const cutoffMs = Date.now() - 5 * 60 * 1000;
     for (const w of summary.whispers) {
       if (w.direction !== 'in' || !w.isTrade) continue;
@@ -228,7 +345,7 @@ export const HudWindow: React.FC = () => {
       }
     }
     return null;
-  }, [summary.whispers, dismissedWhisperSet, confirmedSaleSet, whisperExpiryBucket]);
+  }, [gameRunning, summary.whispers, dismissedWhisperSet, confirmedSaleSet, whisperTick]);
 
   const handleHudCopy = (tag: string, cmd: string) => {
     void copyClipboardText(cmd).catch(() => {});
@@ -247,6 +364,30 @@ export const HudWindow: React.FC = () => {
   const attacks = useMemo(() => castles.filter(isUnderAttack).length, [castles]);
 
   const zoneVisual = useMemo(() => {
+    if (!gameStatusReady) {
+      return {
+        dot: 'bg-[#747068]',
+        pill: 'bg-white/[0.04] text-[#938e85] ring-1 ring-white/10',
+        chrono: 'text-[#938e85]',
+        tag: settings.locale === 'fr' ? 'SYNCHRO...' : 'SYNCING...',
+      };
+    }
+    if (!gameRunning) {
+      return {
+        dot: 'bg-[#747068]',
+        pill: 'bg-white/[0.05] text-[#938e85] ring-1 ring-white/10',
+        chrono: 'text-[#938e85]',
+        tag: t.hud.gameClosed,
+      };
+    }
+    if (awaitingFreshLog) {
+      return {
+        dot: 'bg-[#c99c5e]',
+        pill: 'bg-[#c99c5e]/14 text-[#e5c799] ring-1 ring-[#c99c5e]/35',
+        chrono: 'text-[#b5b0a6]',
+        tag: settings.locale === 'fr' ? 'LANCÉ' : 'LAUNCHED',
+      };
+    }
     if (summary.isAfk) {
       return {
         dot: 'bg-[#d69a47]',
@@ -286,6 +427,10 @@ export const HudWindow: React.FC = () => {
       tag: summary.currentZoneKind === 'town' ? t.hud.inTown : t.hud.inHideout,
     };
   }, [
+    gameStatusReady,
+    gameRunning,
+    awaitingFreshLog,
+    settings.locale,
     summary.isAfk,
     summary.currentZoneKind,
     summary.currentZoneWaystoneTier,

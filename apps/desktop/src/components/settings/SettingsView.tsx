@@ -1,12 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ALVA_LEAGUES,
   BRAND,
   COW_LEAGUES,
+  DEFAULT_SETTINGS,
   SUPPORTED_TRADE2_LOCALES,
   getDictionary,
   type AlvaLeague,
-  type AppSettings,
   type CoWLeague,
   type CurrencyRef,
   type Locale,
@@ -22,6 +22,7 @@ import {
   FolderSearch,
   Heart,
   RefreshCw,
+  RotateCcw,
   Save,
   ShieldCheck,
 } from 'lucide-react';
@@ -32,32 +33,40 @@ import {
   detectPoe2Paths,
   openPoeUrl,
   testWorkerConnection,
+  type DesktopAppSettings,
   type DetectedPoe2Paths,
   type Pob2InstallInfoPayload,
   type ReleaseCheckResult,
 } from '../../lib/bridge';
+import { HotkeyRecorderInput, normalizeHotkeyKey } from './HotkeyRecorderInput';
 
 interface SettingsViewProps {
-  settings: AppSettings;
-  onSave: (next: AppSettings) => Promise<string[]>;
+  settings: DesktopAppSettings;
+  onSave: (next: DesktopAppSettings) => Promise<string[]>;
   releaseInfo?: ReleaseCheckResult | null;
   onReleaseInfoUpdate?: (info: ReleaseCheckResult) => void;
   onOpenUpdateModal?: () => void;
 }
 
-function validateWorkerUrlInput(raw: string): string | null {
+function validateWorkerUrlInput(raw: string, isFr: boolean): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   if (trimmed.length > 256) {
-    return 'Worker URL exceeds maximum length (256).';
+    return isFr
+      ? 'L’URL du Worker dépasse la longueur maximale (256).'
+      : 'Worker URL exceeds maximum length (256).';
   }
   try {
     const parsed = new URL(trimmed);
     if (parsed.username || parsed.password) {
-      return 'URL must not contain embedded credentials.';
+      return isFr
+        ? 'L’URL ne doit pas contenir d’identifiants intégrés.'
+        : 'URL must not contain embedded credentials.';
     }
     if (parsed.search || parsed.hash || (parsed.pathname && parsed.pathname !== '/')) {
-      return 'Worker URL must be a base origin without path, query, or fragment.';
+      return isFr
+        ? 'L’URL du Worker doit être une origine simple sans chemin, requête ni fragment.'
+        : 'Worker URL must be a base origin without path, query, or fragment.';
     }
     const isLocal =
       parsed.hostname === '127.0.0.1' ||
@@ -66,9 +75,11 @@ function validateWorkerUrlInput(raw: string): string | null {
       parsed.hostname === '[::1]';
     if (parsed.protocol === 'https:') return null;
     if (parsed.protocol === 'http:' && isLocal) return null;
-    return 'Only HTTPS URLs (or http://localhost / http://127.0.0.1 for dev) are permitted.';
+    return isFr
+      ? 'Seules les URL HTTPS (ou http://localhost / http://127.0.0.1 en dev) sont autorisées.'
+      : 'Only HTTPS URLs (or http://localhost / http://127.0.0.1 for dev) are permitted.';
   } catch {
-    return 'Invalid URL syntax.';
+    return isFr ? 'Syntaxe d’URL invalide.' : 'Invalid URL syntax.';
   }
 }
 
@@ -86,12 +97,18 @@ function validateHotkeyCombo(combo: string): boolean {
   return parts.slice(0, -1).some((p) => modifiers.has(p));
 }
 
-function validatePob2PathInput(raw: string): string | null {
+function validatePob2PathInput(raw: string, isFr: boolean): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  if (/[\x00-\x1f;]/.test(trimmed)) return 'Path contains forbidden characters.';
+  if (/[\x00-\x1f;]/.test(trimmed)) {
+    return isFr
+      ? 'Le chemin contient des caractères interdits.'
+      : 'Path contains forbidden characters.';
+  }
   if (/^\\\\|^\/\/|^\\\\\?\\|^\\\\\.\\/.test(trimmed)) {
-    return 'Network (UNC) and device paths are not allowed for PoB2.';
+    return isFr
+      ? 'Les chemins réseau (UNC) et périphériques ne sont pas autorisés pour PoB2.'
+      : 'Network (UNC) and device paths are not allowed for PoB2.';
   }
   return null;
 }
@@ -103,11 +120,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onReleaseInfoUpdate,
   onOpenUpdateModal,
 }) => {
-  const [draft, setDraft] = useState<AppSettings>(settings);
+  const [draft, setDraft] = useState<DesktopAppSettings>(settings);
   const [budgetDraftStr, setBudgetDraftStr] = useState(
     String(settings.upgradeBudgetDivine ?? 2)
   );
-  const lastSettingsRef = useRef<AppSettings>(settings);
+  const draftRef = useRef<DesktopAppSettings>(draft);
+  draftRef.current = draft;
+  const lastSettingsRef = useRef<DesktopAppSettings>(settings);
+  const mountedRef = useRef(true);
+  const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
   const [saveWarnings, setSaveWarnings] = useState<string[]>([]);
   const [workerTest, setWorkerTest] = useState<{
@@ -126,7 +147,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const diagCopiedTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (savedFlashTimerRef.current !== null) window.clearTimeout(savedFlashTimerRef.current);
       if (diagCopiedTimerRef.current !== null) window.clearTimeout(diagCopiedTimerRef.current);
     };
@@ -175,24 +198,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   useEffect(() => {
     const prev = lastSettingsRef.current;
     lastSettingsRef.current = settings;
-    setDraft((cur) => {
-      const isClean = JSON.stringify(cur) === JSON.stringify(prev);
-      if (isClean) {
-        setBudgetDraftStr(String(settings.upgradeBudgetDivine ?? 2));
-        return settings;
-      }
-      return {
-        ...cur,
-        hud:
-          cur.hud.x === prev.hud.x &&
-          cur.hud.y === prev.hud.y &&
-          cur.hud.enabled === prev.hud.enabled
-            ? { ...cur.hud, x: settings.hud.x, y: settings.hud.y, enabled: settings.hud.enabled }
-            : cur.hud,
-      };
-    });
+    const isClean = JSON.stringify(draftRef.current) === JSON.stringify(prev);
+    if (isClean) {
+      setDraft(settings);
+      setBudgetDraftStr(String(settings.upgradeBudgetDivine ?? 2));
+      return;
+    }
+    setDraft((cur) => ({
+      ...cur,
+      hud:
+        cur.hud.x === prev.hud.x &&
+        cur.hud.y === prev.hud.y &&
+        cur.hud.enabled === prev.hud.enabled
+          ? { ...cur.hud, x: settings.hud.x, y: settings.hud.y, enabled: settings.hud.enabled }
+          : cur.hud,
+    }));
   }, [settings]);
 
+  // Detect PoE2 docs/log paths when user edits those fields (debounced)
   useEffect(() => {
     let active = true;
     const timer = window.setTimeout(() => {
@@ -203,31 +226,70 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         .catch(() => {
           if (active) setDetectedPaths(null);
         });
-      void detectPob2Info()
-        .then((res) => {
-          if (active) setDetectedPob2(res);
-        })
-        .catch(() => {
-          if (active) setDetectedPob2(null);
-        });
     }, 250);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [draft.poe2DocsPath, draft.clientLogPath, draft.pob2InstallDir, draft.pob2BuildsPath]);
+  }, [draft.poe2DocsPath, draft.clientLogPath]);
 
+  // Detect PoB2 once on mount (and explicitly after save) — never re-runs on unsaved keystrokes!
+  useEffect(() => {
+    let active = true;
+    void detectPob2Info()
+      .then((res) => {
+        if (active) setDetectedPob2(res);
+      })
+      .catch(() => {
+        if (active) setDetectedPob2(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const isFr = draft.locale === 'fr';
   const t = getDictionary(draft.locale);
-  const urlValidationError = validateWorkerUrlInput(draft.workerUrl);
+  const urlValidationError = validateWorkerUrlInput(draft.workerUrl, isFr);
+
+  // Detect duplicate hotkey conflicts across all 5 slots
+  const hotkeyConflicts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const combo of Object.values(draft.hotkeys)) {
+      const norm = normalizeHotkeyKey(combo);
+      if (!norm) continue;
+      counts.set(norm, (counts.get(norm) ?? 0) + 1);
+    }
+    const conflicts = new Set<string>();
+    for (const [k, combo] of Object.entries(draft.hotkeys)) {
+      const norm = normalizeHotkeyKey(combo);
+      if (norm && (counts.get(norm) ?? 0) > 1) conflicts.add(k);
+    }
+    return conflicts;
+  }, [draft.hotkeys]);
+
+  const isDirty = useMemo(
+    () =>
+      JSON.stringify(draft) !== JSON.stringify(settings) ||
+      Number(budgetDraftStr) !== (settings.upgradeBudgetDivine ?? 2),
+    [draft, settings, budgetDraftStr]
+  );
+
+  const handleDiscard = () => {
+    setDraft(settings);
+    setBudgetDraftStr(String(settings.upgradeBudgetDivine ?? 2));
+    setSaveWarnings([]);
+  };
 
   const handleSave = async () => {
+    if (saving) return;
     const warnings: string[] = [];
     if (urlValidationError) {
       setSaveWarnings([urlValidationError]);
       return;
     }
-    const pobInstallErr = validatePob2PathInput(draft.pob2InstallDir || '');
-    const pobBuildsErr = validatePob2PathInput(draft.pob2BuildsPath || '');
+    const pobInstallErr = validatePob2PathInput(draft.pob2InstallDir || '', isFr);
+    const pobBuildsErr = validatePob2PathInput(draft.pob2BuildsPath || '', isFr);
     if (pobInstallErr) {
       setSaveWarnings([pobInstallErr]);
       return;
@@ -236,10 +298,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setSaveWarnings([pobBuildsErr]);
       return;
     }
+    if (hotkeyConflicts.size > 0) {
+      setSaveWarnings([
+        isFr
+          ? 'Conflit de raccourcis détecté : deux actions utilisent la même combinaison.'
+          : 'Duplicate hotkey conflict detected: two actions share the same shortcut.',
+      ]);
+      return;
+    }
     for (const [k, combo] of Object.entries(draft.hotkeys)) {
       if (!validateHotkeyCombo(combo)) {
         warnings.push(
-          `Hotkey "${k}" (${combo}) rejected: must include Alt/Ctrl/Shift/Super plus a main key.`
+          isFr
+            ? `Raccourci « ${k} » (${combo}) rejeté : doit inclure Alt/Ctrl/Shift + une touche.`
+            : `Hotkey "${k}" (${combo}) rejected: must include Alt/Ctrl/Shift/Super plus a main key.`
         );
       }
     }
@@ -253,7 +325,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         ? Math.max(0.1, Math.min(1000, parsedBudget))
         : 2;
 
-    const normalizedDraft: AppSettings = {
+    const normalizedDraft: DesktopAppSettings = {
       ...draft,
       workerUrl: draft.workerUrl.trim(),
       pob2InstallDir: (draft.pob2InstallDir || '').trim(),
@@ -261,22 +333,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       upgradeBudgetDivine: clampedBudget,
     };
 
+    setSaving(true);
     try {
       const backendWarnings = await onSave(normalizedDraft);
+      if (!mountedRef.current) return;
       setDraft(normalizedDraft);
       setBudgetDraftStr(String(clampedBudget));
       setSaveWarnings(backendWarnings);
       setSavedFlash(true);
       if (savedFlashTimerRef.current !== null) window.clearTimeout(savedFlashTimerRef.current);
       savedFlashTimerRef.current = window.setTimeout(() => {
-        setSavedFlash(false);
+        if (mountedRef.current) setSavedFlash(false);
         savedFlashTimerRef.current = null;
       }, 1800);
       void detectPob2Info()
-        .then((res) => setDetectedPob2(res))
+        .then((res) => {
+          if (mountedRef.current) setDetectedPob2(res);
+        })
         .catch(() => {});
     } catch (err) {
-      setSaveWarnings([String(err)]);
+      if (mountedRef.current) setSaveWarnings([String(err)]);
+    } finally {
+      if (mountedRef.current) setSaving(false);
     }
   };
 
@@ -311,8 +389,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
         <button
           type="button"
+          disabled={saving}
           onClick={() => void handleSave()}
-          className="nx-btn-primary flex h-8 items-center gap-1.5 px-4 text-[12px]"
+          className="nx-btn-primary flex h-8 items-center gap-1.5 px-4 text-[12px] disabled:opacity-50"
         >
           {savedFlash ? <Check className="h-3.5 w-3.5" /> : <Save className="h-3.5 w-3.5" />}
           {savedFlash ? t.settings.saved : t.settings.save}
@@ -444,7 +523,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       : 'border-[#d85c5c]/35 bg-[#d85c5c]/12 text-[#f2b3b3]'
                 }`}
               >
-                {workerTest.status === 'testing' ? 'Pinging worker…' : workerTest.detail}
+                {workerTest.status === 'testing'
+                  ? isFr
+                    ? 'Test de connexion au Worker…'
+                    : 'Pinging worker…'
+                  : workerTest.detail}
               </div>
             )}
 
@@ -570,10 +653,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <h2 className="font-display text-[13.5px] font-semibold text-[#ece9e2]">
                 {t.settings.overlaySection}
               </h2>
-              <span className="text-[11px] text-[#747068]">{t.settings.hotkeyRuleHint}</span>
+              <div className="flex items-center gap-2.5">
+                <span className="text-[11px] text-[#747068]">
+                  {isFr
+                    ? 'Clique sur un champ puis appuie sur ta combinaison'
+                    : 'Click any shortcut to record keys'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraft({ ...draft, hotkeys: { ...DEFAULT_SETTINGS.hotkeys } })
+                  }
+                  className="nx-btn flex h-7 items-center gap-1 px-2 text-[10.5px]"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  {isFr ? 'Par défaut' : 'Reset defaults'}
+                </button>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-5">
               {(
                 [
                   ['toggleOverlay', t.settings.hotkeyToggleOverlay],
@@ -582,27 +681,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   ['priceCheck', t.settings.hotkeyPriceCheck],
                   ['toggleHud', t.settings.hotkeyHud],
                 ] as const
-              ).map(([key, label]) => {
-                const valid = validateHotkeyCombo(draft.hotkeys[key]);
-                return (
-                  <label key={key} className="flex h-full flex-col justify-between space-y-1">
-                    <span className="text-[11px] leading-tight text-[#938e85]">{label}</span>
-                    <input
-                      type="text"
-                      value={draft.hotkeys[key]}
-                      onChange={(e) =>
-                        setDraft({
-                          ...draft,
-                          hotkeys: { ...draft.hotkeys, [key]: e.target.value },
-                        })
-                      }
-                      className={`nx-input h-8 w-full px-2.5 font-mono-num text-xs ${
-                        valid ? 'text-[#ece9e2]' : 'border-[#d85c5c] text-[#f0a5a5]'
-                      }`}
-                    />
-                  </label>
-                );
-              })}
+              ).map(([key, label]) => (
+                <HotkeyRecorderInput
+                  key={key}
+                  label={label}
+                  value={draft.hotkeys[key]}
+                  defaultValue={DEFAULT_SETTINGS.hotkeys[key]}
+                  conflict={hotkeyConflicts.has(key)}
+                  locale={draft.locale}
+                  onChange={(nextCombo) =>
+                    setDraft({
+                      ...draft,
+                      hotkeys: { ...draft.hotkeys, [key]: nextCombo },
+                    })
+                  }
+                />
+              ))}
             </div>
 
             <div className="grid grid-cols-1 gap-4 pt-1 md:grid-cols-2">
@@ -700,7 +794,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </label>
                 <label className="flex cursor-pointer items-center justify-between">
                   <span className="text-[#ece9e2]">
-                    {draft.locale === 'fr'
+                    {isFr
                       ? 'Vérifier les mises à jour PoE2 Nexus automatiquement'
                       : 'Automatically check for PoE2 Nexus updates'}
                   </span>
@@ -711,6 +805,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       setDraft({ ...draft, autoCheckUpdates: e.target.checked })
                     }
                     className="h-3.5 w-3.5 accent-[#c99c5e]"
+                  />
+                </label>
+                <label className="flex cursor-pointer items-center justify-between gap-3">
+                  <span className="text-[#ece9e2]">
+                    {isFr
+                      ? 'Minimiser dans la zone de notification (Tray) à la fermeture'
+                      : 'Minimize to system tray when closing window'}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={draft.minimizeToTray ?? true}
+                    onChange={(e) =>
+                      setDraft({ ...draft, minimizeToTray: e.target.checked })
+                    }
+                    className="h-3.5 w-3.5 shrink-0 accent-[#c99c5e]"
+                  />
+                </label>
+                <label className="flex cursor-pointer items-center justify-between gap-3">
+                  <span className="text-[#ece9e2]">
+                    {isFr
+                      ? `Déclencher ${draft.hotkeys.priceCheck || 'Price Check'} uniquement dans PoE2`
+                      : `Only trigger ${draft.hotkeys.priceCheck || 'Price Check'} while PoE2 is focused`}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={draft.priceCheckOnlyInGame ?? true}
+                    onChange={(e) =>
+                      setDraft({ ...draft, priceCheckOnlyInGame: e.target.checked })
+                    }
+                    className="h-3.5 w-3.5 shrink-0 accent-[#c99c5e]"
                   />
                 </label>
               </div>
@@ -735,8 +859,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 />
                 {detectedPaths && (
                   <div className="font-mono-num text-[10px] text-[#747068]">
-                    Detected: {detectedPaths.poe2DocsDir} (
-                    {detectedPaths.docsExists ? 'Found' : 'Not found'})
+                    {isFr ? 'Détecté' : 'Detected'}: {detectedPaths.poe2DocsDir} (
+                    {detectedPaths.docsExists
+                      ? isFr
+                        ? 'Trouvé'
+                        : 'Found'
+                      : isFr
+                        ? 'Introuvable'
+                        : 'Not found'}
+                    )
                   </div>
                 )}
               </label>
@@ -754,14 +885,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 />
                 {detectedPaths && (
                   <div className="font-mono-num text-[10px] text-[#747068]">
-                    Detected: {detectedPaths.clientLogPath || 'Not detected'}
+                    {isFr ? 'Détecté' : 'Detected'}:{' '}
+                    {detectedPaths.clientLogPath || (isFr ? 'Non détecté' : 'Not detected')}
                   </div>
                 )}
               </label>
 
               <label className="block space-y-1">
                 <span className="text-[11px] text-[#938e85]">
-                  {draft.locale === 'fr'
+                  {isFr
                     ? 'Dossier Path of Building 2 (optionnel, auto-détecté)'
                     : 'Path of Building 2 install folder (optional, auto-detected)'}
                 </span>
@@ -777,15 +909,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {detectedPob2 && (
                   <div className="font-mono-num text-[10px] text-[#747068]">
                     {detectedPob2.installed && detectedPob2.hasLua51
-                      ? `✓ Ready (${detectedPob2.installDir})`
-                      : 'Not detected (install PoB2 for headless DPS/EHP deltas)'}
+                      ? `✓ ${isFr ? 'Prêt' : 'Ready'} (${detectedPob2.installDir})`
+                      : isFr
+                        ? 'Non détecté (installe PoB2 pour les deltas DPS/EHP headless)'
+                        : 'Not detected (install PoB2 for headless DPS/EHP deltas)'}
                   </div>
                 )}
               </label>
 
               <label className="block space-y-1">
                 <span className="text-[11px] text-[#938e85]">
-                  {draft.locale === 'fr'
+                  {isFr
                     ? 'Dossier Builds XML PoB2 (optionnel, auto-détecté)'
                     : 'PoB2 Builds XML folder (optional, auto-detected)'}
                 </span>
@@ -800,8 +934,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 />
                 {detectedPob2 && (
                   <div className="font-mono-num text-[10px] text-[#747068]">
-                    Detected: {detectedPob2.buildsDir || 'Not detected'} (
-                    {detectedPob2.localChangesCount} local diff(s))
+                    {isFr ? 'Détecté' : 'Detected'}:{' '}
+                    {detectedPob2.buildsDir || (isFr ? 'Non détecté' : 'Not detected')} (
+                    {detectedPob2.localChangesCount}{' '}
+                    {isFr ? 'modif(s) locale(s)' : 'local diff(s)'})
                   </div>
                 )}
               </label>
@@ -945,6 +1081,37 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </section>
         </div>
       </div>
+
+      {/* Sticky Unsaved Changes Bar */}
+      {isDirty && (
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-[#c99c5e]/40 bg-[#1a1814] px-6 py-2.5 shadow-[0_-8px_24px_rgba(0,0,0,0.4)]">
+          <div className="flex items-center gap-2 text-[12px] font-medium text-[#eed49f]">
+            <span className="h-2 w-2 rounded-full bg-[#c99c5e]" />
+            <span>
+              {isFr ? 'Modifications non sauvegardées' : 'You have unsaved changes'}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleDiscard}
+              className="nx-btn h-8 px-3 text-[11.5px]"
+            >
+              {isFr ? 'Annuler' : 'Discard'}
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleSave()}
+              className="nx-btn-gold flex h-8 items-center gap-1.5 px-4 text-[11.5px] disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" />
+              {t.settings.save}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

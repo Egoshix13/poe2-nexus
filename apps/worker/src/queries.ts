@@ -68,30 +68,112 @@ function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
   }
 }
 
+export interface HealthFreshnessSummary {
+  syncCount: number;
+  freshness: {
+    alvaLastHourTs: number | null;
+    alvaAgeMin: number | null;
+    castlesByLeague: Record<
+      string,
+      { lastUpdate: string; updatedAt: string; ageMin: number | null }
+    >;
+    degraded: boolean;
+  };
+}
+
+/**
+ * Reads the ~5 rows of `sync_state` (same D1 read budget as `COUNT(*)`) to expose
+ * real ingestion freshness & staleness telemetry on `/api/health`.
+ */
+export async function queryHealthFreshness(
+  db: D1Database,
+  nowMs = Date.now()
+): Promise<HealthFreshnessSummary> {
+  const res = await db
+    .prepare(`SELECT key, value, updated_at FROM sync_state LIMIT 20`)
+    .all<{ key: string; value: string; updated_at: string }>();
+
+  const rows = res.results || [];
+  let alvaLastHourTs: number | null = null;
+  let alvaAgeMin: number | null = null;
+  const castlesByLeague: Record<
+    string,
+    { lastUpdate: string; updatedAt: string; ageMin: number | null }
+  > = {};
+
+  for (const r of rows) {
+    if (r.key === 'alva:last_hour_ts') {
+      const ts = Number(r.value);
+      if (Number.isFinite(ts) && ts > 0) {
+        alvaLastHourTs = ts;
+        alvaAgeMin = Math.max(0, Math.round((nowMs - (ts + 3600) * 1000) / 60_000));
+      }
+    } else if (r.key.startsWith('castles:')) {
+      const league = r.key.slice('castles:'.length);
+      const updatedMs = Date.parse(r.updated_at);
+      const ageMin = Number.isFinite(updatedMs)
+        ? Math.max(0, Math.round((nowMs - updatedMs) / 60_000))
+        : null;
+      castlesByLeague[league] = {
+        lastUpdate: r.value,
+        updatedAt: r.updated_at,
+        ageMin,
+      };
+    }
+  }
+
+  const mainCastleAge = castlesByLeague['Conquerors of Wraeclast']?.ageMin ?? null;
+  const degraded =
+    rows.length > 0 &&
+    ((alvaAgeMin !== null && alvaAgeMin > 150) ||
+      (mainCastleAge !== null && mainCastleAge > 180));
+
+  return {
+    syncCount: rows.length,
+    freshness: {
+      alvaLastHourTs,
+      alvaAgeMin,
+      castlesByLeague,
+      degraded,
+    },
+  };
+}
+
 export async function queryLatestCastles(
   db: D1Database,
   league: CoWLeague
 ): Promise<CastlesSnapshot> {
+  // Uses UNIQUE(league, last_update) index; immune to out-of-order captured_at timestamps
   const row = await db
     .prepare(
       `SELECT last_update, captured_at, castles_json
-       FROM castle_snapshots WHERE league = ? ORDER BY captured_at DESC LIMIT 1`
+       FROM castle_snapshots WHERE league = ? ORDER BY last_update DESC LIMIT 1`
     )
     .bind(league)
     .first<{ last_update: string; captured_at: string; castles_json: string }>();
 
   if (row) {
-    const parsed = safeJsonParse<unknown>(row.castles_json, []);
-    return {
-      league,
-      data: Array.isArray(parsed) ? (parsed as CastleRecord[]) : [],
-      meta: { last_update: row.last_update },
-      fetchedAt: row.captured_at,
-      source: 'worker',
-    };
+    const parsed = safeJsonParse<unknown>(row.castles_json, null);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return {
+        league,
+        data: parsed as CastleRecord[],
+        meta: { last_update: row.last_update },
+        fetchedAt: row.captured_at,
+        source: 'worker',
+      };
+    }
+    console.warn(
+      JSON.stringify({
+        ts: new Date().toISOString(),
+        level: 'warn',
+        event: 'castle_snapshot_corrupt_fallback',
+        league,
+      })
+    );
   }
 
-  // Cold-start fallback directly to GGG
+  // Cold-start or corrupt-row fallback directly to GGG
   return await fetchCastlesFromGGG(league);
 }
 
@@ -102,7 +184,7 @@ export async function queryCastlesHistory(
 ): Promise<WorkerCastlesHistoryResponse> {
   const clampedHours = Math.max(1, Math.min(720, hours));
   const sinceIso = new Date(Date.now() - clampedHours * 3600 * 1000).toISOString();
-  // Bucket snapshots across the entire requested window so 7d/30d queries don't truncate to ~24h (LIMIT 288)
+  // Bucket snapshots across the entire requested window so 7d/30d queries don't truncate to ~24h
   const bucketSeconds = Math.max(300, Math.ceil((clampedHours * 3600) / 95));
 
   const [snapsRes, eventsRes] = await Promise.all([
@@ -244,9 +326,10 @@ export async function queryAlvaOverview(
   const max7dBaselineTs = latestHourTs - 48 * 3600;
   const since24hTs = latestHourTs - 24 * 3600;
 
-  // Fast path (Migration 0004): read <=25 digest rows + 1 baseline digest row instead of scanning 158,000+ rows in alva_item_hourly!
-  if (typeof latestDigest.items_json === 'string' && latestDigest.items_json.length > 2) {
-    const [recentDigestsRes, baselineDigest, hoursCountRow] = await Promise.all([
+  // Fast path (Migration 0004): read <=25 recent digest rows + <=6 baseline digest rows (no redundant COUNT(*) scan!)
+  // Check startsWith('{') so an empty '{}' digest never falls back to a 25k-row legacy scan
+  if (typeof latestDigest.items_json === 'string' && latestDigest.items_json.trim().startsWith('{')) {
+    const [recentDigestsRes, baselineDigestsRes] = await Promise.all([
       db
         .prepare(
           `SELECT hour_ts, items_json
@@ -263,28 +346,32 @@ export async function queryAlvaOverview(
            FROM alva_hourly_digests
            WHERE league = ? AND hour_ts >= ? AND hour_ts <= ? AND items_json IS NOT NULL
            ORDER BY hour_ts ASC
-           LIMIT 1`
+           LIMIT 6`
         )
         .bind(league, since7dTs, max7dBaselineTs)
-        .first<{ hour_ts: number; items_json: string }>(),
-      db
-        .prepare(
-          `SELECT COUNT(*) AS cnt
-           FROM alva_hourly_digests
-           WHERE league = ? AND hour_ts >= ?`
-        )
-        .bind(league, sinceHourTs)
-        .first<{ cnt: number }>(),
+        .all<{ hour_ts: number; items_json: string }>(),
     ]);
 
     const recentDigests = [...(recentDigestsRes.results || [])].sort(
       (a, b) => a.hour_ts - b.hour_ts
     );
+
+    // Aggregate earliest positive price across up to 6 baseline hours so illiquid items still get 7d deltas
     const weekStartMap = new Map<string, number>();
-    const baselineItems = parseCompactItemsMap(baselineDigest?.items_json);
-    if (baselineItems) {
+    const baselineRows = [...(baselineDigestsRes.results || [])].sort(
+      (a, b) => a.hour_ts - b.hour_ts
+    );
+    for (const baseRow of baselineRows) {
+      const baselineItems = parseCompactItemsMap(baseRow.items_json);
+      if (!baselineItems) continue;
       for (const [itemId, tuple] of Object.entries(baselineItems)) {
-        if (Array.isArray(tuple) && typeof tuple[0] === 'number' && tuple[0] > 0) {
+        if (
+          !weekStartMap.has(itemId) &&
+          Array.isArray(tuple) &&
+          typeof tuple[0] === 'number' &&
+          Number.isFinite(tuple[0]) &&
+          tuple[0] > 0
+        ) {
           weekStartMap.set(itemId, tuple[0]);
         }
       }
@@ -327,7 +414,9 @@ export async function queryAlvaOverview(
           const priceDiv = Number(tuple[0]) || 0;
           acc.volume24hDivine += Number(tuple[3]) || 0;
           acc.volumeUnits24h += Number(tuple[4]) || 0;
-          if (acc.earliest24hPrice === null) acc.earliest24hPrice = priceDiv;
+          if (acc.earliest24hPrice === null && priceDiv > 0) {
+            acc.earliest24hPrice = priceDiv;
+          }
           acc.sparkline.push(priceDiv);
         }
       }
@@ -379,17 +468,17 @@ export async function queryAlvaOverview(
     }
 
     items.sort(
-      (a, b) => b.volume24hDivine - a.volume24hDivine || (b.priceInDivine || 0) - (a.priceInDivine || 0)
+      (a, b) =>
+        b.volume24hDivine - a.volume24hDivine || (b.priceInDivine || 0) - (a.priceInDivine || 0)
     );
 
     const spreadsParsed = safeJsonParse<unknown>(latestDigest.spreads_json, []);
     const triParsed = safeJsonParse<unknown>(latestDigest.triangular_json, []);
-    const hoursIncluded = Number(hoursCountRow?.cnt ?? recentDigests.length) || recentDigests.length;
 
     return {
       league,
       latestHourTs,
-      hoursIncluded,
+      hoursIncluded: recentDigests.length,
       coreRates: {
         exaltedPerDivine: latestDigest.exalted_per_divine,
         chaosPerDivine: latestDigest.chaos_per_divine,
@@ -403,7 +492,6 @@ export async function queryAlvaOverview(
   }
 
   // Legacy fallback path (pre-0004 databases without items_json populated in alva_hourly_digests)
-
   type AlvaItemHourlyRow = {
     hour_ts: number;
     item_id: string;
@@ -507,7 +595,7 @@ export async function queryAlvaOverview(
 
     // Strict 24h window (> since24hTs = 24 hourly buckets, not 25)
     const last24hRows = bucket.rows.filter((r) => r.hour_ts > since24hTs);
-    const earliest24h = last24hRows[0];
+    const earliest24h = last24hRows.find((r) => r.price_divine > 0);
     const volume24hDivine = last24hRows.reduce((acc, r) => acc + r.volume_divine, 0);
     const volumeUnits24h = last24hRows.reduce((acc, r) => acc + r.volume_units, 0);
     const change24hPct =
@@ -532,6 +620,17 @@ export async function queryAlvaOverview(
       }
     }
 
+    // Recalculate stale Exalted/Chaos prices against latest core FX (parity with fast path)
+    const isCurrentHour = latest.hour_ts === latestHourTs;
+    const priceInExalted =
+      isCurrentHour || !(latestDigest.exalted_per_divine > 0)
+        ? latest.price_exalted
+        : latest.price_divine * latestDigest.exalted_per_divine;
+    const priceInChaos =
+      isCurrentHour || !(latestDigest.chaos_per_divine > 0)
+        ? latest.price_chaos
+        : latest.price_divine * latestDigest.chaos_per_divine;
+
     items.push({
       itemId,
       name: meta.name,
@@ -539,10 +638,10 @@ export async function queryAlvaOverview(
       category: meta.category,
       icon: meta.icon,
       priceInDivine: latest.price_divine,
-      priceInExalted: latest.price_exalted,
-      priceInChaos: latest.price_chaos,
+      priceInExalted,
+      priceInChaos,
       volume24hDivine,
-      volume1hDivine: latest.hour_ts === latestHourTs ? latest.volume_divine : 0,
+      volume1hDivine: isCurrentHour ? latest.volume_divine : 0,
       volumeUnits24h,
       stockHigh: latest.stock_high,
       stockLow: latest.stock_low,
@@ -554,11 +653,14 @@ export async function queryAlvaOverview(
     });
   }
 
-  items.sort((a, b) => b.volume24hDivine - a.volume24hDivine || (b.priceInDivine || 0) - (a.priceInDivine || 0));
+  items.sort(
+    (a, b) =>
+      b.volume24hDivine - a.volume24hDivine || (b.priceInDivine || 0) - (a.priceInDivine || 0)
+  );
 
-    const spreadsParsed = safeJsonParse<unknown>(latestDigest.spreads_json, []);
-    const triParsed = safeJsonParse<unknown>(latestDigest.triangular_json, []);
-    return {
+  const spreadsParsed = safeJsonParse<unknown>(latestDigest.spreads_json, []);
+  const triParsed = safeJsonParse<unknown>(latestDigest.triangular_json, []);
+  return {
     league,
     latestHourTs,
     hoursIncluded: distinctHours.size,
@@ -587,8 +689,12 @@ export async function queryAlvaItemHistory(
     )
     .bind(league)
     .first<{ hour_ts: number }>();
-  const anchorTs = latestDigest?.hour_ts ?? getLatestCompletedHourTs();
-  const sinceTs = anchorTs - clampedHours * 3600;
+
+  if (!latestDigest) {
+    return { league, itemId, points: [] };
+  }
+
+  const sinceTs = latestDigest.hour_ts - clampedHours * 3600;
 
   // Fast path (Migration 0004): extract only the requested item tuple in C inside SQLite (1 row read per hour!)
   if (!itemId.includes('"') && !itemId.includes('\\')) {

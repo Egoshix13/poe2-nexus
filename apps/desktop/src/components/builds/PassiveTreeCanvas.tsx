@@ -3,6 +3,7 @@ import {
   cleanPassiveStatText,
   type CompactSkillTree,
   type CompactTreeNode,
+  type Locale,
   type NormalizedBuildPassive,
 } from '@poe2-nexus/shared';
 import { Crosshair, Minus, Plus } from 'lucide-react';
@@ -13,11 +14,21 @@ interface PassiveTreeCanvasProps {
   searchQuery: string;
   selectedAscendancyId?: string;
   focusClassIndex?: number;
+  locale?: Locale;
   onClickNode: (node: CompactTreeNode) => void;
 }
 
 export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
-  ({ tree, allocatedMap, searchQuery, selectedAscendancyId, focusClassIndex, onClickNode }) => {
+  ({
+    tree,
+    allocatedMap,
+    searchQuery,
+    selectedAscendancyId,
+    focusClassIndex,
+    locale = 'en',
+    onClickNode,
+  }) => {
+    const isFr = locale === 'fr';
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const tooltipRef = useRef<HTMLDivElement>(null);
@@ -326,13 +337,28 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
     };
 
     useEffect(() => {
+      const onWindowMouseMove = (e: MouseEvent) => {
+        if (!dragRef.current.active) return;
+        const dx = e.clientX - dragRef.current.startX;
+        const dy = e.clientY - dragRef.current.startY;
+        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragRef.current.moved = true;
+        camRef.current.x = dragRef.current.camX - dx / camRef.current.zoom;
+        camRef.current.y = dragRef.current.camY - dy / camRef.current.zoom;
+        if (hoveredSkillRef.current !== null) {
+          hoveredSkillRef.current = null;
+          setHovered(null);
+        }
+        scheduleDraw();
+      };
       const onWindowMouseUp = () => {
         if (dragRef.current.active) {
           dragRef.current.active = false;
         }
       };
+      window.addEventListener('mousemove', onWindowMouseMove);
       window.addEventListener('mouseup', onWindowMouseUp);
       return () => {
+        window.removeEventListener('mousemove', onWindowMouseMove);
         window.removeEventListener('mouseup', onWindowMouseUp);
         if (drawRafRef.current !== null) {
           cancelAnimationFrame(drawRafRef.current);
@@ -527,7 +553,6 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
           onMouseLeave={() => {
-            dragRef.current.active = false;
             if (hoveredSkillRef.current !== null) {
               hoveredSkillRef.current = null;
               setHovered(null);
@@ -543,8 +568,8 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
             type="button"
             onClick={() => adjustZoom(1.25)}
             className="flex h-7 w-7 items-center justify-center rounded-md text-[#b5b0a6] hover:bg-[rgba(245,240,230,0.07)] hover:text-[#ece9e2]"
-            title="Zoom In"
-            aria-label="Zoom In"
+            title={isFr ? 'Zoom avant' : 'Zoom In'}
+            aria-label={isFr ? 'Zoom avant' : 'Zoom In'}
           >
             <Plus className="h-3.5 w-3.5" />
           </button>
@@ -552,8 +577,8 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
             type="button"
             onClick={() => adjustZoom(0.8)}
             className="flex h-7 w-7 items-center justify-center rounded-md text-[#b5b0a6] hover:bg-[rgba(245,240,230,0.07)] hover:text-[#ece9e2]"
-            title="Zoom Out"
-            aria-label="Zoom Out"
+            title={isFr ? 'Zoom arrière' : 'Zoom Out'}
+            aria-label={isFr ? 'Zoom arrière' : 'Zoom Out'}
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
@@ -561,8 +586,8 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
             type="button"
             onClick={resetCamera}
             className="flex h-7 w-7 items-center justify-center rounded-md text-[#b5b0a6] hover:bg-[rgba(245,240,230,0.07)] hover:text-[#ece9e2]"
-            title="Reset View"
-            aria-label="Reset View"
+            title={isFr ? 'Réinitialiser la vue' : 'Reset View'}
+            aria-label={isFr ? 'Réinitialiser la vue' : 'Reset View'}
           >
             <Crosshair className="h-3.5 w-3.5" />
           </button>
@@ -592,13 +617,15 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
                 ))}
               </ul>
             ) : (
-              <p className="mt-1 text-[#747068]">Node ID: {hovered.node.id}</p>
+              <p className="mt-1 text-[#747068]">
+                {isFr ? 'ID nœud' : 'Node ID'}: {hovered.node.id}
+              </p>
             )}
             <div className="mt-2 flex items-center justify-between border-t border-[rgba(245,240,230,0.08)] pt-1.5 font-mono-num text-[9.5px] text-[#747068]">
               <span>ID: {hovered.node.id}</span>
               {allocatedMap.has(hovered.node.id) && (
                 <span className="font-medium text-[#eed49f]">
-                  Allocated
+                  {isFr ? 'Alloué' : 'Allocated'}
                   {allocatedMap.get(hovered.node.id)?.weaponSet
                     ? ` · Set ${allocatedMap.get(hovered.node.id)?.weaponSet}`
                     : ''}

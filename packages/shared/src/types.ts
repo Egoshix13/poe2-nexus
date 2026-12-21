@@ -322,6 +322,8 @@ export interface AppSettings {
   soundEnabled: boolean;
   toastsEnabled: boolean;
   autoCheckUpdates?: boolean;
+  minimizeToTray?: boolean;
+  priceCheckOnlyInGame?: boolean;
   poe2DocsPath: string;
   clientLogPath: string;
   pob2InstallDir?: string;
@@ -350,6 +352,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   soundEnabled: true,
   toastsEnabled: true,
   autoCheckUpdates: true,
+  minimizeToTray: true,
+  priceCheckOnlyInGame: true,
   poe2DocsPath: '',
   clientLogPath: '',
   pob2InstallDir: '',

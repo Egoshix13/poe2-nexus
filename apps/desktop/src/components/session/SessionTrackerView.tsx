@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildTradeWhisperReplies,
   computeLiveZoneElapsedSec,
@@ -132,12 +132,13 @@ function formatDeltaSec(deltaSec: number): string {
   return `${sign}${formatClockDuration(Math.abs(deltaSec))}`;
 }
 
-/** Isolated 1-second zone clock so the full SessionTrackerView never re-renders every second. */
-const LiveZoneClock: React.FC<{
-  summary: ClientSessionSummary;
-  className?: string;
-}> = ({ summary, className }) => {
-  const active = Boolean(summary.currentZone && !summary.isAfk);
+/** Shared 1-second clock context so all SessionTrackerView timers stay synchronized with ONE interval. */
+const SessionClockContext = createContext<number>(Date.now());
+
+const SessionClockProvider: React.FC<{ active: boolean; children: React.ReactNode }> = ({
+  active,
+  children,
+}) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
     if (!active) return;
@@ -146,32 +147,49 @@ const LiveZoneClock: React.FC<{
       if (!document.hidden) setNowMs(Date.now());
     }, 1000);
     return () => window.clearInterval(id);
-  }, [active, summary]);
+  }, [active]);
+  return <SessionClockContext.Provider value={nowMs}>{children}</SessionClockContext.Provider>;
+};
 
-  const sec = computeLiveZoneElapsedSec(summary, nowMs);
+/** Isolated 1-second zone clock consuming the single shared SessionClockContext. */
+const LiveZoneClock: React.FC<{
+  summary: ClientSessionSummary;
+  gameRunning: boolean;
+  awaitingFreshLog: boolean;
+  frozenNowMs: number;
+  className?: string;
+}> = ({ summary, gameRunning, awaitingFreshLog, frozenNowMs, className }) => {
+  const tickNowMs = useContext(SessionClockContext);
+  const useLiveTick = Boolean(
+    gameRunning && !awaitingFreshLog && summary.currentZone && !summary.isAfk
+  );
+  const refNow = useLiveTick ? tickNowMs : frozenNowMs;
+  const sec = computeLiveZoneElapsedSec(summary, refNow);
   return <span className={className}>{formatClockDuration(sec)}</span>;
 };
 
-/** Isolated 1-second session duration readout. */
+/** Isolated 1-second session duration readout consuming the single shared SessionClockContext. */
 const LiveSessionClock: React.FC<{
-  sessionStartedAt?: string | null;
+  summary: ClientSessionSummary;
   active: boolean;
-}> = ({ sessionStartedAt, active }) => {
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active || !sessionStartedAt) return;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => {
-      if (!document.hidden) setNowMs(Date.now());
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [active, sessionStartedAt]);
-
-  let sec = 0;
-  if (sessionStartedAt) {
-    const startMs = Date.parse(sessionStartedAt);
+  gameRunning: boolean;
+  frozenNowMs: number;
+}> = ({ summary, active, gameRunning, frozenNowMs }) => {
+  const tickNowMs = useContext(SessionClockContext);
+  let sec = summary.sessionDurationSec;
+  if (summary.sessionStartedAt) {
+    const startMs = Date.parse(summary.sessionStartedAt);
     if (Number.isFinite(startMs)) {
-      sec = Math.max(0, Math.floor((nowMs - startMs) / 1000));
+      const afkFreezeMs = summary.isAfk && summary.afkStartedAt ? Date.parse(summary.afkStartedAt) : NaN;
+      const refNow =
+        !gameRunning
+          ? frozenNowMs
+          : Number.isFinite(afkFreezeMs)
+            ? afkFreezeMs
+            : active
+              ? tickNowMs
+              : frozenNowMs;
+      sec = Math.max(summary.sessionDurationSec, Math.floor((refNow - startMs) / 1000));
     }
   }
   return <>{formatClockDuration(sec)}</>;
@@ -191,6 +209,10 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
   const isFr = locale === 'fr';
   const {
     summary,
+    effectiveNowMs,
+    gameRunning,
+    gameStatusReady,
+    awaitingFreshLog,
     logFound,
     logPathUsed,
     loading,
@@ -212,6 +234,8 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
   const [rightTab, setRightTab] = useState<RightFeedTab>('whispers');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [hoveredBarId, setHoveredBarId] = useState<string | null>(null);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const runsListRef = useRef<HTMLDivElement | null>(null);
   const [ledger, setLedger] = useState<SessionLedgerState>(() => loadSessionLedger());
   const [customDropOpen, setCustomDropOpen] = useState(false);
   const [customDropLabel, setCustomDropLabel] = useState('');
@@ -228,6 +252,8 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
   const [dumpLastDiff, setDumpLastDiff] = useState<DumpTabDiffResult | null>(null);
   const [dumpTruncated, setDumpTruncated] = useState(false);
   const [dumpBusy, setDumpBusy] = useState(false);
+  const dumpBusyRef = useRef(false);
+  dumpBusyRef.current = dumpBusy;
   const [dumpError, setDumpError] = useState<string | null>(null);
   const [cardStatus, setCardStatus] = useState<'idle' | 'copied' | 'downloaded'>('idle');
   const [coarseNowMs, setCoarseNowMs] = useState(() => Date.now());
@@ -259,8 +285,8 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
     };
   }, []);
 
-  const loadStashTabsForLeague = async (forceRefresh = false) => {
-    if (!hasStashScope || dumpBusy) return;
+  const loadStashTabsForLeague = async (forceRefresh = false, ignoreBusy = false) => {
+    if (!hasStashScope || (!ignoreBusy && dumpBusyRef.current)) return;
     if (!forceRefresh) {
       const cached = stashTabsCache.get(league);
       if (cached && Date.now() - cached.fetchedAt < STASH_TABS_CACHE_TTL_MS) {
@@ -277,6 +303,7 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
       }
     }
     const seq = ++dumpSeqRef.current;
+    dumpBusyRef.current = true;
     setDumpBusy(true);
     setDumpError(null);
     try {
@@ -295,13 +322,17 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
     } catch (err) {
       if (mountedRef.current && seq === dumpSeqRef.current) setDumpError(String(err));
     } finally {
-      if (mountedRef.current && seq === dumpSeqRef.current) setDumpBusy(false);
+      if (mountedRef.current && seq === dumpSeqRef.current) {
+        dumpBusyRef.current = false;
+        setDumpBusy(false);
+      }
     }
   };
 
   // Clear stale tab list whenever league or stash scope changes, then auto-load if Dump panel is open
   useEffect(() => {
     ++dumpSeqRef.current;
+    dumpBusyRef.current = false;
     setDumpBusy(false);
     setDumpError(null);
     setStashTabs([]);
@@ -313,7 +344,7 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
 
   useEffect(() => {
     if (dumpOpen && hasStashScope && stashTabs.length === 0) {
-      void loadStashTabsForLeague(false);
+      void loadStashTabsForLeague(false, true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dumpOpen, hasStashScope, league, stashTabs.length]);
@@ -370,20 +401,45 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
   const hasLoggedEarnings =
     ledger.confirmedWhisperIds.length > 0 || ledger.manualDrops.length > 0;
   useEffect(() => {
-    if (!hasLoggedEarnings || !summary.sessionStartedAt) return;
+    if (
+      !gameRunning ||
+      awaitingFreshLog ||
+      summary.isAfk ||
+      !hasLoggedEarnings ||
+      !summary.sessionStartedAt
+    ) {
+      return;
+    }
     setCoarseNowMs(Date.now());
     const id = window.setInterval(() => {
       if (!document.hidden) setCoarseNowMs(Date.now());
     }, 15_000);
     return () => window.clearInterval(id);
-  }, [hasLoggedEarnings, summary.sessionStartedAt]);
+  }, [gameRunning, awaitingFreshLog, summary.isAfk, hasLoggedEarnings, summary.sessionStartedAt]);
 
   const liveSessionSec = useMemo(() => {
     if (!summary.sessionStartedAt) return summary.sessionDurationSec;
     const startMs = Date.parse(summary.sessionStartedAt);
     if (!Number.isFinite(startMs)) return summary.sessionDurationSec;
+    if (!gameRunning || awaitingFreshLog) {
+      return Math.max(0, Math.floor((effectiveNowMs - startMs) / 1000));
+    }
+    if (summary.isAfk) {
+      const afkMs = summary.afkStartedAt ? Date.parse(summary.afkStartedAt) : NaN;
+      const refMs = Number.isFinite(afkMs) ? Math.max(startMs, afkMs) : effectiveNowMs;
+      return Math.max(0, Math.floor((refMs - startMs) / 1000));
+    }
     return Math.max(summary.sessionDurationSec, Math.floor((coarseNowMs - startMs) / 1000));
-  }, [summary.sessionStartedAt, summary.sessionDurationSec, coarseNowMs]);
+  }, [
+    gameRunning,
+    awaitingFreshLog,
+    summary.isAfk,
+    summary.afkStartedAt,
+    summary.sessionStartedAt,
+    summary.sessionDurationSec,
+    effectiveNowMs,
+    coarseNowMs,
+  ]);
 
   const confirmedSaleSet = useMemo(
     () => new Set(ledger.confirmedWhisperIds),
@@ -468,13 +524,63 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
     [hoveredBarId, paceBars]
   );
 
+  // Rolling 5-map trend vs overall average (negative = faster recent pace!)
+  const recentFiveDeltaSec = useMemo(() => {
+    if (paceBars.length < 5 || summary.avgMapDurationSec <= 0) return null;
+    const last5 = paceBars.slice(-5);
+    const avg5 = last5.reduce((acc, r) => acc + r.activeDurationSec, 0) / last5.length;
+    return Math.round(avg5 - summary.avgMapDurationSec);
+  }, [paceBars, summary.avgMapDurationSec]);
+
+  const handleDrillDownPaceBar = (run: ClientMapRun) => {
+    setSelectedRunId(run.id);
+    if (runFilter === 'zones' || (runFilter === 'map' && run.kind !== 'map') || (runFilter === 'boss' && run.kind !== 'boss')) {
+      setRunFilter('all');
+    }
+    window.requestAnimationFrame(() => {
+      const container = runsListRef.current;
+      if (!container) return;
+      const row = container.querySelector<HTMLElement>(`[data-run-id="${CSS.escape(run.id)}"]`);
+      row?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  };
+
   const isBossZone = summary.currentZoneKind === 'boss';
   const isMapZone = summary.currentZoneKind === 'map';
   const isCampaignZone = summary.currentZoneKind === 'campaign';
   const isCombatZone = isMapZone || isBossZone || isCampaignZone;
-  const sessionTickActive = Boolean(summary.sessionStartedAt && !summary.isAfk);
+  const sessionTickActive = Boolean(
+    gameRunning && !awaitingFreshLog && summary.sessionStartedAt && !summary.isAfk
+  );
+  const sharedClockActive = Boolean(
+    gameRunning && !awaitingFreshLog && !summary.isAfk && (summary.currentZone || summary.sessionStartedAt)
+  );
 
   const statusPill = useMemo(() => {
+    if (!gameStatusReady) {
+      return {
+        label: isFr ? 'Synchro…' : 'Syncing…',
+        dotClass: 'bg-[#747068]',
+        badgeClass: 'border-[rgba(245,240,230,0.1)] bg-[rgba(245,240,230,0.03)] text-[#938e85]',
+        chronoClass: 'text-[#938e85]',
+      };
+    }
+    if (!gameRunning) {
+      return {
+        label: isFr ? 'Jeu fermé' : 'Game closed',
+        dotClass: 'bg-[#747068]',
+        badgeClass: 'border-[rgba(245,240,230,0.12)] bg-[rgba(245,240,230,0.04)] text-[#938e85]',
+        chronoClass: 'text-[#938e85]',
+      };
+    }
+    if (awaitingFreshLog) {
+      return {
+        label: isFr ? 'PoE2 lancé' : 'PoE2 launched',
+        dotClass: 'bg-[#c99c5e]',
+        badgeClass: 'border-[#c99c5e]/35 bg-[#c99c5e]/12 text-[#eed49f]',
+        chronoClass: 'text-[#b5b0a6]',
+      };
+    }
     if (summary.isAfk) {
       return {
         label: 'AFK',
@@ -513,7 +619,17 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
       badgeClass: 'border-[#6b9bc3]/35 bg-[#6b9bc3]/12 text-[#ece9e2]',
       chronoClass: 'text-[#ece9e2]',
     };
-  }, [summary.isAfk, summary.currentZoneKind, isBossZone, isMapZone, isCampaignZone, isFr]);
+  }, [
+    gameStatusReady,
+    gameRunning,
+    awaitingFreshLog,
+    summary.isAfk,
+    summary.currentZoneKind,
+    isBossZone,
+    isMapZone,
+    isCampaignZone,
+    isFr,
+  ]);
 
   const hideoutTone =
     summary.hideoutRatioPct <= 20
@@ -575,15 +691,18 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
   }
 
   return (
+    <SessionClockProvider active={sharedClockActive}>
     <div className="flex h-full w-full flex-col gap-3.5 overflow-y-auto bg-[#111110] p-4 text-xs text-[#ece9e2]">
       {/* 1) Hero Live Chrono Banner */}
       <div
         className={`relative shrink-0 overflow-hidden rounded-lg border border-[rgba(245,240,230,0.085)] border-l-2 bg-[#1a1a18] p-4 ${
-          isBossZone
-            ? 'border-l-[#b785d6]'
-            : isMapZone
-              ? 'border-l-[#4eae80]'
-              : 'border-l-[#c99c5e]'
+          !gameRunning
+            ? 'border-l-[#747068]'
+            : isBossZone
+              ? 'border-l-[#b785d6]'
+              : isMapZone
+                ? 'border-l-[#4eae80]'
+                : 'border-l-[#c99c5e]'
         }`}
       >
         <div className="relative flex flex-wrap items-center justify-between gap-4">
@@ -596,13 +715,18 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
               </div>
               <LiveZoneClock
                 summary={summary}
+                gameRunning={gameRunning}
+                awaitingFreshLog={awaitingFreshLog}
+                frozenNowMs={effectiveNowMs}
                 className={`mt-0.5 font-mono-num text-3xl font-semibold tracking-tight tabular-nums ${statusPill.chronoClass}`}
               />
               <div className="font-mono-num text-[10px] text-[#747068]">
                 Session{' '}
                 <LiveSessionClock
-                  sessionStartedAt={summary.sessionStartedAt}
+                  summary={summary}
                   active={sessionTickActive}
+                  gameRunning={gameRunning}
+                  frozenNowMs={effectiveNowMs}
                 />
               </div>
             </div>
@@ -790,18 +914,34 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
               type="button"
               onClick={() => setAutoPoll(!autoPoll)}
               title={
-                isFr
-                  ? 'Lecture auto toutes les 2 secondes (zéro charge disque si inchangé)'
-                  : 'Auto tail every 2s (zero disk read when unchanged)'
+                !autoPoll
+                  ? isFr
+                    ? 'Lecture auto en pause manuelle — cliquez pour reprendre'
+                    : 'Auto tail manually paused — click to resume'
+                  : !gameRunning
+                    ? isFr
+                      ? 'PoE2 fermé — lecture de Client.txt suspendue automatiquement jusqu’au lancement du jeu'
+                      : 'PoE2 closed — Client.txt polling automatically paused until the game launches'
+                    : isFr
+                      ? 'Lecture auto toutes les 2 secondes (zéro charge disque si inchangé)'
+                      : 'Auto tail every 2s (zero disk read when unchanged)'
               }
               className={`flex h-8 items-center gap-1.5 rounded-md border px-2.5 font-mono-num text-[10.5px] font-medium transition-colors ${
-                autoPoll
+                autoPoll && gameRunning
                   ? 'border-[#4eae80]/35 bg-[#4eae80]/12 text-[#7fd1a8]'
-                  : 'border-[rgba(245,240,230,0.12)] bg-[#232320] text-[#938e85]'
+                  : autoPoll && !gameRunning
+                    ? 'border-[#c99c5e]/28 bg-[#c99c5e]/10 text-[#b5a282]'
+                    : 'border-[rgba(245,240,230,0.12)] bg-[#232320] text-[#938e85]'
               }`}
             >
               <Activity className="h-3.5 w-3.5" />
-              {autoPoll ? 'Live 2s' : 'Pause'}
+              {!autoPoll
+                ? 'Pause'
+                : !gameRunning
+                  ? isFr
+                    ? 'Veille (jeu fermé)'
+                    : 'Idle (game off)'
+                  : 'Live 2s'}
             </button>
 
             <button
@@ -1151,6 +1291,25 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
               {isFr
                 ? `Régularité des ${paceBars.length} dernières maps`
                 : `Last ${paceBars.length} completed map clear times`}
+              {recentFiveDeltaSec !== null && (
+                <span
+                  title={
+                    isFr
+                      ? 'Tendance des 5 dernières maps comparée à la moyenne de session'
+                      : 'Rolling 5-map trend compared to session average'
+                  }
+                  className={`rounded border px-1.5 py-0.5 font-mono-num text-[9.5px] font-semibold ${
+                    recentFiveDeltaSec <= 0
+                      ? 'border-[#4eae80]/40 bg-[#4eae80]/14 text-[#7fd1a8]'
+                      : 'border-[#d69a47]/40 bg-[#d69a47]/14 text-[#ecc280]'
+                  }`}
+                >
+                  5-map {formatDeltaSec(recentFiveDeltaSec)}
+                </span>
+              )}
+              <span className="hidden text-[10px] text-[#747068] sm:inline">
+                · {isFr ? 'Clic barre = voir la map' : 'Click bar to jump to run'}
+              </span>
             </div>
             <div className="flex items-center gap-3 font-mono-num text-[10.5px] text-[#747068]">
               {hoveredBar ? (
@@ -1160,6 +1319,7 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                   <strong className="text-[#7fd1a8]">
                     {formatClockDuration(hoveredBar.activeDurationSec)}
                   </strong>
+                  {hoveredBar.afkSec >= 10 ? ` · AFK -${formatClockDuration(hoveredBar.afkSec)}` : ''}
                   {hoveredBar.portals > 1 ? ` · ${hoveredBar.portals}P` : ''}
                   {hoveredBar.deaths > 0 ? ` · ☠${hoveredBar.deaths}` : ''}
                 </span>
@@ -1205,18 +1365,24 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                     : isFast
                       ? 'bg-[#4eae80]/75 hover:bg-[#61c093]'
                       : 'bg-[#c99c5e]/65 hover:bg-[#d8ae73]';
+              const isSelectedBar = selectedRunId === bar.id;
               return (
-                <div
+                <button
                   key={bar.id}
+                  type="button"
                   onMouseEnter={() => setHoveredBarId(bar.id)}
                   onMouseLeave={() => setHoveredBarId(null)}
-                  className="group flex h-full flex-1 flex-col justify-end"
+                  onClick={() => handleDrillDownPaceBar(bar)}
+                  title={`${bar.zoneName} · ${formatClockDuration(bar.activeDurationSec)}`}
+                  className="group flex h-full flex-1 flex-col justify-end focus:outline-none"
                 >
                   <div
-                    className={`w-full rounded-t-[3px] transition-colors ${barColor}`}
+                    className={`w-full rounded-t-[3px] transition-all ${barColor} ${
+                      isSelectedBar ? 'ring-1 ring-[#eed49f] brightness-125' : ''
+                    }`}
                     style={{ height: `${pct}%` }}
                   />
-                </div>
+                </button>
               );
             })}
           </div>
@@ -1263,7 +1429,10 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 divide-y divide-[rgba(245,240,230,0.045)] overflow-y-auto">
+          <div
+            ref={runsListRef}
+            className="min-h-0 flex-1 divide-y divide-[rgba(245,240,230,0.045)] overflow-y-auto"
+          >
             {runFilter === 'zones' ? (
               summary.recentZones.length === 0 ? (
                 <div className="p-6 text-center text-[#938e85]">
@@ -1323,7 +1492,12 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                     </div>
                     <span className="shrink-0 font-mono-num text-xs font-medium text-[#b5b0a6]">
                       {z.isOngoing ? (
-                        <LiveZoneClock summary={summary} />
+                        <LiveZoneClock
+                          summary={summary}
+                          gameRunning={gameRunning}
+                          awaitingFreshLog={awaitingFreshLog}
+                          frozenNowMs={effectiveNowMs}
+                        />
                       ) : (
                         formatClockDuration(z.activeDurationSec)
                       )}
@@ -1358,21 +1532,32 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                     ? run.activeDurationSec - summary.avgMapDurationSec
                     : null;
 
+                const isSelectedRun = selectedRunId === run.id;
                 return (
                   <div
                     key={run.id}
-                    className={`flex items-center justify-between gap-3 px-4 py-2.5 transition-colors ${
-                      isActive
-                        ? 'bg-[#4eae80]/[0.07]'
-                        : 'hover:bg-[rgba(245,240,230,0.025)]'
+                    data-run-id={run.id}
+                    onClick={() => setSelectedRunId((cur) => (cur === run.id ? null : run.id))}
+                    className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 transition-colors ${
+                      isSelectedRun
+                        ? 'bg-[#c99c5e]/14 ring-1 ring-inset ring-[#c99c5e]/45'
+                        : isActive && gameRunning
+                          ? 'bg-[#4eae80]/[0.07]'
+                          : 'hover:bg-[rgba(245,240,230,0.025)]'
                     }`}
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {isActive && (
+                        {isActive && gameRunning && (
                           <span className="inline-flex items-center gap-1 rounded-md bg-[#4eae80]/18 px-2 py-0.5 font-mono-num text-[9.5px] font-semibold text-[#7fd1a8]">
                             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#4eae80]" />
                             {isFr ? 'En cours' : 'Live'}
+                          </span>
+                        )}
+                        {isActive && !gameRunning && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-[rgba(245,240,230,0.06)] px-2 py-0.5 font-mono-num text-[9.5px] font-medium text-[#938e85]">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#747068]" />
+                            {isFr ? 'En veille' : 'Paused'}
                           </span>
                         )}
                         <span className="truncate text-[12.5px] font-medium text-[#ece9e2]">
@@ -1430,11 +1615,20 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                     <div className="shrink-0 text-right font-mono-num">
                       <div
                         className={`text-sm font-semibold tabular-nums ${
-                          isActive ? 'text-[#7fd1a8]' : 'text-[#ece9e2]'
+                          isActive && gameRunning
+                            ? 'text-[#7fd1a8]'
+                            : isActive
+                              ? 'text-[#938e85]'
+                              : 'text-[#ece9e2]'
                         }`}
                       >
                         {isActive ? (
-                          <LiveZoneClock summary={summary} />
+                          <LiveZoneClock
+                            summary={summary}
+                            gameRunning={gameRunning}
+                            awaitingFreshLog={awaitingFreshLog}
+                            frozenNowMs={effectiveNowMs}
+                          />
                         ) : (
                           formatClockDuration(run.activeDurationSec)
                         )}
@@ -1748,5 +1942,6 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
         </div>
       </div>
     </div>
+    </SessionClockProvider>
   );
 };

@@ -38,7 +38,7 @@ export type NewsBlock =
 
 export function classifyPoe2News(title: string, contents = ''): Poe2NewsCategory {
   const t = title.toLowerCase();
-  if (/patch\s*notes?|hotfix|restart|maintenance|\b1\.\d+\.\d+[a-z]?\b/.test(t)) {
+  if (/patch\s*notes?|hotfix|restart|maintenance|\b\d+\.\d+\.\d+[a-z]?\b/.test(t)) {
     return 'patch';
   }
   if (/what we are working on|dev(?:eloper)?\s*(?:post|update|q&a|interview)|balance|changes coming|upcoming/.test(t)) {
@@ -58,11 +58,29 @@ export function classifyPoe2News(title: string, contents = ''): Poe2NewsCategory
 
 function decodeHtmlEntities(input: string): string {
   return input
+    .replace(/&#x([0-9a-f]{1,6});/gi, (m, hex: string) => {
+      const cp = parseInt(hex, 16);
+      return Number.isFinite(cp) && cp >= 0x20 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    })
+    .replace(/&#(\d{1,7});/g, (m, dec: string) => {
+      const cp = parseInt(dec, 10);
+      return Number.isFinite(cp) && cp >= 0x20 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    })
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&apos;/g, "'")
     .replace(/&nbsp;/g, ' ')
+    .replace(/&mdash;/g, '—')
+    .replace(/&ndash;/g, '–')
+    .replace(/&rsquo;/g, '’')
+    .replace(/&lsquo;/g, '‘')
+    .replace(/&rdquo;/g, '”')
+    .replace(/&ldquo;/g, '“')
+    .replace(/&hellip;/g, '…')
+    .replace(/&bull;/g, '•')
+    .replace(/&trade;/g, '™')
+    .replace(/&copy;/g, '©')
     .replace(/&amp;/g, '&');
 }
 
@@ -118,8 +136,22 @@ export function parseNewsInlineSpans(raw: string): NewsInlineSpan[] {
       .replace(/\[(?:carousel|img|video|dynamiclink|expand)[^\]]{0,200}\]/gi, '')
       .replace(/\[\/(?:carousel|img|video|dynamiclink|expand|u|strike|spoiler|noparse|color|size)\]/gi, '')
       .replace(/\[(?:u|strike|spoiler|noparse|color|size)(?:=[^\]]{0,80})?\]/gi, '')
-      // Unwrap formatting wrappers around links like `[b][url=...]Text[/url][/b]` so the link renders cleanly
-      .replace(/\[[bi]\](\[url=[^\]]{1,500}\][\s\S]{0,600}?\[\/url\])\[\/[bi]\]/gi, '$1')
+      // Unwrap formatting wrappers around links — including `[b]prefix [url=...]Text[/url] suffix[/b]` —
+      // without ever crossing closing `[/b]`/`[/i]` boundaries into neighboring bold/italic spans.
+      .replace(
+        /\[([bi])\]((?:(?!\[\/?\1\])[\s\S]){0,600}?\[url=[^\]]{1,500}\](?:(?!\[\/url\])[\s\S]){0,600}?\[\/url\](?:(?!\[\/?\1\])[\s\S]){0,600}?)\[\/\1\]/gi,
+        (_full, tag: string, inner: string) => {
+          const urlPartRe = /(\[url=[^\]]{1,500}\](?:(?!\[\/url\])[\s\S]){0,600}?\[\/url\])/gi;
+          return inner
+            .split(urlPartRe)
+            .map((part) => {
+              if (!part) return '';
+              if (/^\[url=/i.test(part)) return part;
+              return part.trim() ? `[${tag}]${part}[/${tag}]` : part;
+            })
+            .join('');
+        }
+      )
   );
 
   const tokenRe =
@@ -176,6 +208,40 @@ function stripResidualTags(s: string): string {
     .replace(/\s+/g, ' ');
 }
 
+function findMatchingCloseTag(lowerSrc: string, tagName: string, innerStart: number): number {
+  const openPrefix = `[${tagName}`;
+  const closeToken = `[/${tagName}]`;
+  let depth = 1;
+  let pos = innerStart;
+  while (pos < lowerSrc.length) {
+    const nextClose = lowerSrc.indexOf(closeToken, pos);
+    if (nextClose === -1) return -1;
+    let nextOpen = lowerSrc.indexOf(openPrefix, pos);
+    while (nextOpen !== -1 && nextOpen < nextClose) {
+      const after = lowerSrc[nextOpen + openPrefix.length];
+      if (after === ']' || after === ' ' || after === '=' || after === '\t') {
+        depth += 1;
+      }
+      nextOpen = lowerSrc.indexOf(openPrefix, nextOpen + openPrefix.length);
+    }
+    depth -= 1;
+    if (depth === 0) return nextClose;
+    pos = nextClose + closeToken.length;
+  }
+  return -1;
+}
+
+function flattenListItems(inner: string): NewsInlineSpan[][] {
+  // Replace nested [list]/[olist] wrappers cleanly so sub-bullets render as separate items instead of colliding
+  const flattened = inner.replace(/\[\/?(?:list|olist)(?:[\s=][^\]]{0,60})?\]/gi, '');
+  return flattened
+    .split(/\[\*\]/i)
+    .map((it) => it.trim())
+    .filter((it) => stripResidualTags(it).trim().length > 0)
+    .map((it) => parseNewsInlineSpans(it))
+    .filter((sp) => sp.length > 0);
+}
+
 /**
  * Converts official Steam BBCode (e.g. `[h1]`, `[p]`, `[list][*]...[/list]`, `[quote]`)
  * into clean structured blocks with zero HTML injection risk.
@@ -220,7 +286,10 @@ export function parseSteamNewsBlocks(rawContents: string): NewsBlock[] {
     const tagName = m[1].toLowerCase();
     const closeToken = `[/${tagName}]`;
     const innerStart = m.index + m[0].length;
-    const closeIdx = lowerSrc.indexOf(closeToken, innerStart);
+    const closeIdx =
+      tagName === 'list' || tagName === 'olist' || tagName === 'quote'
+        ? findMatchingCloseTag(lowerSrc, tagName, innerStart)
+        : lowerSrc.indexOf(closeToken, innerStart);
     if (closeIdx === -1) {
       if (m.index > cursor) {
         pushPlainChunk(src.slice(cursor, m.index));
@@ -239,16 +308,23 @@ export function parseSteamNewsBlocks(rawContents: string): NewsBlock[] {
       const heading = stripResidualTags(decodeHtmlEntities(inner)).trim();
       if (heading) blocks.push({ kind: 'heading', text: heading });
     } else if (tagName === 'list' || tagName === 'olist') {
-      const items = inner
-        .split(/\[\*\]/i)
-        .map((it) => it.trim())
-        .filter((it) => stripResidualTags(it).trim().length > 0)
-        .map((it) => parseNewsInlineSpans(it))
-        .filter((sp) => sp.length > 0);
+      const items = flattenListItems(inner);
       if (items.length > 0) blocks.push({ kind: 'list', items });
     } else if (tagName === 'quote') {
-      const spans = parseNewsInlineSpans(inner.trim());
-      if (spans.length > 0) blocks.push({ kind: 'quote', spans });
+      if (/\[(?:list|olist)(?:[\s=][^\]]{0,60})?\]/i.test(inner)) {
+        // Render quoted lists cleanly with bullet separators instead of merging into a run-on line
+        const normalizedQuote = inner
+          .replace(/\[\/?(?:list|olist)(?:[\s=][^\]]{0,60})?\]/gi, '')
+          .split(/\[\*\]/i)
+          .map((s) => s.trim())
+          .filter((s) => stripResidualTags(s).trim().length > 0)
+          .join(' • ');
+        const spans = parseNewsInlineSpans(normalizedQuote);
+        if (spans.length > 0) blocks.push({ kind: 'quote', spans });
+      } else {
+        const spans = parseNewsInlineSpans(inner.trim());
+        if (spans.length > 0) blocks.push({ kind: 'quote', spans });
+      }
     } else if (tagName === 'p') {
       const trimmedInner = inner.trim();
       if (stripResidualTags(trimmedInner).trim().length > 0) {

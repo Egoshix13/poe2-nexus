@@ -1,7 +1,9 @@
 import type { Pob2WeightFocus } from '@poe2-nexus/shared';
 
 const LS_SNIPER_PINS = 'poe2nexus:upgrade_sniper_v1';
+const LS_SNIPER_UNREAD = 'poe2nexus:upgrade_sniper_unread_v1';
 const SNIPER_EVENT = 'nexus:upgrade-sniper-changed';
+const SNIPER_UNREAD_EVENT = 'nexus:upgrade-sniper-unread-changed';
 export const MAX_SNIPER_PINS = 3;
 
 export interface SniperScoredCandidate {
@@ -190,6 +192,52 @@ export function subscribeSniperPins(handler: (pins: UpgradeSniperPin[]) => void)
   window.addEventListener('storage', onStorage);
   return () => {
     window.removeEventListener(SNIPER_EVENT, onCustom);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+export function loadSniperUnreadCount(): number {
+  try {
+    const n = Number(localStorage.getItem(LS_SNIPER_UNREAD) || '0');
+    return Number.isFinite(n) && n > 0 ? Math.min(99, Math.floor(n)) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function setSniperUnreadCount(count: number): number {
+  const safe = Number.isFinite(count) && count > 0 ? Math.min(99, Math.floor(count)) : 0;
+  try {
+    localStorage.setItem(LS_SNIPER_UNREAD, String(safe));
+  } catch {
+    // ignore
+  }
+  try {
+    window.dispatchEvent(new CustomEvent(SNIPER_UNREAD_EVENT, { detail: safe }));
+  } catch {
+    // ignore
+  }
+  return safe;
+}
+
+export function incrementSniperUnreadCount(delta = 1): number {
+  return setSniperUnreadCount(loadSniperUnreadCount() + Math.max(0, delta));
+}
+
+export function subscribeSniperUnreadCount(handler: (count: number) => void): () => void {
+  const onCustom = (e: Event) => {
+    const detail = (e as CustomEvent<number>).detail;
+    handler(typeof detail === 'number' ? detail : loadSniperUnreadCount());
+  };
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === null || e.key === LS_SNIPER_UNREAD) {
+      handler(loadSniperUnreadCount());
+    }
+  };
+  window.addEventListener(SNIPER_UNREAD_EVENT, onCustom);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener(SNIPER_UNREAD_EVENT, onCustom);
     window.removeEventListener('storage', onStorage);
   };
 }

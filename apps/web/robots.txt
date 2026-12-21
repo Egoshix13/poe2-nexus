@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://poe2-nexus.voltautonome.workers.dev/sitemap.xml

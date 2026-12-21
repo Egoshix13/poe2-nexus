@@ -31,6 +31,13 @@ jobs:
       - run: npm run test:worker
       - run: npm run typecheck
       - run: npm run build:desktop
+      - name: Verify static web landing page (i18n, CSP, syntax, JSON-LD)
+        run: node scripts/verify-web.mjs
+      - name: Verify Worker bundle dry-run (workerd compatibility)
+        working-directory: apps/worker
+        run: npx wrangler deploy --dry-run
+      - name: Audit production npm dependencies
+        run: npm audit --omit=dev
 
   rust-check-windows:
     runs-on: windows-latest
@@ -40,6 +47,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
@@ -47,6 +56,9 @@ jobs:
       - run: npm ci
       - run: npm run build:shared
       - run: npm run build:desktop
-      - name: Cargo check & security tests (Tauri v2 Windows)
+      - name: Cargo test (Tauri v2 Windows)
         working-directory: apps/desktop/src-tauri
         run: cargo test --locked
+      - name: Cargo clippy (deny warnings)
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings

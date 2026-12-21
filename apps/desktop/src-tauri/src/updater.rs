@@ -112,6 +112,43 @@ fn build_github_download_client() -> Result<Client, String> {
         .map_err(|e| format!("Failed creating updater HTTP client: {e}"))
 }
 
+use std::path::{Path, PathBuf};
+
+/// Returns true when the current executable lives inside a per-machine Windows MSI install path
+/// (`Program Files` / `Program Files (x86)`), where running a per-user NSIS `/S` installer will
+/// install the new version under `%LOCALAPPDATA%\PoE2 Nexus\poe2-nexus.exe` instead of overwriting
+/// the per-machine binary.
+pub fn is_per_machine_msi_install(exe_path: &Path) -> bool {
+    let norm = exe_path
+        .to_string_lossy()
+        .replace('/', "\\")
+        .to_ascii_lowercase();
+    let stripped = norm.strip_prefix(r"\\?\").unwrap_or(&norm);
+    let tail = if stripped.len() >= 2 && stripped.as_bytes()[1] == b':' {
+        &stripped[2..]
+    } else {
+        stripped
+    };
+    tail.starts_with(r"\program files\") || tail.starts_with(r"\program files (x86)\")
+}
+
+/// Resolves the alternate per-user NSIS install executable when updating from an MSI per-machine install.
+pub fn resolve_nsis_alt_relaunch_exe(
+    current_exe: &Path,
+    local_app_data: Option<&Path>,
+) -> Option<PathBuf> {
+    if !is_per_machine_msi_install(current_exe) {
+        return None;
+    }
+    let local = local_app_data?;
+    let exe_name = current_exe
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("poe2-nexus.exe");
+    Some(local.join("PoE2 Nexus").join(exe_name))
+}
+
 fn sanitize_version_tag(raw: &str) -> String {
     let cleaned: String = raw
         .trim()
@@ -283,6 +320,9 @@ pub async fn download_verify_and_launch_update(
             let _ = fs::remove_dir_all(&update_dir);
             format!("Unable to locate current executable: {e}")
         })?;
+        let local_app_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        let alt_relaunch =
+            resolve_nsis_alt_relaunch_exe(&current_exe, local_app_data.as_deref());
         let pid = std::process::id();
 
         let sys_root = std::env::var_os("SystemRoot")
@@ -295,17 +335,25 @@ pub async fn download_verify_and_launch_update(
             .join("powershell.exe");
 
         // Pure env-var handoff + TOCTOU-closing SHA-256 re-verification right before execution.
+        // Handles per-machine MSI -> per-user NSIS transition cleanly so the newly installed exe launches
+        // instead of looping back into the stale Program Files binary.
         let script = format!(
             "Wait-Process -Id {pid} -Timeout 25 -ErrorAction SilentlyContinue; \
              Start-Sleep -Milliseconds 350; \
+             $instOk = $false; \
              if (Test-Path -LiteralPath $env:NX_UPDATER_EXE) {{ \
                $h = (Get-FileHash -LiteralPath $env:NX_UPDATER_EXE -Algorithm SHA256).Hash.ToLowerInvariant(); \
                if ($h -eq $env:NX_EXPECTED_SHA256) {{ \
-                 Start-Process -FilePath $env:NX_UPDATER_EXE -ArgumentList '/S' -Wait; \
+                 $p = Start-Process -FilePath $env:NX_UPDATER_EXE -ArgumentList '/S' -Wait -PassThru; \
+                 if ($p -and $p.ExitCode -eq 0) {{ $instOk = $true }} \
                }} \
              }} \
              Remove-Item -LiteralPath $env:NX_UPDATER_DIR -Recurse -Force -ErrorAction SilentlyContinue; \
-             if (Test-Path -LiteralPath $env:NX_RELAUNCH_EXE) {{ Start-Process -FilePath $env:NX_RELAUNCH_EXE }}"
+             $relaunch = $env:NX_RELAUNCH_EXE; \
+             if ($instOk -and $env:NX_ALT_RELAUNCH_EXE -and (Test-Path -LiteralPath $env:NX_ALT_RELAUNCH_EXE)) {{ \
+               $relaunch = $env:NX_ALT_RELAUNCH_EXE \
+             }} \
+             if (Test-Path -LiteralPath $relaunch) {{ Start-Process -FilePath $relaunch }}"
         );
 
         let _ = app.emit_to(
@@ -319,15 +367,19 @@ pub async fn download_verify_and_launch_update(
             }),
         );
 
-        if let Err(e) = Command::new(&ps_exe)
-            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
+        let mut cmd = Command::new(&ps_exe);
+        cmd.args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
             .env("NX_UPDATER_EXE", &installer_path)
             .env("NX_UPDATER_DIR", &update_dir)
             .env("NX_EXPECTED_SHA256", &expected)
             .env("NX_RELAUNCH_EXE", &current_exe)
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-        {
+            .creation_flags(CREATE_NO_WINDOW);
+        if let Some(ref alt) = alt_relaunch {
+            cmd.env("NX_ALT_RELAUNCH_EXE", alt);
+        } else {
+            cmd.env_remove("NX_ALT_RELAUNCH_EXE");
+        }
+        if let Err(e) = cmd.spawn() {
             let _ = fs::remove_dir_all(&update_dir);
             return Err(format!("Failed launching silent updater: {e}"));
         }
@@ -401,5 +453,17 @@ mod tests {
             parse_sha256sums_for_asset(spaced_sums, "PoE2.Nexus_1.3.1_x64-setup.exe.sig"),
             None
         );
+
+        // MSI per-machine vs NSIS per-user install detection
+        let msi_exe = Path::new(r"C:\Program Files\PoE2 Nexus\poe2-nexus.exe");
+        let nsis_exe = Path::new(r"C:\Users\Alice\AppData\Local\PoE2 Nexus\poe2-nexus.exe");
+        let local_app = Path::new(r"C:\Users\Alice\AppData\Local");
+        assert!(is_per_machine_msi_install(msi_exe));
+        assert!(!is_per_machine_msi_install(nsis_exe));
+        assert_eq!(
+            resolve_nsis_alt_relaunch_exe(msi_exe, Some(local_app)),
+            Some(local_app.join("PoE2 Nexus").join("poe2-nexus.exe"))
+        );
+        assert_eq!(resolve_nsis_alt_relaunch_exe(nsis_exe, Some(local_app)), None);
     }
 }

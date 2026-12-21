@@ -7,10 +7,12 @@ import {
   type CoWLeague,
 } from '@poe2-nexus/shared/core';
 import { pruneOldRecords, syncAllCastles, syncRecentAlvaHours } from './collectors.js';
+import { redactWebhookError } from './discord.js';
 import {
   queryAlvaItemHistory,
   queryAlvaOverview,
   queryCastlesHistory,
+  queryHealthFreshness,
   queryLatestCastles,
 } from './queries.js';
 
@@ -22,9 +24,15 @@ type WorkerRuntimeEnv = Env & {
 const ITEM_ID_REGEX = /^Metadata\/Items\/[\p{L}\p{N}_-]+(?:\/[\p{L}\p{N}_-]+)*$/u;
 const STRICT_HOURS_REGEX = /^[1-9]\d{0,2}$/;
 const MIN_ADMIN_TOKEN_LENGTH = 24;
+const MAX_ADMIN_TOKEN_LENGTH = 512;
 const ADMIN_RATE_WINDOW_MS = 60_000;
 const ADMIN_MAX_ATTEMPTS_PER_WINDOW = 10;
 const adminAttemptsByIp = new Map<string, number[]>();
+
+/** @internal Exported only for deterministic unit testing. */
+export function resetAdminRateLimitState(): void {
+  adminAttemptsByIp.clear();
+}
 
 function checkAdminRateLimit(ip: string): boolean {
   const now = Date.now();
@@ -48,6 +56,10 @@ function checkAdminRateLimit(ip: string): boolean {
   return true;
 }
 
+function isAdminPath(path: string): boolean {
+  return path === '/api/admin/sync' || path.startsWith('/api/admin/');
+}
+
 function baseSecurityHeaders(): Record<string, string> {
   return {
     'X-Content-Type-Options': 'nosniff',
@@ -66,7 +78,7 @@ function securityHeaders(env: WorkerRuntimeEnv, allowCors = true): Record<string
   return {
     ...base,
     'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
     'Access-Control-Max-Age': '600',
     ...(origin !== '*' ? { Vary: 'Origin' } : {}),
@@ -97,8 +109,12 @@ function jsonResponse(
   return new Response(JSON.stringify(data), { status, headers });
 }
 
-function methodNotAllowed(env: WorkerRuntimeEnv, allow: string): Response {
-  return jsonResponse({ error: 'Method not allowed' }, env, 405, 0, { Allow: allow });
+function methodNotAllowed(env: WorkerRuntimeEnv, allow: string, allowCors = true): Response {
+  return jsonResponse({ error: 'Method not allowed' }, env, 405, 0, { Allow: allow }, allowCors);
+}
+
+function isReadMethod(method: string): boolean {
+  return method === 'GET' || method === 'HEAD';
 }
 
 function isCoWLeague(val: string): val is CoWLeague {
@@ -127,6 +143,12 @@ async function constantTimeEquals(a: string, b: string): Promise<boolean> {
     crypto.subtle.digest('SHA-256', enc.encode(a)),
     crypto.subtle.digest('SHA-256', enc.encode(b)),
   ]);
+  const subtleWithTiming = crypto.subtle as SubtleCrypto & {
+    timingSafeEqual?: (a: ArrayBuffer | ArrayBufferView, b: ArrayBuffer | ArrayBufferView) => boolean;
+  };
+  if (typeof subtleWithTiming.timingSafeEqual === 'function') {
+    return subtleWithTiming.timingSafeEqual(hashA, hashB);
+  }
   const viewA = new Uint8Array(hashA);
   const viewB = new Uint8Array(hashB);
   let diff = 0;
@@ -168,6 +190,21 @@ export function buildCanonicalCacheKey(
   return new Request(parsed.toString(), { method: 'GET' });
 }
 
+function finalizeReadResponse(res: Response, method: string, cacheStatus?: 'HIT' | 'MISS'): Response {
+  const out = new Response(method === 'HEAD' ? null : res.body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers: res.headers,
+  });
+  if (cacheStatus) {
+    out.headers.set('X-Nexus-Cache', cacheStatus);
+  }
+  if (method === 'HEAD') {
+    void res.body?.cancel();
+  }
+  return out;
+}
+
 async function withEdgeCache(
   request: Request,
   ctx: ExecutionContext,
@@ -176,15 +213,25 @@ async function withEdgeCache(
   normalizedOverrides: Record<string, string> = {}
 ): Promise<Response> {
   const cache = getEdgeCache();
-  if (!cache || request.method !== 'GET') {
-    return producer();
+  if (!cache || !isReadMethod(request.method)) {
+    const fresh = await producer();
+    return finalizeReadResponse(fresh, request.method);
   }
   const cacheKey = buildCanonicalCacheKey(request.url, allowedParams, normalizedOverrides);
-  const hit = await cache.match(cacheKey);
-  if (hit) {
-    const res = new Response(hit.body, hit);
-    res.headers.set('X-Nexus-Cache', 'HIT');
-    return res;
+  try {
+    const hit = await cache.match(cacheKey);
+    if (hit) {
+      return finalizeReadResponse(hit, request.method, 'HIT');
+    }
+  } catch (err) {
+    console.warn(
+      JSON.stringify({
+        ts: new Date().toISOString(),
+        level: 'warn',
+        event: 'edge_cache_match_error',
+        error: String(err),
+      })
+    );
   }
   const fresh = await producer();
   if (fresh.status >= 200 && fresh.status < 300) {
@@ -193,18 +240,23 @@ async function withEdgeCache(
       ctx.waitUntil(cache.put(cacheKey, fresh.clone()).catch(() => {}));
     }
   }
-  const out = new Response(fresh.body, fresh);
-  out.headers.set('X-Nexus-Cache', 'MISS');
-  return out;
+  return finalizeReadResponse(fresh, request.method, 'MISS');
+}
+
+function castlesHistoryCacheSeconds(hours: number): number {
+  if (hours <= 24) return 60;
+  if (hours <= 168) return 300;
+  return 900;
 }
 
 export default {
   async fetch(request: Request, env: WorkerRuntimeEnv, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
+    const adminRoute = isAdminPath(path);
 
     if (request.method === 'OPTIONS') {
-      if (path === '/api/admin/sync') {
+      if (adminRoute) {
         return new Response(null, {
           status: 405,
           headers: { ...baseSecurityHeaders(), Allow: 'POST' },
@@ -215,19 +267,18 @@ export default {
 
     try {
       if (path === '/' || path === '/api/health') {
-        if (request.method !== 'GET') return methodNotAllowed(env, 'GET, OPTIONS');
-        return withEdgeCache(request, ctx, [], async () => {
-          const row = await env.DB.prepare(`SELECT COUNT(*) AS count FROM sync_state`).first<{
-            count: number;
-          }>();
+        if (!isReadMethod(request.method)) return methodNotAllowed(env, 'GET, HEAD, OPTIONS');
+        return await withEdgeCache(request, ctx, [], async () => {
+          const health = await queryHealthFreshness(env.DB);
           return jsonResponse(
             {
-              status: 'ok',
+              status: health.freshness.degraded ? 'degraded' : 'ok',
               brand: BRAND.slug,
               version: BRAND.version,
               repo: BRAND.githubUrl,
               now: new Date().toISOString(),
-              syncCount: Number(row?.count ?? 0),
+              syncCount: health.syncCount,
+              freshness: health.freshness,
             },
             env,
             200,
@@ -237,8 +288,8 @@ export default {
       }
 
       if (path === '/api/leagues') {
-        if (request.method !== 'GET') return methodNotAllowed(env, 'GET, OPTIONS');
-        return withEdgeCache(request, ctx, [], async () => {
+        if (!isReadMethod(request.method)) return methodNotAllowed(env, 'GET, HEAD, OPTIONS');
+        return await withEdgeCache(request, ctx, [], async () => {
           const fallbackPayload = {
             leagues: ALVA_LEAGUES.map((id) => ({ id, realm: 'poe2', text: id })),
             fallback: true,
@@ -251,44 +302,55 @@ export default {
             });
             if (!res.ok) {
               void res.body?.cancel();
-              return jsonResponse(fallbackPayload, env, 200, 300);
+              // Short 30s TTL on fallback so transient GGG hiccups recover quickly
+              return jsonResponse(fallbackPayload, env, 200, 30);
             }
             const raw = (await res.json()) as {
-              result?: Array<{ id: string; realm: string; text: string }>;
-            };
+              result?: Array<{ id?: unknown; realm?: unknown; text?: unknown }>;
+            } | null;
             const poe2Only = Array.isArray(raw?.result)
-              ? raw.result.filter((l) => l && l.realm === 'poe2')
+              ? raw.result
+                  .filter(
+                    (l): l is { id: string; realm: 'poe2'; text: string } =>
+                      Boolean(l) &&
+                      l.realm === 'poe2' &&
+                      typeof l.id === 'string' &&
+                      l.id.trim().length > 0 &&
+                      typeof l.text === 'string' &&
+                      l.text.trim().length > 0
+                  )
+                  .map((l) => ({ id: l.id.trim(), realm: 'poe2' as const, text: l.text.trim() }))
               : [];
             if (poe2Only.length === 0) {
-              return jsonResponse(fallbackPayload, env, 200, 300);
+              return jsonResponse(fallbackPayload, env, 200, 30);
             }
             return jsonResponse({ leagues: poe2Only, fallback: false }, env, 200, 1800);
           } catch {
-            return jsonResponse(fallbackPayload, env, 200, 300);
+            return jsonResponse(fallbackPayload, env, 200, 30);
           }
         });
       }
 
       if (path === '/api/castles/latest') {
-        if (request.method !== 'GET') return methodNotAllowed(env, 'GET, OPTIONS');
+        if (!isReadMethod(request.method)) return methodNotAllowed(env, 'GET, HEAD, OPTIONS');
         const leagueParam = url.searchParams.get('league') || 'Conquerors of Wraeclast';
         if (!isCoWLeague(leagueParam)) {
           return jsonResponse({ error: 'Unsupported Conquerors league' }, env, 400);
         }
-        return withEdgeCache(
+        return await withEdgeCache(
           request,
           ctx,
           ['league'],
           async () => {
             const snap = await queryLatestCastles(env.DB, leagueParam);
-            return jsonResponse(snap, env, 200, 30);
+            return jsonResponse(snap, env, 200, snap.data.length > 0 ? 30 : 15);
           },
           { league: leagueParam }
         );
       }
 
       if (path === '/api/castles/history') {
-        if (request.method !== 'GET') return methodNotAllowed(env, 'GET, OPTIONS');
+        if (!isReadMethod(request.method)) return methodNotAllowed(env, 'GET, HEAD, OPTIONS');
         const leagueParam = url.searchParams.get('league') || 'Conquerors of Wraeclast';
         if (!isCoWLeague(leagueParam)) {
           return jsonResponse({ error: 'Unsupported Conquerors league' }, env, 400);
@@ -297,20 +359,20 @@ export default {
         if (hours === null) {
           return jsonResponse({ error: 'Invalid hours parameter (integer 1..720)' }, env, 400);
         }
-        return withEdgeCache(
+        return await withEdgeCache(
           request,
           ctx,
           ['league', 'hours'],
           async () => {
             const history = await queryCastlesHistory(env.DB, leagueParam, hours);
-            return jsonResponse(history, env, 200, 60);
+            return jsonResponse(history, env, 200, castlesHistoryCacheSeconds(hours));
           },
           { league: leagueParam, hours: String(hours) }
         );
       }
 
       if (path === '/api/alva/overview') {
-        if (request.method !== 'GET') return methodNotAllowed(env, 'GET, OPTIONS');
+        if (!isReadMethod(request.method)) return methodNotAllowed(env, 'GET, HEAD, OPTIONS');
         const leagueParam = url.searchParams.get('league') || 'Conquerors of Wraeclast';
         if (!isAlvaLeague(leagueParam)) {
           return jsonResponse({ error: 'Unsupported Alva league' }, env, 400);
@@ -319,20 +381,22 @@ export default {
         if (hours === null) {
           return jsonResponse({ error: 'Invalid hours parameter (integer 1..168)' }, env, 400);
         }
-        return withEdgeCache(
+        return await withEdgeCache(
           request,
           ctx,
           ['league', 'hours'],
           async () => {
             const overview = await queryAlvaOverview(env.DB, leagueParam, hours);
-            return jsonResponse(overview, env, 200, 120);
+            // Alva refreshes hourly at :05; 300s browser / 600s edge cuts D1 reads ~2.5x while staying fresh
+            const ttl = overview.items.length > 0 ? 300 : 30;
+            return jsonResponse(overview, env, 200, ttl);
           },
           { league: leagueParam, hours: String(hours) }
         );
       }
 
       if (path === '/api/alva/history') {
-        if (request.method !== 'GET') return methodNotAllowed(env, 'GET, OPTIONS');
+        if (!isReadMethod(request.method)) return methodNotAllowed(env, 'GET, HEAD, OPTIONS');
         const leagueParam = url.searchParams.get('league') || 'Conquerors of Wraeclast';
         if (!isAlvaLeague(leagueParam)) {
           return jsonResponse({ error: 'Unsupported Alva league' }, env, 400);
@@ -345,13 +409,14 @@ export default {
         if (hours === null) {
           return jsonResponse({ error: 'Invalid hours parameter (integer 1..720)' }, env, 400);
         }
-        return withEdgeCache(
+        return await withEdgeCache(
           request,
           ctx,
           ['league', 'itemId', 'hours'],
           async () => {
             const history = await queryAlvaItemHistory(env.DB, leagueParam, itemId, hours);
-            return jsonResponse(history, env, 200, 180);
+            const ttl = history.points.length > 0 ? 300 : 30;
+            return jsonResponse(history, env, 200, ttl);
           },
           { league: leagueParam, itemId, hours: String(hours) }
         );
@@ -359,27 +424,51 @@ export default {
 
       if (path === '/api/admin/sync') {
         if (request.method !== 'POST') {
-          return jsonResponse({ error: 'Method not allowed' }, env, 405, 0, { Allow: 'POST' }, false);
+          return methodNotAllowed(env, 'POST', false);
         }
         const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
         if (!checkAdminRateLimit(clientIp)) {
-          return jsonResponse({ error: 'Too many requests' }, env, 429, 0, { 'Retry-After': '60' }, false);
+          return jsonResponse(
+            { error: 'Too many requests' },
+            env,
+            429,
+            0,
+            { 'Retry-After': '60' },
+            false
+          );
         }
         if (!env.ADMIN_SYNC_TOKEN || env.ADMIN_SYNC_TOKEN.length < MIN_ADMIN_TOKEN_LENGTH) {
           if (env.ADMIN_SYNC_TOKEN) {
-            console.log(JSON.stringify({ ts: new Date().toISOString(), level: 'error', event: 'admin_token_too_short' }));
+            console.error(
+              JSON.stringify({
+                ts: new Date().toISOString(),
+                level: 'error',
+                event: 'admin_token_too_short',
+              })
+            );
           }
           return jsonResponse({ error: 'Unauthorized' }, env, 401, 0, {}, false);
         }
         const auth = request.headers.get('Authorization') || '';
         const provided = auth.startsWith('Bearer ') ? auth.slice(7) : '';
-        if (!provided || !(await constantTimeEquals(provided, env.ADMIN_SYNC_TOKEN))) {
+        if (
+          !provided ||
+          provided.length > MAX_ADMIN_TOKEN_LENGTH ||
+          !(await constantTimeEquals(provided, env.ADMIN_SYNC_TOKEN))
+        ) {
           return jsonResponse({ error: 'Unauthorized' }, env, 401, 0, {}, false);
         }
 
         const mode = url.searchParams.get('mode') || 'all';
         if (mode !== 'castles' && mode !== 'alva' && mode !== 'all') {
-          return jsonResponse({ error: 'Invalid mode (castles | alva | all)' }, env, 400, 0, {}, false);
+          return jsonResponse(
+            { error: 'Invalid mode (castles | alva | all)' },
+            env,
+            400,
+            0,
+            {},
+            false
+          );
         }
         const out: Record<string, unknown> = {};
         let allOk = true;
@@ -400,36 +489,64 @@ export default {
         return jsonResponse({ ok: allOk, ...out }, env, allOk ? 200 : 502, 0, {}, false);
       }
 
-      return jsonResponse({ error: 'Not found' }, env, 404);
+      return jsonResponse({ error: 'Not found' }, env, 404, 0, {}, !adminRoute);
     } catch (err) {
-      console.log(
+      console.error(
         JSON.stringify({
           ts: new Date().toISOString(),
           level: 'error',
           event: 'request_error',
           path,
-          error: String(err),
+          error: redactWebhookError(String(err), env.DISCORD_WEBHOOK_URL),
         })
       );
-      return jsonResponse({ error: 'Internal server error' }, env, 500, 0, {}, path !== '/api/admin/sync');
+      return jsonResponse({ error: 'Internal server error' }, env, 500, 0, {}, !adminRoute);
     }
   },
 
   async scheduled(controller: ScheduledController, env: WorkerRuntimeEnv, ctx: ExecutionContext) {
+    const runNamedTasks = async (tasks: Array<{ name: string; promise: Promise<unknown> }>) => {
+      const settled = await Promise.allSettled(tasks.map((t) => t.promise));
+      settled.forEach((res, idx) => {
+        if (res.status === 'rejected') {
+          console.error(
+            JSON.stringify({
+              ts: new Date().toISOString(),
+              level: 'error',
+              event: 'scheduled_task_failed',
+              cron: controller.cron,
+              task: tasks[idx].name,
+              error: redactWebhookError(String(res.reason), env.DISCORD_WEBHOOK_URL),
+            })
+          );
+        }
+      });
+    };
+
     if (controller.cron === '*/5 * * * *') {
-      ctx.waitUntil(syncAllCastles(env.DB, env.DISCORD_WEBHOOK_URL));
+      ctx.waitUntil(
+        runNamedTasks([
+          { name: 'syncAllCastles', promise: syncAllCastles(env.DB, env.DISCORD_WEBHOOK_URL) },
+        ])
+      );
     } else if (controller.cron === '5 * * * *') {
       // Run D1 retention prune once daily at 03:05 UTC instead of scanning tables 24x/day
-      const tasks: Promise<unknown>[] = [syncRecentAlvaHours(env.DB, 3)];
-      if (new Date().getUTCHours() === 3) {
-        tasks.push(pruneOldRecords(env.DB, 90));
+      const scheduledTime =
+        typeof controller.scheduledTime === 'number' && Number.isFinite(controller.scheduledTime)
+          ? controller.scheduledTime
+          : Date.now();
+      const tasks: Array<{ name: string; promise: Promise<unknown> }> = [
+        { name: 'syncRecentAlvaHours', promise: syncRecentAlvaHours(env.DB, 3) },
+      ];
+      if (new Date(scheduledTime).getUTCHours() === 3) {
+        tasks.push({ name: 'pruneOldRecords', promise: pruneOldRecords(env.DB, 90) });
       }
-      ctx.waitUntil(Promise.allSettled(tasks));
+      ctx.waitUntil(runNamedTasks(tasks));
     } else {
       ctx.waitUntil(
-        Promise.allSettled([
-          syncAllCastles(env.DB, env.DISCORD_WEBHOOK_URL),
-          syncRecentAlvaHours(env.DB, 2),
+        runNamedTasks([
+          { name: 'syncAllCastles', promise: syncAllCastles(env.DB, env.DISCORD_WEBHOOK_URL) },
+          { name: 'syncRecentAlvaHours', promise: syncRecentAlvaHours(env.DB, 2) },
         ])
       );
     }

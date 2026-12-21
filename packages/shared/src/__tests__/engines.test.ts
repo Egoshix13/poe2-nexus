@@ -5,10 +5,13 @@ import {
   buildAlvaOverview,
   computeAccountLeaderboard,
   computeFactionSummaries,
+  computeVulnerabilityScore,
   diffCastleSnapshots,
   extractEdges,
+  extractItemHistory,
   getFrontlineHotspots,
   getRecentCaptures,
+  inferCategoryFromId,
   isTrustedIconUrl,
   resolveCatalogItem,
   type CastleRecord,
@@ -194,4 +197,144 @@ test('alva-engine gracefully handles empty batches and zero-volume markets', () 
   assert.equal(empty.items.length, 0);
   assert.equal(empty.spreads.length, 0);
   assert.equal(empty.triangular.length, 0);
+});
+
+test('alva-engine enforces 1-leg FX consistency, merges duplicate hourTs batches, penalizes clipped spreads, and normalizes triangular bottleneck in Divine', () => {
+  const DIV = CORE_CURRENCY_IDS.divine;
+  const EXA = CORE_CURRENCY_IDS.exalted;
+  const CHA = CORE_CURRENCY_IDS.chaos;
+  const ITEM = 'Metadata/Items/Currency/CurrencyAddModToRare';
+
+  // 1) Only CHA|EXA traded -> exaltedPerDivine must equal chaosPerDivine * exaltedPerChaos (not stale hardcoded 200)
+  const oneLeg = buildAlvaOverview('Conquerors of Wraeclast', [
+    {
+      hourTs: 1797505200,
+      markets: [
+        {
+          league: 'Conquerors of Wraeclast',
+          market_id: `${CHA}|${EXA}`,
+          market_pair: [CHA, EXA],
+          volume_traded: { [CHA]: 1000, [EXA]: 12000 },
+          lowest_stock: { [CHA]: 200, [EXA]: 2400 },
+          highest_stock: { [CHA]: 300, [EXA]: 3600 },
+          lowest_ratio: { [CHA]: 1, [EXA]: 12 },
+          highest_ratio: { [CHA]: 1, [EXA]: 12 },
+        },
+      ],
+    },
+  ]);
+  assert.equal(oneLeg.coreRates.exaltedPerChaos, 12);
+  assert.equal(
+    oneLeg.coreRates.exaltedPerDivine,
+    oneLeg.coreRates.chaosPerDivine * oneLeg.coreRates.exaltedPerChaos
+  );
+
+  // 2) Duplicate hourTs batches are merged cleanly (no duplicate history points)
+  const dupHist = extractItemHistory('Conquerors of Wraeclast', ITEM, [
+    {
+      hourTs: 1797505200,
+      markets: [
+        {
+          league: 'Conquerors of Wraeclast',
+          market_id: `${ITEM}|${DIV}`,
+          market_pair: [ITEM, DIV],
+          volume_traded: { [ITEM]: 10, [DIV]: 5 },
+          lowest_stock: { [ITEM]: 2, [DIV]: 1 },
+          highest_stock: { [ITEM]: 2, [DIV]: 1 },
+          lowest_ratio: { [ITEM]: 2, [DIV]: 1 },
+          highest_ratio: { [ITEM]: 2, [DIV]: 1 },
+        },
+      ],
+    },
+    {
+      hourTs: 1797505200,
+      markets: [
+        {
+          league: 'Conquerors of Wraeclast',
+          market_id: `${DIV}|${EXA}`,
+          market_pair: [DIV, EXA],
+          volume_traded: { [DIV]: 100, [EXA]: 20000 },
+          lowest_stock: { [DIV]: 50, [EXA]: 10000 },
+          highest_stock: { [DIV]: 50, [EXA]: 10000 },
+          lowest_ratio: { [DIV]: 1, [EXA]: 200 },
+          highest_ratio: { [DIV]: 1, [EXA]: 200 },
+        },
+      ],
+    },
+  ]);
+  assert.equal(dupHist.length, 1);
+  assert.equal(dupHist[0]?.priceInDivine, 0.5);
+
+  // 3) Outlier-clipped fat-finger spread ranks below a clean organic spread with same volume
+  const cleanVsClipped = buildAlvaOverview('Conquerors of Wraeclast', [
+    {
+      hourTs: 1797505200,
+      markets: [
+        {
+          league: 'Conquerors of Wraeclast',
+          market_id: `${DIV}|${EXA}`,
+          market_pair: [DIV, EXA],
+          volume_traded: { [DIV]: 500, [EXA]: 100000 },
+          lowest_stock: { [DIV]: 200, [EXA]: 40000 },
+          highest_stock: { [DIV]: 200, [EXA]: 40000 },
+          lowest_ratio: { [DIV]: 1, [EXA]: 210 },
+          highest_ratio: { [DIV]: 1, [EXA]: 1 }, // clipped outlier
+        },
+        {
+          league: 'Conquerors of Wraeclast',
+          market_id: `${CHA}|${DIV}`,
+          market_pair: [CHA, DIV],
+          volume_traded: { [CHA]: 12500, [DIV]: 500 },
+          lowest_stock: { [CHA]: 5000, [DIV]: 200 },
+          highest_stock: { [CHA]: 5000, [DIV]: 200 },
+          lowest_ratio: { [CHA]: 20, [DIV]: 1 },
+          highest_ratio: { [CHA]: 30, [DIV]: 1 }, // clean organic 50% spread
+        },
+      ],
+    },
+  ]);
+  const cleanIdx = cleanVsClipped.spreads.findIndex((s) => s.marketId === `${CHA}|${DIV}`);
+  const clippedIdx = cleanVsClipped.spreads.findIndex((s) => s.marketId === `${DIV}|${EXA}`);
+  assert.ok(cleanIdx >= 0 && clippedIdx >= 0);
+  assert.equal(cleanVsClipped.spreads[clippedIdx]?.isOutlierClipped, true);
+  assert.equal(cleanVsClipped.spreads[cleanIdx]?.isOutlierClipped, false);
+  assert.ok(cleanIdx < clippedIdx);
+});
+
+test('war-engine guards NaN/Infinity/invalid timestamps and ignores self-loops, and catalog-lite infers Verisium', () => {
+  const dirtyCastles: CastleRecord[] = [
+    {
+      index: 0,
+      block_x: 0,
+      block_y: 0,
+      captured: 'not-a-date',
+      faction: 'Ezomyte',
+      account: 'Alpha#1',
+      relative_strength: Number.NaN,
+      commanders: Number.POSITIVE_INFINITY,
+      adjacent_castle_indices: [0, 1], // self-loop 0->0 must be ignored
+      flags: { under_attack: true },
+    },
+    {
+      index: 1,
+      block_x: 2,
+      block_y: 2,
+      captured: '2026-12-20T10:00:00Z',
+      faction: 'Maraketh',
+      account: 'Beta#2',
+      relative_strength: 0.4,
+      commanders: 10,
+      adjacent_castle_indices: [0, 1],
+      flags: {},
+    },
+  ];
+  const edges = extractEdges(dirtyCastles);
+  assert.equal(edges.length, 1); // no self-loops
+  const vuln = computeVulnerabilityScore(dirtyCastles[0]!, new Map(dirtyCastles.map((c) => [c.index, c])));
+  assert.equal(Number.isFinite(vuln), true);
+  const recent = getRecentCaptures(dirtyCastles, 2);
+  assert.equal(recent[0]?.index, 1); // valid timestamp beats invalid 'not-a-date'
+  const lb = computeAccountLeaderboard(dirtyCastles);
+  assert.equal(lb.every((r) => Number.isFinite(r.totalCommanders)), true);
+  assert.equal(inferCategoryFromId('Metadata/Items/Currency/VerisiumBar'), 'Verisium');
 });

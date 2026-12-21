@@ -1,11 +1,28 @@
-use crate::db;
+use crate::{db, ggg};
 use reqwest::Client;
 use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::Value;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex, OnceLock,
+};
 
 static SKILLTREE_MEM_CACHE: OnceLock<Mutex<Option<(i64, Value)>>> = OnceLock::new();
+static SKILLTREE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+
+struct SkilltreeFlightGuard;
+
+impl Drop for SkilltreeFlightGuard {
+    fn drop(&mut self) {
+        SKILLTREE_IN_FLIGHT.store(false, Ordering::SeqCst);
+    }
+}
+
+fn is_cache_fresh(fetched_ts: i64) -> bool {
+    let age = chrono::Utc::now().timestamp() - fetched_ts;
+    (0..SKILLTREE_CACHE_TTL_SECS).contains(&age)
+}
 
 const SKILLTREE_DATA_URL: &str =
     "https://raw.githubusercontent.com/grindinggear/poe2-skilltree-export/main/data.json";
@@ -244,8 +261,7 @@ pub async fn load_or_fetch_skilltree(
     let mem = SKILLTREE_MEM_CACHE.get_or_init(|| Mutex::new(None));
     if let Ok(guard) = mem.lock() {
         if let Some((fetched_ts, ref val)) = *guard {
-            let fresh = chrono::Utc::now().timestamp() - fetched_ts < SKILLTREE_CACHE_TTL_SECS;
-            if !force_refresh && fresh {
+            if !force_refresh && is_cache_fresh(fetched_ts) {
                 return Ok(val.clone());
             }
             stale_cache = Some(val.clone());
@@ -273,8 +289,7 @@ pub async fn load_or_fetch_skilltree(
                         .get("fetchedAtTs")
                         .and_then(|v| v.as_i64())
                         .unwrap_or(0);
-                    let fresh =
-                        chrono::Utc::now().timestamp() - fetched_ts < SKILLTREE_CACHE_TTL_SECS;
+                    let fresh = is_cache_fresh(fetched_ts);
                     if let Ok(mut guard) = mem.lock() {
                         *guard = Some((fetched_ts, val.clone()));
                     }
@@ -287,8 +302,48 @@ pub async fn load_or_fetch_skilltree(
         }
     }
 
+    // 3) Single-flight deduplication so main + overlay never trigger duplicate 10+ MB downloads on cold start
+    let mut waited_ms = 0u64;
+    let _flight_guard = loop {
+        if SKILLTREE_IN_FLIGHT
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+        {
+            break SkilltreeFlightGuard;
+        }
+        if waited_ms >= 20_000 {
+            if let Some(stale) = stale_cache {
+                return Ok(stale);
+            }
+            return Err("Timed out waiting for skill tree download".to_string());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        waited_ms += 80;
+        if !force_refresh {
+            if let Ok(guard) = mem.lock() {
+                if let Some((fetched_ts, ref val)) = *guard {
+                    if is_cache_fresh(fetched_ts) {
+                        return Ok(val.clone());
+                    }
+                }
+            }
+        }
+    };
+    if waited_ms > 0 && !force_refresh {
+        if let Ok(guard) = mem.lock() {
+            if let Some((fetched_ts, ref val)) = *guard {
+                if is_cache_fresh(fetched_ts) {
+                    return Ok(val.clone());
+                }
+                if stale_cache.is_none() {
+                    stale_cache = Some(val.clone());
+                }
+            }
+        }
+    }
+
     let fetch_result: Result<Vec<u8>, String> = async {
-        let mut resp = client
+        let resp = client
             .get(SKILLTREE_DATA_URL)
             .send()
             .await
@@ -296,19 +351,7 @@ pub async fn load_or_fetch_skilltree(
         if !resp.status().is_success() {
             return Err(format!("GitHub skill tree HTTP {}", resp.status().as_u16()));
         }
-
-        let mut raw_bytes = Vec::new();
-        while let Some(chunk) = resp
-            .chunk()
-            .await
-            .map_err(|e| format!("Skill tree stream error: {e}"))?
-        {
-            if raw_bytes.len().saturating_add(chunk.len()) > MAX_SKILLTREE_BYTES {
-                return Err("Skill tree JSON exceeded 14 MB safety limit".to_string());
-            }
-            raw_bytes.extend_from_slice(&chunk);
-        }
-        Ok(raw_bytes)
+        ggg::read_bounded_bytes(resp, MAX_SKILLTREE_BYTES).await
     }
     .await;
 

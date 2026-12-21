@@ -15,12 +15,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   verify:
-    name: Verify TS, Worker, Tag & Security Audit
+    name: Verify TS, Worker, Web, Tag & Security Audit
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -60,7 +60,9 @@ jobs:
             checks.push(["apps/desktop/src-tauri/Cargo.toml", cargoMatch ? cargoMatch[1] : ""]);
             const brand = fs.readFileSync("packages/shared/src/brand.ts", "utf8");
             const brandMatch = brand.match(/version:\s*["'\'']([^"'\'']+)["'\'']/);
-            checks.push(["packages/shared/src/brand.ts", brandMatch ? brandMatch[1] : ""]);
+            checks.push(["packages/shared/src/brand.ts (version)", brandMatch ? brandMatch[1] : ""]);
+            const uaMatch = brand.match(/userAgent:\s*["'\'']poe2-nexus\/([^"'\''\s]+)/);
+            checks.push(["packages/shared/src/brand.ts (userAgent)", uaMatch ? uaMatch[1] : ""]);
             const mismatches = checks.filter(([, v]) => v !== ver);
             if (mismatches.length > 0) {
               console.error("Version mismatch vs", ver, mismatches);
@@ -78,6 +80,9 @@ jobs:
       - run: npm run test:mcp
       - run: npm run test:worker
       - run: npm run typecheck
+      - run: node scripts/verify-web.mjs
+      - working-directory: apps/worker
+        run: npx wrangler deploy --dry-run
       - run: npm audit --omit=dev
 
   build:
@@ -107,9 +112,12 @@ jobs:
         shell: pwsh
         run: |
           npm run build:shared
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Push-Location apps/desktop/src-tauri
           cargo test --locked
+          $rc = $LASTEXITCODE
           Pop-Location
+          if ($rc -ne 0) { exit $rc }
 
       - name: Check Azure Trusted Signing secrets
         id: signing
@@ -147,6 +155,7 @@ jobs:
           } else {
             npm --workspace=@poe2-nexus/desktop run tauri:build
           }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Optional Azure Trusted Signing (inner poe2-nexus.exe before bundling)
         if: steps.signing.outputs.enabled == 'true'
@@ -179,6 +188,7 @@ jobs:
           trusted-signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
           certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
           files-folder: apps/desktop/src-tauri/target/release/bundle
+          files-folder-recurse: true
           files-folder-filter: exe,msi
           file-digest: SHA256
           timestamp-rfc3161: https://timestamp.acs.microsoft.com
@@ -244,11 +254,11 @@ jobs:
           body: |
             ### PoE2 Nexus `${{ needs.verify.outputs.release_tag }}` — Windows Desktop + In-Game Overlay
 
-            - **No Overwolf · No Ads · ~4.7 MB Native Rust (Tauri v2) · 100% Open Source**
+            - **No Overwolf · No Ads · ~5.2 MB Native Rust (Tauri v2) · 100% Open Source**
             - **GGG Third-Party Policy Compliant** (official read-only APIs only, zero memory reading)
             - Built publicly by GitHub Actions — verify your download against `SHA256SUMS.txt` below.
 
-            **Recommended download:** `PoE2 Nexus_*_x64-setup.exe` (NSIS installer)
+            **Recommended download:** `PoE2.Nexus_*_x64-setup.exe` (NSIS installer)
 
             💬 **Discord Community:** https://discord.gg/SF8yBt2559
 
@@ -257,6 +267,7 @@ jobs:
     needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions: {}
     steps:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -274,14 +285,21 @@ jobs:
               console.log("::warning::Neither DISCORD_RELEASES_WEBHOOK nor DISCORD_WEBHOOK_URL GitHub Actions secret is configured — skipping Discord release announcement.");
               process.exit(0);
             }
-            const parsed = new URL(url);
-            const validHost = ["discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com"].includes(parsed.hostname);
-            const validPath = /^\/api\/(?:v\d+\/)?webhooks\/\d{15,25}\/[A-Za-z0-9_-]{20,128}$/.test(parsed.pathname);
+            let parsed;
+            try {
+              parsed = new URL(url);
+            } catch {
+              console.error("Invalid Discord webhook URL syntax in GitHub Actions secret.");
+              process.exit(1);
+            }
+            const validHost = ["discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com"].includes(parsed.hostname.toLowerCase());
+            const validPath = /^\/api\/(?:v\d{1,2}\/)?webhooks\/\d{15,25}\/[A-Za-z0-9_-]{20,128}$/.test(parsed.pathname);
             const validQuery = !parsed.search || /^\?thread_id=\d{15,25}$/.test(parsed.search);
-            if (parsed.protocol !== "https:" || parsed.username || parsed.password || !validHost || !validPath || !validQuery || parsed.hash) {
+            if (parsed.protocol !== "https:" || parsed.port || parsed.username || parsed.password || !validHost || !validPath || !validQuery || parsed.hash) {
               console.error("Invalid Discord webhook URL format in GitHub Actions secret.");
               process.exit(1);
             }
+            const tokenPart = parsed.pathname.split("/").filter(Boolean).pop() || "";
             const tag = (process.env.RELEASE_TAG || "").trim().slice(0, 64);
             if (!/^v\d+\.\d+\.\d+$/.test(tag)) {
               console.error("Invalid or missing RELEASE_TAG for Discord notification.");
@@ -298,7 +316,7 @@ jobs:
                   title: `PoE2 Nexus ${tag} is now live!`,
                   url: releaseUrl,
                   description: `New Windows installers (.exe & .msi) and SHA-256 checksums are ready to download.\n\n**Download:** ${releaseUrl}`,
-                  color: 0xc94a38,
+                  color: 0xc99c5e,
                   timestamp: new Date().toISOString(),
                   footer: { text: "PoE2 Nexus · https://discord.gg/SF8yBt2559" },
                 },
@@ -319,7 +337,8 @@ jobs:
               void r.body?.cancel();
               console.log("Discord release announcement posted (HTTP", r.status, ").");
             }).catch((err) => {
-              const safe = String(err?.message || err).replace(/https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/[^\s]+/gi, "[REDACTED_WEBHOOK]");
+              let safe = String(err?.message || err).replace(/https?:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com(?::\d+)?\/api\/[^\s]+/gi, "[REDACTED_WEBHOOK]");
+              if (tokenPart.length >= 20) safe = safe.split(tokenPart).join("[REDACTED_TOKEN]");
               console.error("Discord webhook error:", safe);
               process.exit(1);
             });

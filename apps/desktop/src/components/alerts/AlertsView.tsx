@@ -42,10 +42,12 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
   const t = getDictionary(locale);
   const [, setRelTick] = useState(0);
 
-  // Keep relative timestamps in the notification feed fresh every 30s while populated
+  // Keep relative timestamps in the notification feed fresh every 30s while populated & visible
   useEffect(() => {
     if (feed.length === 0) return;
-    const id = window.setInterval(() => setRelTick((n) => n + 1), 30_000);
+    const id = window.setInterval(() => {
+      if (!document.hidden) setRelTick((n) => n + 1);
+    }, 30_000);
     return () => window.clearInterval(id);
   }, [feed.length]);
 
@@ -107,7 +109,14 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
                           : w.account}
                       </div>
                       <div className="font-mono-num text-[10.5px] text-[#747068]">
-                        {w.league} · {w.targetType}
+                        {w.league} ·{' '}
+                        {w.targetType === 'castle'
+                          ? locale === 'fr'
+                            ? 'Citadelle'
+                            : 'Citadel'
+                          : locale === 'fr'
+                            ? 'Compte'
+                            : 'Account'}
                       </div>
                     </div>
                     <div className="flex items-center gap-1">

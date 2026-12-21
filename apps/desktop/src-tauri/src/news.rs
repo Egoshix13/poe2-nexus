@@ -1,4 +1,4 @@
-use crate::db;
+use crate::{db, ggg};
 use chrono::Utc;
 use reqwest::Client;
 use rusqlite::Connection;
@@ -189,7 +189,10 @@ pub async fn load_or_fetch_poe2_news(
                 let fresh = val
                     .get("fetchedAtTs")
                     .and_then(|v| v.as_i64())
-                    .map(|ts| Utc::now().timestamp() - ts < NEWS_CACHE_TTL_SECS)
+                    .map(|ts| {
+                        let age = Utc::now().timestamp() - ts;
+                        (0..NEWS_CACHE_TTL_SECS).contains(&age)
+                    })
                     .unwrap_or(false);
                 if !force_refresh && fresh {
                     let mut cached = val;
@@ -211,7 +214,7 @@ pub async fn load_or_fetch_poe2_news(
         .send()
         .await;
 
-    let mut resp = match fetch_res {
+    let resp = match fetch_res {
         Ok(r) if r.status().is_success() => r,
         Ok(r) => {
             if let Some(mut stale) = stale_cache {
@@ -235,17 +238,19 @@ pub async fn load_or_fetch_poe2_news(
         }
     };
 
-    let mut bytes = Vec::new();
-    while let Some(chunk) = resp
-        .chunk()
-        .await
-        .map_err(|e| format!("PoE2 news read error: {e}"))?
-    {
-        if bytes.len().saturating_add(chunk.len()) > MAX_NEWS_BYTES {
-            return Err("PoE2 news payload exceeded 2 MB safety limit".to_string());
+    let bytes = match ggg::read_bounded_bytes(resp, MAX_NEWS_BYTES).await {
+        Ok(b) => b,
+        Err(err) => {
+            if let Some(mut stale) = stale_cache {
+                if let Some(obj) = stale.as_object_mut() {
+                    obj.insert("source".to_string(), Value::String("cache".to_string()));
+                    obj.insert("stale".to_string(), Value::Bool(true));
+                }
+                return Ok(stale);
+            }
+            return Err(format!("PoE2 news read error: {err}"));
         }
-        bytes.extend_from_slice(&chunk);
-    }
+    };
 
     let items = match parse_steam_news_payload(&bytes) {
         Ok(list) => list,

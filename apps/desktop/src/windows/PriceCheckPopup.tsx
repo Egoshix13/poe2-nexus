@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BUILD_ARCHETYPES,
   DEFAULT_SETTINGS,
   analyzeTrade2Listings,
   buildAdvancedTrade2Payload,
@@ -10,11 +9,9 @@ import {
   buildWeightedSlotUpgradeQuery,
   compareClipboardItemDeterministic,
   computeItemDecisionVerdict,
-  computeSmartMinRoll,
   computeWeaponDpsFilterPlan,
   enrichPob2Comparison,
   evaluateWaystoneItem,
-  getDefaultFatalIdsForArchetype,
   getLocalizedItemName,
   getWeaponArchetype,
   mapTradeCategoryToSlot,
@@ -26,8 +23,6 @@ import {
   translateClipboardItemToEnglishForPob2,
   type AlvaOverviewPayload,
   type AppSettings,
-  type BuildArchetypeId,
-  type ItemVerdictAction,
   type MatchedModFilter,
   type Pob2BuildDetail,
   type Pob2BuildStatWeights,
@@ -40,23 +35,30 @@ import {
 } from '@poe2-nexus/shared';
 import {
   AlertTriangle,
-  ArrowUpRight,
-  Check,
-  Clock,
   Coins,
-  Copy,
   ExternalLink,
-  Hammer,
   History,
   Pin,
   PinOff,
   RefreshCw,
   Search,
-  ShieldAlert,
-  ShieldCheck,
   X,
-  Zap,
 } from 'lucide-react';
+import { NexusCrest } from '../components/chrome/Sigils';
+import { DecisionVerdictCard } from '../components/pricecheck/DecisionVerdictCard';
+import { ModFilterMatrix } from '../components/pricecheck/ModFilterMatrix';
+import { Pob2DeltaStrip } from '../components/pricecheck/Pob2DeltaStrip';
+import {
+  POPUP_DEMO_RARE,
+  POPUP_DEMO_WAYSTONE,
+  PriceCheckMiniSpark,
+  formatLatency,
+  isAlvaEligibleCandidate,
+  isEquippableItem,
+  rarityAccent,
+} from '../components/pricecheck/priceCheckUtils';
+import { Trade2ResultsList } from '../components/pricecheck/Trade2ResultsList';
+import { WaystoneRadarCard } from '../components/pricecheck/WaystoneRadarCard';
 import {
   compareItemWithPob2,
   copyClipboardText,
@@ -66,190 +68,31 @@ import {
   getActivePob2Build,
   hidePriceCheckWindow,
   loadSettings,
+  mergeSettings,
   openPoeUrl,
   queryTrade2PriceCheck,
   startDraggingCurrentWindow,
+  subscribeSharedAlvaRates,
   subscribeTauriEvent,
+  type DesktopAppSettings,
 } from '../lib/bridge';
+import { formatNumber, formatPrice } from '../lib/format';
 import {
   LS_WAYSTONE_PROFILE,
   loadWaystoneProfile,
-  saveWaystoneProfile,
   type SavedWaystoneProfile,
 } from '../lib/waystoneProfile';
-import { formatNumber, formatPrice, formatRelativeTime } from '../lib/format';
-import { NexusCrest } from '../components/chrome/Sigils';
-
-function rarityAccent(rarity: string): {
-  border: string;
-  text: string;
-  bg: string;
-  topBar: string;
-} {
-  switch (rarity) {
-    case 'Unique':
-      return {
-        border: 'border-[#af6025]/45',
-        text: 'text-[#e89452]',
-        bg: 'bg-[#1a1511]',
-        topBar: 'bg-[#d97b38]',
-      };
-    case 'Rare':
-      return {
-        border: 'border-[#c99c5e]/35',
-        text: 'text-[#eed49f]',
-        bg: 'bg-[#191814]',
-        topBar: 'bg-[#c99c5e]',
-      };
-    case 'Magic':
-      return {
-        border: 'border-[#6b9bc3]/40',
-        text: 'text-[#9ac3e8]',
-        bg: 'bg-[#15181d]',
-        topBar: 'bg-[#6b9bc3]',
-      };
-    case 'Currency':
-      return {
-        border: 'border-[#c99c5e]/40',
-        text: 'text-[#e9cf96]',
-        bg: 'bg-[#191814]',
-        topBar: 'bg-[#c99c5e]',
-      };
-    case 'Gem':
-      return {
-        border: 'border-[#3aa39a]/40',
-        text: 'text-[#6fd4c9]',
-        bg: 'bg-[#141a19]',
-        topBar: 'bg-[#3aa39a]',
-      };
-    default:
-      return {
-        border: 'border-[rgba(245,240,230,0.09)]',
-        text: 'text-[#ece9e2]',
-        bg: 'bg-[#181816]',
-        topBar: 'bg-[#747068]',
-      };
-  }
-}
-
-const POPUP_DEMO_RARE = `Item Class: Body Armours
-Rarity: Rare
-Gale Shroud
-Waxed Jacket
---------
-Quality: +10% (augmented)
-Evasion Rating: 420
-Energy Shield: 240
---------
-Item Level: 82
---------
-{ Prefix Modifier "Prime" (Tier: 1) — Life }
-+106(100-109) to maximum Life
-{ Prefix Modifier "Resplendent" (Tier: 1) — Defences, Energy Shield }
-+64(55-65) to maximum Energy Shield
-{ Suffix Modifier "of the Magma" (Tier: 1) — Elemental, Fire, Resistance }
-+44(41-45)% to Fire Resistance
-{ Suffix Modifier "of the Tempest" (Tier: 2) — Elemental, Lightning, Resistance }
-+38(36-40)% to Lightning Resistance`;
-
-const POPUP_DEMO_WAYSTONE = `Item Class: Waystones
-Rarity: Rare
-Blighted Crucible
-Waystone (Tier 15)
---------
-Waystone Tier: 15
-Waystone Drop Chance: +275%
-Item Rarity: +90%
-Monster Pack Size: +32%
---------
-Monsters Penetrate 15% Elemental Resistances
-Players have 40% less Recovery Rate of Life and Energy Shield
-Area has patches of Burning Ground`;
-
-function modBadgeStyle(kind: MatchedModFilter['kind']): string {
-  switch (kind) {
-    case 'pseudo':
-      return 'bg-[#4eae80]/14 text-[#7fd1a8] border-[#4eae80]/30';
-    case 'implicit':
-      return 'bg-[#c99c5e]/14 text-[#e5c799] border-[#c99c5e]/30';
-    case 'rune':
-      return 'bg-[#6b9bc3]/14 text-[#9bc4e6] border-[#6b9bc3]/30';
-    case 'desecrated':
-      return 'bg-[#9b7bc4]/14 text-[#c7b0e8] border-[#9b7bc4]/30';
-    case 'fractured':
-      return 'bg-[#d69a47]/15 text-[#ecc280] border-[#d69a47]/35';
-    case 'enchant':
-      return 'bg-[#6b9bc3]/14 text-[#9bc4e6] border-[#6b9bc3]/30';
-    default:
-      return 'bg-[rgba(245,240,230,0.04)] text-[#938e85] border-[rgba(245,240,230,0.09)]';
-  }
-}
-
-function formatLatency(ms?: number): string {
-  if (ms === undefined || ms === null) return '';
-  if (ms <= 1) return '<1ms';
-  if (ms < 1000) return `${Math.round(ms)}ms`;
-  return `${(ms / 1000).toFixed(1)}s`;
-}
-
-function formatFallbackNotice(result: Trade2PriceCheckResult, isFr: boolean): string {
-  if (!result.fallbackNote) return '';
-  if (!isFr) return result.fallbackNote;
-  if (result.fallbackKind === 'rate_limit') {
-    return 'Limite GGG Trade2 active — affichage des prix récents en cache.';
-  }
-  if (result.fallbackKind === 'gateway' || result.staleFallback) {
-    return 'Serveur GGG temporairement saturé — affichage des prix récents en cache.';
-  }
-  return "Base exacte inconnue sur Trade2 — élargie automatiquement à la classe d'objet.";
-}
-
-function verdictStyle(action: ItemVerdictAction): {
-  box: string;
-  badge: string;
-  headline: string;
-} {
-  switch (action) {
-    case 'equip':
-      return {
-        box: 'border-[#4eae80]/40 bg-[#4eae80]/10',
-        badge: 'border-[#4eae80]/45 bg-[#4eae80]/20 text-[#7fd1a8]',
-        headline: 'text-[#d9f1e4]',
-      };
-    case 'sell':
-      return {
-        box: 'border-[#c99c5e]/45 bg-[#c99c5e]/11',
-        badge: 'border-[#c99c5e]/50 bg-[#c99c5e]/22 text-[#eed49f]',
-        headline: 'text-[#f2e6cf]',
-      };
-    case 'craft':
-      return {
-        box: 'border-[#6b9bc3]/40 bg-[#6b9bc3]/10',
-        badge: 'border-[#6b9bc3]/45 bg-[#6b9bc3]/20 text-[#9bc4e6]',
-        headline: 'text-[#dceaf6]',
-      };
-    case 'vendor':
-      return {
-        box: 'border-[#d85c5c]/35 bg-[#d85c5c]/9',
-        badge: 'border-[#d85c5c]/40 bg-[#d85c5c]/18 text-[#f0a5a5]',
-        headline: 'text-[#d7c6c6]',
-      };
-    default:
-      return {
-        box: 'border-[rgba(245,240,230,0.12)] bg-[#111110]/70',
-        badge: 'border-[rgba(245,240,230,0.14)] bg-[rgba(245,240,230,0.06)] text-[#b5b0a6]',
-        headline: 'text-[#c9c4ba]',
-      };
-  }
-}
 
 export const PriceCheckPopup: React.FC = () => {
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<DesktopAppSettings>(() =>
+    mergeSettings(DEFAULT_SETTINGS)
+  );
   const [alvaOverview, setAlvaOverview] = useState<AlvaOverviewPayload | null>(null);
   const [statIndex, setStatIndex] = useState<Trade2StatIndex | null>(null);
   const [statsCount, setStatsCount] = useState(0);
 
   const [rawText, setRawText] = useState('');
+  const [nonPoeClipboardHint, setNonPoeClipboardHint] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [history, setHistory] = useState<
     Array<{ id: string; label: string; rarity: string; raw: string }>
@@ -293,6 +136,7 @@ export const PriceCheckPopup: React.FC = () => {
   const mountedRef = useRef(true);
   const statLoadSeqRef = useRef(0);
   const statsLoadPromiseRef = useRef<Promise<Trade2StatIndex | null> | null>(null);
+  const alvaLoadPromiseRef = useRef<Promise<AlvaOverviewPayload | null> | null>(null);
   const evalSeqRef = useRef(0);
   const equipFlashTimerRef = useRef<number | null>(null);
   const copiedListingTimerRef = useRef<number | null>(null);
@@ -341,7 +185,7 @@ export const PriceCheckPopup: React.FC = () => {
     corr: corruptedFilter,
   };
 
-  const settingsReadyRef = useRef<Promise<AppSettings> | null>(null);
+  const settingsReadyRef = useRef<Promise<DesktopAppSettings> | null>(null);
   const settingsLoadedRef = useRef(false);
   const incomingQuickSeqRef = useRef(0);
 
@@ -358,18 +202,32 @@ export const PriceCheckPopup: React.FC = () => {
   // Warm up settings, Alva Exchange rates, and DUAL EN+FR GGG Trade2 stats in background
   useEffect(() => {
     let active = true;
-    const settingsPromise = loadSettings().catch(() => DEFAULT_SETTINGS);
+    const settingsPromise = loadSettings().catch(() => mergeSettings(DEFAULT_SETTINGS));
     settingsReadyRef.current = settingsPromise;
+
     let resolveStatsGate!: (idx: Trade2StatIndex | null) => void;
     statsLoadPromiseRef.current = new Promise<Trade2StatIndex | null>((resolve) => {
       resolveStatsGate = resolve;
     });
+
+    let resolveAlvaGate!: (ov: AlvaOverviewPayload | null) => void;
+    const bootAlvaGate = new Promise<AlvaOverviewPayload | null>((resolve) => {
+      resolveAlvaGate = resolve;
+    });
+    alvaLoadPromiseRef.current = bootAlvaGate;
+    const finishBootAlvaGate = (ov: AlvaOverviewPayload | null) => {
+      resolveAlvaGate(ov);
+      if (alvaLoadPromiseRef.current === bootAlvaGate) {
+        alvaLoadPromiseRef.current = null;
+      }
+    };
 
     void (async () => {
       try {
         const s = await settingsPromise;
         if (!active) {
           resolveStatsGate(null);
+          finishBootAlvaGate(null);
           return;
         }
         if (!settingsLoadedRef.current) {
@@ -386,18 +244,35 @@ export const PriceCheckPopup: React.FC = () => {
           .join(',');
         statLocaleKeyRef.current = initKey;
         const statSeq = ++statLoadSeqRef.current;
-        const [overview, stats, activePob2] = await Promise.all([
-          fetchAlvaOverview(effectiveSettings.defaultAlvaLeague, 12, effectiveSettings.workerUrl).catch(
-            () => null
-          ),
+
+        const alvaP = fetchAlvaOverview(
+          effectiveSettings.defaultAlvaLeague,
+          12,
+          effectiveSettings.workerUrl
+        )
+          .then((ov) => {
+            if (active) {
+              alvaRef.current = ov;
+              setAlvaOverview(ov);
+            }
+            finishBootAlvaGate(ov);
+            return ov;
+          })
+          .catch(() => {
+            finishBootAlvaGate(alvaRef.current);
+            return null;
+          });
+
+        const [stats, activePob2] = await Promise.all([
           fetchDualTrade2Stats(false, initLocales).catch(() => []),
           getActivePob2Build().catch(() => null),
         ]);
+        void alvaP;
+
         if (!active) {
           resolveStatsGate(null);
           return;
         }
-        if (overview) setAlvaOverview(overview);
         if (activePob2?.build) {
           setPob2ActiveBuild(activePob2.build);
           setPob2StatWeights(activePob2.statWeights ?? null);
@@ -417,20 +292,38 @@ export const PriceCheckPopup: React.FC = () => {
         }
       } catch {
         resolveStatsGate(statIndexRef.current);
+        finishBootAlvaGate(alvaRef.current);
       }
     })();
 
+    const unsubRates = subscribeSharedAlvaRates((snap) => {
+      if (!active || snap.league !== settingsRef.current.defaultAlvaLeague) return;
+      setAlvaOverview((prev) => (prev ? { ...prev, coreRates: snap.coreRates } : prev));
+    });
+
     return () => {
       active = false;
+      unsubRates();
       resolveStatsGate(null);
+      finishBootAlvaGate(null);
     };
   }, []);
 
-  // ESC closes popup; blur auto-closes when unpinned
+  // ESC blurs focused input first, then closes popup; blur auto-closes when unpinned
   useEffect(() => {
     let blurTimer: number | null = null;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        const activeEl = document.activeElement as HTMLElement | null;
+        if (
+          activeEl &&
+          (activeEl.tagName === 'INPUT' ||
+            activeEl.tagName === 'TEXTAREA' ||
+            activeEl.tagName === 'SELECT')
+        ) {
+          activeEl.blur();
+          return;
+        }
         void hidePriceCheckWindow().catch(() => {});
       }
     };
@@ -565,8 +458,6 @@ export const PriceCheckPopup: React.FC = () => {
       if (nextParsed.clientLocale !== 'en') {
         const tr = translateClipboardItemToEnglishForPob2(nextParsed, idx);
         if (!tr.verified) {
-          // Never spawn LuaJIT on untranslated non-EN text or lossy Lv1 synthetic armour/weapon bases;
-          // immediately compute deterministic Q20 DPS/Defense fallback against the active PoB2 build.
           if (pob2BuildRef.current?.items?.length) {
             const fb = compareClipboardItemDeterministic(nextParsed, pob2BuildRef.current.items);
             setPob2Result({
@@ -635,7 +526,6 @@ export const PriceCheckPopup: React.FC = () => {
           if (enriched.ok && enriched.slots.length > 0) {
             setPob2Result(enriched);
             setPob2SelectedSlot(enriched.slots[0]?.slot ?? null);
-            // If Rust auto-selected a PoB2 build on first Ctrl+E, hydrate active build state immediately
             if (!pob2BuildRef.current) {
               void getActivePob2Build()
                 .then((res) => {
@@ -709,26 +599,27 @@ export const PriceCheckPopup: React.FC = () => {
     if (
       parsed.clientLocale !== 'en' &&
       pob2TranslatedKeyRef.current !== loadedKey &&
-      parsed.rarity !== 'Currency' &&
-      parsed.rarity !== 'Gem' &&
-      Boolean(mapTradeCategoryToSlot(parsed.tradeCategory) || parsed.tradeCategory === 'jewel')
+      isEquippableItem(parsed, Boolean(waystoneEval?.isWaystone))
     ) {
       const tr = translateClipboardItemToEnglishForPob2(parsed, statIndex);
       if (tr.verified) {
         runPob2Compare(rawText, parsed, statIndex);
       }
     }
-  }, [parsed, rawText, statIndex, runTrade2Query, runPob2Compare]);
+  }, [parsed, rawText, statIndex, waystoneEval?.isWaystone, runTrade2Query, runPob2Compare]);
 
   const evaluateIncomingItemText = useCallback(
     (itemText: string, addToHistory = true) => {
       if (!itemText) return;
       const evalSeq = ++evalSeqRef.current;
-      // Cancel any in-flight or debounced Trade2 query from the previous item
+      // Cancel any in-flight or debounced Trade2 & PoB2 queries from the previous item
       if (debounceRef.current) {
         window.clearTimeout(debounceRef.current);
         debounceRef.current = null;
       }
+      ++pob2ReqRef.current;
+      pob2TranslatedKeyRef.current = '';
+      ownEquipUntilRef.current = 0;
       setPendingRequery(false);
       activeReqTokenRef.current = '';
       setLoading(false);
@@ -736,10 +627,24 @@ export const PriceCheckPopup: React.FC = () => {
       setTradeResult(null);
       setProgress(null);
       setError(null);
+      setPob2Result(null);
+      setPob2SelectedSlot(null);
+      setPob2EquippedFlash(null);
+      setPob2EquipError(null);
+      setPob2Equipping(false);
+      setCraftDrawerOpen(false);
       setWaystoneProfile(loadWaystoneProfile());
 
       const nextParsed = parsePoe2ClipboardItem(itemText);
-      if (!nextParsed) return;
+      if (!nextParsed) {
+        // Properly clean up stale UI state and show clear guidance for non-PoE2 clipboard content
+        setPob2Loading(false);
+        setModFilters([]);
+        matchedLocaleKeyRef.current = '';
+        setNonPoeClipboardHint(true);
+        return;
+      }
+      setNonPoeClipboardHint(false);
 
       if (addToHistory) {
         setHistory((prev) => {
@@ -757,15 +662,30 @@ export const PriceCheckPopup: React.FC = () => {
       }
 
       if (!alvaRef.current) {
-        void fetchAlvaOverview(
-          settingsRef.current.defaultAlvaLeague,
-          12,
-          settingsRef.current.workerUrl
-        )
-          .then((ov) => {
-            if (mountedRef.current) setAlvaOverview(ov);
-          })
-          .catch(() => {});
+        const pendingAlva = alvaLoadPromiseRef.current;
+        if (pendingAlva) {
+          void pendingAlva.catch(() => null);
+        } else {
+          const freshAlva = fetchAlvaOverview(
+            settingsRef.current.defaultAlvaLeague,
+            12,
+            settingsRef.current.workerUrl
+          )
+            .then((ov) => {
+              if (mountedRef.current) {
+                alvaRef.current = ov;
+                setAlvaOverview(ov);
+              }
+              return ov;
+            })
+            .catch(() => null)
+            .finally(() => {
+              if (alvaLoadPromiseRef.current === freshAlva) {
+                alvaLoadPromiseRef.current = null;
+              }
+            });
+          alvaLoadPromiseRef.current = freshAlva;
+        }
       }
 
       const nextDpsPlan = computeWeaponDpsFilterPlan(nextParsed);
@@ -803,74 +723,9 @@ export const PriceCheckPopup: React.FC = () => {
       setIncludeSpirit(nextSpirit);
       setCorruptedFilter(nextCorr);
 
-      // Cancel any in-flight PoB2 compare from previous item
-      ++pob2ReqRef.current;
-      pob2TranslatedKeyRef.current = '';
       matchedLocaleKeyRef.current = statIndexRef.current
         ? `${itemText}::${statLoadedKeyRef.current}`
         : '';
-      ownEquipUntilRef.current = 0;
-      setPob2Result(null);
-      setPob2SelectedSlot(null);
-      setPob2EquippedFlash(null);
-      setPob2EquipError(null);
-      setPob2Equipping(false);
-      setCraftDrawerOpen(false);
-
-      // Instant Alva Match OR Waystone Hazard Radar: skip automatic Trade2 & PoB2 hits (0ms)
-      const instantAlva = matchAlvaPriceCheck(nextParsed, alvaRef.current);
-      const prof = loadWaystoneProfile();
-      const wsCheck = evaluateWaystoneItem(nextParsed, prof.archetype, prof.fatalModIds);
-      if (instantAlva || (wsCheck.isWaystone && nextParsed.rarity !== 'Unique')) {
-        setPob2Loading(false);
-        return;
-      }
-
-      // Run PoB2 headless delta comparison in parallel (never blocks Trade2).
-      // Use locale-agnostic tradeCategory first so localized Flasks/Tablets/Fragments never spawn PoB2.
-      const tradeCatLow = (nextParsed.tradeCategory || '').toLowerCase();
-      const isEquippable =
-        nextParsed.rarity !== 'Currency' &&
-        nextParsed.rarity !== 'Gem' &&
-        !wsCheck.isWaystone &&
-        (Boolean(mapTradeCategoryToSlot(nextParsed.tradeCategory)) ||
-          tradeCatLow === 'jewel' ||
-          (!tradeCatLow &&
-            ![
-              'flask',
-              'flacon',
-              'flasche',
-              'frasco',
-              'флакон',
-              'charm',
-              'charme',
-              'map',
-              'carte',
-              'fragment',
-              'card',
-              'tablet',
-              'tablette',
-              'currency',
-              'monnaie',
-              'gem',
-              'gemme',
-            ].some((k) => (nextParsed.itemClass || '').toLowerCase().includes(k))));
-      if (isEquippable) {
-        if (nextParsed.clientLocale !== 'en' && !statIndexRef.current && statsLoadPromiseRef.current) {
-          setPob2Loading(true);
-          void Promise.race([
-            statsLoadPromiseRef.current,
-            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1500)),
-          ]).then((loadedIdx) => {
-            if (!mountedRef.current || evalSeq !== evalSeqRef.current) return;
-            runPob2Compare(itemText, nextParsed, loadedIdx ?? statIndexRef.current);
-          });
-        } else {
-          runPob2Compare(itemText, nextParsed, statIndexRef.current);
-        }
-      } else {
-        setPob2Loading(false);
-      }
 
       const queryOpts = {
         mode: listingModeRef.current,
@@ -885,35 +740,90 @@ export const PriceCheckPopup: React.FC = () => {
         corr: nextCorr,
       };
 
-      // Prevent cold-start double-fire: if stats index is still booting and the item has mods,
-      // wait briefly (up to 1.5s) so we send ONE accurate query instead of 2 back-to-back searches.
-      const needsStatsForMods =
-        !statIndexRef.current &&
-        Boolean(statsLoadPromiseRef.current) &&
-        nextParsed.mods.length > 0 &&
-        nextParsed.rarity !== 'Unique' &&
-        nextParsed.rarity !== 'Currency';
-
-      if (needsStatsForMods && statsLoadPromiseRef.current) {
-        setLoading(true);
-        void Promise.race([
-          statsLoadPromiseRef.current,
-          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1500)),
-        ]).then((loadedIdx) => {
-          if (!mountedRef.current || evalSeq !== evalSeqRef.current) return;
-          const idx = loadedIdx ?? statIndexRef.current;
-          const resolvedMods = idx
-            ? matchItemModsToTrade2Stats(nextParsed, idx, {
-                dpsFilterActive: nextDps || nextPdps || nextEdps,
-              })
-            : initialMods;
-          if (idx) setModFilters(resolvedMods);
-          void runTrade2Query(nextParsed, resolvedMods, queryOpts);
-        });
+      const prof = loadWaystoneProfile();
+      const wsCheck = evaluateWaystoneItem(nextParsed, prof.archetype, prof.fatalModIds);
+      if (wsCheck.isWaystone && nextParsed.rarity !== 'Unique') {
+        setPob2Loading(false);
         return;
       }
 
-      void runTrade2Query(nextParsed, initialMods, queryOpts);
+      const continueAfterAlvaCheck = (resolvedAlva: AlvaOverviewPayload | null) => {
+        if (!mountedRef.current || evalSeq !== evalSeqRef.current) return;
+        const instantAlva = matchAlvaPriceCheck(nextParsed, resolvedAlva);
+        if (instantAlva) {
+          setPob2Loading(false);
+          setLoading(false);
+          return;
+        }
+
+        // Run PoB2 headless delta comparison in parallel (never blocks Trade2)
+        if (isEquippableItem(nextParsed, wsCheck.isWaystone)) {
+          if (
+            nextParsed.clientLocale !== 'en' &&
+            !statIndexRef.current &&
+            statsLoadPromiseRef.current
+          ) {
+            setPob2Loading(true);
+            void Promise.race([
+              statsLoadPromiseRef.current,
+              new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1500)),
+            ]).then((loadedIdx) => {
+              if (!mountedRef.current || evalSeq !== evalSeqRef.current) return;
+              runPob2Compare(itemText, nextParsed, loadedIdx ?? statIndexRef.current);
+            });
+          } else {
+            runPob2Compare(itemText, nextParsed, statIndexRef.current);
+          }
+        } else {
+          setPob2Loading(false);
+        }
+
+        // Prevent cold-start double-fire: wait up to 1.5s for stats index and record matchedLocaleKeyRef
+        const needsStatsForMods =
+          !statIndexRef.current &&
+          Boolean(statsLoadPromiseRef.current) &&
+          nextParsed.mods.length > 0 &&
+          nextParsed.rarity !== 'Unique' &&
+          nextParsed.rarity !== 'Currency';
+
+        if (needsStatsForMods && statsLoadPromiseRef.current) {
+          setLoading(true);
+          void Promise.race([
+            statsLoadPromiseRef.current,
+            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1500)),
+          ]).then((loadedIdx) => {
+            if (!mountedRef.current || evalSeq !== evalSeqRef.current) return;
+            const idx = loadedIdx ?? statIndexRef.current;
+            const resolvedMods = idx
+              ? matchItemModsToTrade2Stats(nextParsed, idx, {
+                  dpsFilterActive: nextDps || nextPdps || nextEdps,
+                })
+              : initialMods;
+            if (idx) {
+              matchedLocaleKeyRef.current = `${itemText}::${statLoadedKeyRef.current}`;
+              setModFilters(resolvedMods);
+            }
+            void runTrade2Query(nextParsed, resolvedMods, queryOpts);
+          });
+          return;
+        }
+
+        void runTrade2Query(nextParsed, initialMods, queryOpts);
+      };
+
+      // Prevent cold-start Alva race for currencies/fragments/omens while initial overview is loading
+      if (!alvaRef.current && alvaLoadPromiseRef.current && isAlvaEligibleCandidate(nextParsed)) {
+        setLoading(true);
+        void Promise.race([
+          alvaLoadPromiseRef.current,
+          new Promise<AlvaOverviewPayload | null>((resolve) =>
+            window.setTimeout(() => resolve(alvaRef.current), 900)
+          ),
+        ]).then((ov) => continueAfterAlvaCheck(ov ?? alvaRef.current));
+        return;
+      }
+
+      continueAfterAlvaCheck(alvaRef.current);
     },
     [runTrade2Query, runPob2Compare]
   );
@@ -950,16 +860,20 @@ export const PriceCheckPopup: React.FC = () => {
       evaluateIncomingItemText(ev.text, true);
     });
 
-    register<AppSettings>('nexus://settings-updated', (s) => {
-      if (!s) return;
+    register<Partial<AppSettings>>('nexus://settings-updated', (raw) => {
+      if (!raw) return;
       const prev = settingsRef.current;
+      const s = mergeSettings(raw, prev);
       settingsLoadedRef.current = true;
       settingsRef.current = s;
       setSettings(s);
       if (s.defaultAlvaLeague !== prev.defaultAlvaLeague || s.workerUrl !== prev.workerUrl) {
         void fetchAlvaOverview(s.defaultAlvaLeague, 12, s.workerUrl)
           .then((ov) => {
-            if (!disposed) setAlvaOverview(ov);
+            if (!disposed) {
+              alvaRef.current = ov;
+              setAlvaOverview(ov);
+            }
           })
           .catch(() => {});
       }
@@ -1038,52 +952,55 @@ export const PriceCheckPopup: React.FC = () => {
     };
   }, [evaluateIncomingItemText]);
 
-  // Coalesce rapid filter/mod clicks into ONE Trade2 request (prevents tripping GGG's 5:10:60 burst rule)
-  const scheduleRequery = (
-    nextMods: MatchedModFilter[],
-    overrides?: Partial<{
-      mode: Trade2ListingMode;
-      base: boolean;
-      ilvl: boolean;
-      socks: boolean;
-      dps: boolean;
-      pdps: boolean;
-      edps: boolean;
-      def: boolean;
-      spirit: boolean;
-      corr: 'any' | 'yes' | 'no';
-    }>,
-    delayMs = 500
-  ) => {
-    if (!parsed) return;
-    if (debounceRef.current) {
-      window.clearTimeout(debounceRef.current);
-      debounceRef.current = null;
-    }
-    const opts = {
-      mode: overrides?.mode ?? listingMode,
-      base: overrides?.base ?? useBaseType,
-      ilvl: overrides?.ilvl ?? includeIlvl,
-      socks: overrides?.socks ?? includeSockets,
-      dps: overrides?.dps ?? includeDps,
-      pdps: overrides?.pdps ?? includePdps,
-      edps: overrides?.edps ?? includeEdps,
-      def: overrides?.def ?? includeDef,
-      spirit: overrides?.spirit ?? includeSpirit,
-      corr: overrides?.corr ?? corruptedFilter,
-    };
-    if (delayMs <= 0) {
-      setPendingRequery(false);
-      void runTrade2Query(parsed, nextMods, opts, false);
-    } else {
-      setPendingRequery(true);
-      debounceRef.current = window.setTimeout(() => {
+  const scheduleRequery = useCallback(
+    (
+      nextMods: MatchedModFilter[],
+      overrides?: Partial<{
+        mode: Trade2ListingMode;
+        base: boolean;
+        ilvl: boolean;
+        socks: boolean;
+        dps: boolean;
+        pdps: boolean;
+        edps: boolean;
+        def: boolean;
+        spirit: boolean;
+        corr: 'any' | 'yes' | 'no';
+      }>,
+      delayMs = 500
+    ) => {
+      if (!parsed) return;
+      if (debounceRef.current) {
+        window.clearTimeout(debounceRef.current);
         debounceRef.current = null;
+      }
+      const cur = filterOptsRef.current;
+      const opts = {
+        mode: overrides?.mode ?? listingModeRef.current,
+        base: overrides?.base ?? cur.base,
+        ilvl: overrides?.ilvl ?? cur.ilvl,
+        socks: overrides?.socks ?? cur.socks,
+        dps: overrides?.dps ?? cur.dps,
+        pdps: overrides?.pdps ?? cur.pdps,
+        edps: overrides?.edps ?? cur.edps,
+        def: overrides?.def ?? cur.def,
+        spirit: overrides?.spirit ?? cur.spirit,
+        corr: overrides?.corr ?? cur.corr,
+      };
+      if (delayMs <= 0) {
         setPendingRequery(false);
         void runTrade2Query(parsed, nextMods, opts, false);
-      }, delayMs);
-    }
-  };
+      } else {
+        setPendingRequery(true);
+        debounceRef.current = window.setTimeout(() => {
+          debounceRef.current = null;
+          setPendingRequery(false);
+          void runTrade2Query(parsed, nextMods, opts, false);
+        }, delayMs);
+      }
+    },
+    [parsed, runTrade2Query]
+  );
 
   const analytics = useMemo(() => {
     if (!tradeResult || tradeResult.listings.length === 0) return null;
@@ -1092,13 +1009,8 @@ export const PriceCheckPopup: React.FC = () => {
       chaosPerDivine: 24,
       exaltedPerChaos: 9.2,
     };
-    return analyzeTrade2Listings(tradeResult.listings, rates);
+    return analyzeTrade2Listings(tradeResult.listings, rates, alvaOverview);
   }, [tradeResult, alvaOverview]);
-
-  const maxHistCount = useMemo(
-    () => Math.max(1, ...(analytics?.histogram.map((b) => b.count) || [1])),
-    [analytics]
-  );
 
   const activePob2Slot = useMemo(() => {
     if (!pob2Result?.ok || pob2Result.slots.length === 0) return null;
@@ -1121,16 +1033,19 @@ export const PriceCheckPopup: React.FC = () => {
   const decisionVerdict = useMemo(() => {
     if (!parsed || waystoneEval?.isWaystone) return null;
     const exPerDiv = alvaOverview?.coreRates?.exaltedPerDivine || 220;
-    const marketMedianDivine = analytics
-      ? analytics.displayCurrency === 'divine'
-        ? analytics.medianVal
-        : analytics.medianVal / exPerDiv
-      : null;
-    const marketMedianExalted = analytics
-      ? analytics.displayCurrency === 'exalted'
-        ? analytics.medianVal
-        : analytics.medianVal * exPerDiv
-      : null;
+    const effectiveMedian = analytics ? (analytics.fairMedianVal ?? analytics.medianVal) : null;
+    const marketMedianDivine =
+      analytics && effectiveMedian !== null
+        ? analytics.displayCurrency === 'divine'
+          ? effectiveMedian
+          : effectiveMedian / exPerDiv
+        : null;
+    const marketMedianExalted =
+      analytics && effectiveMedian !== null
+        ? analytics.displayCurrency === 'exalted'
+          ? effectiveMedian
+          : effectiveMedian * exPerDiv
+        : null;
     return computeItemDecisionVerdict({
       parsed,
       pob2Result,
@@ -1159,11 +1074,13 @@ export const PriceCheckPopup: React.FC = () => {
   const craftPlan = useMemo(() => {
     if (!parsed || waystoneEval?.isWaystone) return null;
     const exPerDiv = alvaOverview?.coreRates?.exaltedPerDivine || 220;
-    const marketMedianDivine = analytics
-      ? analytics.displayCurrency === 'divine'
-        ? analytics.medianVal
-        : analytics.medianVal / exPerDiv
-      : null;
+    const effectiveMedian = analytics ? (analytics.fairMedianVal ?? analytics.medianVal) : null;
+    const marketMedianDivine =
+      analytics && effectiveMedian !== null
+        ? analytics.displayCurrency === 'divine'
+          ? effectiveMedian
+          : effectiveMedian / exPerDiv
+        : null;
     return buildItemCraftPlan({
       parsed,
       alvaOverview,
@@ -1222,42 +1139,76 @@ export const PriceCheckPopup: React.FC = () => {
     effectivePob2Weights,
   ]);
 
+  const handleEquipSlot = useCallback(
+    (targetSlot: string) => {
+      if (!parsed || !pob2Result) return;
+      const seqSnapshot = pob2ReqRef.current;
+      ownEquipUntilRef.current = Date.now() + 2500;
+      setPob2EquipError(null);
+      setPob2Equipping(true);
+      void equipLocalPob2Item({
+        slot: targetSlot,
+        itemName: parsed.name,
+        rawItemText: rawText,
+        weaponSet: pob2Result.weaponSet ?? null,
+        translatedText:
+          parsed.clientLocale !== 'en' && pob2Translation?.verified
+            ? pob2Translation.translatedText
+            : null,
+      })
+        .then(() => {
+          if (!mountedRef.current || seqSnapshot !== pob2ReqRef.current) return;
+          setPob2EquippedFlash(targetSlot);
+          if (equipFlashTimerRef.current !== null) {
+            window.clearTimeout(equipFlashTimerRef.current);
+          }
+          equipFlashTimerRef.current = window.setTimeout(() => {
+            setPob2EquippedFlash(null);
+            equipFlashTimerRef.current = null;
+          }, 1800);
+        })
+        .catch((err) => {
+          ownEquipUntilRef.current = 0;
+          if (mountedRef.current && seqSnapshot === pob2ReqRef.current) {
+            setPob2EquipError(String(err));
+          }
+        })
+        .finally(() => {
+          if (mountedRef.current && seqSnapshot === pob2ReqRef.current) {
+            setPob2Equipping(false);
+          }
+        });
+    },
+    [parsed, pob2Result, rawText, pob2Translation]
+  );
+
+  const handleForceSearch = useCallback(() => {
+    if (!parsed) return;
+    void runTrade2Query(
+      parsed,
+      modFiltersRef.current,
+      {
+        mode: listingModeRef.current,
+        ...filterOptsRef.current,
+      },
+      true
+    );
+  }, [parsed, runTrade2Query]);
+
+  const handleCopyWhisper = useCallback((listingId: string, text: string) => {
+    void copyClipboardText(text).catch(() => {});
+    setCopiedListingId(listingId);
+    if (copiedListingTimerRef.current !== null) {
+      window.clearTimeout(copiedListingTimerRef.current);
+    }
+    copiedListingTimerRef.current = window.setTimeout(() => {
+      setCopiedListingId((cur) => (cur === listingId ? null : cur));
+      copiedListingTimerRef.current = null;
+    }, 1400);
+  }, []);
+
   const accent = rarityAccent(parsed?.rarity || 'Unknown');
   const isFr = settings.locale === 'fr';
-
-  const renderMiniSpark = (pts: number[]) => {
-    if (pts.length < 2) return null;
-    const finite = pts.filter((v) => Number.isFinite(v));
-    if (finite.length < 2) return null;
-    const min = Math.min(...finite);
-    const max = Math.max(...finite);
-    const span = max - min || 1;
-    const coords = finite
-      .map((v, i) => {
-        const x = (i / (finite.length - 1)) * 96;
-        const y = 21 - ((v - min) / span) * 16;
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(' ');
-    const up = finite[finite.length - 1] >= finite[0];
-    return (
-      <svg viewBox="0 0 96 24" className="h-6 w-24 shrink-0">
-        <polyline
-          fill="none"
-          stroke={up ? '#4eae80' : '#d85c5c'}
-          strokeWidth="1.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          points={coords}
-        />
-      </svg>
-    );
-  };
-
-  const isRateLimitError = Boolean(error && /429|rate.?limit|cooldown|limite/i.test(error));
-  const isGatewayError = Boolean(
-    error && /HTTP 50[0234]|HTTP 52[0-6]|overloaded|Bad Gateway/i.test(error)
-  );
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden rounded-[10px] border border-[rgba(245,240,230,0.14)] bg-[#141412]/98 text-[11.5px] text-[#ece9e2] shadow-[0_24px_64px_rgba(0,0,0,0.82)] select-none">
@@ -1272,7 +1223,7 @@ export const PriceCheckPopup: React.FC = () => {
         }}
         className="flex h-9 shrink-0 cursor-move items-center justify-between border-b border-[rgba(245,240,230,0.08)] bg-[#181816] px-3"
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex min-w-0 items-center gap-2">
           <NexusCrest className="h-3.5 w-3.5 shrink-0" />
           <span className="font-display text-[12px] font-semibold text-[#ece9e2]">
             Price Check
@@ -1353,13 +1304,24 @@ export const PriceCheckPopup: React.FC = () => {
       {!parsed ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3.5 p-6 text-center">
           <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-[rgba(245,240,230,0.09)] bg-[#1c1c19] text-[#c99c5e]">
-            <Search className="h-4.5 w-4.5" />
+            {nonPoeClipboardHint ? (
+              <AlertTriangle className="h-4.5 w-4.5 text-[#d69a47]" />
+            ) : (
+              <Search className="h-4.5 w-4.5" />
+            )}
           </div>
+          {nonPoeClipboardHint && (
+            <div className="max-w-[340px] rounded-md border border-[#d69a47]/40 bg-[#d69a47]/10 px-3 py-2 text-[11px] text-[#ecc280]">
+              {isFr
+                ? `Le presse-papiers ne contient pas un objet PoE2 valide. Place le curseur sur un objet dans PoE2 avant d'appuyer sur ${settings.hotkeys.priceCheck}.`
+                : `Clipboard text is not a valid PoE2 item. Focus Path of Exile 2 and hover an item before pressing ${settings.hotkeys.priceCheck}.`}
+            </div>
+          )}
           <div className="space-y-1">
             <p className="font-display text-[13px] font-semibold text-[#ece9e2]">
               {isFr
-                ? 'Survole un objet dans PoE2 et appuie sur Ctrl+E'
-                : 'Hover any item in PoE2 and press Ctrl+E'}
+                ? `Survole un objet dans PoE2 et appuie sur ${settings.hotkeys.priceCheck}`
+                : `Hover any item in PoE2 and press ${settings.hotkeys.priceCheck}`}
             </p>
             <p className="text-[11.5px] text-[#938e85]">
               {isFr
@@ -1470,468 +1432,35 @@ export const PriceCheckPopup: React.FC = () => {
               </div>
             )}
 
-            {/* Instant 1-Second Decision Verdict (Equip / Sell / Craft / Vendor) */}
-            {decisionVerdict &&
-              (() => {
-                const vs = verdictStyle(decisionVerdict.action);
-                const craftHint = isFr
-                  ? decisionVerdict.craftHintFr
-                  : decisionVerdict.craftHintEn;
-                const topWeightHint = slotWeightedUpgrade
-                  ? slotWeightedUpgrade.topWeights
-                      .slice(0, 3)
-                      .map((w) => (isFr ? w.labelFr : w.labelEn))
-                      .join(', ')
-                  : '';
-                return (
-                  <div className={`mt-2 rounded-md border px-2.5 py-1.5 ${vs.box}`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span
-                          className={`shrink-0 rounded border px-1.5 py-0.5 font-mono-num text-[9.5px] font-bold tracking-[0.04em] ${vs.badge}`}
-                        >
-                          {isFr ? decisionVerdict.badgeFr : decisionVerdict.badgeEn}
-                        </span>
-                        <span className={`truncate text-[10.5px] font-medium ${vs.headline}`}>
-                          {isFr ? decisionVerdict.headlineFr : decisionVerdict.headlineEn}
-                        </span>
-                      </div>
-                      {slotWeightedUpgrade && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void openPoeUrl(slotWeightedUpgrade.tradeSearchUrl).catch(() => {})
-                          }
-                          title={
-                            isFr
-                              ? `Trade2 Weighted Sum (${slotWeightedUpgrade.usedLiveWeights ? 'Live PoB2' : 'Est.'}) · Top : ${topWeightHint} · ≤ ${slotWeightedUpgrade.budgetDivine} Div`
-                              : `Trade2 Weighted Sum (${slotWeightedUpgrade.usedLiveWeights ? 'Live PoB2' : 'Est.'}) · Top: ${topWeightHint} · ≤ ${slotWeightedUpgrade.budgetDivine} Div`
-                          }
-                          className="flex shrink-0 items-center gap-0.5 rounded border border-[#c99c5e]/45 bg-[#111110]/70 px-1.5 py-0.5 font-mono-num text-[9.5px] font-medium text-[#eed49f] transition-colors hover:border-[#c99c5e]/75 hover:bg-[#c99c5e]/16"
-                        >
-                          <span>
-                            Weighted ≤{slotWeightedUpgrade.budgetDivine}D
-                          </span>
-                          <ArrowUpRight className="h-2.5 w-2.5" />
-                        </button>
-                      )}
-                    </div>
-                    {(craftHint || craftPlan) && (
-                      <div className="mt-1 flex items-center justify-between gap-2 font-mono-num text-[9.5px] text-[#9bc4e6]">
-                        <div className="flex min-w-0 items-center gap-1">
-                          <Hammer className="h-2.5 w-2.5 shrink-0 text-[#6b9bc3]" />
-                          <span className="truncate">
-                            {craftHint ||
-                              (isFr ? craftPlan?.headlineFr : craftPlan?.headlineEn)}
-                          </span>
-                        </div>
-                        {craftPlan && craftPlan.steps.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => setCraftDrawerOpen((v) => !v)}
-                            className={`shrink-0 rounded border px-1.5 py-0.5 text-[9px] font-medium transition-colors ${
-                              craftDrawerOpen
-                                ? 'border-[#6b9bc3]/60 bg-[#6b9bc3]/20 text-[#dceaf6]'
-                                : 'border-[#6b9bc3]/35 bg-[#111110]/70 text-[#9bc4e6] hover:border-[#6b9bc3]/60'
-                            }`}
-                          >
-                            {isFr ? 'Coûts Alva' : 'Craft Alva'}
-                            {craftPlan.cheapestRecommendedExalted !== null
-                              ? ` · ${
-                                  craftPlan.cheapestRecommendedDivine !== null &&
-                                  craftPlan.cheapestRecommendedDivine >= 0.85
-                                    ? `${craftPlan.cheapestRecommendedDivine.toFixed(1)}D`
-                                    : `${Math.round(craftPlan.cheapestRecommendedExalted)}E`
-                                }`
-                              : ''}
-                          </button>
-                        )}
-                      </div>
-                    )}
-                    {craftDrawerOpen && craftPlan && craftPlan.steps.length > 0 && (
-                      <div className="mt-1.5 max-h-[116px] space-y-1 overflow-y-auto border-t border-[rgba(245,240,230,0.08)] pt-1.5 pr-0.5 font-mono-num text-[9.5px]">
-                        {(craftPlan.marketCompareEn || craftPlan.marketCompareFr) && (
-                          <div className="text-[9.5px] font-medium text-[#eed49f]">
-                            {isFr ? craftPlan.marketCompareFr : craftPlan.marketCompareEn}
-                          </div>
-                        )}
-                        {craftPlan.steps.map((st) => (
-                          <div
-                            key={st.id}
-                            className="flex items-start justify-between gap-2 rounded border border-[rgba(245,240,230,0.06)] bg-[#111110]/70 px-2 py-1"
-                          >
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5 font-sans text-[10px] font-medium text-[#ece9e2]">
-                                <span className="truncate">{isFr ? st.titleFr : st.titleEn}</span>
-                                {st.recommended && (
-                                  <span className="shrink-0 rounded bg-[#4eae80]/16 px-1 py-0.2 font-mono-num text-[8.5px] text-[#7fd1a8]">
-                                    {isFr ? 'OK' : 'BEST'}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="truncate font-sans text-[9.5px] text-[#938e85]">
-                                {isFr ? st.detailFr : st.detailEn}
-                              </div>
-                            </div>
-                            <span className="shrink-0 font-semibold text-[#eed49f]">
-                              {st.currencySummary}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-
-            {/* Standalone Craft Advisor / Weighted Strip when no Decision Verdict is present */}
-            {!decisionVerdict && (craftPlan || slotWeightedUpgrade) && (
-              <div className="mt-2 rounded-md border border-[rgba(245,240,230,0.1)] bg-[#111110]/75 px-2.5 py-1.5">
-                <div className="flex items-center justify-between gap-2 font-mono-num text-[9.5px] text-[#9bc4e6]">
-                  <div className="flex min-w-0 items-center gap-1">
-                    {craftPlan && <Hammer className="h-2.5 w-2.5 shrink-0 text-[#6b9bc3]" />}
-                    <span className="truncate">
-                      {craftPlan
-                        ? isFr
-                          ? craftPlan.headlineFr
-                          : craftPlan.headlineEn
-                        : isFr
-                          ? 'Recherche Trade2 pondérée PoB2'
-                          : 'PoB2 Weighted Trade2 Upgrade'}
-                    </span>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    {craftPlan && craftPlan.steps.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setCraftDrawerOpen((v) => !v)}
-                        className={`rounded border px-1.5 py-0.5 text-[9px] font-medium transition-colors ${
-                          craftDrawerOpen
-                            ? 'border-[#6b9bc3]/60 bg-[#6b9bc3]/20 text-[#dceaf6]'
-                            : 'border-[#6b9bc3]/35 bg-[#111110]/70 text-[#9bc4e6] hover:border-[#6b9bc3]/60'
-                        }`}
-                      >
-                        {isFr ? 'Coûts Alva' : 'Craft Alva'}
-                        {craftPlan.cheapestRecommendedExalted !== null
-                          ? ` · ${
-                              craftPlan.cheapestRecommendedDivine !== null &&
-                              craftPlan.cheapestRecommendedDivine >= 0.85
-                                ? `${craftPlan.cheapestRecommendedDivine.toFixed(1)}D`
-                                : `${Math.round(craftPlan.cheapestRecommendedExalted)}E`
-                            }`
-                          : ''}
-                      </button>
-                    )}
-                    {slotWeightedUpgrade && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void openPoeUrl(slotWeightedUpgrade.tradeSearchUrl).catch(() => {})
-                        }
-                        className="flex items-center gap-0.5 rounded border border-[#c99c5e]/45 bg-[#111110]/70 px-1.5 py-0.5 text-[9.5px] font-medium text-[#eed49f] hover:border-[#c99c5e]/75"
-                      >
-                        <span>Weighted ≤{slotWeightedUpgrade.budgetDivine}D</span>
-                        <ArrowUpRight className="h-2.5 w-2.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {craftDrawerOpen && craftPlan && craftPlan.steps.length > 0 && (
-                  <div className="mt-1.5 max-h-[116px] space-y-1 overflow-y-auto border-t border-[rgba(245,240,230,0.08)] pt-1.5 pr-0.5 font-mono-num text-[9.5px]">
-                    {(craftPlan.marketCompareEn || craftPlan.marketCompareFr) && (
-                      <div className="text-[9.5px] font-medium text-[#eed49f]">
-                        {isFr ? craftPlan.marketCompareFr : craftPlan.marketCompareEn}
-                      </div>
-                    )}
-                    {craftPlan.steps.map((st) => (
-                      <div
-                        key={st.id}
-                        className="flex items-start justify-between gap-2 rounded border border-[rgba(245,240,230,0.06)] bg-[#141412] px-2 py-1"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 font-sans text-[10px] font-medium text-[#ece9e2]">
-                            <span className="truncate">{isFr ? st.titleFr : st.titleEn}</span>
-                            {st.recommended && (
-                              <span className="shrink-0 rounded bg-[#4eae80]/16 px-1 py-0.2 font-mono-num text-[8.5px] text-[#7fd1a8]">
-                                {isFr ? 'OK' : 'BEST'}
-                              </span>
-                            )}
-                          </div>
-                          <div className="truncate font-sans text-[9.5px] text-[#938e85]">
-                            {isFr ? st.detailFr : st.detailEn}
-                          </div>
-                        </div>
-                        <span className="shrink-0 font-semibold text-[#eed49f]">
-                          {st.currencySummary}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
+            {/* 1-Second Decision Verdict & Craft Advisor */}
+            <DecisionVerdictCard
+              decisionVerdict={decisionVerdict}
+              craftPlan={craftPlan}
+              slotWeightedUpgrade={slotWeightedUpgrade}
+              craftDrawerOpen={craftDrawerOpen}
+              onToggleCraftDrawer={() => setCraftDrawerOpen((v) => !v)}
+              isFr={isFr}
+            />
 
             {/* PoB2 Headless Build Delta Strip */}
-            {(pob2Loading || pob2Result) &&
-              parsed.rarity !== 'Currency' &&
+            {parsed.rarity !== 'Currency' &&
               parsed.rarity !== 'Gem' &&
               !waystoneEval?.isWaystone && (
-                <div className="mt-2 rounded-md border border-[rgba(245,240,230,0.09)] bg-[#111110]/75 px-2.5 py-1.5 font-mono-num text-[10px]">
-                  {pob2Loading ? (
-                    <div className="flex items-center gap-1.5 text-[#938e85]">
-                      <RefreshCw className="h-3 w-3 animate-spin text-[#c99c5e]" />
-                      <span>{isFr ? 'Calcul PoB2 headless…' : 'Calculating PoB2 delta…'}</span>
-                    </div>
-                  ) : pob2Result && pob2Result.ok && activePob2Slot ? (
-                    (() => {
-                      const activeSlot = activePob2Slot;
-                      const deltaParts: Array<{ label: string; val: number; fmt: string }> = [];
-                      if (Math.abs(activeSlot.dpsDeltaPct) >= 0.1) {
-                        deltaParts.push({
-                          label: 'DPS',
-                          val: activeSlot.dpsDeltaPct,
-                          fmt: `${activeSlot.dpsDeltaPct > 0 ? '+' : ''}${activeSlot.dpsDeltaPct}%`,
-                        });
-                      }
-                      if (Math.abs(activeSlot.ehpDelta) >= 1) {
-                        deltaParts.push({
-                          label: 'EHP',
-                          val: activeSlot.ehpDelta,
-                          fmt: `${activeSlot.ehpDelta > 0 ? '+' : ''}${Math.round(activeSlot.ehpDelta)}${
-                            activeSlot.ehpDeltaPct !== 0
-                              ? ` (${activeSlot.ehpDeltaPct > 0 ? '+' : ''}${activeSlot.ehpDeltaPct}%)`
-                              : ''
-                          }`,
-                        });
-                      }
-                      if (activeSlot.lifeDelta !== 0) {
-                        deltaParts.push({
-                          label: 'HP',
-                          val: activeSlot.lifeDelta,
-                          fmt: `${activeSlot.lifeDelta > 0 ? '+' : ''}${activeSlot.lifeDelta}`,
-                        });
-                      }
-                      if (activeSlot.esDelta !== 0) {
-                        deltaParts.push({
-                          label: 'ES',
-                          val: activeSlot.esDelta,
-                          fmt: `${activeSlot.esDelta > 0 ? '+' : ''}${activeSlot.esDelta}`,
-                        });
-                      }
-                      if (activeSlot.fireResDelta !== 0) {
-                        deltaParts.push({
-                          label: 'F',
-                          val: activeSlot.fireResDelta,
-                          fmt: `${activeSlot.fireResDelta > 0 ? '+' : ''}${activeSlot.fireResDelta}%`,
-                        });
-                      }
-                      if (activeSlot.coldResDelta !== 0) {
-                        deltaParts.push({
-                          label: 'C',
-                          val: activeSlot.coldResDelta,
-                          fmt: `${activeSlot.coldResDelta > 0 ? '+' : ''}${activeSlot.coldResDelta}%`,
-                        });
-                      }
-                      if (activeSlot.lightningResDelta !== 0) {
-                        deltaParts.push({
-                          label: 'L',
-                          val: activeSlot.lightningResDelta,
-                          fmt: `${activeSlot.lightningResDelta > 0 ? '+' : ''}${activeSlot.lightningResDelta}%`,
-                        });
-                      }
-                      if (activeSlot.chaosResDelta !== 0) {
-                        deltaParts.push({
-                          label: 'Ch',
-                          val: activeSlot.chaosResDelta,
-                          fmt: `${activeSlot.chaosResDelta > 0 ? '+' : ''}${activeSlot.chaosResDelta}%`,
-                        });
-                      }
-                      const wsTag =
-                        pob2Result.weaponSet === 3
-                          ? 'WS III'
-                          : pob2Result.weaponSet === 2
-                            ? 'WS II'
-                            : pob2Result.weaponSet === 1
-                              ? 'WS I'
-                              : '';
-                      return (
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <div className="flex flex-wrap items-center gap-1">
-                              <span
-                                title={
-                                  pob2ActiveBuild
-                                    ? isFr
-                                      ? `Build actif : ${pob2ActiveBuild.name} (Lv ${pob2ActiveBuild.level}) — modifiable dans Build Planner → PoB2 Audit`
-                                      : `Active build: ${pob2ActiveBuild.name} (Lv ${pob2ActiveBuild.level}) — switch in Build Planner → PoB2 Audit`
-                                    : undefined
-                                }
-                                className={`rounded border px-1.5 py-0.5 text-[9.5px] font-semibold ${
-                                  activeSlot.verdict === 'upgrade'
-                                    ? 'border-[#4eae80]/40 bg-[#4eae80]/15 text-[#7fd1a8]'
-                                    : activeSlot.verdict === 'downgrade'
-                                      ? 'border-[#d85c5c]/40 bg-[#d85c5c]/15 text-[#f0a5a5]'
-                                      : 'border-[rgba(245,240,230,0.12)] bg-[rgba(245,240,230,0.04)] text-[#b5b0a6]'
-                                }`}
-                              >
-                                {pob2Result.source === 'pob2_headless' ? 'PoB2' : 'Est.'}
-                                {wsTag ? ` · ${wsTag}` : ''}
-                              </span>
-                              {pob2Result.source === 'pob2_headless' &&
-                                parsed.clientLocale !== 'en' &&
-                                pob2Translation?.verified && (
-                                  <span
-                                    title={
-                                      isFr
-                                        ? `Traduction déterministe ${parsed.clientLocale.toUpperCase()}→EN vérifiée (${pob2Translation.matchedMods}/${pob2Translation.totalMods} mods, 0 LLM)`
-                                        : `Verified deterministic ${parsed.clientLocale.toUpperCase()}→EN translation (${pob2Translation.matchedMods}/${pob2Translation.totalMods} mods, 0 LLM)`
-                                    }
-                                    className="rounded border border-[#6b9bc3]/35 bg-[#6b9bc3]/12 px-1 py-0.5 font-mono-num text-[9px] font-medium text-[#9bc4e6]"
-                                  >
-                                    {parsed.clientLocale.toUpperCase()}→EN
-                                  </span>
-                                )}
-                              {(pob2Result.buildName || pob2ActiveBuild?.name) && (
-                                <span
-                                  title={pob2Result.buildName || pob2ActiveBuild?.name}
-                                  className="max-w-[105px] truncate rounded border border-[rgba(245,240,230,0.08)] bg-[#1a1a18] px-1.5 py-0.5 font-sans text-[9.5px] text-[#938e85]"
-                                >
-                                  {pob2Result.buildName || pob2ActiveBuild?.name}
-                                </span>
-                              )}
-                              {pob2Result.slots.length > 1 ? (
-                                pob2Result.slots.map((sl) => (
-                                  <button
-                                    key={sl.slot}
-                                    type="button"
-                                    onClick={() => setPob2SelectedSlot(sl.slot)}
-                                    className={`rounded border px-1.5 py-0.5 text-[9.5px] transition-colors ${
-                                      sl.slot === activeSlot.slot
-                                        ? 'border-[#c99c5e]/55 bg-[#c99c5e]/16 text-[#eed49f]'
-                                        : 'border-[rgba(245,240,230,0.08)] text-[#938e85] hover:text-[#ece9e2]'
-                                    }`}
-                                  >
-                                    {sl.slot}
-                                  </button>
-                                ))
-                              ) : (
-                                <span className="text-[#b5b0a6]">{activeSlot.slot}</span>
-                              )}
-                            </div>
-
-                            <button
-                              type="button"
-                              disabled={
-                                pob2Equipping ||
-                                (parsed.clientLocale !== 'en' && !pob2Translation?.verified)
-                              }
-                              title={
-                                parsed.clientLocale !== 'en' && !pob2Translation?.verified
-                                  ? statIndex !== null && pob2Translation?.reason
-                                    ? pob2Translation.reason
-                                    : isFr
-                                      ? 'Traduction déterministe EN en attente du dictionnaire GGG Trade2'
-                                      : 'Waiting for GGG Trade2 stat dictionary to translate item to EN'
-                                  : parsed.clientLocale !== 'en'
-                                    ? isFr
-                                      ? `Équiper localement via traduction vérifiée ${parsed.clientLocale.toUpperCase()}→EN`
-                                      : `Equip locally using verified ${parsed.clientLocale.toUpperCase()}→EN translation`
-                                    : undefined
-                              }
-                              onClick={() => {
-                                const seqSnapshot = pob2ReqRef.current;
-                                const targetSlot = activeSlot.slot;
-                                ownEquipUntilRef.current = Date.now() + 2500;
-                                setPob2EquipError(null);
-                                setPob2Equipping(true);
-                                void equipLocalPob2Item({
-                                  slot: targetSlot,
-                                  itemName: parsed.name,
-                                  rawItemText: rawText,
-                                  weaponSet: pob2Result.weaponSet ?? null,
-                                  translatedText:
-                                    parsed.clientLocale !== 'en' && pob2Translation?.verified
-                                      ? pob2Translation.translatedText
-                                      : null,
-                                })
-                                  .then(() => {
-                                    if (!mountedRef.current || seqSnapshot !== pob2ReqRef.current)
-                                      return;
-                                    setPob2EquippedFlash(targetSlot);
-                                    if (equipFlashTimerRef.current !== null) {
-                                      window.clearTimeout(equipFlashTimerRef.current);
-                                    }
-                                    equipFlashTimerRef.current = window.setTimeout(() => {
-                                      setPob2EquippedFlash(null);
-                                      equipFlashTimerRef.current = null;
-                                    }, 1800);
-                                  })
-                                  .catch((err) => {
-                                    ownEquipUntilRef.current = 0;
-                                    if (mountedRef.current && seqSnapshot === pob2ReqRef.current)
-                                      setPob2EquipError(String(err));
-                                  })
-                                  .finally(() => {
-                                    if (mountedRef.current && seqSnapshot === pob2ReqRef.current) {
-                                      setPob2Equipping(false);
-                                    }
-                                  });
-                              }}
-                              className="flex shrink-0 items-center gap-1 rounded border border-[#c99c5e]/45 bg-[#c99c5e]/14 px-1.5 py-0.5 text-[9.5px] font-medium text-[#e5c799] transition-colors hover:bg-[#c99c5e]/22 disabled:opacity-45"
-                            >
-                              {pob2EquippedFlash === activeSlot.slot ? (
-                                <>
-                                  <Check className="h-2.5 w-2.5 text-[#7fd1a8]" />
-                                  {isFr ? 'Équipé' : 'Saved'}
-                                </>
-                              ) : isFr ? (
-                                `Équiper (${activeSlot.slot})`
-                              ) : (
-                                `Equip (${activeSlot.slot})`
-                              )}
-                            </button>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                            {deltaParts.length === 0 ? (
-                              <span className="text-[#938e85]">
-                                {isFr ? 'Équivalent au slot équipé' : 'No delta vs equipped slot'}
-                              </span>
-                            ) : (
-                              deltaParts.map((dp) => (
-                                <span
-                                  key={dp.label}
-                                  className={
-                                    dp.val > 0
-                                      ? 'font-semibold text-[#7fd1a8]'
-                                      : 'font-semibold text-[#f0a5a5]'
-                                  }
-                                >
-                                  {dp.fmt} {dp.label}
-                                </span>
-                              ))
-                            )}
-                            {pob2Result.unsupportedMods.length > 0 && (
-                              <span
-                                title={pob2Result.unsupportedMods.join('\n')}
-                                className="text-[#ecc280]/85"
-                              >
-                                ({pob2Result.unsupportedMods.length} uncalc)
-                              </span>
-                            )}
-                          </div>
-                          {pob2EquipError && (
-                            <div className="text-[9.5px] text-[#f0a5a5]">{pob2EquipError}</div>
-                          )}
-                        </div>
-                      );
-                    })()
-                  ) : pob2Result?.reason ? (
-                    <div className="truncate text-[10px] text-[#938e85]" title={pob2Result.reason}>
-                      PoB2: {pob2Result.reason}
-                    </div>
-                  ) : null}
-                </div>
+                <Pob2DeltaStrip
+                  parsed={parsed}
+                  pob2Loading={pob2Loading}
+                  pob2Result={pob2Result}
+                  activePob2Slot={activePob2Slot}
+                  pob2ActiveBuild={pob2ActiveBuild}
+                  pob2Translation={pob2Translation}
+                  statIndexLoaded={statIndex !== null}
+                  pob2Equipping={pob2Equipping}
+                  pob2EquippedFlash={pob2EquippedFlash}
+                  pob2EquipError={pob2EquipError}
+                  isFr={isFr}
+                  onSelectSlot={setPob2SelectedSlot}
+                  onEquipSlot={handleEquipSlot}
+                />
               )}
 
             {/* Interactive Stat Chips */}
@@ -1941,13 +1470,11 @@ export const PriceCheckPopup: React.FC = () => {
                   Area {parsed.areaLevel}
                 </span>
               )}
-
               {parsed.unidentified && (
                 <span className="rounded-md border border-[#d85c5c]/40 bg-[#d85c5c]/14 px-1.5 py-0.5 text-[#f0a5a5]">
                   {isFr ? 'Non identifié' : 'Unidentified'}
                 </span>
               )}
-
               {parsed.rarity !== 'Currency' && (
                 <button
                   type="button"
@@ -1971,7 +1498,6 @@ export const PriceCheckPopup: React.FC = () => {
                       : 'Any Base'}
                 </button>
               )}
-
               {parsed.itemLevel !== undefined && (
                 <button
                   type="button"
@@ -1989,7 +1515,6 @@ export const PriceCheckPopup: React.FC = () => {
                   iLvl {parsed.itemLevel}
                 </button>
               )}
-
               {weaponArchetype !== 'none' && (
                 <span
                   title={
@@ -2010,7 +1535,6 @@ export const PriceCheckPopup: React.FC = () => {
                   {weaponArchetype}
                 </span>
               )}
-
               {parsed.offense.totalDps !== undefined && (
                 <button
                   type="button"
@@ -2030,7 +1554,6 @@ export const PriceCheckPopup: React.FC = () => {
                   {parsed.offense.q20TotalDps ? ' Q20' : ''}
                 </button>
               )}
-
               {(parsed.offense.q20PhysicalDps ?? parsed.offense.physicalDps ?? 0) > 50 && (
                 <button
                   type="button"
@@ -2054,7 +1577,6 @@ export const PriceCheckPopup: React.FC = () => {
                   {parsed.offense.q20PhysicalDps ? ' Q20' : ''}
                 </button>
               )}
-
               {parsed.offense.elementalDps !== undefined && parsed.offense.elementalDps > 50 && (
                 <button
                   type="button"
@@ -2077,7 +1599,6 @@ export const PriceCheckPopup: React.FC = () => {
                   eDPS {parsed.offense.elementalDps}
                 </button>
               )}
-
               {(parsed.defenses.energyShield ||
                 parsed.defenses.evasion ||
                 parsed.defenses.armour) && (
@@ -2105,7 +1626,6 @@ export const PriceCheckPopup: React.FC = () => {
                     ' Q20'}
                 </button>
               )}
-
               {parsed.spirit !== undefined && (
                 <button
                   type="button"
@@ -2123,7 +1643,6 @@ export const PriceCheckPopup: React.FC = () => {
                   Spirit {parsed.spirit}
                 </button>
               )}
-
               {parsed.sockets !== undefined && parsed.sockets > 0 && (
                 <button
                   type="button"
@@ -2141,7 +1660,6 @@ export const PriceCheckPopup: React.FC = () => {
                   {parsed.sockets}S
                 </button>
               )}
-
               {parsed.rarity !== 'Currency' && (
                 <button
                   type="button"
@@ -2179,122 +1697,18 @@ export const PriceCheckPopup: React.FC = () => {
             </div>
           </div>
 
-          {/* Instant Waystone Hazard Radar (< 1ms) */}
+          {/* Instant Waystone Hazard Radar */}
           {waystoneEval?.isWaystone && (
-            <div
-              className={`shrink-0 border-b px-3 py-2 ${
-                waystoneEval.verdict === 'rippy'
-                  ? 'border-[#d85c5c]/35 bg-[#d85c5c]/10'
-                  : waystoneEval.verdict === 'caution'
-                    ? 'border-[#d69a47]/35 bg-[#d69a47]/10'
-                    : 'border-[#4eae80]/30 bg-[#4eae80]/10'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={`flex items-center gap-1.5 text-[11px] font-semibold ${
-                    waystoneEval.verdict === 'rippy'
-                      ? 'text-[#f0a5a5]'
-                      : waystoneEval.verdict === 'caution'
-                        ? 'text-[#ecc280]'
-                        : 'text-[#7fd1a8]'
-                  }`}
-                >
-                  {waystoneEval.verdict === 'safe' ? (
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                  ) : (
-                    <ShieldAlert className="h-3.5 w-3.5" />
-                  )}
-                  {waystoneEval.verdict === 'rippy'
-                    ? isFr
-                      ? `Dangereux — ${waystoneEval.fatalHits.length} mod(s) mortel(s)`
-                      : `Rippy — ${waystoneEval.fatalHits.length} fatal mod(s)`
-                    : waystoneEval.verdict === 'caution'
-                      ? isFr
-                        ? `Prudence (${waystoneEval.safetyScore}/100)`
-                        : `Caution (${waystoneEval.safetyScore}/100)`
-                      : isFr
-                        ? `Safe à run (${waystoneEval.safetyScore}/100)`
-                        : `Safe to run (${waystoneEval.safetyScore}/100)`}
-                </span>
-
-                <div className="flex items-center gap-1 font-mono-num text-[9.5px]">
-                  {BUILD_ARCHETYPES.map((a) => (
-                    <button
-                      key={a.id}
-                      type="button"
-                      onClick={() => {
-                        const next: SavedWaystoneProfile = {
-                          archetype: a.id as BuildArchetypeId,
-                          fatalModIds: getDefaultFatalIdsForArchetype(a.id),
-                        };
-                        setWaystoneProfile(next);
-                        saveWaystoneProfile(next, 'popup');
-                      }}
-                      className={`rounded border px-1.5 py-0.5 transition-colors ${
-                        waystoneProfile.archetype === a.id
-                          ? 'border-[#c99c5e]/55 bg-[#c99c5e]/18 text-[#eed49f]'
-                          : 'border-[rgba(245,240,230,0.09)] text-[#938e85] hover:text-[#ece9e2]'
-                      }`}
-                    >
-                      {a.short}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {(waystoneEval.juice.waystoneDropPct ||
-                waystoneEval.juice.itemRarityPct ||
-                waystoneEval.juice.packSizePct ||
-                waystoneEval.juice.tier) && (
-                <div className="mt-1.5 flex flex-wrap gap-1.5 font-mono-num text-[10px]">
-                  {waystoneEval.juice.tier !== undefined && (
-                    <span className="rounded border border-[#c99c5e]/35 bg-[#111110]/70 px-1.5 py-0.5 text-[#eed49f]">
-                      T{waystoneEval.juice.tier}
-                    </span>
-                  )}
-                  {waystoneEval.juice.waystoneDropPct !== undefined && (
-                    <span className="rounded border border-[#4eae80]/35 bg-[#111110]/70 px-1.5 py-0.5 text-[#7fd1a8]">
-                      WS +{waystoneEval.juice.waystoneDropPct}%
-                    </span>
-                  )}
-                  {waystoneEval.juice.itemRarityPct !== undefined && (
-                    <span className="rounded border border-[#d69a47]/35 bg-[#111110]/70 px-1.5 py-0.5 text-[#ecc280]">
-                      Rarity +{waystoneEval.juice.itemRarityPct}%
-                    </span>
-                  )}
-                  {waystoneEval.juice.packSizePct !== undefined && (
-                    <span className="rounded border border-[#6b9bc3]/35 bg-[#111110]/70 px-1.5 py-0.5 text-[#9bc4e6]">
-                      Pack +{waystoneEval.juice.packSizePct}%
-                    </span>
-                  )}
-                </div>
-              )}
-
-              {(waystoneEval.fatalHits.length > 0 || waystoneEval.warnHits.length > 0) && (
-                <div className="mt-1.5 flex flex-wrap gap-1 text-[10px]">
-                  {waystoneEval.fatalHits.map((h) => (
-                    <span
-                      key={h.modId}
-                      className="rounded border border-[#d85c5c]/50 bg-[#d85c5c]/18 px-1.5 py-0.5 font-medium text-[#f2b3b3]"
-                    >
-                      {isFr ? h.labelFr : h.labelEn}
-                    </span>
-                  ))}
-                  {waystoneEval.warnHits.map((h) => (
-                    <span
-                      key={h.modId}
-                      className="rounded border border-[#d69a47]/45 bg-[#d69a47]/15 px-1.5 py-0.5 text-[#ecc280]"
-                    >
-                      {isFr ? h.labelFr : h.labelEn}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
+            <WaystoneRadarCard
+              waystoneEval={waystoneEval}
+              waystoneProfile={waystoneProfile}
+              onChangeProfile={setWaystoneProfile}
+              sourceTag="popup"
+              isFr={isFr}
+            />
           )}
 
-          {/* Instant Alva Exchange Hero Card (< 10ms) */}
+          {/* Instant Alva Exchange Hero Card */}
           {alvaMatch && (
             <div className="shrink-0 border-b border-[rgba(245,240,230,0.08)] bg-[#191815] px-3 py-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -2306,7 +1720,7 @@ export const PriceCheckPopup: React.FC = () => {
                     settings.locale
                   )}
                 </span>
-                {renderMiniSpark(alvaMatch.item.sparkline)}
+                <PriceCheckMiniSpark pts={alvaMatch.item.sparkline} />
               </div>
               <div className="mt-2 grid grid-cols-3 gap-2 font-mono-num">
                 <div className="rounded-md border border-[rgba(245,240,230,0.08)] bg-[#131311] px-2.5 py-1.5">
@@ -2396,25 +1810,7 @@ export const PriceCheckPopup: React.FC = () => {
               <button
                 type="button"
                 disabled={loading}
-                onClick={() =>
-                  void runTrade2Query(
-                    parsed,
-                    modFilters,
-                    {
-                      mode: listingMode,
-                      base: useBaseType,
-                      ilvl: includeIlvl,
-                      socks: includeSockets,
-                      dps: includeDps,
-                      pdps: includePdps,
-                      edps: includeEdps,
-                      def: includeDef,
-                      spirit: includeSpirit,
-                      corr: corruptedFilter,
-                    },
-                    true
-                  )
-                }
+                onClick={handleForceSearch}
                 title={
                   isFr
                     ? 'Lancer une recherche live immédiate (ignore le cache 3 min)'
@@ -2444,615 +1840,41 @@ export const PriceCheckPopup: React.FC = () => {
 
           {/* Scrollable Body: Mod Filters + Fair Price Band + Listings */}
           <div className="min-h-0 flex-1 overflow-y-auto bg-[#121210]">
-            {/* Interactive Mod Filter Matrix */}
-            {modFilters.length > 0 && (
-              <div className="border-b border-[rgba(245,240,230,0.08)] bg-[#141412] p-2.5">
-                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-[#938e85]">
-                  <span>
-                    {isFr ? 'Mods comparés' : 'Active filters'} (
-                    <b className="font-mono-num text-[#ece9e2]">
-                      {modFilters.filter((m) => m.enabled && m.statId).length}
-                    </b>
-                    <span className="font-mono-num">
-                      /{modFilters.filter((m) => m.statId).length}
-                    </span>
-                    )
-                  </span>
-                  <div className="flex items-center gap-1 text-[10px]">
-                    <button
-                      type="button"
-                      title={
-                        isFr
-                          ? 'Sélection auto intelligente (profil arme, T1/T2, perfection du roll, fracturé)'
-                          : 'Smart auto-select (weapon profile, T1/T2, roll perfection, fractured)'
-                      }
-                      onClick={() => {
-                        if (!parsed) return;
-                        const next = matchItemModsToTrade2Stats(parsed, statIndexRef.current, {
-                          dpsFilterActive: includeDps || includePdps || includeEdps,
-                        });
-                        setExactRollMode(false);
-                        setModFilters(next);
-                        scheduleRequery(next);
-                      }}
-                      className="rounded border border-[rgba(245,240,230,0.1)] px-1.5 py-0.5 text-[#b5b0a6] hover:border-[#c99c5e]/50 hover:text-[#ece9e2]"
-                    >
-                      Auto
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = modFilters.map((m) =>
-                          m.statId ? { ...m, enabled: true } : m
-                        );
-                        setModFilters(next);
-                        scheduleRequery(next);
-                      }}
-                      className="rounded border border-[rgba(245,240,230,0.1)] px-1.5 py-0.5 text-[#b5b0a6] hover:border-[#c99c5e]/50 hover:text-[#ece9e2]"
-                    >
-                      {isFr ? 'Tout' : 'All'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = modFilters.map((m) => ({ ...m, enabled: false }));
-                        setModFilters(next);
-                        scheduleRequery(next);
-                      }}
-                      className="rounded border border-[rgba(245,240,230,0.1)] px-1.5 py-0.5 text-[#b5b0a6] hover:border-[#d85c5c]/50 hover:text-[#f0a5a5]"
-                    >
-                      {isFr ? 'Aucun' : 'None'}
-                    </button>
-                    <button
-                      type="button"
-                      title={
-                        isFr
-                          ? 'Basculer entre tolérance -15 % (large) et valeur exacte du roll'
-                          : 'Toggle between -15% broad min roll and exact item roll'
-                      }
-                      onClick={() => {
-                        const nextExact = !exactRollMode;
-                        setExactRollMode(nextExact);
-                        const next = modFilters.map((m) => {
-                          if (!m.statId || m.rollValue === null || m.rollValue <= 0) return m;
-                          const minVal = nextExact
-                            ? m.rollValue
-                            : computeSmartMinRoll(m.rollValue, 0.85);
-                          return { ...m, min: minVal };
-                        });
-                        setModFilters(next);
-                        scheduleRequery(next);
-                      }}
-                      className={`rounded border px-1.5 py-0.5 font-mono-num ${
-                        exactRollMode
-                          ? 'border-[#c99c5e]/55 bg-[#c99c5e]/16 text-[#eed49f]'
-                          : 'border-[rgba(245,240,230,0.1)] text-[#938e85] hover:text-[#ece9e2]'
-                      }`}
-                    >
-                      {exactRollMode ? 'Exact' : '-15%'}
-                    </button>
-                  </div>
-                </div>
+            <ModFilterMatrix
+              modFilters={modFilters}
+              exactRollMode={exactRollMode}
+              isFr={isFr}
+              onUpdateMods={(next, delayMs) => {
+                setModFilters(next);
+                scheduleRequery(next, undefined, delayMs);
+              }}
+              onAutoSelect={() => {
+                if (!parsed) return;
+                const next = matchItemModsToTrade2Stats(parsed, statIndexRef.current, {
+                  dpsFilterActive: includeDps || includePdps || includeEdps,
+                });
+                setExactRollMode(false);
+                setModFilters(next);
+                scheduleRequery(next);
+              }}
+              onToggleExactMode={(nextExact, nextMods) => {
+                setExactRollMode(nextExact);
+                setModFilters(nextMods);
+                scheduleRequery(nextMods);
+              }}
+            />
 
-                <div className="max-h-[172px] space-y-1 overflow-y-auto pr-0.5">
-                  {modFilters.map((m, idx) => (
-                    <div
-                      key={m.key}
-                      onClick={() => {
-                        if (!m.statId) return;
-                        const next = [...modFilters];
-                        next[idx] = { ...m, enabled: !m.enabled };
-                        setModFilters(next);
-                        scheduleRequery(next);
-                      }}
-                      className={`flex items-center gap-1.5 rounded-md border px-2 py-1 transition-colors ${
-                        m.statId ? 'cursor-pointer' : 'cursor-default opacity-70'
-                      } ${
-                        m.enabled
-                          ? 'border-[#c99c5e]/45 bg-[#c99c5e]/[0.10]'
-                          : 'border-[rgba(245,240,230,0.06)] bg-[rgba(245,240,230,0.015)] hover:border-[rgba(245,240,230,0.14)]'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        disabled={!m.statId}
-                        checked={m.enabled}
-                        onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => {
-                          const next = [...modFilters];
-                          next[idx] = { ...m, enabled: e.target.checked };
-                          setModFilters(next);
-                          scheduleRequery(next);
-                        }}
-                        className="h-3.5 w-3.5 shrink-0 accent-[#c99c5e] disabled:opacity-30"
-                      />
-                      <span
-                        className={`shrink-0 rounded border px-1 font-mono-num text-[9px] uppercase ${
-                          m.tier === 1
-                            ? 'border-[#c99c5e]/55 bg-[#c99c5e]/18 font-semibold text-[#eed49f]'
-                            : m.tier === 2
-                              ? 'border-[#6b9bc3]/40 bg-[#6b9bc3]/14 text-[#9bc4e6]'
-                              : modBadgeStyle(m.kind)
-                        }`}
-                        title={[
-                          m.modName ? `${m.modName} (${m.tags?.join(', ') || m.kind})` : m.kind,
-                          m.enabled && m.autoReason ? `Auto: ${m.autoReason}` : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      >
-                        {m.generation === 'prefix' || m.generation === 'suffix'
-                          ? `${m.generation === 'prefix' ? 'P' : 'S'}${m.tier ? `·T${m.tier}` : ''}`
-                          : m.tier
-                            ? `T${m.tier}`
-                            : m.kind.slice(0, 4)}
-                      </span>
-                      <span
-                        title={
-                          m.statId
-                            ? `${m.text} (${m.statId})`
-                            : isFr
-                              ? 'Stat affichée (filtre Trade2 indisponible pour cette ligne)'
-                              : 'Displayed mod (Trade2 filter unavailable for this line)'
-                        }
-                        className={`min-w-0 flex-1 truncate text-[11px] ${
-                          m.statId ? 'text-[#ece9e2]' : 'text-[#938e85]'
-                        }`}
-                      >
-                        {m.text}
-                      </span>
-                      {m.rollPerfectionPct !== undefined && (
-                        <div
-                          title={`Roll perfection within tier: ${m.rollPerfectionPct}%`}
-                          className="flex shrink-0 items-center gap-1"
-                        >
-                          <div className="h-1.5 w-6 overflow-hidden rounded-full bg-[rgba(245,240,230,0.08)]">
-                            <div
-                              style={{ width: `${m.rollPerfectionPct}%` }}
-                              className={`h-full rounded-full ${
-                                m.rollPerfectionPct >= 80
-                                  ? 'bg-[#4eae80]'
-                                  : m.rollPerfectionPct >= 45
-                                    ? 'bg-[#d69a47]'
-                                    : 'bg-[#d85c5c]'
-                              }`}
-                            />
-                          </div>
-                          <span
-                            className={`w-6 text-right font-mono-num text-[9px] ${
-                              m.rollPerfectionPct >= 80
-                                ? 'text-[#7fd1a8]'
-                                : m.rollPerfectionPct >= 45
-                                  ? 'text-[#938e85]'
-                                  : 'text-[#f0a5a5]'
-                            }`}
-                          >
-                            {m.rollPerfectionPct}%
-                          </span>
-                        </div>
-                      )}
-                      {m.statId && m.rollValue !== null && (
-                        <div
-                          className="flex shrink-0 items-center gap-1"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <input
-                            type="number"
-                            step="any"
-                            value={m.min ?? ''}
-                            placeholder="min"
-                            title={
-                              m.negated
-                                ? isFr
-                                  ? 'Réduction minimale (inversée automatiquement · clic droit pour vider)'
-                                  : 'Minimum reduction (auto-inverted · right-click to clear)'
-                                : isFr
-                                  ? 'Valeur min (clic droit pour vider)'
-                                  : 'Min roll (right-click to clear)'
-                            }
-                            onContextMenu={(e) => {
-                              e.preventDefault();
-                              const next = [...modFilters];
-                              next[idx] = { ...m, min: undefined, enabled: true };
-                              setModFilters(next);
-                              scheduleRequery(next);
-                            }}
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              const parsedVal = raw === '' ? undefined : Number(raw);
-                              const val =
-                                parsedVal !== undefined && Number.isFinite(parsedVal)
-                                  ? parsedVal
-                                  : undefined;
-                              const next = [...modFilters];
-                              next[idx] = { ...m, min: val, enabled: true };
-                              setModFilters(next);
-                              scheduleRequery(next, undefined, 550);
-                            }}
-                            className="nx-input h-5.5 w-11 px-1 text-right font-mono-num text-[10px] text-[#ece9e2]"
-                          />
-                          <input
-                            type="number"
-                            step="any"
-                            value={m.max ?? ''}
-                            placeholder="max"
-                            title={
-                              m.negated
-                                ? isFr
-                                  ? 'Réduction maximale (inversée automatiquement · clic droit pour vider)'
-                                  : 'Maximum reduction (auto-inverted · right-click to clear)'
-                                : isFr
-                                  ? 'Valeur max (clic droit pour vider)'
-                                  : 'Max roll (right-click to clear)'
-                            }
-                            onContextMenu={(e) => {
-                              e.preventDefault();
-                              const next = [...modFilters];
-                              next[idx] = { ...m, max: undefined, enabled: true };
-                              setModFilters(next);
-                              scheduleRequery(next);
-                            }}
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              const parsedVal = raw === '' ? undefined : Number(raw);
-                              const val =
-                                parsedVal !== undefined && Number.isFinite(parsedVal)
-                                  ? parsedVal
-                                  : undefined;
-                              const next = [...modFilters];
-                              next[idx] = { ...m, max: val, enabled: true };
-                              setModFilters(next);
-                              scheduleRequery(next, undefined, 550);
-                            }}
-                            className="nx-input h-5.5 w-10 px-1 text-right font-mono-num text-[10px] text-[#b5b0a6] placeholder:text-[#747068]"
-                          />
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Error Banner (differentiates 429 rate-limit vs 502 gateway vs other) */}
-            {error && (
-              <div className="border-b border-[#d85c5c]/35 bg-[#d85c5c]/10 px-3 py-2 text-[11px] text-[#f2b3b3]">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 space-y-0.5">
-                    {isRateLimitError ? (
-                      <>
-                        <div className="font-semibold text-[#ecc280]">
-                          {isFr
-                            ? 'Limite de requêtes GGG Trade2 atteinte'
-                            : 'GGG Trade2 rate limit active'}
-                        </div>
-                        <div className="font-mono-num text-[10px] text-[#b5b0a6]">{error}</div>
-                      </>
-                    ) : isGatewayError ? (
-                      <>
-                        <div className="font-semibold text-[#ecc280]">
-                          {isFr
-                            ? 'Serveurs Trade2 de GGG saturés (502/503)'
-                            : 'GGG Trade2 servers temporarily overloaded'}
-                        </div>
-                        <div className="text-[10.5px] text-[#b5b0a6]">
-                          {isFr
-                            ? 'Surcharge temporaire côté Grinding Gear Games.'
-                            : 'Temporary gateway spike on Grinding Gear Games.'}
-                        </div>
-                      </>
-                    ) : (
-                      <div className="font-mono-num text-[10.5px]">{error}</div>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={() => {
-                      if (parsed) {
-                        void runTrade2Query(
-                          parsed,
-                          modFilters,
-                          {
-                            mode: listingMode,
-                            base: useBaseType,
-                            ilvl: includeIlvl,
-                            socks: includeSockets,
-                            dps: includeDps,
-                            pdps: includePdps,
-                            edps: includeEdps,
-                            def: includeDef,
-                            spirit: includeSpirit,
-                            corr: corruptedFilter,
-                          },
-                          true
-                        );
-                      }
-                    }}
-                    className="nx-btn shrink-0 px-2.5 py-1 text-[10.5px]"
-                  >
-                    {isFr ? 'Réessayer' : 'Retry'}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Progressive Streaming / Auto-Queue Banner */}
-            {loading && (
-              <div className="border-b border-[rgba(245,240,230,0.08)] bg-[#161614] px-3 py-2">
-                <div className="flex items-center justify-between gap-2 text-[11px]">
-                  <span className="flex items-center gap-1.5 text-[#ece9e2]">
-                    {progress?.stage === 'queued' ? (
-                      <Clock className="h-3.5 w-3.5 text-[#d69a47]" />
-                    ) : (
-                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#c99c5e]" />
-                    )}
-                    {progress?.stage === 'queued'
-                      ? isFr
-                        ? `File Trade2 (${progress.queuePolicy === 'fetch' ? 'détails' : 'recherche'}) · envoi dans ${progress.waitSecs ?? 1}s…`
-                        : `Trade2 queue (${progress.queuePolicy ?? 'search'}) · sending in ${progress.waitSecs ?? 1}s…`
-                      : progress?.stage === 'retrying'
-                        ? isFr
-                          ? `Serveur GGG chargé (HTTP ${progress.retryingStatus ?? 502}) · tentative ${progress.retryingAttempt ?? 1}/${progress.retryingMax ?? 2}…`
-                          : `GGG Trade2 busy (HTTP ${progress.retryingStatus ?? 502}) · retry ${progress.retryingAttempt ?? 1}/${progress.retryingMax ?? 2}…`
-                        : progress && progress.total !== undefined
-                          ? isFr
-                            ? `${progress.total} annonces (${formatLatency(progress.searchMs)}) · chargement du top 10…`
-                            : `${progress.total} matches (${formatLatency(progress.searchMs)}) · fetching top 10…`
-                          : isFr
-                            ? 'Recherche sur GGG Trade2…'
-                            : 'Querying GGG Trade2…'}
-                  </span>
-                  {progress && (
-                    <span
-                      className={`font-mono-num text-[10px] ${
-                        progress.stage === 'queued' || progress.stage === 'retrying'
-                          ? 'text-[#ecc280]'
-                          : 'text-[#7fd1a8]'
-                      }`}
-                    >
-                      {progress.stage === 'queued'
-                        ? 'Queue'
-                        : progress.stage === 'retrying'
-                          ? 'Retry'
-                          : 'Live'}
-                    </span>
-                  )}
-                </div>
-                {!tradeResult && (
-                  <div className="mt-2 space-y-1.5">
-                    {[0, 1, 2, 3].map((row) => (
-                      <div
-                        key={row}
-                        className="flex h-6 items-center justify-between rounded-md bg-[rgba(245,240,230,0.03)] px-2.5 animate-pulse"
-                      >
-                        <div className="h-2 w-16 rounded bg-[rgba(245,240,230,0.09)]" />
-                        <div className="h-2 w-24 rounded bg-[rgba(245,240,230,0.05)]" />
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Accurate Fallback Notice */}
-            {tradeResult?.fallbackNote && !loading && (
-              <div className="border-b border-[#d69a47]/25 bg-[#d69a47]/10 px-3 py-1.5 text-[10.5px] text-[#ecc280]">
-                {formatFallbackNotice(tradeResult, isFr)}
-              </div>
-            )}
-
-            {/* Fair Price Band + 6-Bar Histogram */}
-            {analytics && (
-              <div className="flex items-center justify-between gap-3 border-b border-[rgba(245,240,230,0.08)] bg-[#171715] px-3 py-2.5">
-                <div>
-                  <div className="text-[10.5px] text-[#938e85]">
-                    {isFr ? 'Prix juste (médiane Alva)' : 'Fair price (Alva median)'} ·{' '}
-                    <span className="font-mono-num">{tradeResult?.total ?? 0}</span>
-                  </div>
-                  <div className="mt-0.5 flex items-baseline gap-2 font-mono-num">
-                    <span className="text-base font-semibold text-[#ece9e2]">
-                      {analytics.medianVal}{' '}
-                      {analytics.displayCurrency === 'divine' ? 'Div' : 'Ex'}
-                    </span>
-                    <span className="text-[10.5px] text-[#938e85]">
-                      [{analytics.q25Val} – {analytics.q75Val}]
-                    </span>
-                  </div>
-                  {analytics.fixerCount > 0 && (
-                    <div
-                      title={
-                        isFr
-                          ? 'Des annonces anormalement basses ont été détectées — fiez-vous à la médiane Alva plutôt qu’au 1er prix.'
-                          : 'Unusually low outlier prices detected — trust the Alva Median rather than the cheapest listing.'
-                      }
-                      className="mt-1 flex items-center gap-1 text-[10px] text-[#f0a5a5]"
-                    >
-                      <AlertTriangle className="h-3 w-3 shrink-0" />
-                      {isFr
-                        ? `${analytics.fixerCount} price-fixer suspect(s)`
-                        : `${analytics.fixerCount} suspected price-fixer(s)`}
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex h-10 items-end gap-1.5">
-                  {analytics.histogram.map((b, i) => (
-                    <div key={i} className="flex flex-col items-center gap-0.5">
-                      <div
-                        style={{
-                          height: `${Math.max(4, Math.round((b.count / maxHistCount) * 26))}px`,
-                        }}
-                        title={`${b.count} listings (~${b.label} ${analytics.displayCurrency === 'divine' ? 'Div' : 'Ex'})`}
-                        className="w-4 rounded-t-[2px] bg-[#c99c5e]/75"
-                      />
-                      <span className="font-mono-num text-[8.5px] text-[#747068]">{b.label}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Live Trade2 Listings */}
-            {tradeResult && (
-              <div className="divide-y divide-[rgba(245,240,230,0.05)] font-mono-num text-[11px]">
-                {tradeResult.listings.length === 0 ? (
-                  tradeResult.fetchError && tradeResult.total > 0 ? (
-                    <div className="space-y-2 p-3.5 text-center font-sans">
-                      <div className="text-[11px] font-medium text-[#ecc280]">
-                        {isFr
-                          ? `${tradeResult.total} annonces trouvées, mais /fetch GGG est indisponible (${tradeResult.fetchError})`
-                          : `${tradeResult.total} matches found, but GGG /fetch failed (${tradeResult.fetchError})`}
-                      </div>
-                      <div className="flex items-center justify-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (parsed) {
-                              void runTrade2Query(
-                                parsed,
-                                modFilters,
-                                {
-                                  mode: listingMode,
-                                  base: useBaseType,
-                                  ilvl: includeIlvl,
-                                  socks: includeSockets,
-                                  dps: includeDps,
-                                  pdps: includePdps,
-                                  edps: includeEdps,
-                                  def: includeDef,
-                                  spirit: includeSpirit,
-                                  corr: corruptedFilter,
-                                },
-                                true
-                              );
-                            }
-                          }}
-                          className="nx-btn-primary px-2.5 py-1 text-[10.5px]"
-                        >
-                          {isFr ? 'Réessayer' : 'Retry'}
-                        </button>
-                        {tradeResult.tradeUrl && (
-                          <button
-                            type="button"
-                            onClick={() => void openPoeUrl(tradeResult.tradeUrl).catch(() => {})}
-                            className="nx-btn px-2.5 py-1 text-[10.5px]"
-                          >
-                            {isFr ? 'Ouvrir sur Trade2' : 'Open on Trade2'}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="p-4 text-center font-sans text-[11.5px] text-[#938e85]">
-                      {isFr
-                        ? 'Aucune annonce trouvée — essayez de décocher un mod ou de passer sur « Toute base ».'
-                        : 'No listings found — uncheck a mod or switch to "Any Base".'}
-                    </div>
-                  )
-                ) : (
-                  (analytics?.enrichedListings || tradeResult.listings).map((l) => (
-                    <button
-                      key={l.id}
-                      type="button"
-                      onClick={() => {
-                        const toCopy = l.whisper || `@${l.account} `;
-                        void copyClipboardText(toCopy).catch(() => {});
-                        setCopiedListingId(l.id);
-                        if (copiedListingTimerRef.current !== null) {
-                          window.clearTimeout(copiedListingTimerRef.current);
-                        }
-                        copiedListingTimerRef.current = window.setTimeout(() => {
-                          setCopiedListingId((cur) => (cur === l.id ? null : cur));
-                          copiedListingTimerRef.current = null;
-                        }, 1400);
-                      }}
-                      title={
-                        l.whisper
-                          ? isFr
-                            ? 'Cliquer pour copier le message de trade officiel'
-                            : 'Click to copy official Trade2 whisper'
-                          : `Click to copy @${l.account}`
-                      }
-                      className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left transition-colors ${
-                        l.suspectedFixer
-                          ? 'bg-[#d85c5c]/[0.08] opacity-70 hover:bg-[#d85c5c]/[0.13]'
-                          : 'hover:bg-[rgba(245,240,230,0.035)]'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        {l.isInstantBuyout ? (
-                          <Zap
-                            className="h-3 w-3 shrink-0 text-[#4eae80]"
-                            aria-label="Instant Buyout"
-                          />
-                        ) : (
-                          <span
-                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                              l.sellerStatus === 'offline'
-                                ? 'bg-[#747068]'
-                                : l.sellerStatus === 'afk'
-                                  ? 'bg-[#d69a47]'
-                                  : 'bg-[#4eae80]'
-                            }`}
-                          />
-                        )}
-                        <span className="font-semibold text-[#ece9e2]">
-                          {l.amount} {l.currency}
-                        </span>
-                        {l.normalizedDivine !== undefined &&
-                          l.currency.toLowerCase() !== 'divine' &&
-                          l.normalizedDivine >= 0.25 && (
-                            <span className="text-[9.5px] text-[#747068]">
-                              (≈{l.normalizedDivine.toFixed(2)} Div)
-                            </span>
-                          )}
-                        {l.suspectedFixer && (
-                          <span className="rounded bg-[#d85c5c]/20 px-1 py-0.5 text-[8.5px] text-[#f0a5a5]">
-                            Fixer?
-                          </span>
-                        )}
-                        {l.sellerStatus === 'afk' && (
-                          <span className="rounded bg-[#d69a47]/18 px-1 py-0.5 text-[8.5px] text-[#ecc280]">
-                            AFK
-                          </span>
-                        )}
-                        {l.sellerStatus === 'offline' && (
-                          <span className="rounded bg-[rgba(245,240,230,0.07)] px-1 py-0.5 text-[8.5px] text-[#938e85]">
-                            Offline
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-2 text-[10px] text-[#938e85]">
-                        {copiedListingId === l.id ? (
-                          <span className="flex items-center gap-0.5 font-sans font-semibold text-[#7fd1a8]">
-                            <Check className="h-3 w-3" />
-                            {isFr ? 'Copié' : 'Copied'}
-                          </span>
-                        ) : (
-                          <>
-                            {Boolean(l.itemLevel) && <span>i{l.itemLevel}</span>}
-                            {l.corrupted && <span className="text-[#f0a5a5]">C</span>}
-                            <span className="max-w-[90px] truncate text-[#747068]">
-                              {l.account}
-                            </span>
-                            <span className="w-11 text-right text-[#747068]">
-                              {l.indexedAt
-                                ? formatRelativeTime(l.indexedAt, settings.locale)
-                                    .replace(/^il y a /, '')
-                                    .replace(/ ago$/, '')
-                                : '—'}
-                            </span>
-                            <Copy className="h-2.5 w-2.5 text-[#747068]" />
-                          </>
-                        )}
-                      </div>
-                    </button>
-                  ))
-                )}
-              </div>
-            )}
+            <Trade2ResultsList
+              tradeResult={tradeResult}
+              analytics={analytics}
+              loading={loading}
+              progress={progress}
+              error={error}
+              copiedListingId={copiedListingId}
+              locale={settings.locale}
+              onRetry={handleForceSearch}
+              onCopyWhisper={handleCopyWhisper}
+            />
           </div>
 
           {/* Recent Check History Strip */}
