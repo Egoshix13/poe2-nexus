@@ -2,6 +2,33 @@
 
 All notable changes to **PoE2 Nexus** are documented in this file.
 
+## [1.6.0] — 2026-12-21 — Persistent Warm PoB2 Daemon (~31 ms), PoE2 Auto-Pause, Global `Ctrl+K` Palette, MCP v2 (17 Tools), 6-Locale Parity & Full-Stack Hardening
+
+### Added
+- **Persistent Warm PoB2 Headless Daemon, Batch Compare & Jewel Sockets (`pob2.rs`, `lua/pob2_headless.lua`, `commands.rs`):**
+  - Replaced cold process spawning with a resident sandboxed `--pob2-headless --daemon` NDJSON worker (in-VM SHA-256 build cache, 5-min idle reaping, auto-restart on crash/timeout, classic one-shot fallback), slashing warm item compares from ~5.8 s down to **~31 ms** (~187× faster).
+  - Added `batch_compare` / `compare_items_batch_with_pob2` (up to 12 items per call for Upgrade Sniper) and **Jewel Socket comparison** across allocated passive tree jewel sockets (`slot.nodeId`).
+- **Automatic PoE2 Game Presence Detection & Event-Driven `Client.txt` Delta Tailer (`trade2.rs`, `poe2_fs.rs`, `lib.rs`, `useSessionTracker.ts`, `SessionTrackerView.tsx`, `HudWindow.tsx`):**
+  - Detects live PoE2 window presence (`POEWindowClass`, strictly excluding PoE1 and browser titles), automatically pauses Session Tracker & Mini-HUD chronos/polling/whispers when PoE2 closes (`GAME CLOSED` / `JEU FERMÉ`), holds offline gaps cleanly on relaunch, and dynamically unregisters `priceCheck` when `priceCheckOnlyInGame` is enabled so `Ctrl+E` never hijacks browsers or IDEs.
+  - Added a 500 ms handle-based incremental `ClientLogDeltaWatcher` emitting targeted `nexus://client-log-lines` events to `main`, `overlay`, and `hud` (auto-paused when closed with a final drain on close).
+- **Global Command Palette (`Ctrl+K`) & Modular Price Check Parity (`CommandPaletteModal.tsx`, `components/pricecheck/*`, `PriceCheckView.tsx`):**
+  - Added fuzzy `Ctrl+K` Command Palette across tabs, live Alva items, War Map citadels/accounts, saved Regex presets, and quick commands.
+  - Modularized `PriceCheckPopup` into 7 memoized components and brought full PoB2 Delta + Equip, 1-Second Verdict, Craft Advisor, Waystone Radar, and Fair-Median Trade2 pricing parity into the main window `PriceCheckView`.
+- **Always-On Background Upgrade Sniper, Interactive Hotkey Recorder & Single-Instance Tray Guard (`useUpgradeSniperMonitor.ts`, `HotkeyRecorderInput.tsx`, `SettingsView.tsx`, `overlay.rs`, `lib.rs`):**
+  - Lifted Upgrade Sniper polling into the main shell with batch PoB2 scoring, unread upgrade badge in `TopBar`, and cross-build pin manager.
+  - Added click-to-record hotkeys with self-bricking combo protection (`Ctrl+C`/`Ctrl+Alt+C`/`Ctrl+V`/`Alt+F4`), duplicate conflict detection, sticky Discard/Save bar, `minimizeToTray` (`CloseRequested` hide + left-click tray restore), and a Win32 Named Mutex single-instance guard.
+- **Live Loot Filter Drop Simulator, 6-Locale Regex & MCP v2 — 17 Tools (`filter-engine.ts`, `waystone-regex.ts`, `price-check.ts`, `LootFiltersView.tsx`, `ToolsRegexView.tsx`, `packages/mcp`):**
+  - Added `simulateFilterForItem` and a live **Drop Simulator** sub-tab in `LootFiltersView` alongside clickable `L<line>` editor jump and Before/After override diff preview.
+  - Extended Waystone & Vendor Regex builders to 6 locales (`EN/FR/DE/ES/RU/PT`), added Fair-Median IQR price-fixer exclusion (`fairMedianVal`/`fixerExcludedCount`) + live Alva pricing on `analyzeTrade2Listings`, and expanded `@poe2-nexus/mcp` from 11 to **17 deterministic tools** (Craft Plan, Item Verdict, PoB2 Translate, Filter Audit & Simulator, Vendor Regex, Meta Builds).
+- **Landing Page Overhaul & Cloudflare Worker Freshness Telemetry (`apps/web`, `apps/worker`):**
+  - Unified `apps/web` to *Warm Obsidian & Burnished Brass*, removed external Google Fonts CDN (true zero-telemetry), stripped `'unsafe-inline'` from CSP `style-src`, swapped 2.59 MB eager `demo.gif` for 293 KB HD `<video>` (`demo.mp4` + `prefers-reduced-motion`), added interactive PoB2 DPS Delta tab, live edge-cached Wraeclast Pulse strip, full ARIA/keyboard/mobile polish, JSON-LD, `robots.txt`, and `sitemap.xml`.
+  - Upgraded `/api/health` with `sync_state` freshness telemetry (`status: 'ok' | 'degraded'`), added `HEAD` support, smart per-endpoint edge cache TTLs, and a 38-test Worker suite backed by real in-memory `node:sqlite` migrations `0001..0004` + `EXPLAIN QUERY PLAN` index checks.
+
+### Fixed & Hardened
+- **PoB2 Sandbox & Non-ASCII Paths (`pob2.rs`, `lua/pob2_headless.lua`):** Fixed LuaJIT ACP path failures on non-ASCII Windows usernames via `GetShortPathNameW`; closed remaining sandbox escapes (`io.input`/`output`/`lines`/`tmpfile`, `dofile`, `package.preload`, `\27LJ` bytecode rejection in `load`/`loadstring`, drive-relative `C:foo`, stripped `LUA_PATH`/`LUA_CPATH`/`LUA_INIT`, `CREATE_NO_WINDOW` + `Stdio::null()`); moved `BusyGuard` inside `spawn_blocking`, switched stat-weights cache validation to SHA-256 content hashes, and fixed Corrupted/Mirrored/Sanctified XML mod handling & EU 3-decimal verification.
+- **Rust Networking, SQLite & Overlay (`db.rs`, `trade2.rs`, `oauth.rs`, `overlay.rs`, `updater.rs`, `poe2_fs.rs`, `alva.rs`, `news.rs`, `skilltree.rs`):** Added gzip compression (`flate2`) on `local_alva_hours`, `auto_vacuum = INCREMENTAL`, corrupt-DB auto-recovery, live persisted Trade2 league registry, 6-locale Trade2 property extraction, `PolicyBucket.in_flight` rate-budget guard, OAuth stash rate-slot spacing & 401 refresh retry, lock-free `GetClipboardSequenceNumber()` polling, `WS_EX_NOACTIVATE` non-focus-stealing HUD, mixed-DPI popup scaling, MSI-vs-NSIS relaunch detection, and targeted `emit_to` everywhere (0 global `.emit()` calls).
+- **Cloudflare Worker D1 & CI/Release (`apps/worker`, `scripts/`, `.github/workflows/`):** Fixed missing `await` on `withEdgeCache` routes (preventing unhandled async 500 bypasses), bounded `pruneOldRecords` chunked deletes (protecting D1 Free's 100k `rows_written`/day cap), prevented out-of-order castle overwrites via conditional SQL `INSERT ... WHERE NOT EXISTS`, eliminated Alva `:05:00` cron boundary skew and 404 stalls, dropped redundant fast-path `COUNT(*)` reads, added 6-hour 7d baselines, fixed P0 missing `files-folder-recurse: true` on Azure Trusted Signing in `release.yml`, added `scripts/verify-web.mjs`, `cargo clippy -D warnings`, `wrangler deploy --dry-run`, and `npm audit --omit=dev` to CI (**115/115 automated tests passing**, 0 warnings/errors).
+
 ## [1.5.0] — 2026-12-20 — Multi-Locale PoB2 Translator, 1-Click `pobb.in` Import, Live Alva Craft Advisor, Dump Tab `Div/h` & PoB2 Upgrade Sniper
 
 ### Added
