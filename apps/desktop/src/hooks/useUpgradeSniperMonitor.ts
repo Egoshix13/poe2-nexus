@@ -137,7 +137,7 @@ export async function runSniperScanForPin(
         leagueRates?.coreRates.exaltedPerDivine
       );
 
-      const res = await queryTrade2PriceCheck(scanLeague, weighted.tradeQuery, {
+      const res = await queryTrade2PriceCheck(scanLeague, weighted.apiQuery, {
         reqId: `sniper-${pin.id}-${Date.now()}`,
         forceRefresh: isManual,
         searchLocale: 'en',

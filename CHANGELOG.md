@@ -5,7 +5,9 @@ All notable changes to **PoE2 Nexus** are documented in this file.
 ## [Unreleased]
 
 ### Fixed
-- **Upgrade Sniper:** Auto pins now keep scanning while the main window is hidden in the tray, and each pin is refreshed every 5 minutes instead of sharing one 5-minute slot.
+- **Upgrade Sniper — searches were refused when signed out:** GGG's trade API answers "Query is too complex" to any Weighted Sum search sent without a login. The background scan now sends a "at least N of these stats" search that GGG accepts. Links that open the trade website still use the Weighted Sum and need you to be signed in there.
+- **Upgrade Sniper — every candidate was dropped:** GGG now returns item mods as objects instead of plain text, so listings reached the comparison without any mods. Both formats are read, including fractured and desecrated mods, which are now listed among the explicit ones.
+- **Upgrade Sniper:** Each Auto pin is refreshed every 5 minutes instead of sharing one 5-minute slot.
 - **Upgrade Sniper:** Searches now include listings priced in any currency (Exalted, Chaos…), not only Divine. Prices are converted with live rates for the pin's league; when a rate is unknown, no gain per Divine is shown.
 - **Price Check:** One `Ctrl+E` press now sends a single `Ctrl+Alt+C` copy. The automatic second `Ctrl+C` attempt was removed to follow GGG's one-action-per-key-press rule.
 

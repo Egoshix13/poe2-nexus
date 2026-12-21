@@ -588,8 +588,14 @@ export interface WeightedSlotUpgradeQueryResult {
   minScore: number;
   budgetDivine: number;
   topWeights: RankedBuildStatWeight[];
+  /** Weighted Sum query. Only works on the trade website while signed in: see `apiQuery`. */
   tradeQuery: Record<string, unknown>;
   tradeSearchUrl: string;
+  /**
+   * Same search for signed-out API calls. Trade2 rejects any `weight` group from them with HTTP 400
+   * "Query is too complex", even with a single stat, but accepts a `count` group sorted by one stat.
+   */
+  apiQuery: Record<string, unknown>;
 }
 
 type SlotBucket =
@@ -1315,6 +1321,33 @@ export function buildWeightedSlotUpgradeQuery(
     sort: ranked.length > 0 ? { 'statgroup.0': 'desc' } : { price: 'asc' },
   };
 
+  // Boots already have their own movement speed floor, so it must not use up a slot in the count
+  const countStats = ranked
+    .filter((w) => !(w.key === 'moveSpeed' && slotLower.includes('boot')))
+    .slice(0, 7);
+  const apiQuery: Record<string, unknown> = {
+    query: {
+      status: { option: 'available' },
+      filters,
+      stats: [
+        ...(countStats.length > 0
+          ? [
+              {
+                type: 'count',
+                value: { min: Math.min(3, Math.ceil(countStats.length / 2)) },
+                filters: countStats.map((w) => ({
+                  id: w.tradeStatId,
+                  value: { min: Math.max(1, Math.round(w.unit * 0.6)) },
+                })),
+              },
+            ]
+          : []),
+        ...statGroups.filter((g) => g.type !== 'weight'),
+      ],
+    },
+    sort: countStats.length > 0 ? { [`stat.${countStats[0].tradeStatId}`]: 'desc' } : { price: 'asc' },
+  };
+
   const tradeSearchUrl = `${host}/trade2/search/poe2/${encodeURIComponent(league)}?q=${encodeURIComponent(
     JSON.stringify(tradeQuery)
   )}`;
@@ -1328,6 +1361,7 @@ export function buildWeightedSlotUpgradeQuery(
     topWeights: ranked,
     tradeQuery,
     tradeSearchUrl,
+    apiQuery,
   };
 }
 

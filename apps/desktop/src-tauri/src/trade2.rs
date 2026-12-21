@@ -577,6 +577,58 @@ fn trade2_stats_url_for_locale(lang: &str) -> &'static str {
     }
 }
 
+#[derive(Debug, Default, PartialEq)]
+struct ListingMods {
+    implicit: Vec<String>,
+    explicit: Vec<String>,
+    enchant: Vec<String>,
+    fractured: Vec<String>,
+    desecrated: Vec<String>,
+    rune: Vec<String>,
+}
+
+/// Reads the mod lines of a Trade2 item. Each mod is an object holding its text in `description` and
+/// its kind in `domain`: fractured and desecrated mods are listed inside `explicitMods`. Plain strings
+/// in one array per kind, the older format, are still accepted.
+fn collect_listing_mods(item: Option<&Value>) -> ListingMods {
+    let mut out = ListingMods::default();
+    for (field, field_domain) in [
+        ("implicitMods", "implicit"),
+        ("explicitMods", "explicit"),
+        ("enchantMods", "enchant"),
+        ("fracturedMods", "fractured"),
+        ("desecratedMods", "desecrated"),
+        ("runeMods", "rune"),
+    ] {
+        let Some(entries) = item.and_then(|i| i.get(field)).and_then(|v| v.as_array()) else {
+            continue;
+        };
+        for entry in entries.iter().take(16) {
+            let text = entry
+                .as_str()
+                .or_else(|| entry.get("description").and_then(|d| d.as_str()));
+            let Some(text) = text.map(str::trim).filter(|t| !t.is_empty()) else {
+                continue;
+            };
+            let bucket = match entry.get("domain").and_then(|d| d.as_str()) {
+                Some("fractured") => "fractured",
+                Some("desecrated") => "desecrated",
+                _ => field_domain,
+            };
+            let list = match bucket {
+                "implicit" => &mut out.implicit,
+                "enchant" => &mut out.enchant,
+                "fractured" => &mut out.fractured,
+                "desecrated" => &mut out.desecrated,
+                "rune" => &mut out.rune,
+                _ => &mut out.explicit,
+            };
+            list.push(text.to_string());
+        }
+    }
+    out
+}
+
 /// When GGG rejects an unknown/localized `query.type`, safely broaden the query by dropping
 /// `query.type` if EITHER `query.filters.type_filters.filters.category` OR `query.name` (Uniques) is present.
 pub fn strip_unknown_base_type(payload: &Value) -> Option<Value> {
@@ -2728,23 +2780,7 @@ pub async fn query_trade2_price_check(
                         Some(3 | 9 | 10) => "Unique",
                         _ => "Rare",
                     };
-                    let collect_mods = |field: &str| -> Vec<String> {
-                        item.and_then(|i| i.get(field))
-                            .and_then(|v| v.as_array())
-                            .map(|arr| {
-                                arr.iter()
-                                    .take(16)
-                                    .filter_map(|m| m.as_str().map(|s| s.to_string()))
-                                    .collect()
-                            })
-                            .unwrap_or_default()
-                    };
-                    let explicit_mods = collect_mods("explicitMods");
-                    let implicit_mods = collect_mods("implicitMods");
-                    let enchant_mods = collect_mods("enchantMods");
-                    let fractured_mods = collect_mods("fracturedMods");
-                    let desecrated_mods = collect_mods("desecratedMods");
-                    let rune_mods = collect_mods("runeMods");
+                    let mods = collect_listing_mods(item);
                     let sockets_count = item
                         .and_then(|i| i.get("sockets"))
                         .and_then(|v| v.as_array())
@@ -2836,23 +2872,23 @@ pub async fn query_trade2_price_check(
                         if !properties.is_empty() {
                             m.insert("properties".to_string(), Value::Array(properties));
                         }
-                        if !implicit_mods.is_empty() {
-                            m.insert("implicitMods".to_string(), serde_json::json!(implicit_mods));
+                        if !mods.implicit.is_empty() {
+                            m.insert("implicitMods".to_string(), serde_json::json!(mods.implicit));
                         }
-                        if !explicit_mods.is_empty() {
-                            m.insert("explicitMods".to_string(), serde_json::json!(explicit_mods));
+                        if !mods.explicit.is_empty() {
+                            m.insert("explicitMods".to_string(), serde_json::json!(mods.explicit));
                         }
-                        if !enchant_mods.is_empty() {
-                            m.insert("enchantMods".to_string(), serde_json::json!(enchant_mods));
+                        if !mods.enchant.is_empty() {
+                            m.insert("enchantMods".to_string(), serde_json::json!(mods.enchant));
                         }
-                        if !fractured_mods.is_empty() {
-                            m.insert("fracturedMods".to_string(), serde_json::json!(fractured_mods));
+                        if !mods.fractured.is_empty() {
+                            m.insert("fracturedMods".to_string(), serde_json::json!(mods.fractured));
                         }
-                        if !desecrated_mods.is_empty() {
-                            m.insert("desecratedMods".to_string(), serde_json::json!(desecrated_mods));
+                        if !mods.desecrated.is_empty() {
+                            m.insert("desecratedMods".to_string(), serde_json::json!(mods.desecrated));
                         }
-                        if !rune_mods.is_empty() {
-                            m.insert("runeMods".to_string(), serde_json::json!(rune_mods));
+                        if !mods.rune.is_empty() {
+                            m.insert("runeMods".to_string(), serde_json::json!(mods.rune));
                         }
                     }
                     Some(obj)
@@ -3019,6 +3055,41 @@ mod tests {
             assert!(cut.len() <= max_b);
             assert!(fr.starts_with(cut));
         }
+    }
+
+    #[test]
+    fn reads_listing_mods_in_object_and_string_formats() {
+        // Shapes returned by /api/trade2/fetch on 2026-12-22
+        let item = serde_json::json!({
+            "implicitMods": [{ "description": "Has 2 [Charm] Slots", "domain": "implicit", "hash": "stat.implicit.stat_1" }],
+            "runeMods": [{ "description": "+18% to [Resistances|Fire Resistance]", "domain": "rune", "hash": "stat.rune.stat_2" }],
+            "explicitMods": [
+                { "description": "+44 to maximum Life", "domain": "explicit", "mods": [{ "tier": "P7" }] },
+                { "description": "+3 to Level of all [Minion|Minion] Skills", "domain": "fractured", "flags": { "fractured": true } },
+                { "description": "36% increased [Presence|Presence] Area of Effect", "domain": "desecrated" },
+                { "domain": "explicit" }
+            ]
+        });
+        assert_eq!(
+            collect_listing_mods(Some(&item)),
+            ListingMods {
+                implicit: vec!["Has 2 [Charm] Slots".into()],
+                explicit: vec!["+44 to maximum Life".into()],
+                fractured: vec!["+3 to Level of all [Minion|Minion] Skills".into()],
+                desecrated: vec!["36% increased [Presence|Presence] Area of Effect".into()],
+                rune: vec!["+18% to [Resistances|Fire Resistance]".into()],
+                ..Default::default()
+            }
+        );
+
+        let old_format = serde_json::json!({
+            "explicitMods": ["+44 to maximum Life"],
+            "fracturedMods": ["+30% to Fire Resistance"]
+        });
+        let mods = collect_listing_mods(Some(&old_format));
+        assert_eq!(mods.explicit, vec!["+44 to maximum Life"]);
+        assert_eq!(mods.fractured, vec!["+30% to Fire Resistance"]);
+        assert_eq!(collect_listing_mods(None), ListingMods::default());
     }
 
     #[test]

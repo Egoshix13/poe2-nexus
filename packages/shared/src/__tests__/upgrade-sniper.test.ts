@@ -58,6 +58,42 @@ test('weighted query matches every currency when the live Exalted rate is known'
   assert.deepEqual(priceFilter(), { option: 'divine', max: 1.5 });
 });
 
+test('apiQuery has no weight group, which the signed-out trade API rejects', () => {
+  type Query = {
+    query: { stats: { type: string; value?: { min: number }; filters: { id: string; value: { min?: number } }[] }[] };
+    sort: Record<string, string>;
+  };
+  const build = (slot: string, trade2Category: string) => {
+    const res = buildWeightedSlotUpgradeQuery(
+      { slot, trade2Category, baseType: '' },
+      {},
+      80,
+      'Conquerors of Wraeclast',
+      1,
+      null,
+      'balanced',
+      'en',
+      [],
+      300
+    );
+    return { res, api: res.apiQuery as unknown as Query };
+  };
+
+  const { res, api } = build('Boots', 'armour.boots');
+  assert.deepEqual(api.query.stats.map((g) => g.type), ['count', 'and']);
+  const [count, floor] = api.query.stats;
+  assert.equal(count.filters.some((f) => f.id === 'pseudo.pseudo_increased_movement_speed'), false);
+  assert.equal(floor.filters[0].id, 'pseudo.pseudo_increased_movement_speed');
+  assert.ok(count.value && count.value.min >= 1 && count.value.min <= count.filters.length);
+  assert.ok(count.filters.every((f) => (f.value.min ?? 0) >= 1));
+  assert.deepEqual(api.sort, { [`stat.${count.filters[0].id}`]: 'desc' });
+  // The website link keeps the Weighted Sum
+  assert.ok(JSON.stringify(res.tradeQuery).includes('"type":"weight"'));
+  assert.ok(decodeURIComponent(res.tradeSearchUrl).includes('"type":"weight"'));
+
+  assert.deepEqual(build('Belt', 'accessory.belt').api.query.stats.map((g) => g.type), ['count']);
+});
+
 test('pickDueSniperPin refreshes each auto pin every 5 minutes, oldest first', () => {
   const t0 = Date.parse('2026-12-21T20:00:00Z');
   const min = 60_000;
