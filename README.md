@@ -4,7 +4,7 @@
 
 **The 5 MB Native Rust Command Center & In-Game Overlay for Path of Exile 2 (1.0)**
 
-*No Overwolf · No Ads · No Telemetry · 100% Open Source · GGG Third-Party Policy Compliant*
+*No Overwolf · No Ads · No Telemetry · 100% Open Source · No Memory Reading*
 
 [![Website](https://img.shields.io/badge/Website-PoE2%20Nexus-c8a258?style=for-the-badge&labelColor=0d0c10)](https://poe2-nexus.voltautonome.workers.dev)
 [![Latest Release](https://img.shields.io/github/v/release/Egoshix13/poe2-nexus?style=for-the-badge&color=c8a258&labelColor=0d0c10)](https://github.com/Egoshix13/poe2-nexus/releases/latest)
@@ -47,7 +47,7 @@ Most ARPG overlays ship a 120 MB Electron browser or require Overwolf + ads just
 
 ### 1. Instant In-Game Price Check (`Ctrl+E`) & Sub-Stat Picker
 - Hover any item in Path of Exile 2 and press **`Ctrl+E`** — pops up right at your cursor in milliseconds.
-- **Advanced Mod Capture (`Ctrl+Alt+C` with automatic `Ctrl+C` fallback)**: displays **Prefix / Suffix Tier (`P·T1` / `S·T2`)**, roll perfection `%`, and **open Prefix / Suffix slots** (`+1 OPEN PREFIX`).
+- **Advanced Mod Capture (`Ctrl+Alt+C`)**: displays **Prefix / Suffix Tier (`P·T1` / `S·T2`)**, roll perfection `%`, and **open Prefix / Suffix slots** (`+1 OPEN PREFIX`).
 - **Interactive Sub-Stat Filtering**: click any mod row to toggle it ON/OFF with immediate live Trade2 re-query, adjust **both `Min` and `Max`** bounds (right-click to clear), or hit **`Auto` / `All` / `None` / `-15% ↔ Exact`**.
 - **Cross-Language Dual Dictionary (EN + FR)**: preloads ~18,897 official GGG Trade2 stat templates on startup — play PoE2 in English while using the UI in French (or vice versa) with 100% stat matching.
 - **Alva Instant Valuation (`<1ms`)**: currencies, runes, soul cores, catalysts, omens & fragments price instantly from the live Alva Exchange before Trade2 even responds.
@@ -95,10 +95,11 @@ Most ARPG overlays ship a 120 MB Electron browser or require Overwolf + ads just
 ## Safety, Windows SmartScreen & GGG Third-Party Policy
 
 ### Is PoE2 Nexus allowed by Grinding Gear Games (ToS)?
-**Yes.** PoE2 Nexus strictly follows GGG's Third-Party Tool Policy:
-- **Official read-only APIs only**: `web.poecdn.com/api/endgame-castles`, `web.poecdn.com/api/currency-exchange/poe2`, `pathofexile.com/api/trade2/*`, and official OAuth 2.1.
+GGG does not approve or certify third-party tools, and PoE2 Nexus is **not affiliated with or endorsed by Grinding Gear Games in any way**. Here is exactly what it does, so you can judge for yourself:
+- **Documented public GGG APIs** for the War Map and Currency Exchange: `web.poecdn.com/api/endgame-castles` and `web.poecdn.com/api/currency-exchange/poe2` ([GGG developer docs](https://www.pathofexile.com/developer/docs)).
+- **Trade site endpoints** (`pathofexile.com/api/trade2/*`) for price checks and the Upgrade Sniper. These power the official trade website but are **not part of GGG's documented developer API**, so GGG could restrict them at any time. PoE2 Nexus only reads public listings and respects the rate limits.
 - **Zero memory reading**, **zero game-file modification**, **zero gameplay macros**.
-- When you press `Ctrl+E` while PoE2 is focused, PoE2 Nexus reads the hovered item via standard `Ctrl+Alt+C` / `Ctrl+C` clipboard copy (the exact same mechanism used by Awakened PoE Trade & Exiled Exchange 2) — strictly 1 keybind = 1 read-only price lookup, never sending gameplay actions.
+- When you press `Ctrl+E` while PoE2 is focused, PoE2 Nexus sends a single `Ctrl+Alt+C` item copy and reads the result from the clipboard. One key press = one copy, never a gameplay action.
 
 ### Why does Windows SmartScreen warn on a new open-source `.exe`?
 New independent open-source executables that do not yet carry an EV code-signing certificate trigger a generic Microsoft Defender SmartScreen warning until enough users install them or signing is attached.
@@ -156,7 +157,7 @@ npm --workspace=@poe2-nexus/worker run deploy
 The **desktop overlay is 100% free, GPLv3 open-source, and ad-free forever** — no paywalls on Price Check, War Map, Alva, or Waystone Radar. Here is what is coming next:
 
 - **Now Live (`v1.6.0` — Free):** **Persistent Warm PoB2 Headless Daemon (~31 ms warm compares, batch compare & Jewel Socket evaluation)**, **Automatic PoE2 Game Presence Auto-Pause & Event-Driven `Client.txt` Delta Tailer**, **Global Command Palette (`Ctrl+K`)**, **Live Loot Filter Drop Simulator (`simulateFilterForItem`)**, **6-Locale Waystone & Vendor Regex (`EN/FR/DE/ES/RU/PT`)**, **Fair-Median Anti-Price-Fixer Pricing**, **Interactive Hotkey Recorder + Always-On Background Upgrade Sniper + Single-Instance Tray Guard**, **Deterministic Multi-Locale → EN PoB2 Translator (`FR/DE/ES/RU/PT`, 0 LLM, 0ms)** + 1-click non-EN local `Equip`, **1-Click `pobb.in` / PoB2 Export Code Importer**, **Live Alva Craft Advisor & Slam Cost Calculator** in `Ctrl+E` (Craft vs Buy), **Auto-Loot Dump Tab `Div/h` Snapshot** (GGG OAuth `account:stashes` + live Alva valuation), **PoB2 Marginal Stat-Weight Engine → 1-Click Trade2 Weighted Sum** (`Balanced / DPS / Tank` focus, 25 verified GGG stat IDs) + **1-Second `Ctrl+E` Decision Verdict**, **Trade Whisper Companion (`Client.txt`)** with **Stash Tab & `(x, y)` 12×12/24×24 visual locator**, **Shareable 2× Warm Obsidian PNG Cards** for Discord/Reddit, **PoB2 Build → Loot Filter BaseType loop**, Warm Obsidian & Burnished Brass redesign (desktop + web), smart **Trade2 dual-policy rate-limit & 12s auto-queue** (`EN/FR/DE/ES/RU/PT/KO`), `@poe2-nexus/mcp` TypeScript MCP server (**17 deterministic tools**), `<1ms` Waystone Hazard Radar, Flat 2D War Map + Timelapse, Alva Spreads & Arbitrage, Regex Builder, Meta Builds 1.0, PoE2 News Feed, and SHA-256 Auto-Updater.
-- **Coming Next (Free):** Built-in 1-click **Official GGG OAuth 2.1 Sign-In** *(registration submitted)*, additional game client languages (`DE / ES / RU / PT / KO`), and official **WinGet** (`winget install Egoshix13.PoE2Nexus`).
+- **Coming Next (Free):** Built-in 1-click **GGG OAuth 2.1 Sign-In** *(on hold: GGG is not processing new app registrations)*, additional game client languages (`DE / ES / RU / PT / KO`), and official **WinGet** (`winget install Egoshix13.PoE2Nexus`).
 - **Upcoming — PoE2 Nexus Cloud & Guild Discord Bot *(Preview / Hype)*:**
   - **24/7 Discord DM Alerts (even when your PC is off):** Instant pings when an Alva currency hits your target price, a Blood Moon ignites, or a watched citadel is attacked.
   - **Conquerors Guild Discord Bot:** Dedicated live War Map defense feed for guilds — citadel attack alerts, frontline threat tracking, and guild capture logs directly inside your guild Discord.

@@ -7,9 +7,9 @@ Only the latest release on [`Egoshix13/poe2-nexus`](https://github.com/Egoshix13
 ## Security Architecture & Controls
 
 1. **Zero Game-Process Tampering (GGG Third-Party Policy)**
-   - Read-only consumption of official public GGG APIs (`web.poecdn.com/api/endgame-castles`, `web.poecdn.com/api/currency-exchange/poe2`, `pathofexile.com/api/trade2/*`, official OAuth 2.1), plus official PoE2 Steam announcements (`api.steampowered.com`, `appid=2694490`), official GGG skilltree export (`raw.githubusercontent.com/grindinggear/poe2-skilltree-export`), and GitHub Releases (`api.github.com` / `github.com/Egoshix13/poe2-nexus/releases`).
+   - Read-only consumption of GGG's documented public APIs (`web.poecdn.com/api/endgame-castles`, `web.poecdn.com/api/currency-exchange/poe2`, OAuth 2.1) and of the trade website's own endpoints (`pathofexile.com/api/trade2/*`, not part of GGG's documented developer API), plus official PoE2 Steam announcements (`api.steampowered.com`, `appid=2694490`), official GGG skilltree export (`raw.githubusercontent.com/grindinggear/poe2-skilltree-export`), and GitHub Releases (`api.github.com` / `github.com/Egoshix13/poe2-nexus/releases`).
    - Zero memory reading, zero DLL injection, zero game-file tampering, zero automated gameplay macros.
-   - `Ctrl+E` reads the hovered item strictly via standard OS clipboard copy (`Ctrl+Alt+C` / `Ctrl+C`) only when the Path of Exile 2 window is active, then restores the user's previous clipboard.
+   - `Ctrl+E` reads the hovered item strictly via one standard OS clipboard copy (`Ctrl+Alt+C`) per key press, only when the Path of Exile 2 window is active, then restores the user's previous clipboard.
 2. **Tauri v2 Least-Privilege Capabilities & Strict CSP**
    - Separate capability profiles per window plus Rust per-window IPC enforcement: `main-and-overlay` (interactive), `hud-window` (drag + position + session read/reset), `toast-window` (read-only event listener — `allow-listen`/`allow-unlisten` only), `pricecheck-window` (cursor popup + Trade2/clipboard/URL only).
    - Unused shell-execution plugins (`tauri-plugin-shell`) are excluded completely.

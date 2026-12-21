@@ -117,7 +117,7 @@ Hey Exiles! I wanted a single, ultra-lightweight tool built natively for **Path 
 - **Optional Support (funds Azure Windows code signing to remove SmartScreen + upcoming 24/7 Guild Bot):** https://ko-fi.com/egoshix · https://github.com/sponsors/Egoshix13
 
 ### Coming Next (Public Roadmap)
-- **v1.2.0 (Free):** 1-click official GGG OAuth 2.1 sign-in (application submitted), DE/ES/RU/PT/KO stat parsers, WinGet package.
+- **v1.2.0 (Free):** 1-click GGG OAuth 2.1 sign-in (on hold: GGG is not processing new app registrations), DE/ES/RU/PT/KO stat parsers, WinGet package.
 - **Upcoming PoE2 Nexus Cloud & Guild Bot:** 24/7 Discord DM price/Blood Moon alerts (even while PC is off) + a **Conquerors Guild Discord Bot** for live citadel defense feeds! *(Core desktop app stays 100% free, GPLv3, zero ads forever.)*
 
 ### What's inside
@@ -127,8 +127,8 @@ Hey Exiles! I wanted a single, ultra-lightweight tool built natively for **Path 
 - **Alva Currency Exchange**: Live VWAP in Div/Ex/Chaos, 24h movers, fat-finger-filtered **Spread Scanner** & **Triangular Arbitrage**.
 - **Native `.build` Planner + `.filter` Advisor + read-only `Client.txt` Session Tracker**.
 
-### FAQ — Is it GGG ToS safe?
-- **Yes.** Official public read-only APIs only (`web.poecdn.com` & `pathofexile.com/api/trade2`). Zero memory reading, zero game-file tampering, zero gameplay macros (`Ctrl+E` uses standard clipboard copy just like Awakened PoE Trade / Exiled Exchange 2).
+### FAQ — Is it allowed by GGG?
+- GGG does not certify third-party tools, and this one is **not affiliated with or endorsed by Grinding Gear Games**. It reads GGG's documented public APIs (`web.poecdn.com`) plus the trade website's own endpoints (`pathofexile.com/api/trade2`), which are not part of the documented developer API. Zero memory reading, zero game-file tampering, zero gameplay macros: one `Ctrl+E` press = one item copy.
 - **SmartScreen note:** Because it's a brand-new independent open-source `.exe`, Windows SmartScreen may warn until signing/reputation builds up. Every installer is compiled transparently in public **GitHub Actions** with `SHA256SUMS.txt`, and you can audit or compile from source anytime (`SECURITY.md` has the full breakdown).
 
 Happy to answer any questions and take feature requests in the comments!

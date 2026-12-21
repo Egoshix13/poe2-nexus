@@ -6,7 +6,9 @@ import {
   enrichPob2Comparison,
   mergeEffectiveBuildWeights,
   parsePoe2ClipboardItem,
+  pickDueSniperPin,
   synthesizePob2ItemTextFromTrade2Listing,
+  tradePriceToDivine,
   type AlvaOverviewPayload,
   type Locale,
   type Pob2BuildDetail,
@@ -113,6 +115,8 @@ export async function runSniperScanForPin(
     const scanBudget = isManual && opts.budgetOverride ? opts.budgetOverride : pin.budgetDivine;
     const scanFocus = isManual && opts.focusOverride ? opts.focusOverride : pin.focus;
     const effectiveItems = activeBuild.items ?? [];
+    // Exchange rates differ per league: without rates for this one, only Divine prices are comparable
+    const leagueRates = alvaOverview?.league === scanLeague ? alvaOverview : null;
 
     setScanningPinState(pin.id);
     try {
@@ -129,7 +133,8 @@ export async function runSniperScanForPin(
         effectiveWeights,
         scanFocus,
         'en',
-        effectiveItems
+        effectiveItems,
+        leagueRates?.coreRates.exaltedPerDivine
       );
 
       const res = await queryTrade2PriceCheck(scanLeague, weighted.tradeQuery, {
@@ -143,27 +148,6 @@ export async function runSniperScanForPin(
         result = { ok: false, error: res.fetchError, freshUpgradeCount: 0 };
         return;
       }
-
-      const rates = alvaOverview?.coreRates ?? {
-        exaltedPerDivine: 220,
-        chaosPerDivine: 24,
-        exaltedPerChaos: 9.2,
-      };
-      const exPerDiv =
-        rates.exaltedPerDivine > 0 && Number.isFinite(rates.exaltedPerDivine)
-          ? rates.exaltedPerDivine
-          : 220;
-      const chPerDiv =
-        rates.chaosPerDivine > 0 && Number.isFinite(rates.chaosPerDivine)
-          ? rates.chaosPerDivine
-          : 24;
-      const listingToDivine = (amount: number, currency: string): number => {
-        const cur = currency.trim().toLowerCase();
-        if (cur === 'divine' || cur === 'div') return amount;
-        if (cur === 'chaos' || cur === 'c') return amount / chPerDiv;
-        if (cur === 'mirror' || cur === 'mir') return amount * 1000;
-        return amount / exPerDiv;
-      };
 
       const candidatesToEval = res.listings.filter((l) => Boolean(l.baseType)).slice(0, 3);
       const synthByListing = new Map<string, string>();
@@ -219,14 +203,14 @@ export async function runSniperScanForPin(
         if (!cmp || cmp.slots.length === 0) continue;
 
         const slotMatch = cmp.slots.find((s) => s.slot === pin.slot) ?? cmp.slots[0];
-        const priceDiv = listingToDivine(listing.amount, listing.currency);
+        const priceDiv = tradePriceToDivine(listing.amount, listing.currency, leagueRates);
         scored.push({
           id: listing.id,
           itemName: listing.itemName,
           baseType: listing.baseType || '',
           priceAmount: listing.amount,
           priceCurrency: listing.currency,
-          priceDivine: Number(priceDiv.toFixed(2)),
+          priceDivine: priceDiv === null ? null : Number(priceDiv.toFixed(2)),
           account: listing.account,
           sellerStatus: listing.sellerStatus,
           isInstantBuyout: listing.isInstantBuyout,
@@ -237,7 +221,7 @@ export async function runSniperScanForPin(
           lifeDelta: slotMatch.lifeDelta,
           esDelta: slotMatch.esDelta,
           score: slotMatch.score,
-          gainPerDiv: computeSniperGainPerDivine(slotMatch.score, priceDiv),
+          gainPerDiv: priceDiv === null ? 0 : computeSniperGainPerDivine(slotMatch.score, priceDiv),
           verdict: slotMatch.verdict,
           source: cmp.source,
         });
@@ -325,10 +309,12 @@ interface UseUpgradeSniperMonitorArgs {
   toastsEnabled: boolean;
 }
 
+/** How often the monitor looks for a due pin. At most one Trade2 scan starts per tick. */
+const SNIPER_TICK_MS = 60 * 1000;
+
 /**
- * Always-on conservative 5-minute Upgrade Sniper monitor mounted in main App.tsx
- * so Auto-5m sniper pins keep watching even when the user switches away from PoB2 Audit.
- * Pauses automatically when hidden or when PoE2 is closed.
+ * Upgrade Sniper monitor mounted in main App.tsx: refreshes each Auto pin every 5 minutes while PoE2
+ * is running, including when the main window is hidden in the tray (its normal state in game).
  */
 export function useUpgradeSniperMonitor({
   enabled,
@@ -396,29 +382,23 @@ export function useUpgradeSniperMonitor({
       }
     })();
 
-    const parseTs = (iso?: string) => {
-      const n = iso ? Date.parse(iso) : 0;
-      return Number.isFinite(n) ? n : 0;
-    };
+    const lastAttemptMs = new Map<string, number>();
 
     const id = window.setInterval(() => {
-      if (disposed || document.hidden || !gameRunningRef.current || !hasAutoPinsRef.current) {
-        return;
-      }
+      if (disposed || !gameRunningRef.current || !hasAutoPinsRef.current) return;
       if (activeSniperScanPromise) return;
 
       void (async () => {
         try {
-          const [activeRes, infoRes] = await Promise.all([
-            getActivePob2Build().catch(() => null),
-            detectPob2Info().catch(() => null),
-          ]);
+          const activeRes = await getActivePob2Build().catch(() => null);
           if (disposed || !activeRes?.build) return;
           const curBuild = activeRes.build;
-          const due = loadSniperPins()
-            .filter((p) => p.autoScanEnabled && (!p.buildPath || p.buildPath === curBuild.path))
-            .sort((a, b) => parseTs(a.lastScannedAt) - parseTs(b.lastScannedAt))[0];
+          const now = Date.now();
+          const due = pickDueSniperPin(loadSniperPins(), curBuild.path, now, lastAttemptMs);
           if (!due) return;
+          lastAttemptMs.set(due.id, now);
+          const infoRes = await detectPob2Info().catch(() => null);
+          if (disposed) return;
 
           const effectiveStats = curBuild.stats ?? {};
           const effectiveWeights = mergeEffectiveBuildWeights(
@@ -441,7 +421,7 @@ export function useUpgradeSniperMonitor({
           // Non-fatal background sniper error
         }
       })();
-    }, 5 * 60 * 1000);
+    }, SNIPER_TICK_MS);
 
     return () => {
       disposed = true;

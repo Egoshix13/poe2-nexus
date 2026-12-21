@@ -2,6 +2,16 @@
 
 All notable changes to **PoE2 Nexus** are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Upgrade Sniper:** Auto pins now keep scanning while the main window is hidden in the tray, and each pin is refreshed every 5 minutes instead of sharing one 5-minute slot.
+- **Upgrade Sniper:** Searches now include listings priced in any currency (Exalted, Chaos…), not only Divine. Prices are converted with live rates for the pin's league; when a rate is unknown, no gain per Divine is shown.
+- **Price Check:** One `Ctrl+E` press now sends a single `Ctrl+Alt+C` copy. The automatic second `Ctrl+C` attempt was removed to follow GGG's one-action-per-key-press rule.
+
+### Changed
+- README, website, SECURITY.md and in-app texts no longer describe the trade website endpoints as an official GGG API, and the non-affiliation notice is now shown in the app (Settings and Welcome Guide).
+
 ## [1.6.0] — 2026-12-21 — Persistent Warm PoB2 Daemon (~31 ms), PoE2 Auto-Pause, Global `Ctrl+K` Palette, MCP v2 (17 Tools), 6-Locale Parity & Full-Stack Hardening
 
 ### Added

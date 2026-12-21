@@ -1256,7 +1256,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
             )}
           </section>
 
-          {/* PoB2-Scored Trade2 Upgrade Sniper (Cross-build pin manager + always-on background monitor) */}
+          {/* PoB2-Scored Trade2 Upgrade Sniper (Cross-build pin manager + background monitor) */}
           {sniperPins.length > 0 && (
             <section className="rounded-lg border border-[#c99c5e]/28 bg-[#1a1a18] p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -1269,8 +1269,8 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                   </h3>
                   <span className="rounded border border-[rgba(245,240,230,0.09)] bg-[#131311] px-2 py-0.5 font-mono-num text-[10px] text-[#938e85]">
                     {isFr
-                      ? 'Auto-scan actif même hors onglet · 100 % ToS-safe'
-                      : 'Runs in background across tabs · 100% ToS-safe'}
+                      ? 'Auto-scan tant que PoE2 est ouvert, même fenêtre masquée'
+                      : 'Auto-scans while PoE2 is running, even with this window hidden'}
                   </span>
                 </div>
                 {otherBuildSniperPins.length > 0 && (
@@ -1349,8 +1349,8 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                                 onClick={() => handleTogglePinAuto(pin.id)}
                                 title={
                                   isFr
-                                    ? 'Scan auto conservateur toutes les 5 min (actif même en arrière-plan)'
-                                    : 'Conservative 5-minute background auto scan (respects GGG rate limits)'
+                                    ? 'Scan auto toutes les 5 min tant que PoE2 est ouvert, même fenêtre masquée'
+                                    : 'Auto scan every 5 min while PoE2 is running, even with this window hidden'
                                 }
                                 className={`rounded border px-1.5 py-0.5 font-mono-num text-[9.5px] transition-colors ${
                                   pin.autoScanEnabled

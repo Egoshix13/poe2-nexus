@@ -1183,7 +1183,12 @@ export function buildWeightedSlotUpgradeQuery(
   weights?: Pob2BuildStatWeights | null,
   focus: Pob2WeightFocus = 'balanced',
   locale: Trade2Locale = 'en',
-  equippedItems?: readonly Pob2EquippedItem[]
+  equippedItems?: readonly Pob2EquippedItem[],
+  /**
+   * Live Exalted-per-Divine rate. When provided, the budget is sent as an Exalted-equivalent cap so
+   * Trade2 returns listings in every currency; `option: 'divine'` only matches Divine-priced ones.
+   */
+  exaltedPerDivine?: number | null
 ): WeightedSlotUpgradeQueryResult {
   const safeLv = Number.isFinite(characterLevel)
     ? Math.max(1, Math.min(100, Math.round(characterLevel)))
@@ -1209,10 +1214,10 @@ export function buildWeightedSlotUpgradeQuery(
     },
     trade_filters: {
       filters: {
-        price: {
-          option: 'divine',
-          max: Math.max(0.01, Number(safeBudget.toFixed(2))),
-        },
+        price:
+          typeof exaltedPerDivine === 'number' && Number.isFinite(exaltedPerDivine) && exaltedPerDivine > 0
+            ? { max: Math.max(1, Math.round(safeBudget * exaltedPerDivine)) }
+            : { option: 'divine', max: Math.max(0.01, Number(safeBudget.toFixed(2))) },
       },
     },
   };
@@ -3030,4 +3035,47 @@ export function computeSniperGainPerDivine(score: number, priceDivine: number): 
   if (!Number.isFinite(score) || score <= 0) return 0;
   const safePrice = Number.isFinite(priceDivine) && priceDivine > 0 ? Math.max(0.05, priceDivine) : 1;
   return Number((score / safePrice).toFixed(1));
+}
+
+/** Each auto-scanned Upgrade Sniper pin is refreshed at most once per interval. */
+export const SNIPER_SCAN_INTERVAL_MS = 5 * 60 * 1000;
+/** Absorbs timer drift (hidden windows wake about once a minute) and the scan's own duration. */
+const SNIPER_SCAN_TOLERANCE_MS = 30 * 1000;
+
+export interface SniperScheduleEntry {
+  id: string;
+  buildPath?: string;
+  autoScanEnabled: boolean;
+  lastScannedAt?: string;
+}
+
+/**
+ * Picks the auto-scan pin of the active build that has waited longest, or `null` when none is due.
+ * `lastAttemptMs` also spaces out scans that failed and therefore never updated `lastScannedAt`.
+ */
+export function pickDueSniperPin<T extends SniperScheduleEntry>(
+  pins: readonly T[],
+  activeBuildPath: string,
+  nowMs: number,
+  lastAttemptMs: ReadonlyMap<string, number>
+): T | null {
+  const lastRun = (pin: T): number => {
+    const scanned = pin.lastScannedAt ? Date.parse(pin.lastScannedAt) : 0;
+    // A timestamp from the future (clock moved back) must not block the pin
+    return Math.max(
+      ...[scanned, lastAttemptMs.get(pin.id) ?? 0].map((t) => (Number.isFinite(t) && t <= nowMs ? t : 0))
+    );
+  };
+  let due: T | null = null;
+  let dueLastRun = Infinity;
+  for (const pin of pins) {
+    if (!pin.autoScanEnabled || (pin.buildPath && pin.buildPath !== activeBuildPath)) continue;
+    const last = lastRun(pin);
+    if (nowMs - last < SNIPER_SCAN_INTERVAL_MS - SNIPER_SCAN_TOLERANCE_MS) continue;
+    if (last < dueLastRun) {
+      due = pin;
+      dueLastRun = last;
+    }
+  }
+  return due;
 }

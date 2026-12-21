@@ -980,6 +980,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   )}
                 </div>
                 <p className="text-[11.5px] text-[#938e85]">{t.settings.aboutDesc}</p>
+                <p className="text-[11px] text-[#938e85]">{t.settings.gggNotice}</p>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">

@@ -1111,10 +1111,10 @@ pub fn parse_hotkey_trigger_vk(hotkey: &str) -> Option<u16> {
     }
 }
 
-/// Send a single read-only `Ctrl+Alt+C` (or `Ctrl+C` fallback) keystroke to PoE2 via Win32 SendInput.
+/// Send a single read-only `Ctrl+Alt+C` keystroke to PoE2 via Win32 SendInput.
 /// Dynamically releases the actual configured trigger key so custom hotkeys work cleanly without stuck keys.
 #[cfg(target_os = "windows")]
-fn send_item_copy_keystroke(include_alt: bool, trigger_vk: Option<u16>) {
+fn send_item_copy_keystroke(trigger_vk: Option<u16>) {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_C, VK_CONTROL,
         VK_D, VK_E, VK_LMENU, VK_LSHIFT, VK_MENU, VK_RMENU, VK_RSHIFT, VK_SHIFT,
@@ -1159,42 +1159,26 @@ fn send_item_copy_keystroke(include_alt: bool, trigger_vk: Option<u16>) {
 
     std::thread::sleep(std::time::Duration::from_millis(5));
 
-    // 2) Tap Ctrl+Alt+C (advanced mod tiers + roll ranges) or plain Ctrl+C
-    if include_alt {
-        let copy_adv = [
-            kb_input(VK_CONTROL, false),
-            kb_input(VK_MENU, false),
-            kb_input(VK_C, false),
-            kb_input(VK_C, true),
-            kb_input(VK_MENU, true),
-            kb_input(VK_CONTROL, true),
-        ];
-        unsafe {
-            SendInput(
-                copy_adv.len() as u32,
-                copy_adv.as_ptr(),
-                std::mem::size_of::<INPUT>() as i32,
-            );
-        }
-    } else {
-        let copy_seq = [
-            kb_input(VK_CONTROL, false),
-            kb_input(VK_C, false),
-            kb_input(VK_C, true),
-            kb_input(VK_CONTROL, true),
-        ];
-        unsafe {
-            SendInput(
-                copy_seq.len() as u32,
-                copy_seq.as_ptr(),
-                std::mem::size_of::<INPUT>() as i32,
-            );
-        }
+    // 2) Tap Ctrl+Alt+C (advanced mod tiers + roll ranges)
+    let copy_adv = [
+        kb_input(VK_CONTROL, false),
+        kb_input(VK_MENU, false),
+        kb_input(VK_C, false),
+        kb_input(VK_C, true),
+        kb_input(VK_MENU, true),
+        kb_input(VK_CONTROL, true),
+    ];
+    unsafe {
+        SendInput(
+            copy_adv.len() as u32,
+            copy_adv.as_ptr(),
+            std::mem::size_of::<INPUT>() as i32,
+        );
     }
 }
 
 #[cfg(not(target_os = "windows"))]
-fn send_item_copy_keystroke(_include_alt: bool, _trigger_vk: Option<u16>) {}
+fn send_item_copy_keystroke(_trigger_vk: Option<u16>) {}
 
 #[cfg(target_os = "windows")]
 fn clipboard_seq_num() -> u32 {
@@ -1252,16 +1236,12 @@ pub async fn capture_poe2_item_clipboard_for_hotkey(
 
         let _ = write_clipboard_text(CAPTURE_SENTINEL);
         let mut last_seq = clipboard_seq_num();
-        // Primary: Ctrl+Alt+C captures full Prefix/Suffix + Tiers + Roll ranges
-        send_item_copy_keystroke(true, trigger_vk);
+        // GGG allows one in-game action per key press: send exactly one copy and never retry with
+        // a second keystroke. Ctrl+Alt+C captures full Prefix/Suffix + Tiers + Roll ranges.
+        send_item_copy_keystroke(trigger_vk);
 
         let mut captured: Option<String> = None;
-        for tick in 0..56 {
-            if tick == 30 {
-                // Fallback after ~180ms to standard Ctrl+C if PoE2 ignored Alt in a special screen
-                last_seq = clipboard_seq_num();
-                send_item_copy_keystroke(false, trigger_vk);
-            }
+        for _ in 0..56 {
             std::thread::sleep(std::time::Duration::from_millis(6));
             let cur_seq = clipboard_seq_num();
             if cur_seq != last_seq {

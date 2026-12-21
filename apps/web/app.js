@@ -24,7 +24,7 @@
       heroDiscord: 'Join Discord',
       trustSize: '~5.2 MB Native Rust (Tauri v2)',
       trustAds: 'No Overwolf · Zero Telemetry',
-      trustTos: 'GGG ToS Read-Only',
+      trustTos: 'Read-Only, No Memory Reading',
       trustBilingual: '6-Lang PoB2 + Multi-Locale Trade2',
       heroHypeText:
         '<strong>Coming Soon:</strong> 24/7 Discord Alerts & Conquerors Guild Bot · Help fund SmartScreen signing (€15/mo goal)',
@@ -144,7 +144,7 @@
       rm2Badge: 'NEXT · FREE',
       rmFreeTag2: '100% FREE',
       rm2Title: 'Global Expansion & 1-Click OAuth',
-      rm2Li1: 'Official GGG OAuth 2.1 1-click sign-in (registration submitted)',
+      rm2Li1: 'GGG OAuth 2.1 1-click sign-in (on hold: GGG is not processing new app registrations)',
       rm2Li2: 'Expanded regional stat aliases & PoE2 1.x patch presets',
       rm2Li3: 'Official WinGet package (winget install Egoshix13.PoE2Nexus)',
       rm2Li4: 'Signed Windows installers (zero SmartScreen warning)',
@@ -166,9 +166,9 @@
       perk3: '★ 48h Early Beta + Guild Bot Preview',
       faqKicker: 'TRANSPARENCY & SAFETY',
       faqTitle: 'GGG Third-Party Policy & FAQ',
-      faq1Q: "Is PoE2 Nexus safe and compliant with Grinding Gear Games' ToS?",
+      faq1Q: 'Is PoE2 Nexus allowed by Grinding Gear Games?',
       faq1A:
-        'Yes. PoE2 Nexus only queries official public read-only GGG APIs (web.poecdn.com & pathofexile.com/api/trade2). It performs zero memory reading, zero DLL injection, zero game-file modification, and zero gameplay macros. Pressing Ctrl+E reads the hovered item via standard clipboard copy (Ctrl+Alt+C / Ctrl+C), the exact same approach used by Awakened PoE Trade and Exiled Exchange 2.',
+        'GGG does not certify third-party tools, and PoE2 Nexus is not affiliated with or endorsed by Grinding Gear Games in any way. The War Map and Currency Exchange use public APIs documented by GGG (web.poecdn.com). Price checks use the trade website’s own endpoints (pathofexile.com/api/trade2), which are not part of GGG’s documented developer API. It performs zero memory reading, zero DLL injection, zero game-file modification, and zero gameplay macros: one Ctrl+E press sends one item copy (Ctrl+Alt+C).',
       faq2Q: 'Why does Windows SmartScreen warn when launching a new open-source .exe?',
       faq2A:
         'Microsoft Defender SmartScreen flags brand-new independent open-source executables until signing reputation builds up. Every PoE2 Nexus installer is compiled transparently on public GitHub Actions directly from the open-source GPLv3 repo, accompanied by SHA256SUMS.txt so anyone can verify or compile from source locally.',
@@ -180,7 +180,7 @@
         'No. Everything works immediately out of the box with zero registration in Direct GGG + local SQLite mode. Connecting your Path of Exile account via official OAuth 2.1 PKCE (tokens encrypted locally with Windows DPAPI) is 100% optional.',
       bannerTitle: 'Ready to upgrade your Path of Exile 2 (1.0) setup?',
       bannerSub: 'Free forever. Open source. Built by Exiles, for Exiles.',
-      footerDisclaimer: 'Fan-made open-source project, not affiliated with Grinding Gear Games.',
+      footerDisclaimer: 'Fan-made open-source project, not affiliated with or endorsed by Grinding Gear Games in any way.',
     },
     fr: {
       skipToContent: 'Aller au contenu principal',
@@ -199,7 +199,7 @@
       heroDiscord: 'Rejoindre Discord',
       trustSize: '~5,2 Mo Natif Rust (Tauri v2)',
       trustAds: 'Sans Overwolf · Zéro Tracking',
-      trustTos: 'Conforme ToS GGG (Lecture seule)',
+      trustTos: 'Lecture seule, sans lecture mémoire',
       trustBilingual: 'PoB2 6 Langues + Trade2 Multi-Locales',
       heroHypeText:
         '<strong>Bientôt :</strong> Alertes Discord 24/7 & Bot Guilde Conquerors · Aidez à financer le certif SmartScreen (objectif 15 €/mois)',
@@ -319,7 +319,7 @@
       rm2Badge: 'BIENTÔT · GRATUIT',
       rmFreeTag2: '100 % GRATUIT',
       rm2Title: 'OAuth 1-clic & Multi-langues',
-      rm2Li1: 'Connexion officielle GGG OAuth 2.1 en 1 clic (demande envoyée)',
+      rm2Li1: 'Connexion GGG OAuth 2.1 en 1 clic (en attente : GGG ne traite pas les nouvelles demandes)',
       rm2Li2: 'Alias régionaux étendus & presets patchs PoE2 1.x',
       rm2Li3: 'Installation WinGet officielle (winget install Egoshix13.PoE2Nexus)',
       rm2Li4: 'Installateurs Windows signés (zéro alerte SmartScreen)',
@@ -341,9 +341,9 @@
       perk3: '★ Bêta 48h avant + Aperçu Bot Guilde',
       faqKicker: 'TRANSPARENCE & SÉCURITÉ',
       faqTitle: 'Politique Tiers GGG & FAQ',
-      faq1Q: 'PoE2 Nexus est-il autorisé par Grinding Gear Games (ToS) ?',
+      faq1Q: 'PoE2 Nexus est-il autorisé par Grinding Gear Games ?',
       faq1A:
-        'Oui. PoE2 Nexus interroge exclusivement les APIs publiques officielles GGG en lecture seule (web.poecdn.com & pathofexile.com/api/trade2). Zéro lecture mémoire, zéro injection DLL, zéro modification des fichiers du jeu, zéro macro gameplay. Ctrl+E utilise la copie presse-papiers standard (Ctrl+Alt+C / Ctrl+C), exactement comme Awakened PoE Trade et Exiled Exchange 2.',
+        'GGG ne certifie pas les outils tiers, et PoE2 Nexus n’est ni affilié à Grinding Gear Games, ni approuvé par Grinding Gear Games. La War Map et le Currency Exchange utilisent des APIs publiques documentées par GGG (web.poecdn.com). Le Price Check utilise les endpoints du site de trade (pathofexile.com/api/trade2), qui ne font pas partie de l’API documentée par GGG. Zéro lecture mémoire, zéro injection DLL, zéro modification des fichiers du jeu, zéro macro gameplay : un appui sur Ctrl+E envoie une seule copie d’objet (Ctrl+Alt+C).',
       faq2Q: 'Pourquoi Windows SmartScreen avertit-il sur un nouvel exécutable open-source ?',
       faq2A:
         'Microsoft Defender SmartScreen affiche un avertissement générique sur tout nouvel exécutable indépendant tant que la réputation de signature n’est pas établie. Chaque installateur PoE2 Nexus est compilé publiquement via GitHub Actions depuis ce dépôt open-source GPLv3 avec fichier SHA256SUMS.txt vérifiable.',
@@ -355,7 +355,7 @@
         'Non. Tout fonctionne immédiatement sans compte en mode GGG Direct + SQLite local. La connexion OAuth 2.1 PKCE officielle GGG (jetons chiffrés localement via Windows DPAPI) est 100 % optionnelle.',
       bannerTitle: 'Prêt à passer votre setup Path of Exile 2 (1.0) au niveau supérieur ?',
       bannerSub: 'Gratuit pour toujours. Open source. Fait par des Exilés, pour les Exilés.',
-      footerDisclaimer: 'Projet communautaire open-source, non affilié à Grinding Gear Games.',
+      footerDisclaimer: 'Projet communautaire open-source, ni affilié à Grinding Gear Games, ni approuvé par Grinding Gear Games.',
     },
   };
 
@@ -524,7 +524,7 @@
         bullets: [
           '1-Click pobb.in URL or Base64+zlib build import stored safely inside %APPDATA% with instant Equip locally.',
           'Deterministic FR/DE/ES/RU/PT → EN translator with numeric integrity verification for non-English game clients.',
-          'PoB2-Scored Upgrade Sniper: pin up to 3 gear slots & budget in Divines to score real Trade2 listings by DPS/Div (ToS-safe).',
+          'PoB2-Scored Upgrade Sniper: pin up to 3 gear slots & budget in Divines to score real Trade2 listings by DPS/Div.',
           'Sandboxed LuaJIT execution confined to isolated temp directories with strict DLL & XML guards.',
         ],
         visual: `<div class="fp-vis-head">POB2 HEADLESS SANDBOX · LUAJIT BRIDGE</div>
@@ -549,7 +549,7 @@
         bullets: [
           'Import 1-clic pobb.in ou Base64+zlib confiné dans %APPDATA% + bouton Équiper localement instantané.',
           'Traducteur déterministe FR/DE/ES/RU/PT → EN avec vérification numérique stricte pour clients non-anglais.',
-          'Upgrade Sniper scoré PoB2 : épinglez 3 emplacements et votre budget en Divines pour classer Trade2 en DPS/Div (ToS-safe).',
+          'Upgrade Sniper scoré PoB2 : épinglez 3 emplacements et votre budget en Divines pour classer Trade2 en DPS/Div.',
           'Exécution LuaJIT sandboxée dans un dossier temporaire isolé avec protections DLL et XML strictes.',
         ],
         visual: `<div class="fp-vis-head">SANDBOX POB2 HEADLESS · PONT LUAJIT</div>

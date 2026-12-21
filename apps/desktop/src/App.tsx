@@ -270,7 +270,7 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
   // Sync unread Upgrade Sniper count across windows
   useEffect(() => subscribeSniperUnreadCount(setSniperUnreadCountState), []);
 
-  // Always-on background Upgrade Sniper monitor (runs only in main window, paused when hidden or PoE2 closed)
+  // Background Upgrade Sniper monitor (main window only, even when hidden in the tray; paused while PoE2 is closed)
   useUpgradeSniperMonitor({
     enabled: !isOverlay && bootstrapped,
     alvaOverview,
@@ -1225,8 +1225,8 @@ Adds 28(25-32) to 54(48-60) Physical Damage
               </div>
               <span className="hidden text-[11px] text-[#747068] md:inline">
                 {settings.locale === 'fr'
-                  ? 'Outils locaux en lecture seule · 100 % conforme GGG'
-                  : 'Read-only local companion tools · 100% GGG ToS safe'}
+                  ? 'Outils locaux en lecture seule · non affilié à Grinding Gear Games'
+                  : 'Read-only local companion tools · not affiliated with Grinding Gear Games'}
               </span>
             </div>
 

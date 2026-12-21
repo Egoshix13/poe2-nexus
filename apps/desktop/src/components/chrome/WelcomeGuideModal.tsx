@@ -145,8 +145,8 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
               </div>
               <p className="mt-0.5 text-[12px] text-[#938e85]">
                 {isFr
-                  ? 'Votre compagnon natif Path of Exile 2 (1.0) sans Alt+Tab — rapide, clair et 100 % conforme GGG.'
-                  : 'Your native Path of Exile 2 (1.0) companion without Alt+Tab — fast, clear, and 100% GGG ToS safe.'}
+                  ? 'Votre compagnon natif Path of Exile 2 (1.0) sans Alt+Tab — rapide, clair et en lecture seule.'
+                  : 'Your native Path of Exile 2 (1.0) companion without Alt+Tab — fast, clear, and read-only.'}
               </p>
             </div>
           </div>
@@ -348,8 +348,8 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
             <span className="flex items-center gap-1.5 text-[#7fd1a8]">
               <ShieldCheck className="h-3.5 w-3.5" />
               {isFr
-                ? '100 % gratuit · Zéro Overwolf · Conforme politique GGG'
-                : '100% Free · Zero Overwolf · GGG ToS Compliant'}
+                ? '100 % gratuit · Zéro Overwolf · Non affilié à Grinding Gear Games'
+                : '100% Free · Zero Overwolf · Not affiliated with Grinding Gear Games'}
             </span>
             <div className="flex flex-wrap items-center gap-3">
               <span>

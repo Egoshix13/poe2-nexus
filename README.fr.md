@@ -4,7 +4,7 @@
 
 **Le Centre de Commandement & Overlay In-Game natif Rust (~5 Mo) pour Path of Exile 2 (1.0)**
 
-*Sans Overwolf · Sans Pub · Sans Télémétrie · 100 % Open Source · Conforme à la Politique Tiers GGG*
+*Sans Overwolf · Sans Pub · Sans Télémétrie · 100 % Open Source · Sans Lecture Mémoire*
 
 [![Site Officiel](https://img.shields.io/badge/Site%20Officiel-PoE2%20Nexus-c8a258?style=for-the-badge&labelColor=0d0c10)](https://poe2-nexus.voltautonome.workers.dev)
 [![Dernière Release](https://img.shields.io/github/v/release/Egoshix13/poe2-nexus?style=for-the-badge&color=c8a258&labelColor=0d0c10)](https://github.com/Egoshix13/poe2-nexus/releases/latest)
@@ -30,7 +30,7 @@
 
 1. **Quick Price Check In-Game (`Ctrl+E`) & Sous-Stats Min/Max**
    - Survolez un objet dans PoE2 et appuyez sur **`Ctrl+E`** : le popup s'ouvre au curseur en quelques millisecondes.
-   - **Capture avancée (`Ctrl+Alt+C` avec fallback `Ctrl+C`)** : tiers Préfixe / Suffixe (`P·T1`, `S·T2`), perfection du roll `%` et compteur d'affixes ouverts (`+1 OPEN PREFIX`).
+   - **Capture avancée (`Ctrl+Alt+C`)** : tiers Préfixe / Suffixe (`P·T1`, `S·T2`), perfection du roll `%` et compteur d'affixes ouverts (`+1 OPEN PREFIX`).
    - **Sélection interactive des sous-stats** : cliquez n'importe où sur une ligne pour inclure/exclure une stat (re-recherche directe), réglez **`Min` ET `Max`** (clic droit pour vider), ou utilisez **`Auto` / `Tout` / `Aucun` / `-15% ↔ Exact`**.
    - **Double dictionnaire EN + FR simultané (`~18 897` stats GGG)** : jouez en anglais avec l'app en français (ou l'inverse) sans aucune case grisée.
    - **Estimation Alva instantanée (`<1 ms`)** + **Radar Waystone `<1 ms`** selon votre archétype (`BAL`, `ES·CI`, `AR`, `EVA`, `HC`).
@@ -60,9 +60,13 @@
 
 *Conseil : utilisez Path of Exile 2 en mode **Plein écran fenêtré (Windowed Fullscreen)** pour que l'overlay s'affiche au-dessus du jeu.*
 
-## Sécurité & Conformité GGG
+## Sécurité & Règles GGG
 
-- Uniquement les **APIs publiques officielles GGG en lecture seule**.
+GGG n'approuve ni ne certifie les outils tiers. PoE2 Nexus n'est **ni affilié à Grinding Gear Games, ni approuvé par Grinding Gear Games**. Voici exactement ce qu'il fait :
+
+- **APIs publiques documentées par GGG** pour la War Map et le Currency Exchange (`web.poecdn.com`, voir la [documentation GGG](https://www.pathofexile.com/developer/docs)).
+- **Endpoints du site de trade** (`pathofexile.com/api/trade2/*`) pour le Price Check et l'Upgrade Sniper. Ils alimentent le site officiel mais **ne font pas partie de l'API documentée par GGG**, qui peut donc les restreindre à tout moment. PoE2 Nexus lit seulement les annonces publiques et respecte les limites de requêtes.
+- **`Ctrl+E`** : un appui = une seule copie `Ctrl+Alt+C` de l'objet survolé, jamais d'action de jeu.
 - **Zéro lecture mémoire**, **zéro modification des fichiers du jeu**, **zéro macro de gameplay**.
 - Tous les installateurs officiels sont **compilés publiquement par GitHub Actions** avec empreintes **SHA-256** vérifiables.
 - **VirusTotal (`v1.2.2` `.exe`) :** [Voir le rapport complet](https://www.virustotal.com/gui/file/b84710930ffcd5247549d3f2d4bebdf4f22897e257ce78798249d22e0a2de756) — **0 détection** sur Microsoft Defender, Kaspersky, BitDefender, CrowdStrike, SentinelOne, ESET, Malwarebytes, Avast, AVG & TrendMicro ; **0 alerte sandbox/réseau** (`3/67` heuristiques ML génériques sur installateur NSIS non signé : SecureAge, Sophos PUA, Trapmine).
@@ -73,7 +77,7 @@
 L'application desktop reste **100 % gratuite, open-source GPLv3 et sans pub pour toujours** — aucun paywall sur le Price Check, la War Map, Alva ou le Radar Waystone. Voici la suite :
 
 - **Disponible (`v1.6.0` — Gratuit) :** **Daemon PoB2 Headless persistant (~31 ms à chaud, comparaison par lot & emplacements de Joyaux)**, **Détection automatique PoE2 + pause chrono & suivi incrémental `Client.txt`**, **Palette de Commandes Globale (`Ctrl+K`)**, **Simulateur de Drop Loot Filter en direct**, **Regex Waystone & Marchands 6 langues (`EN/FR/DE/ES/RU/PT`)**, **Prix Médian Équitable anti price-fixers**, **Enregistreur de Raccourcis interactif + Upgrade Sniper en arrière-plan + protection mono-instance Tray**, **Traducteur déterministe Multi-Locales → EN pour PoB2 (`FR/DE/ES/RU/PT`, 0 LLM, 0 ms)** + `Équiper` local 1 clic non-EN, **Import 1-clic `pobb.in` / code PoB2**, **Craft Advisor & Calculateur de Slam Alva live** dans `Ctrl+E` (Craft vs Achat), **Auto-Loot Dump Tab `Div/h`** (snapshot GGG OAuth `account:stashes` valorisé via Alva), **Moteur de poids de stats réels PoB2 → Trade2 Weighted Sum**, **Verdict 1 seconde dans `Ctrl+E`**, **Trade Whisper Companion (`Client.txt`)** avec **onglet de réserve + mini-grille visuelle `(x, y)` 12×12/24×24**, **Cartes PNG partageables 2× *Warm Obsidian*** (Session & Audit PoB2), **boucle Build PoB2 → Loot Filter**, refonte visuelle *Warm Obsidian & Burnished Brass* (desktop + site), **Trade2 7 langues** avec double politique `search`/`fetch`, serveur MCP `@poe2-nexus/mcp` (**17 outils déterministes**), Radar Waystone `<1 ms`, War Map 2D + Timelapse, Spreads & Arbitrage Alva, Regex, Méta Builds 1.0, News PoE2 et Auto-Updater SHA-256.
-- **Prochaine MÀJ (Gratuit) :** Connexion **OAuth 2.1 officielle GGG en 1 clic** *(demande envoyée)*, support de clients de jeu supplémentaires (`DE / ES / RU / PT / KO`), et package **WinGet**.
+- **Prochaine MÀJ (Gratuit) :** Connexion **OAuth 2.1 GGG en 1 clic** *(en attente : GGG ne traite pas les nouvelles demandes)*, support de clients de jeu supplémentaires (`DE / ES / RU / PT / KO`), et package **WinGet**.
 - **Bientôt — PoE2 Nexus Cloud & Bot Discord de Guilde :**
   - **Alertes Discord DM 24/7 (même PC éteint) :** notification instantanée sur seuil de prix Alva, Lune de Sang ou attaque de forteresse suivie.
   - **Bot Discord de Guilde *Conquerors of Wraeclast* :** flux défensif en direct dans le Discord de votre guilde (citadelles attaquées, alertes frontières, journal des captures).

@@ -12,7 +12,8 @@ export interface SniperScoredCandidate {
   baseType: string;
   priceAmount: number;
   priceCurrency: string;
-  priceDivine: number;
+  /** `null` when no live rate is known for `priceCurrency`. */
+  priceDivine: number | null;
   account: string;
   sellerStatus?: 'online' | 'afk' | 'securable' | 'offline';
   isInstantBuyout?: boolean;
@@ -56,8 +57,6 @@ function sanitizeCandidate(raw: unknown): SniperScoredCandidate | null {
     typeof c.indexedAt !== 'string' ||
     typeof c.priceAmount !== 'number' ||
     !Number.isFinite(c.priceAmount) ||
-    typeof c.priceDivine !== 'number' ||
-    !Number.isFinite(c.priceDivine) ||
     typeof c.score !== 'number' ||
     !Number.isFinite(c.score)
   ) {
@@ -81,7 +80,8 @@ function sanitizeCandidate(raw: unknown): SniperScoredCandidate | null {
     baseType: typeof c.baseType === 'string' ? c.baseType : '',
     priceAmount: c.priceAmount,
     priceCurrency: c.priceCurrency,
-    priceDivine: c.priceDivine,
+    priceDivine:
+      typeof c.priceDivine === 'number' && Number.isFinite(c.priceDivine) ? c.priceDivine : null,
     account: c.account,
     sellerStatus,
     isInstantBuyout: typeof c.isInstantBuyout === 'boolean' ? c.isInstantBuyout : undefined,

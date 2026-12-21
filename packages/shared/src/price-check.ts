@@ -2816,6 +2816,46 @@ function currencyTagToExalted(
   return null;
 }
 
+/** Trade2 price tags whose live Divine value can be read from the Alva Exchange overview. */
+const TRADE2_TAG_TO_ALVA_ID: Readonly<Record<string, string>> = {
+  mirror: CORE_CURRENCY_IDS.mirror,
+  annul: CORE_CURRENCY_IDS.annul,
+  vaal: CORE_CURRENCY_IDS.vaal,
+  regal: CORE_CURRENCY_IDS.regal,
+  alch: CORE_CURRENCY_IDS.alchemy,
+  aug: 'Metadata/Items/Currency/CurrencyAddModToMagic',
+  transmute: 'Metadata/Items/Currency/CurrencyUpgradeToMagic',
+};
+
+/**
+ * Converts a Trade2 listing price to Divine using live Alva rates only.
+ * Returns `null` when the currency or its live rate is unknown, so callers never rank on a guessed price.
+ */
+export function tradePriceToDivine(
+  amount: number,
+  currency: string,
+  alvaOverview?: AlvaOverviewPayload | null
+): number | null {
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  const tag = currency.trim().toLowerCase();
+  if (tag === 'divine') return amount;
+
+  const perDivine =
+    tag === 'exalted'
+      ? alvaOverview?.coreRates.exaltedPerDivine
+      : tag === 'chaos'
+        ? alvaOverview?.coreRates.chaosPerDivine
+        : undefined;
+  if (perDivine !== undefined) {
+    return Number.isFinite(perDivine) && perDivine > 0 ? amount / perDivine : null;
+  }
+
+  const itemId = Object.hasOwn(TRADE2_TAG_TO_ALVA_ID, tag) ? TRADE2_TAG_TO_ALVA_ID[tag] : undefined;
+  if (!itemId) return null;
+  const unit = alvaOverview?.items.find((it) => it.itemId === itemId)?.priceInDivine;
+  return typeof unit === 'number' && Number.isFinite(unit) && unit > 0 ? amount * unit : null;
+}
+
 /**
  * Normalize mixed-currency Trade2 listings using live 1h Alva Exchange rates (and live Alva item prices when provided),
  * flag suspected price-fixers, compute fixer-excluded Fair Median / Q25 / Q75, and build a clean Fair Price Histogram.

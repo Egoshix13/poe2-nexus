@@ -179,7 +179,7 @@
           <div class="trust-strip">
             <div class="trust-item"><span class="ok" aria-hidden="true">✓</span> <span data-i18n="trustSize">~5.2 MB Native Rust (Tauri v2)</span></div>
             <div class="trust-item"><span class="ok" aria-hidden="true">✓</span> <span data-i18n="trustAds">No Overwolf · Zero Telemetry</span></div>
-            <div class="trust-item"><span class="ok" aria-hidden="true">✓</span> <span data-i18n="trustTos">GGG ToS Read-Only</span></div>
+            <div class="trust-item"><span class="ok" aria-hidden="true">✓</span> <span data-i18n="trustTos">Read-Only, No Memory Reading</span></div>
             <div class="trust-item"><span class="ok" aria-hidden="true">✓</span> <span data-i18n="trustBilingual">6-Lang PoB2 + Multi-Locale Trade2</span></div>
           </div>
 
@@ -503,7 +503,7 @@
             </div>
             <h3 data-i18n="rm2Title">Global Expansion &amp; 1-Click OAuth</h3>
             <ul class="rm-list">
-              <li data-i18n="rm2Li1">Official GGG OAuth 2.1 1-click sign-in (registration submitted)</li>
+              <li data-i18n="rm2Li1">GGG OAuth 2.1 1-click sign-in (on hold: GGG is not processing new app registrations)</li>
               <li data-i18n="rm2Li2">Expanded regional stat aliases &amp; PoE2 1.x patch presets</li>
               <li data-i18n="rm2Li3">Official WinGet package (winget install Egoshix13.PoE2Nexus)</li>
               <li data-i18n="rm2Li4">Signed Windows installers (zero SmartScreen warning)</li>
@@ -680,12 +680,13 @@
 
         <div class="faq-list">
           <details open>
-            <summary data-i18n="faq1Q">Is PoE2 Nexus safe and compliant with Grinding Gear Games' ToS?</summary>
+            <summary data-i18n="faq1Q">Is PoE2 Nexus allowed by Grinding Gear Games?</summary>
             <p data-i18n="faq1A">
-              Yes. PoE2 Nexus only queries official public read-only GGG APIs (web.poecdn.com &amp; pathofexile.com/api/trade2).
-              It performs zero memory reading, zero DLL injection, zero game-file modification, and zero gameplay macros.
-              When you press Ctrl+E while PoE2 is focused, it reads the hovered item via standard clipboard copy (Ctrl+Alt+C / Ctrl+C),
-              the exact same approach used by Awakened PoE Trade and Exiled Exchange 2.
+              GGG does not certify third-party tools, and PoE2 Nexus is not affiliated with or endorsed by Grinding Gear Games in any way.
+              The War Map and Currency Exchange use public APIs documented by GGG (web.poecdn.com). Price checks use the trade website’s
+              own endpoints (pathofexile.com/api/trade2), which are not part of GGG’s documented developer API. It performs zero memory
+              reading, zero DLL injection, zero game-file modification, and zero gameplay macros: one Ctrl+E press sends one item copy
+              (Ctrl+Alt+C).
             </p>
           </details>
 
@@ -762,7 +763,7 @@
     <div class="container footer-inner">
       <div class="footer-left">
         <strong>PoE2 Nexus</strong> · <span id="footer-version">v1.6.0</span> · © 2026 Egoshix13 · GPLv3 License ·
-        <span data-i18n="footerDisclaimer">Fan-made open-source project, not affiliated with Grinding Gear Games.</span>
+        <span data-i18n="footerDisclaimer">Fan-made open-source project, not affiliated with or endorsed by Grinding Gear Games in any way.</span>
       </div>
       <div class="footer-links">
         <a href="https://github.com/Egoshix13/poe2-nexus" target="_blank" rel="noopener noreferrer">GitHub</a>
