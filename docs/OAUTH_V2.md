@@ -1,6 +1,6 @@
 # PoE2 Nexus — Intégration OAuth 2.1 GGG & Build Planner
 
-Référence des intégrations officielles GGG dans `poe2-nexus` (état à jour en `v1.7.0`).
+Référence des intégrations officielles GGG dans `poe2-nexus` (état à jour en `v1.7.1`).
 
 ## 1. OAuth 2.1 PKCE — Ce qui est déjà livré vs en attente GGG
 

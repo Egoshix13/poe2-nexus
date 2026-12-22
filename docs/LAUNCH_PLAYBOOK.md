@@ -1,6 +1,6 @@
 # PoE2 Nexus — Release & Community Playbook (`Egoshix13/poe2-nexus`)
 
-Checklist opérationnelle et kit de communication à jour pour **PoE2 Nexus v1.7.0**.
+Checklist opérationnelle et kit de communication à jour pour **PoE2 Nexus v1.7.1**.
 
 ---
 
@@ -8,7 +8,7 @@ Checklist opérationnelle et kit de communication à jour pour **PoE2 Nexus v1.7
 
 1. Bump atomique des manifests, du site et des docs :
    ```powershell
-   node scripts/bump-version.mjs --dry-run 1.7.0
+   node scripts/bump-version.mjs --dry-run 1.7.1
    node scripts/bump-version.mjs <X.Y.Z>
    ```
 2. Mettre à jour `CHANGELOG.md` et synchroniser les lockfiles :
@@ -76,7 +76,7 @@ I am registering an open-source, read-only desktop companion app for Path of Exi
 - Contact Email: egoshix30@gmail.com
 - Client Type: Public Client (Native Windows Desktop — PKCE S256, no client secret)
 - Redirect URI: http://127.0.0.1:48291/callback
-- User-Agent: poe2-nexus/1.7.0 (contact: egoshix30@gmail.com; https://github.com/Egoshix13/poe2-nexus)
+- User-Agent: poe2-nexus/1.7.1 (contact: egoshix30@gmail.com; https://github.com/Egoshix13/poe2-nexus)
 - Requested PoE2 Scopes:
   - account:profile
   - account:characters
@@ -101,11 +101,11 @@ Egoshix13
 ### Post Reddit `r/PathOfExile2` (Meilleur horaire : Mar–Jeu 15h–18h CET)
 
 **Titre :**
-> `PoE2 Nexus v1.7.0 — Free ~5.5 MB native Rust overlay for PoE2 1.0 (No Overwolf, No Ads, GPLv3): Ctrl+E Sub-Stat Price Check + Warm Headless PoB2 Deltas (6 languages), Upgrade Sniper, Waystone Radar, War Map & Alva Arbitrage`
+> `PoE2 Nexus v1.7.1 — Free ~5.5 MB native Rust overlay for PoE2 1.0 (No Overwolf, No Ads, GPLv3): Ctrl+E Sub-Stat Price Check + Warm Headless PoB2 Deltas (6 languages), Upgrade Sniper, Waystone Radar, War Map & Alva Arbitrage`
 
 **1er commentaire :**
 ```markdown
-Hey Exiles! **PoE2 Nexus v1.7.0** is live — a free, GPLv3 native Rust + Tauri v2 (~5.5 MB installer) command center & overlay built specifically for **Path of Exile 2 (1.0 — Conquerors of Wraeclast)** with zero Overwolf, zero ads, and zero telemetry.
+Hey Exiles! **PoE2 Nexus v1.7.1** is live — a free, GPLv3 native Rust + Tauri v2 (~5.5 MB installer) command center & overlay built specifically for **Path of Exile 2 (1.0 — Conquerors of Wraeclast)** with zero Overwolf, zero ads, and zero telemetry.
 
 ### Download & Source (100% Open Source — GPLv3)
 - **Official Website & Interactive Preview:** https://poe2-nexus.voltautonome.workers.dev
@@ -114,7 +114,7 @@ Hey Exiles! **PoE2 Nexus v1.7.0** is live — a free, GPLv3 native Rust + Tauri 
 - **Discord Community (feedback, bugs, `.build` sharing):** https://discord.gg/SF8yBt2559
 - **Optional Support (funds Azure Windows code signing + upcoming 24/7 Guild Bot):** https://ko-fi.com/egoshix · https://github.com/sponsors/Egoshix13
 
-### Highlights in v1.7.0
+### Highlights in v1.7.1
 - **Instant Price Check (`Ctrl+E`) + Warm PoB2 Daemon (~31 ms):** Single `Ctrl+Alt+C` copy, Prefix/Suffix Tiers, clickable sub-stat Min/Max across **7 Trade2 locales (~19,085 stats)**, fair-median price-fixer filtering, Alva Craft Advisor, and **6-language → EN** headless PoB2 DPS/EHP deltas (`EN/FR/DE/ES/RU/PT`).
 - **Upgrade Sniper & 1-Click `pobb.in` Import:** Background Trade2 scans ranked by PoB2 DPS/Divine (works signed out too) + 5,593-node official `.build` planner.
 - **`<1ms` Waystone Hazard Radar & 6-Locale Regex Studio:** Archetype danger verdicts synced with your 250-char stash/vendor regex + EN/FR endgame cheat sheets.
@@ -129,11 +129,11 @@ Hey Exiles! **PoE2 Nexus v1.7.0** is live — a free, GPLv3 native Rust + Tauri 
 ### DM Créateurs de Contenu PoE2 (EN / FR)
 
 **EN :**
-> Hey [Name], huge fan of your PoE2 1.0 guides! I just shipped **PoE2 Nexus v1.7.0**, a free ~5.5 MB open-source Rust overlay (no Overwolf, no ads, GPLv3) for PoE2 1.0: `Ctrl+E` sub-stat price check + warm headless PoB2 DPS/EHP deltas (6 languages), Upgrade Sniper, `<1ms` Waystone Radar, Conquerors War Map timelapse, and Alva Arbitrage.
+> Hey [Name], huge fan of your PoE2 1.0 guides! I just shipped **PoE2 Nexus v1.7.1**, a free ~5.5 MB open-source Rust overlay (no Overwolf, no ads, GPLv3) for PoE2 1.0: `Ctrl+E` sub-stat price check + warm headless PoB2 DPS/EHP deltas (6 languages), Upgrade Sniper, `<1ms` Waystone Radar, Conquerors War Map timelapse, and Alva Arbitrage.
 > Live site & repo: https://poe2-nexus.voltautonome.workers.dev · https://github.com/Egoshix13/poe2-nexus
 > If you ever cover PoE2 1.0 tools or Alva economy, I'd love your honest feedback!
 
 **FR :**
-> Salut [Nom], super taf sur tes vidéos PoE2 1.0 ! Je viens de sortir **PoE2 Nexus v1.7.0** (~5,5 Mo natif en Rust, open-source GPLv3, zéro Overwolf, zéro pub, bilingue FR/EN) : Price Check `Ctrl+E` + deltas DPS/EHP PoB2 headless à chaud (6 langues), Upgrade Sniper, Radar Waystone `<1ms` + Regex, War Map *Conquerors of Wraeclast* avec Timelapse, et Arbitrage Alva.
+> Salut [Nom], super taf sur tes vidéos PoE2 1.0 ! Je viens de sortir **PoE2 Nexus v1.7.1** (~5,5 Mo natif en Rust, open-source GPLv3, zéro Overwolf, zéro pub, bilingue FR/EN) : Price Check `Ctrl+E` + deltas DPS/EHP PoB2 headless à chaud (6 langues), Upgrade Sniper, Radar Waystone `<1ms` + Regex, War Map *Conquerors of Wraeclast* avec Timelapse, et Arbitrage Alva.
 > Site + téléchargement : https://poe2-nexus.voltautonome.workers.dev · Repo : https://github.com/Egoshix13/poe2-nexus
 > Si ça t'intéresse de le tester ou de faire un retour, je suis preneur !

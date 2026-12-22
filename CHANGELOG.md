@@ -2,6 +2,23 @@
 
 All notable changes to **PoE2 Nexus** are documented in this file.
 
+## [1.7.1] — 2026-12-22 — Full-Stack Audit, Tailwind v4 & WebView2 Fixes, PoB2 Job Object, Unified Price Check & 6-Locale Parity
+
+### Fixed
+- **Tailwind v4 CSS cascade (`apps/desktop/src/styles.css`):** Wrapped all `.nx-*` component classes in `@layer components` so utility classes (`border-loss`, `hover:border-accent`, `text-gain-hi`, etc.) are never overridden; removed legacy `.nx-btn-gold` alias and all non-canvas hardcoded hex/`rgba` colors.
+- **Background CPU/GPU burn in WebView2 (`useWindowVisible.ts`, `lib.rs`, `WarMapCanvas.tsx`):** Replaced `document.hidden` checks (always `false` in tray/minimized WebView2) with `nexus://overlay-visibility` for `main`, `overlay`, and `hud`, pausing 4 Hz War Map repaints and timers while hidden.
+- **PoB2 warm daemon shutdown & crash safety (`pob2.rs`, `lua/pob2_headless.lua`):** Attached Win32 `Pob2JobObject` (`KILL_ON_JOB_CLOSE`) to prevent orphaned LuaJIT children, made `shutdown_pob2_daemon()` strictly non-blocking on app quit/update, added `collectgarbage("collect")` on build switch, raised `MAX_POB2_ITEMS` to `2048`, and restored fallback on corrupt `Settings.xml`.
+- **`Client.txt` truncation & UTF-8 splits (`poe2_fs.rs`):** Bounded truncation rewind to `CLIENT_DELTA_MAX_BYTES` (eliminating duplicate map/death/whisper replay) and preserved split multi-byte UTF-8 sequences across chunk boundaries.
+- **6-locale engine & numeric parsing (`packages/shared`):** Extracted canonical `normalizeEuNumbers()` (fixing `0,125 → 125` inflation), fixed newline-eating `extractHeaderNum` regex in `build-audit.ts`, fixed multi-orb FR/DE/ES/PT whisper currencies, localized Waystone `Notiz:`/`Nota:`/`Примечание:` notes, `amount: 0` price-fixer false positives, `currency.*` Normal-rarity verdicts, and forwarded `exaltedPerDivine` into `buildWeightedSlotUpgradeQuery`.
+- **Cloudflare Worker (`apps/worker`):** Fixed Migration 0004 fast-path `queryAlvaOverview` truncating `hours > 24` to 25 digests (`LIMIT Math.min(169, clampedHours + 1)`), added quiet-period Castles freshness heartbeat so `/api/health` never false-alarms `degraded`, and bumped `compatibility_date` to `2026-12-22`.
+- **Landing page (`apps/web`):** Fixed `prefers-reduced-motion` startup race for FR visitors, unified `~5.5 MB` size hydration across H1 and CTA, removed static `innerHTML`, and added immutable `/fonts/*` + SWR `/shots/*` cache rules in `_headers`.
+
+### Changed & Added
+- **Unified Price Check engine & cross-window history (`usePriceCheckEngine.ts`, `priceCheckHistory.ts`):** Shared Trade2/PoB2/Verdict/Craft orchestration between `PriceCheckView` and `PriceCheckPopup` (~975 net lines removed), restored `Q20`/`× T2` parity, synced history across windows, and stopped replaying stale `Ctrl+E` captures.
+- **Rust async offload & least-privilege hardening (`commands.rs`, `capabilities/`, `oauth.rs`, `trade2.rs`, `skilltree.rs`):** Converted 15 sync FS/XML/filter commands to `async fn` + `spawn_blocking`, added index-only `db::has_cached_alva_hours`, cached `clientLogPath` in `AppState`, replaced three 80 ms polling loops with `tokio::sync::Notify`, split `main-window` and `overlay-window` capabilities, enforced stored `poe2_fs` paths outside `main`, and rejected duplicate hotkey bindings.
+- **Multi-predicate `.filter` simulator & MCP v2.1 (`filter-engine.ts`, `packages/mcp`):** Added stacked range condition support (`ItemLevel`, `AreaLevel`, `WaystoneTier`, `GemLevel`, `StackSize`, `Rarity`) + `unmodeledPredicates`, exposed `apiQuery` + `exaltedPerDivine` in MCP tools, tightened schema validation, and added real child-process stdio framing tests (**132/132** automated tests passing).
+- **UX, a11y & DX:** `Ctrl+K` Command Palette v2 (Regex presets visible immediately, Sniper pins & recent Price Checks), inline 2-step confirmations for Session/Ledger/HUD Reset, Build Planner dirty-state guard, modal focus traps, keyboard-navigable tables, AZERTY hotkey display, `scripts/verify-web.mjs` full token/SVG/asset gate, `scripts/bump-version.mjs`, and `npm run check`.
+
 ## [1.7.0] — 2026-12-22 — New Interface, Upgrade Sniper Repaired & One Copy per `Ctrl+E`
 
 ### Fixed

@@ -18,9 +18,9 @@
 
 <br />
 
-<img src="apps/web/demo.gif" width="800" alt="PoE2 Nexus 1.7.0, 14-second demo: Ctrl+E on a rare armour, Waystone hazard radar by build, war map timelapse and Alva prices" />
+<img src="apps/web/demo.gif" width="800" alt="PoE2 Nexus 1.7.1, 14-second demo: Ctrl+E on a rare armour, Waystone hazard radar by build, war map timelapse and Alva prices" />
 
-*14-second loop recorded in the 1.7.0 app: `Ctrl+E` on a rare armour → Waystone hazard radar by build → war map timelapse → Alva prices. The items are samples and seller names are hidden.*
+*14-second loop recorded in the 1.7.1 app: `Ctrl+E` on a rare armour → Waystone hazard radar by build → war map timelapse → Alva prices. The items are samples and seller names are hidden.*
 
 </div>
 
@@ -30,7 +30,7 @@
 
 Most ARPG overlays ship a 120 MB Electron browser or require Overwolf + ads just to price check an item. **PoE2 Nexus** is built from scratch in **Rust + Tauri v2 (~5.5 MB installer)** specifically for **Path of Exile 2 (1.0 — *Conquerors of Wraeclast*)**, combining every endgame tool into one fast native window and overlay:
 
-| Feature | PoE2 Nexus (`v1.7.0`) | Typical Overlays |
+| Feature | PoE2 Nexus (`v1.7.1`) | Typical Overlays |
 | :--- | :---: | :---: |
 | **Installer Size** | **~5.5 MB (Native Rust / Tauri v2)** | 90–150 MB (Electron / Overwolf) |
 | **Ads / Overwolf / Tracking** | **Zero** | Often bundled |
@@ -160,7 +160,7 @@ npm --workspace=@poe2-nexus/worker run deploy
 
 The **desktop overlay is 100% free, GPLv3 open-source, and ad-free forever** — no paywalls on Price Check, War Map, Alva, or Waystone Radar. Here is what is coming next:
 
-- **Now Live (`v1.7.0` — Free):** **New interface (every screen in one labelled rail, live war front strip)**, **Upgrade Sniper working again without a GGG login**, **Persistent Warm PoB2 Headless Daemon (~31 ms warm compares, batch compare & Jewel Socket evaluation)**, **Automatic PoE2 Game Presence Auto-Pause & Event-Driven `Client.txt` Delta Tailer**, **Global Command Palette (`Ctrl+K`)**, **Live Loot Filter Drop Simulator (`simulateFilterForItem`)**, **6-Locale Waystone & Vendor Regex (`EN/FR/DE/ES/RU/PT`)**, **Fair-Median Anti-Price-Fixer Pricing**, **Interactive Hotkey Recorder + Always-On Background Upgrade Sniper + Single-Instance Tray Guard**, **Deterministic Multi-Locale → EN PoB2 Translator (`FR/DE/ES/RU/PT`, 0 LLM, 0ms)** + 1-click non-EN local `Equip`, **1-Click `pobb.in` / PoB2 Export Code Importer**, **Live Alva Craft Advisor & Slam Cost Calculator** in `Ctrl+E` (Craft vs Buy), **Auto-Loot Dump Tab `Div/h` Snapshot** (GGG OAuth `account:stashes` + live Alva valuation), **PoB2 Marginal Stat-Weight Engine → 1-Click Trade2 Weighted Sum** (`Balanced / DPS / Tank` focus, 25 verified GGG stat IDs) + **1-Second `Ctrl+E` Decision Verdict**, **Trade Whisper Companion (`Client.txt`)** with **Stash Tab & `(x, y)` 12×12/24×24 visual locator**, **Shareable 2× PNG Cards** for Discord/Reddit, **PoB2 Build → Loot Filter BaseType loop**, smart **Trade2 dual-policy rate-limit & 12s auto-queue** (`EN/FR/DE/ES/RU/PT/KO`), `@poe2-nexus/mcp` TypeScript MCP server (**17 deterministic tools**), `<1ms` Waystone Hazard Radar, Flat 2D War Map + Timelapse, Alva Spreads & Arbitrage, Regex Builder, Meta Builds 1.0, PoE2 News Feed, and SHA-256 Auto-Updater.
+- **Now Live (`v1.7.1` — Free):** **New interface (every screen in one labelled rail, live war front strip)**, **Upgrade Sniper working again without a GGG login**, **Persistent Warm PoB2 Headless Daemon (~31 ms warm compares, batch compare & Jewel Socket evaluation)**, **Automatic PoE2 Game Presence Auto-Pause & Event-Driven `Client.txt` Delta Tailer**, **Global Command Palette (`Ctrl+K`)**, **Live Loot Filter Drop Simulator (`simulateFilterForItem`)**, **6-Locale Waystone & Vendor Regex (`EN/FR/DE/ES/RU/PT`)**, **Fair-Median Anti-Price-Fixer Pricing**, **Interactive Hotkey Recorder + Always-On Background Upgrade Sniper + Single-Instance Tray Guard**, **Deterministic Multi-Locale → EN PoB2 Translator (`FR/DE/ES/RU/PT`, 0 LLM, 0ms)** + 1-click non-EN local `Equip`, **1-Click `pobb.in` / PoB2 Export Code Importer**, **Live Alva Craft Advisor & Slam Cost Calculator** in `Ctrl+E` (Craft vs Buy), **Auto-Loot Dump Tab `Div/h` Snapshot** (GGG OAuth `account:stashes` + live Alva valuation), **PoB2 Marginal Stat-Weight Engine → 1-Click Trade2 Weighted Sum** (`Balanced / DPS / Tank` focus, 25 verified GGG stat IDs) + **1-Second `Ctrl+E` Decision Verdict**, **Trade Whisper Companion (`Client.txt`)** with **Stash Tab & `(x, y)` 12×12/24×24 visual locator**, **Shareable 2× PNG Cards** for Discord/Reddit, **PoB2 Build → Loot Filter BaseType loop**, smart **Trade2 dual-policy rate-limit & 12s auto-queue** (`EN/FR/DE/ES/RU/PT/KO`), `@poe2-nexus/mcp` TypeScript MCP server (**17 deterministic tools**), `<1ms` Waystone Hazard Radar, Flat 2D War Map + Timelapse, Alva Spreads & Arbitrage, Regex Builder, Meta Builds 1.0, PoE2 News Feed, and SHA-256 Auto-Updater.
 - **Coming Next (Free):** Built-in 1-click **GGG OAuth 2.1 Sign-In** *(on hold: GGG is not processing new app registrations)*, additional game client languages (`DE / ES / RU / PT / KO`), and official **WinGet** (`winget install Egoshix13.PoE2Nexus`).
 - **Upcoming — PoE2 Nexus Cloud & Guild Discord Bot *(Preview / Hype)*:**
   - **24/7 Discord DM Alerts (even when your PC is off):** Instant pings when an Alva currency hits your target price, a Blood Moon ignites, or a watched citadel is attacked.

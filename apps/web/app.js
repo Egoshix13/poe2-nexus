@@ -69,9 +69,9 @@
       railAlerts: 'Alerts',
       railAccount: 'Account',
       railSettings: 'Settings',
-      shotsNote: 'Captured in version 1.7.0. The checked item and the session log are samples; seller names are hidden.',
+      shotsNote: 'Captured in version 1.7.1. The checked item and the session log are samples; seller names are hidden.',
       reelTitle: 'Watch it run before you download',
-      reelSub: 'Recorded in the 1.7.0 desktop app with live Trade2, citadel and Alva data.',
+      reelSub: 'Recorded in the 1.7.1 desktop app with live Trade2, citadel and Alva data.',
       reelPill1: 'Ctrl+E on a rare armour',
       reelPill2: 'Waystone radar by build',
       reelPill3: 'War map timelapse',
@@ -130,7 +130,7 @@
       hk6Desc: 'Close the popup or the overlay and go back to the fight.',
       rmTitle: 'What comes next',
       rmSub: 'The desktop overlay stays free, GPLv3 and ad-free. Here is what we are working on.',
-      rm1Badge: 'LIVE · v1.7.0',
+      rm1Badge: 'LIVE · v1.7.1',
       rmFreeTag: 'Free',
       rm1Title: 'Command center and overlay',
       rm1Li1: 'Ctrl+E price check with headless PoB2 DPS/EHP deltas (EN/FR/DE/ES/RU/PT)',
@@ -237,9 +237,9 @@
       railAlerts: 'Alertes',
       railAccount: 'Compte',
       railSettings: 'Réglages',
-      shotsNote: 'Captures de la version 1.7.0. L’objet vérifié et le journal de session sont des exemples ; les noms des vendeurs sont masqués.',
+      shotsNote: 'Captures de la version 1.7.1. L’objet vérifié et le journal de session sont des exemples ; les noms des vendeurs sont masqués.',
       reelTitle: 'Voyez-le tourner avant de télécharger',
-      reelSub: 'Enregistré dans l’app 1.7.0, avec les données Trade2, citadelles et Alva en direct.',
+      reelSub: 'Enregistré dans l’app 1.7.1, avec les données Trade2, citadelles et Alva en direct.',
       reelPill1: 'Ctrl+E sur une armure rare',
       reelPill2: 'Radar Waystone selon le build',
       reelPill3: 'Timelapse de la carte de guerre',
@@ -298,7 +298,7 @@
       hk6Desc: 'Fermez le popup ou l’overlay et reprenez le combat.',
       rmTitle: 'La suite',
       rmSub: 'L’overlay reste gratuit, GPLv3 et sans pub. Voici ce sur quoi on travaille.',
-      rm1Badge: 'DISPO · v1.7.0',
+      rm1Badge: 'DISPO · v1.7.1',
       rmFreeTag: 'Gratuit',
       rm1Title: 'Command center et overlay',
       rm1Li1: 'Prix Ctrl+E avec deltas DPS/EHP PoB2 headless (EN/FR/DE/ES/RU/PT)',
@@ -346,7 +346,7 @@
   };
 
   // Ctrl+E popup, first tab. Sample armour shipped with the app; prices are the real Trade2 results
-  // shown by PoE2 Nexus 1.7.0 for each combination of its automatic filters on 2026-12-22
+  // shown by PoE2 Nexus 1.7.1 for each combination of its automatic filters on 2026-12-22
   // (key = one digit per filter).
   const SIM_MODS = [
     { id: 'ele', tier: 'pseu', kind: 'pseudo', text: '+82% Total Elemental Resistance (Pseudo)', min: '69', on: true },
@@ -633,7 +633,7 @@
   let activePob2Cand = 'weapon';
   let activeScreen = 'map';
   let warCounts = null;
-  let hydratedVersion = '1.7.0';
+  let hydratedVersion = '1.7.1';
   let hydratedMb = '5.5';
 
   const byId = (id) => document.getElementById(id);
