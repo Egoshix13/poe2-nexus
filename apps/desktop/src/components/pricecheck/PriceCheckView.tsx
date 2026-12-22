@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ALVA_LEAGUES,
   DEFAULT_SETTINGS,
@@ -16,8 +16,11 @@ import {
   ExternalLink,
   History,
   RefreshCw,
+  Scale,
   Search,
   Settings,
+  Trash2,
+  X,
   Zap,
 } from 'lucide-react';
 import { usePriceCheckEngine } from '../../hooks/usePriceCheckEngine';
@@ -28,6 +31,7 @@ import {
 } from '../../lib/bridge';
 import { formatNumber, formatPrice } from '../../lib/format';
 import { DecisionVerdictCard } from './DecisionVerdictCard';
+import { ItemCompareModal } from './ItemCompareModal';
 import { ModFilterMatrix } from './ModFilterMatrix';
 import { Pob2DeltaStrip } from './Pob2DeltaStrip';
 import {
@@ -73,6 +77,34 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
     alvaOverview,
     locale,
   });
+
+  const [historyQuery, setHistoryQuery] = useState('');
+  const [historyRarity, setHistoryRarity] = useState<'all' | 'Rare' | 'Unique' | 'Currency'>('all');
+  const [confirmClearHistory, setConfirmClearHistory] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareInitA, setCompareInitA] = useState('');
+  const [compareInitB, setCompareInitB] = useState('');
+
+  const filteredHistory = useMemo(() => {
+    const q = historyQuery.trim().toLowerCase();
+    return engine.history.filter((h) => {
+      if (historyRarity !== 'all' && h.rarity !== historyRarity) return false;
+      if (!q) return true;
+      return (
+        h.name.toLowerCase().includes(q) ||
+        h.baseType.toLowerCase().includes(q) ||
+        h.category.toLowerCase().includes(q) ||
+        (h.estimateLabel?.toLowerCase().includes(q) ?? false) ||
+        (h.pob2DeltaLabel?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [engine.history, historyQuery, historyRarity]);
+
+  const openCompareWith = (itemA: string, itemB: string) => {
+    setCompareInitA(itemA);
+    setCompareInitB(itemB);
+    setCompareOpen(true);
+  };
 
   // Consume explicit clipboard pushes (demo item, Command Palette jump, or live Ctrl+E on active tab) and clear immediately
   useEffect(() => {
@@ -135,6 +167,20 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
               </option>
             ))}
           </select>
+
+          <button
+            type="button"
+            onClick={() => {
+              const cur = engine.rawText.trim();
+              const other =
+                engine.history.find((h) => h.rawText.trim() !== cur)?.rawText ?? '';
+              openCompareWith(cur || engine.history[0]?.rawText || '', other);
+            }}
+            className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-body"
+          >
+            <Scale className="h-3.5 w-3.5 text-accent" />
+            {isFr ? 'Comparer 2 items' : 'Compare 2 items'}
+          </button>
 
           <button
             type="button"
@@ -227,32 +273,148 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
             className="nx-input w-full p-2.5 font-mono-num text-body leading-relaxed text-ink placeholder:text-ink-3"
           />
 
-          {/* Shared Cross-Window Recent History Strip */}
+          {/* Filterable Persistent Cross-Window History */}
           {engine.history.length > 0 && (
-            <div className="flex items-center gap-1 overflow-x-auto pb-0.5 text-small">
-              <History className="h-3 w-3 shrink-0 text-ink-3" />
-              {engine.history.slice(0, 10).map((h) => (
-                <button
-                  key={h.id}
-                  type="button"
-                  onClick={() =>
-                    engine.loadItemText(h.rawText, { recordHistory: false, triggerAutoQuery: false })
-                  }
-                  title={[h.name, h.baseType, h.estimateLabel].filter(Boolean).join(' · ')}
-                  className={`flex max-w-[165px] shrink-0 items-center gap-1 truncate rounded-md border px-2 py-0.5 transition-colors ${
-                    h.rawText.trim() === engine.rawText.trim()
-                      ? 'border-accent/50 bg-accent/16 text-accent-hi'
-                      : 'border-line text-ink-3 hover:border-line-strong hover:text-ink'
-                  }`}
-                >
-                  <span className="truncate">{h.name}</span>
-                  {h.estimateLabel && (
-                    <span className="shrink-0 font-mono-num text-micro text-accent">
-                      {h.estimateLabel}
-                    </span>
+            <div className="space-y-1.5 rounded-md border border-line bg-inset p-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-small">
+                <div className="flex items-center gap-1.5 text-ink-3">
+                  <History className="h-3 w-3 text-accent" />
+                  <span className="font-medium text-ink-2">
+                    {isFr ? 'Historique' : 'History'}
+                  </span>
+                  <span className="font-mono-num text-micro">
+                    ({filteredHistory.length}/{engine.history.length})
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  {(['all', 'Rare', 'Unique', 'Currency'] as const).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      aria-pressed={historyRarity === r}
+                      onClick={() => setHistoryRarity(r)}
+                      className={`rounded border px-1.5 py-0.5 text-micro transition-colors ${
+                        historyRarity === r
+                          ? 'border-accent/50 bg-accent/16 text-accent-hi'
+                          : 'border-line text-ink-3 hover:text-ink'
+                      }`}
+                    >
+                      {r === 'all' ? (isFr ? 'Tous' : 'All') : r}
+                    </button>
+                  ))}
+                  {confirmClearHistory ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        engine.clearHistory();
+                        setConfirmClearHistory(false);
+                      }}
+                      onBlur={() => setConfirmClearHistory(false)}
+                      className="rounded border border-loss/55 bg-loss/18 px-1.5 py-0.5 text-micro font-semibold text-loss-hi"
+                    >
+                      {isFr ? 'Confirmer ?' : 'Confirm?'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      title={isFr ? 'Vider l’historique' : 'Clear history'}
+                      aria-label={isFr ? 'Vider l’historique' : 'Clear history'}
+                      onClick={() => setConfirmClearHistory(true)}
+                      className="rounded border border-line p-0.5 text-ink-3 hover:border-loss/50 hover:text-loss-hi"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
                   )}
-                </button>
-              ))}
+                </div>
+              </div>
+
+              {engine.history.length > 3 && (
+                <input
+                  type="text"
+                  value={historyQuery}
+                  onChange={(e) => setHistoryQuery(e.target.value)}
+                  placeholder={
+                    isFr ? 'Filtrer par nom, base, estimation…' : 'Filter by name, base, estimate…'
+                  }
+                  className="nx-input h-6.5 w-full px-2 text-small text-ink placeholder:text-ink-3"
+                />
+              )}
+
+              <div className="flex max-h-[112px] flex-wrap gap-1 overflow-y-auto pr-0.5 text-small">
+                {filteredHistory.length === 0 ? (
+                  <span className="px-1 py-0.5 text-micro text-ink-3">
+                    {isFr ? 'Aucun objet correspondant.' : 'No matching history items.'}
+                  </span>
+                ) : (
+                  filteredHistory.map((h) => {
+                    const isCurrent = h.rawText.trim() === engine.rawText.trim();
+                    return (
+                      <div
+                        key={h.id}
+                        className={`flex max-w-[235px] items-center gap-1 rounded-md border px-1.5 py-0.5 transition-colors ${
+                          isCurrent
+                            ? 'border-accent/50 bg-accent/16 text-accent-hi'
+                            : 'border-line bg-surface text-ink-3 hover:border-line-strong hover:text-ink'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            engine.loadItemText(h.rawText, {
+                              recordHistory: false,
+                              triggerAutoQuery: false,
+                            })
+                          }
+                          title={[h.name, h.baseType, h.estimateLabel, h.pob2DeltaLabel]
+                            .filter(Boolean)
+                            .join(' · ')}
+                          className="flex min-w-0 flex-1 items-center gap-1 truncate text-left"
+                        >
+                          <span className="truncate">{h.name}</span>
+                          {h.estimateLabel && (
+                            <span className="shrink-0 font-mono-num text-micro text-accent">
+                              {h.estimateLabel}
+                            </span>
+                          )}
+                          {h.pob2DeltaLabel && (
+                            <span
+                              className={`shrink-0 font-mono-num text-micro ${
+                                h.pob2DeltaLabel.startsWith('+') ? 'text-gain-hi' : 'text-loss-hi'
+                              }`}
+                            >
+                              {h.pob2DeltaLabel}
+                            </span>
+                          )}
+                        </button>
+                        {!isCurrent && engine.rawText.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => openCompareWith(engine.rawText, h.rawText)}
+                            title={
+                              isFr
+                                ? 'Comparer côte à côte avec l’objet actuel'
+                                : 'Compare side by side with current item'
+                            }
+                            aria-label={isFr ? `Comparer ${h.name}` : `Compare ${h.name}`}
+                            className="shrink-0 rounded p-0.5 text-ink-3 hover:text-accent-hi"
+                          >
+                            <Scale className="h-2.5 w-2.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => engine.removeHistoryEntry(h.id)}
+                          title={isFr ? 'Retirer de l’historique' : 'Remove from history'}
+                          aria-label={isFr ? `Retirer ${h.name}` : `Remove ${h.name}`}
+                          className="shrink-0 rounded p-0.5 text-ink-3 hover:text-loss-hi"
+                        >
+                          <X className="h-2.5 w-2.5" />
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
             </div>
           )}
 
@@ -562,6 +724,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                 modFilters={engine.modFilters}
                 exactRollMode={engine.exactRollMode}
                 statsCount={engine.statsCount}
+                hasPob2Weights={engine.hasPob2Weights}
                 isFr={isFr}
                 compact={false}
                 maxHeightClass="max-h-[300px]"
@@ -737,6 +900,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                 <Trade2ResultsList
                   tradeResult={engine.tradeResult}
                   analytics={engine.tradeAnalytics}
+                  pob2Slot={engine.activePob2Slot}
                   loading={engine.tradeLoading}
                   progress={engine.tradeProgress}
                   error={engine.tradeError}
@@ -750,6 +914,21 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
           </div>
         </div>
       </div>
+
+      <ItemCompareModal
+        open={compareOpen}
+        onClose={() => setCompareOpen(false)}
+        initialItemA={compareInitA}
+        initialItemB={compareInitB}
+        history={engine.history}
+        statIndex={engine.statIndex}
+        pob2ActiveBuild={engine.pob2ActiveBuild}
+        pob2Weights={engine.effectivePob2Weights}
+        isFr={isFr}
+        onLoadIntoPriceCheck={(raw) =>
+          engine.loadItemText(raw, { recordHistory: false, triggerAutoQuery: false })
+        }
+      />
     </div>
   );
 };

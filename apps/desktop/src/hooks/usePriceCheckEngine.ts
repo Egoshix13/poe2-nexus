@@ -45,10 +45,13 @@ import {
   type DesktopAppSettings,
 } from '../lib/bridge';
 import {
+  clearPriceCheckHistory,
   loadPriceCheckHistory,
   recordPriceCheckHistory,
+  removePriceCheckHistoryEntry,
   subscribePriceCheckHistory,
   updatePriceCheckHistoryEstimate,
+  updatePriceCheckHistoryPob2,
   type PriceCheckHistoryEntry,
 } from '../lib/priceCheckHistory';
 import {
@@ -158,6 +161,7 @@ export function usePriceCheckEngine({
   statIndexRef.current = statIndex;
   const pob2BuildRef = useRef<Pob2BuildDetail | null>(null);
   pob2BuildRef.current = pob2ActiveBuild;
+  const effectivePob2WeightsRef = useRef<Pob2BuildStatWeights | null>(null);
   const modFiltersRef = useRef(modFilters);
   modFiltersRef.current = modFilters;
   const listingModeRef = useRef(listingMode);
@@ -567,6 +571,7 @@ export function usePriceCheckEngine({
       const matched = matchItemModsToTrade2Stats(parsed, statIndex, {
         dpsFilterActive:
           filterOptsRef.current.dps || filterOptsRef.current.pdps || filterOptsRef.current.edps,
+        pob2StatWeights: effectivePob2WeightsRef.current,
       });
       matchedLocaleKeyRef.current = loadedKey;
       setModFilters(matched);
@@ -665,6 +670,7 @@ export function usePriceCheckEngine({
       const nextEdps = nextDpsPlan.useElementalDps;
       const initialMods = matchItemModsToTrade2Stats(nextParsed, statIndexRef.current, {
         dpsFilterActive: nextDps || nextPdps || nextEdps,
+        pob2StatWeights: effectivePob2WeightsRef.current,
       });
 
       const nextBase =
@@ -776,6 +782,7 @@ export function usePriceCheckEngine({
             const resolvedMods = idx
               ? matchItemModsToTrade2Stats(nextParsed, idx, {
                   dpsFilterActive: nextDps || nextPdps || nextEdps,
+                  pob2StatWeights: effectivePob2WeightsRef.current,
                 })
               : initialMods;
             if (idx) {
@@ -908,6 +915,21 @@ export function usePriceCheckEngine({
       ? pob2StatWeights
       : null;
   }, [pob2StatWeights, pob2ActiveBuild]);
+  effectivePob2WeightsRef.current = effectivePob2Weights;
+
+  // Persist compact PoB2 delta badge into shared cross-window history
+  useEffect(() => {
+    if (!parsed || !rawText.trim() || !activePob2Slot) return;
+    const dps = activePob2Slot.dpsDeltaPct;
+    const ehp = activePob2Slot.ehpDeltaPct;
+    let badge = '';
+    if (Math.abs(dps) >= 0.5) {
+      badge = `${dps >= 0 ? '+' : ''}${dps.toFixed(1)}% DPS`;
+    } else if (Math.abs(ehp) >= 0.5) {
+      badge = `${ehp >= 0 ? '+' : ''}${ehp.toFixed(1)}% eHP`;
+    }
+    if (badge) updatePriceCheckHistoryPob2(rawText, badge);
+  }, [parsed, rawText, activePob2Slot]);
 
   const decisionVerdict = useMemo(() => {
     if (!parsed || waystoneEval?.isWaystone) return null;
@@ -1091,11 +1113,20 @@ export function usePriceCheckEngine({
     const next = matchItemModsToTrade2Stats(parsed, statIndexRef.current, {
       dpsFilterActive:
         filterOptsRef.current.dps || filterOptsRef.current.pdps || filterOptsRef.current.edps,
+      pob2StatWeights: effectivePob2WeightsRef.current,
     });
     setExactRollMode(false);
     setModFilters(next);
     scheduleRequery(next);
   }, [parsed, scheduleRequery]);
+
+  const removeHistoryEntry = useCallback((id: string) => {
+    removePriceCheckHistoryEntry(id);
+  }, []);
+
+  const clearHistory = useCallback(() => {
+    clearPriceCheckHistory();
+  }, []);
 
   const handleToggleExactMode = useCallback(
     (nextExact: boolean, nextMods: MatchedModFilter[]) => {
@@ -1150,6 +1181,8 @@ export function usePriceCheckEngine({
     loadItemText,
     nonPoeClipboardHint,
     history,
+    removeHistoryEntry,
+    clearHistory,
     statIndex,
     statsCount,
     parsed,
@@ -1188,6 +1221,8 @@ export function usePriceCheckEngine({
     copiedListingId,
     handleCopyWhisper,
     pob2ActiveBuild,
+    effectivePob2Weights,
+    hasPob2Weights: Boolean(effectivePob2Weights),
     pob2Result,
     pob2Loading,
     activePob2Slot,

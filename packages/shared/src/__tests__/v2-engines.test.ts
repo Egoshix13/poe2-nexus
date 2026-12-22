@@ -4066,3 +4066,53 @@ test('6-locale parity matrix (EN/FR/DE/ES/RU/PT): currency plurals, whispers, wa
   ).query.filters.equipment_filters?.filters;
   assert.equal(eqFilters?.pdps?.min, Math.floor(450 * 0.9));
 });
+
+test('PoB2-weighted smart mod auto-select prioritizes active build high-weight affixes', () => {
+  const sampleRing = [
+    'Item Class: Rings',
+    'Rarity: Rare',
+    'Storm Band',
+    'Sapphire Ring',
+    '--------',
+    'Item Level: 82',
+    '--------',
+    '+65 to maximum Life',
+    '+18% increased Cast Speed',
+    '+28% increased Spell Damage',
+    '+35 to maximum Mana',
+    '+22 to Strength',
+    '+18 to Accuracy Rating',
+  ].join('\n');
+  const parsed = parsePoe2ClipboardItem(sampleRing);
+  assert.ok(parsed);
+  const index = buildTrade2StatIndex([
+    { id: 'explicit.stat_life', text: '+# to maximum Life', group: 'explicit' },
+    { id: 'explicit.stat_cast', text: '#% increased Cast Speed', group: 'explicit' },
+    { id: 'explicit.stat_spell', text: '#% increased Spell Damage', group: 'explicit' },
+    { id: 'explicit.stat_mana', text: '+# to maximum Mana', group: 'explicit' },
+    { id: 'explicit.stat_str', text: '+# to Strength', group: 'explicit' },
+    { id: 'explicit.stat_acc', text: '+# to Accuracy Rating', group: 'explicit' },
+  ]);
+
+  const casterWeights = {
+    probes: {
+      castSpeed: { dpsPct: 6.5, ehpPct: 0 },
+      spellDamage: { dpsPct: 5.2, ehpPct: 0 },
+      life: { dpsPct: 0, ehpPct: 4.0 },
+      mana: { dpsPct: 0.4, ehpPct: 0 },
+    },
+  };
+
+  const matched = matchItemModsToTrade2Stats(parsed, index, {
+    maxAutoEnable: 3,
+    pob2StatWeights: casterWeights,
+  });
+  const enabledIds = matched.filter((m) => m.enabled).map((m) => m.statId);
+  assert.equal(enabledIds.length, 3);
+  assert.ok(enabledIds.includes('explicit.stat_cast'), 'Cast Speed should be prioritized');
+  assert.ok(enabledIds.includes('explicit.stat_spell'), 'Spell Damage should be prioritized');
+  assert.ok(enabledIds.includes('explicit.stat_life'), 'Life should be prioritized');
+  const castMod = matched.find((m) => m.statId === 'explicit.stat_cast');
+  assert.ok(castMod?.pob2WeightPct && castMod.pob2WeightPct > 5);
+  assert.ok(castMod?.autoReason?.includes('PoB2'));
+});

@@ -196,6 +196,8 @@ export interface MatchedModFilter {
   autoScore?: number;
   /** Short human-readable reason explaining why this mod was auto-selected (for tooltip). */
   autoReason?: string;
+  /** Estimated PoB2 build impact (%) for this mod when active PoB2 stat weights are available. */
+  pob2WeightPct?: number;
 }
 
 export type WeaponArchetype = 'caster' | 'attack' | 'none';
@@ -217,6 +219,10 @@ export interface MatchModsOptions {
   dpsFilterActive?: boolean;
   /** Max explicit/implicit mods auto-enabled on non-unique items (defaults to 4). */
   maxAutoEnable?: number;
+  /** Optional PoB2 build stat-weight probes to prioritize affixes that matter most to the active build. */
+  pob2StatWeights?: {
+    probes?: Record<string, { dpsPct?: number; ehpPct?: number }>;
+  } | null;
 }
 
 export interface Trade2PriceHistogramBucket {
@@ -2488,6 +2494,67 @@ function resolveStatEntryForText(
 
 /** Match every parsed item mod to GGG's live Trade2 stat IDs + synthesize Pseudo Total Elemental Res
  *  + smart ranked auto-check across ALL 6+ locales (routing through `enTextById` for full DE/ES/RU/PT parity!). */
+function matchModToPob2Probe(
+  canonicalEvalText: string
+): { key: string; unit: number } | null {
+  const low = canonicalEvalText.toLowerCase();
+  if (isNonPlayerTargetText(low)) return null;
+  if (/to level of all .*skills|to level of all spell skills|to level of all melee skills|to level of all projectile skills/.test(low)) {
+    return { key: 'allSkills', unit: 1 };
+  }
+  if (/to maximum life/.test(low)) return { key: 'life', unit: 100 };
+  if (/to maximum energy shield|increased energy shield/.test(low)) return { key: 'energyShield', unit: 100 };
+  if (/to maximum mana/.test(low)) return { key: 'mana', unit: 100 };
+  if (/to spirit/.test(low)) return { key: 'spirit', unit: 30 };
+  if (/increased movement speed/.test(low)) return { key: 'moveSpeed', unit: 15 };
+  if (/increased attack speed/.test(low)) return { key: 'attackSpeed', unit: 15 };
+  if (/increased cast speed/.test(low)) return { key: 'castSpeed', unit: 15 };
+  if (/increased critical (?:hit )?chance/.test(low)) return { key: 'critChance', unit: 40 };
+  if (/to critical damage bonus|increased critical damage bonus/.test(low)) return { key: 'critMulti', unit: 30 };
+  if (/increased spell damage/.test(low)) return { key: 'spellDamage', unit: 40 };
+  if (/increased elemental damage|increased (?:fire|cold|lightning) damage/.test(low)) {
+    return { key: 'eleDamage', unit: 40 };
+  }
+  if (/increased physical damage|adds \d+ to \d+ physical damage/.test(low)) {
+    return { key: 'physDamage', unit: 40 };
+  }
+  if (/increased chaos damage/.test(low)) return { key: 'chaosDamage', unit: 40 };
+  if (/to all elemental resistances/.test(low)) return { key: 'fireRes', unit: 15 };
+  if (/to fire resistance/.test(low)) return { key: 'fireRes', unit: 30 };
+  if (/to cold resistance/.test(low)) return { key: 'coldRes', unit: 30 };
+  if (/to lightning resistance/.test(low)) return { key: 'lightningRes', unit: 30 };
+  if (/to chaos resistance/.test(low)) return { key: 'chaosRes', unit: 20 };
+  if (/to all attributes/.test(low)) return { key: 'str', unit: 15 };
+  if (/to strength/.test(low)) return { key: 'str', unit: 30 };
+  if (/to dexterity/.test(low)) return { key: 'dex', unit: 30 };
+  if (/to intelligence/.test(low)) return { key: 'int', unit: 30 };
+  if (/increased armour|to armour/.test(low)) return { key: 'armour', unit: 250 };
+  if (/increased evasion|to evasion/.test(low)) return { key: 'evasion', unit: 250 };
+  return null;
+}
+
+function estimateModPob2ImpactPct(
+  canonicalEvalText: string,
+  rollValue: number | null,
+  pob2StatWeights: MatchModsOptions['pob2StatWeights']
+): number | null {
+  const probes = pob2StatWeights?.probes;
+  if (!probes) return null;
+  const mapping = matchModToPob2Probe(canonicalEvalText);
+  if (!mapping) return null;
+  const probe = probes[mapping.key];
+  if (!probe) return null;
+  const dps = typeof probe.dpsPct === 'number' && Number.isFinite(probe.dpsPct) ? Math.max(0, probe.dpsPct) : 0;
+  const ehp = typeof probe.ehpPct === 'number' && Number.isFinite(probe.ehpPct) ? Math.max(0, probe.ehpPct) : 0;
+  const baseImpact = dps + ehp * 0.75;
+  if (baseImpact < 0.15) return null;
+  const scale =
+    rollValue !== null && Number.isFinite(rollValue) && rollValue > 0
+      ? Math.max(0.25, Math.min(2.5, rollValue / mapping.unit))
+      : 1;
+  return Number((baseImpact * scale).toFixed(1));
+}
+
 export function matchItemModsToTrade2Stats(
   parsed: ParsedClipboardItem,
   index: Trade2StatIndex | null,
@@ -2639,18 +2706,31 @@ export function matchItemModsToTrade2Stats(
         continue;
       }
       const scored = scoreModForAutoSelect({ ...m, text: evalText }, parsed);
-      m.autoScore = scored.score;
-      if (scored.reason) m.autoReason = scored.reason;
-      if (!scored.eligible) continue;
+      const pob2Impact = estimateModPob2ImpactPct(evalText, m.rollValue, options?.pob2StatWeights);
+      let finalScore = scored.score;
+      let finalReason = scored.reason;
+      let finalEligible = scored.eligible;
+      if (pob2Impact !== null && pob2Impact >= 0.3) {
+        m.pob2WeightPct = pob2Impact;
+        const pob2Boost = Math.min(45, Math.round(pob2Impact * 6));
+        finalScore += pob2Boost;
+        finalEligible = true;
+        finalReason = finalReason
+          ? `PoB2 +${pob2Impact}% · ${finalReason}`
+          : `PoB2 +${pob2Impact}%`;
+      }
+      m.autoScore = finalScore;
+      if (finalReason) m.autoReason = finalReason;
+      if (!finalEligible) continue;
       // Avoid double-filtering Fire/Cold/Lightning Res when Pseudo Total Elemental Resistance is active
       if (pseudoEleResEnabled && scored.isIndividualEleRes) continue;
 
       candidates.push({
         idx,
-        score: scored.score,
+        score: finalScore,
         tier: m.tier ?? 99,
         perf: m.rollPerfectionPct ?? -1,
-        reason: scored.reason,
+        reason: finalReason,
       });
     }
 

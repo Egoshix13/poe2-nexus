@@ -6,6 +6,7 @@ interface ModFilterMatrixProps {
   modFilters: MatchedModFilter[];
   exactRollMode: boolean;
   statsCount?: number;
+  hasPob2Weights?: boolean;
   isFr: boolean;
   maxHeightClass?: string;
   compact?: boolean;
@@ -19,6 +20,7 @@ export const ModFilterMatrix: React.FC<ModFilterMatrixProps> = React.memo(
     modFilters,
     exactRollMode,
     statsCount,
+    hasPob2Weights = false,
     isFr,
     maxHeightClass = 'max-h-[172px]',
     compact = true,
@@ -52,14 +54,22 @@ export const ModFilterMatrix: React.FC<ModFilterMatrixProps> = React.memo(
             <button
               type="button"
               title={
-                isFr
-                  ? 'Sélection auto intelligente (profil arme, T1/T2, perfection du roll, fracturé)'
-                  : 'Smart auto-select (weapon profile, T1/T2, roll perfection, fractured)'
+                hasPob2Weights
+                  ? isFr
+                    ? 'Sélection auto pilotée par les poids PoB2 du build actif (top 3–4 affixes, T1/T2, perfection, fracturé)'
+                    : 'PoB2-weighted smart auto-select for active build (top 3–4 affixes, T1/T2, roll perfection, fractured)'
+                  : isFr
+                    ? 'Sélection auto intelligente (profil arme, T1/T2, perfection du roll, fracturé)'
+                    : 'Smart auto-select (weapon profile, T1/T2, roll perfection, fractured)'
               }
               onClick={onAutoSelect}
-              className="rounded border border-line px-1.5 py-0.5 text-ink-2 hover:border-accent/50 hover:text-ink"
+              className={`rounded border px-1.5 py-0.5 transition-colors ${
+                hasPob2Weights
+                  ? 'border-gain/40 bg-gain/12 text-gain-hi hover:border-gain/65'
+                  : 'border-line text-ink-2 hover:border-accent/50 hover:text-ink'
+              }`}
             >
-              Auto
+              {hasPob2Weights ? 'Auto · PoB2' : 'Auto'}
             </button>
             <button
               type="button"
@@ -171,6 +181,18 @@ export const ModFilterMatrix: React.FC<ModFilterMatrixProps> = React.memo(
               >
                 {m.text}
               </span>
+              {m.pob2WeightPct !== undefined && m.pob2WeightPct >= 0.3 && (
+                <span
+                  title={
+                    isFr
+                      ? `Poids PoB2 estimé pour le build actif : +${m.pob2WeightPct}%`
+                      : `Estimated PoB2 impact for active build: +${m.pob2WeightPct}%`
+                  }
+                  className="shrink-0 rounded border border-gain/35 bg-gain/12 px-1 py-0.5 font-mono-num text-micro text-gain-hi"
+                >
+                  PoB2 +{m.pob2WeightPct}%
+                </span>
+              )}
               {m.rollPerfectionPct !== undefined && (
                 <div
                   title={`Roll perfection within tier: ${m.rollPerfectionPct}%`}

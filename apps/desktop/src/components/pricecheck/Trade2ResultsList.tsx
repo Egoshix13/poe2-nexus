@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import type {
   Locale,
+  Pob2SlotComparison,
   Trade2PriceAnalysis,
   Trade2PriceCheckResult,
   Trade2SearchProgressEvent,
@@ -13,6 +14,7 @@ import { formatFallbackNotice, formatLatency } from './priceCheckUtils';
 interface Trade2ResultsListProps {
   tradeResult: Trade2PriceCheckResult | null;
   analytics: Trade2PriceAnalysis | null;
+  pob2Slot?: Pob2SlotComparison | null;
   loading: boolean;
   progress: Trade2SearchProgressEvent | null;
   error: string | null;
@@ -26,6 +28,7 @@ export const Trade2ResultsList: React.FC<Trade2ResultsListProps> = React.memo(
   ({
     tradeResult,
     analytics,
+    pob2Slot,
     loading,
     progress,
     error,
@@ -299,6 +302,40 @@ export const Trade2ResultsList: React.FC<Trade2ResultsListProps> = React.memo(
                           (≈{l.normalizedDivine.toFixed(2)} Div)
                         </span>
                       )}
+                    {(() => {
+                      if (!pob2Slot || l.normalizedDivine === undefined || l.normalizedDivine <= 0) {
+                        return null;
+                      }
+                      const dpsGain = pob2Slot.dpsDeltaPct;
+                      const ehpGain = pob2Slot.ehpDeltaPct;
+                      if (dpsGain < 0.5 && ehpGain < 0.5) return null;
+                      const effDiv = Math.max(0.05, l.normalizedDivine);
+                      const isDps = dpsGain >= 0.5;
+                      const gainPerDiv = (isDps ? dpsGain : ehpGain) / effDiv;
+                      const fmtGain =
+                        gainPerDiv >= 100
+                          ? '99+'
+                          : gainPerDiv >= 10
+                            ? gainPerDiv.toFixed(0)
+                            : gainPerDiv.toFixed(1);
+                      const badgeCls = isDps
+                        ? gainPerDiv >= 2
+                          ? 'border-gain/35 bg-gain/12 text-gain-hi'
+                          : 'border-accent/35 bg-accent/12 text-accent-hi'
+                        : 'border-info/35 bg-info/12 text-info-hi';
+                      return (
+                        <span
+                          title={
+                            isFr
+                              ? `Coût/gain PoB2 (${pob2Slot.slot}) : DPS ${dpsGain >= 0 ? '+' : ''}${dpsGain.toFixed(1)}% · eHP ${ehpGain >= 0 ? '+' : ''}${ehpGain.toFixed(1)}% pour ${l.normalizedDivine.toFixed(2)} Div`
+                              : `PoB2 gain per Divine (${pob2Slot.slot}): DPS ${dpsGain >= 0 ? '+' : ''}${dpsGain.toFixed(1)}% · eHP ${ehpGain >= 0 ? '+' : ''}${ehpGain.toFixed(1)}% at ${l.normalizedDivine.toFixed(2)} Div`
+                          }
+                          className={`rounded border px-1 py-0.5 font-mono-num text-micro ${badgeCls}`}
+                        >
+                          +{fmtGain}% {isDps ? 'DPS' : 'eHP'}/Div
+                        </span>
+                      );
+                    })()}
                     {l.suspectedFixer && (
                       <span className="rounded bg-loss/20 px-1 py-0.5 text-micro text-loss-hi">
                         Fixer?

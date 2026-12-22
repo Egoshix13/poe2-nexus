@@ -1,6 +1,6 @@
 const LS_PRICE_CHECK_HISTORY = 'poe2nexus:pc_history_v1';
 const EVENT_PRICE_CHECK_HISTORY = 'nexus:pc-history-changed';
-const MAX_HISTORY_ITEMS = 16;
+const MAX_HISTORY_ITEMS = 40;
 
 export interface PriceCheckHistoryEntry {
   id: string;
@@ -10,6 +10,7 @@ export interface PriceCheckHistoryEntry {
   rarity: string;
   category: string;
   estimateLabel?: string;
+  pob2DeltaLabel?: string;
   timestamp: number;
 }
 
@@ -26,6 +27,7 @@ function sanitizeEntry(raw: unknown): PriceCheckHistoryEntry | null {
     rarity: typeof r.rarity === 'string' ? r.rarity.slice(0, 32) : 'Rare',
     category: typeof r.category === 'string' ? r.category.slice(0, 48) : '',
     estimateLabel: typeof r.estimateLabel === 'string' ? r.estimateLabel.slice(0, 48) : undefined,
+    pob2DeltaLabel: typeof r.pob2DeltaLabel === 'string' ? r.pob2DeltaLabel.slice(0, 32) : undefined,
     timestamp: typeof r.timestamp === 'number' && Number.isFinite(r.timestamp) ? r.timestamp : Date.now(),
   };
 }
@@ -79,6 +81,7 @@ export function recordPriceCheckHistory(
     rarity: entry.rarity.slice(0, 32),
     category: entry.category.slice(0, 48),
     estimateLabel: entry.estimateLabel ?? existing?.estimateLabel,
+    pob2DeltaLabel: entry.pob2DeltaLabel ?? existing?.pob2DeltaLabel,
     timestamp: now,
   };
 
@@ -104,6 +107,34 @@ export function updatePriceCheckHistoryEstimate(
     return h;
   });
   return changed ? persistHistory(next) : current;
+}
+
+export function updatePriceCheckHistoryPob2(
+  rawText: string,
+  pob2DeltaLabel: string
+): PriceCheckHistoryEntry[] {
+  const trimmedRaw = rawText.trim();
+  if (!trimmedRaw || !pob2DeltaLabel.trim()) return loadPriceCheckHistory();
+  const current = loadPriceCheckHistory();
+  let changed = false;
+  const next = current.map((h) => {
+    if (h.rawText.trim() === trimmedRaw && h.pob2DeltaLabel !== pob2DeltaLabel) {
+      changed = true;
+      return { ...h, pob2DeltaLabel: pob2DeltaLabel.slice(0, 32) };
+    }
+    return h;
+  });
+  return changed ? persistHistory(next) : current;
+}
+
+export function removePriceCheckHistoryEntry(id: string): PriceCheckHistoryEntry[] {
+  const current = loadPriceCheckHistory();
+  const next = current.filter((h) => h.id !== id);
+  return next.length !== current.length ? persistHistory(next) : current;
+}
+
+export function clearPriceCheckHistory(): PriceCheckHistoryEntry[] {
+  return persistHistory([]);
 }
 
 export function subscribePriceCheckHistory(

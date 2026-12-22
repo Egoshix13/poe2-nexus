@@ -534,11 +534,11 @@ pub fn show_pricecheck_popup_at(app: &AppHandle, cursor: Option<(i32, i32)>, cli
             .ok()
             .filter(|s| s.width > 0 && s.height > 0)
             .map(|s| (s.width as f64 / cur_scale, s.height as f64 / cur_scale))
-            .unwrap_or((456.0, 580.0));
+            .unwrap_or((480.0, 780.0));
         let pop_w = (logical_w * target_scale).round() as i32;
-        let pop_h = (logical_h * target_scale).round() as i32;
+        let mut pop_h = (logical_h * target_scale).round() as i32;
         let off_x = (22.0 * target_scale).round() as i32;
-        let off_y = (48.0 * target_scale).round() as i32;
+        let off_y = (64.0 * target_scale).round() as i32;
         let margin = (12.0 * target_scale).round() as i32;
         let taskbar_margin = (48.0 * target_scale).round() as i32;
 
@@ -548,6 +548,11 @@ pub fn show_pricecheck_popup_at(app: &AppHandle, cursor: Option<(i32, i32)>, cli
         if let Some(mon) = chosen {
             let p = mon.position();
             let s = mon.size();
+            let avail_h = (s.height as i32 - taskbar_margin - margin).max(420);
+            if pop_h > avail_h {
+                pop_h = avail_h;
+                let _ = win.set_size(tauri::PhysicalSize::new(pop_w.max(360) as u32, pop_h as u32));
+            }
             let max_x = p.x + (s.width as i32) - pop_w - margin;
             let max_y = p.y + (s.height as i32) - pop_h - taskbar_margin;
             if target_x > max_x {

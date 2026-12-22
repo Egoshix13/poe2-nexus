@@ -876,6 +876,8 @@ export const PriceCheckPopup: React.FC = () => {
             <ModFilterMatrix
               modFilters={engine.modFilters}
               exactRollMode={engine.exactRollMode}
+              hasPob2Weights={engine.hasPob2Weights}
+              maxHeightClass="max-h-[240px]"
               isFr={isFr}
               onUpdateMods={engine.handleUpdateMods}
               onAutoSelect={engine.handleAutoSelectMods}
@@ -885,6 +887,7 @@ export const PriceCheckPopup: React.FC = () => {
             <Trade2ResultsList
               tradeResult={engine.tradeResult}
               analytics={engine.tradeAnalytics}
+              pob2Slot={engine.activePob2Slot}
               loading={engine.tradeLoading}
               progress={engine.tradeProgress}
               error={engine.tradeError}
