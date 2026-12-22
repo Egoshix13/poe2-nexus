@@ -6,6 +6,7 @@
  * Desktop, Worker, and MCP Server.
  */
 
+import { normalizeEuNumbers, trade2CategoryToEnItemClass } from './text-utils.js';
 import type { ParsedClipboardItem, Trade2ListingSummary } from './price-check.js';
 import type { AlvaOverviewPayload } from './types.js';
 
@@ -278,7 +279,7 @@ export function targetGoodModsForLevel(characterLevel: number, isFlaskOrCharm = 
   return Number((4 + ((lv - 40) / 40) * 2).toFixed(2));
 }
 
-export function classifyGearTier(ratio: number): GearRatingTier {
+function classifyGearTier(ratio: number): GearRatingTier {
   const r = Number.isFinite(ratio) ? ratio : 0;
   if (r >= 0.7) return 'Excellent';
   if (r >= 0.5) return 'Good';
@@ -387,7 +388,7 @@ function scoreSingleModLine(line: string, characterLevel: number): RatedModBreak
   return { line: clean, score: 0.4, measurable: true, category: 'low_impact' };
 }
 
-export function inferTrade2CategoryForSlot(slot: string, baseType = ''): string | undefined {
+function inferTrade2CategoryForSlot(slot: string, baseType = ''): string | undefined {
   const s = slot.toLowerCase();
   const b = baseType.toLowerCase();
   if (s.includes('helmet') || s === 'helm') return 'armour.helmet';
@@ -537,6 +538,8 @@ export interface UpgradeAdvice {
   reasonEn: string;
   reasonFr: string;
   tradeQuery: Record<string, unknown>;
+  /** Signed-out API-safe query (`count` group, no `weight` group) for direct Trade2 API searches. */
+  apiQuery?: Record<string, unknown>;
   tradeSearchUrl: string;
   usedWeightedSum?: boolean;
   usedLiveWeights?: boolean;
@@ -648,7 +651,7 @@ const ALL_GEAR: readonly SlotBucket[] = [
   'weapon',
 ];
 
-export const POE2_WEIGHTED_STAT_DEFS: readonly WeightedStatDef[] = [
+const POE2_WEIGHTED_STAT_DEFS: readonly WeightedStatDef[] = [
   {
     key: 'life',
     tradeStatId: 'pseudo.pseudo_total_life',
@@ -1247,7 +1250,7 @@ export function buildWeightedSlotUpgradeQuery(
       let chaosAvg = 0;
       const sumRanges = (line: string) => {
         let tot = 0;
-        const cl = line.replace(/(\d)[,\u00A0 ](\d{3})(?!\d)/g, '$1$2').replace(/(\d),(\d)/g, '$1.$2');
+        const cl = normalizeEuNumbers(line, { normalizeDashes: true });
         for (const rm of cl.matchAll(/(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)/g)) {
           tot += (Number(rm[1]) + Number(rm[2])) / 2;
         }
@@ -1255,11 +1258,29 @@ export function buildWeightedSlotUpgradeQuery(
       };
       for (const rawLine of eqWpn.rawText.split(/\r?\n/)) {
         const tr = rawLine.trim();
-        if (/^(?:Physical Damage|D[ée]g[âa]ts physiques)\s*:/i.test(tr)) physAvg += sumRanges(tr);
-        else if (/^(?:Elemental|Fire|Cold|Lightning)\s+Damage\s*:|^D[ée]g[âa]ts\s+(?:[ée]l[ée]mentaires|de feu|de froid|de foudre)\s*:/i.test(tr)) eleAvg += sumRanges(tr);
-        else if (/^(?:Chaos Damage|D[ée]g[âa]ts de chaos)\s*:/i.test(tr)) chaosAvg += sumRanges(tr);
+        if (
+          /^(?:Physical Damage|D[ée]g[âa]ts physiques|Physischer Schaden|Da[ñn]o f[íi]sico|Физический урон|Dano F[íi]sico)\s*:/i.test(
+            tr
+          )
+        ) {
+          physAvg += sumRanges(tr);
+        } else if (
+          /^(?:(?:Elemental|Fire|Cold|Lightning)\s+Damage|D[ée]g[âa]ts\s+(?:[ée]l[ée]mentaires|de feu|de froid|de foudre)|(?:Elementar|Feuer|K[äa]lte|Blitz)schaden|Da[ñn]o\s+(?:elemental|de fuego|de hielo|de rayo)|Урон от (?:стихий|огня|холода|молнии)|Dano\s+(?:Elemental|de Fogo|de Gelo|de Raio))\s*:/i.test(
+            tr
+          )
+        ) {
+          eleAvg += sumRanges(tr);
+        } else if (
+          /^(?:Chaos Damage|D[ée]g[âa]ts de chaos|Chaosschaden|Da[ñn]o de caos|Урон хаосом|Dano de Caos)\s*:/i.test(
+            tr
+          )
+        ) {
+          chaosAvg += sumRanges(tr);
+        }
       }
-      const apsM = eqWpn.rawText.match(/(?:Attacks per Second|Attaques par seconde)\s*:\s*(\d+(?:[.,]\d+)?)/i);
+      const apsM = eqWpn.rawText.match(
+        /(?:Attacks per Second|Attaques par seconde|Angriffe pro Sekunde|Ataques por segundo|Атак в секунду|Ataques por Segundo)\s*:\s*(\d+(?:[.,]\d+)?)/i
+      );
       const aps = apsM ? Number(apsM[1].replace(',', '.')) : 0;
       if (Number.isFinite(aps) && aps > 0 && physAvg + eleAvg + chaosAvg > 0) {
         const totalDps = (physAvg + eleAvg + chaosAvg) * aps;
@@ -1408,7 +1429,7 @@ export function computeItemDecisionVerdict(input: ItemVerdictInput): ItemDecisio
     !catLow.startsWith('flask') &&
     catLow !== 'card' &&
     catLow !== 'sanctum.relic' &&
-    catLow !== 'currency';
+    !catLow.startsWith('currency');
 
   const mapped = mapTradeCategoryToSlot(parsed.tradeCategory);
   const targetSlot = activeSlot?.slot ?? mapped?.slot;
@@ -2135,7 +2156,7 @@ export function buildItemCraftPlan(input: ItemCraftPlanInput): ItemCraftPlan | n
   };
 }
 
-export function computeUpgradeScore(base: Pob2StatSnapshot, candidate: Pob2StatSnapshot): number {
+function computeUpgradeScore(base: Pob2StatSnapshot, candidate: Pob2StatSnapshot): number {
   const num = (s: Pob2StatSnapshot, k: string) => {
     const v = s[k];
     return typeof v === 'number' && Number.isFinite(v) ? v : 0;
@@ -2169,7 +2190,8 @@ export function buildSlotUpgradeTradeQuery(
   slot: SlotRating,
   stats: Pob2StatSnapshot,
   characterLevel: number,
-  budgetDivine: number
+  budgetDivine: number,
+  exaltedPerDivine?: number | null
 ): Record<string, unknown> {
   const safeLv = Number.isFinite(characterLevel) ? Math.max(1, Math.min(100, Math.round(characterLevel))) : 80;
   const filters: Record<string, unknown> = {
@@ -2189,10 +2211,13 @@ export function buildSlotUpgradeTradeQuery(
   if (Number.isFinite(budgetDivine) && budgetDivine > 0) {
     filters.trade_filters = {
       filters: {
-        price: {
-          option: 'divine',
-          max: Math.max(0.01, Number(budgetDivine.toFixed(2))),
-        },
+        price:
+          typeof exaltedPerDivine === 'number' && Number.isFinite(exaltedPerDivine) && exaltedPerDivine > 0
+            ? { max: Math.max(1, Math.round(budgetDivine * exaltedPerDivine)) }
+            : {
+                option: 'divine',
+                max: Math.max(0.01, Number(budgetDivine.toFixed(2))),
+              },
       },
     };
   }
@@ -2304,6 +2329,15 @@ export function buildUpgradeAdvice(
       const estimatedGain = Number((deficitPct * 0.28 + resUrgency).toFixed(1));
       const waitLevels = nextBp ? nextBp - lv : 0;
 
+      const exRate =
+        alvaRates?.exaltedPerDivine && Number.isFinite(alvaRates.exaltedPerDivine) && alvaRates.exaltedPerDivine > 0
+          ? alvaRates.exaltedPerDivine
+          : null;
+      const chaosRate =
+        alvaRates?.chaosPerDivine && Number.isFinite(alvaRates.chaosPerDivine) && alvaRates.chaosPerDivine > 0
+          ? alvaRates.chaosPerDivine
+          : null;
+
       // Only advise waiting if slot isn't critically weak (< 40%) and a major mod tier breakpoint is ≤ 5 levels away
       const shouldWait = Boolean(nextBp) && slot.scorePct >= 40 && slot.scorePct < 75 && resUrgency === 0;
       const weighted = buildWeightedSlotUpgradeQuery(
@@ -2315,7 +2349,8 @@ export function buildUpgradeAdvice(
         statWeights,
         focus,
         locale,
-        equippedItems
+        equippedItems,
+        exRate
       );
       const useWeighted = weighted.topWeights.length >= 2;
       const priorityStats: string[] = useWeighted
@@ -2339,23 +2374,15 @@ export function buildUpgradeAdvice(
         }
       }
 
-      const fallbackQuery = buildSlotUpgradeTradeQuery(slot, baseStats, lv, safeBudget);
+      const fallbackQuery = buildSlotUpgradeTradeQuery(slot, baseStats, lv, safeBudget, exRate);
       const host = SUPPORTED_TRADE2_LOCALES[locale]?.host ?? 'https://www.pathofexile.com';
       const tradeQuery = useWeighted ? weighted.tradeQuery : fallbackQuery;
+      const apiQuery = useWeighted ? weighted.apiQuery : fallbackQuery;
       const tradeSearchUrl = useWeighted
         ? weighted.tradeSearchUrl
         : `${host}/trade2/search/poe2/${encodeURIComponent(league)}?q=${encodeURIComponent(
             JSON.stringify(fallbackQuery)
           )}`;
-
-      const exRate =
-        alvaRates?.exaltedPerDivine && Number.isFinite(alvaRates.exaltedPerDivine) && alvaRates.exaltedPerDivine > 0
-          ? alvaRates.exaltedPerDivine
-          : null;
-      const chaosRate =
-        alvaRates?.chaosPerDivine && Number.isFinite(alvaRates.chaosPerDivine) && alvaRates.chaosPerDivine > 0
-          ? alvaRates.chaosPerDivine
-          : null;
 
       return {
         slot: slot.slot,
@@ -2383,6 +2410,7 @@ export function buildUpgradeAdvice(
               ? `Résistances non capées (${resDeficitsFr.slice(0, 2).join(', ')}) — upgrade immédiat.`
               : `Aucun palier proche — upgrade rentable sous ${safeBudget} Div.`,
         tradeQuery,
+        apiQuery,
         tradeSearchUrl,
         usedWeightedSum: useWeighted,
         usedLiveWeights: weighted.usedLiveWeights,
@@ -2424,18 +2452,7 @@ function extractCanonicalNumbers(text: string): { nums: string[]; badToken?: str
   if (/\d[eE][+-]?\d/.test(norm)) {
     return { nums: [], badToken: 'scientific_notation' };
   }
-  // Repeatedly collapse thousands groups ONLY when leading digit group is non-zero
-  // (prevents EU 3-decimal values like `0,125` from collapsing into `125`!)
-  let collapsed = norm;
-  let prev = '';
-  while (collapsed !== prev) {
-    prev = collapsed;
-    collapsed = collapsed
-      .replace(/(^|[^\d])([1-9]\d{0,2})[, ](\d{3})(?!\d)/g, '$1$2$3')
-      .replace(/(^|[^\d.])([1-9]\d{0,2})\.(\d{3})\.(\d{3})/g, '$1$2$3$4');
-  }
-  // Convert remaining EU decimal commas between digits (e.g. `1,5%`) to dot
-  collapsed = collapsed.replace(/(\d),(\d)/g, '$1.$2');
+  const collapsed = normalizeEuNumbers(norm);
 
   const out: string[] = [];
   let idx = 0;
@@ -2691,14 +2708,16 @@ export function compareClipboardItemDeterministic(
     let crit = 0;
 
     for (const rawLine of modLines) {
-      const clean = rawLine
-        .replace(/(\d)[,\u00A0 ](\d{3})(?!\d)/g, '$1$2')
-        .replace(/(\d),(\d)/g, '$1.$2');
+      const clean = normalizeEuNumbers(rawLine, { normalizeDashes: true });
       const numM = /([-+]?\d+(?:\.\d+)?)/.exec(clean);
       const val = numM ? Number(numM[1]) : 0;
       if (!Number.isFinite(val)) continue;
       const low = clean.toLowerCase();
-      if (/\b(?:minion|minions|monster|monsters|enemy|enemies|sbire|monstre|ennemi)\b/.test(low)) {
+      if (
+        /(?:^|[^\p{L}])(?:minions?|monsters?|enem(?:y|ies)|sbires?|monstres?|ennemis?|dienern?|gegnern?|esbirros?|monstruos?|enemigos?|lacaios?|monstros?|inimigos?)(?=$|[^\p{L}])|приспешн|монстр|враг/iu.test(
+          low
+        )
+      ) {
         continue;
       }
       if (/to maximum life|[àa] la vie maximale|de vie maximale|zu maximalem leben|a la vida m[áa]xima|к максимуму здоровья|de vida m[áa]xima/i.test(low)) {
@@ -2746,14 +2765,14 @@ export function compareClipboardItemDeterministic(
     const extractHeaderNum = (re: RegExp) => {
       const m = rawText.match(re);
       if (!m) return 0;
-      const n = Number(m[1].replace(/[,\s\u00A0\u202F]/g, ''));
+      const n = Number(m[1].replace(/[, \t\u00A0\u202F]/g, ''));
       return Number.isFinite(n) ? n : 0;
     };
 
-    const ar = extractHeaderNum(/(?:^|\n)(?:Armour|Armure|R[üu]stung|Armadura|Броня)\s*:\s*([\d,\s\u00A0\u202F]+)/i);
-    const ev = extractHeaderNum(/(?:^|\n)(?:Evasion Rating|Score d['’][ÉE]vasion|Ausweichwert|Evasi[óo]n|Уклонение|Evas[ãa]o)\s*:\s*([\d,\s\u00A0\u202F]+)/i);
-    const es = extractHeaderNum(/(?:^|\n)(?:Energy Shield|Bouclier d['’][ée]nergie|Energieschild|Escudo de energ[íi]a|Энергетический щит|Escudo de Energia)\s*:\s*([\d,\s\u00A0\u202F]+)/i);
-    const hdrSpirit = extractHeaderNum(/(?:^|\n)(?:Spirit|Esprit|Wille|Esp[íi]ritu|Дух|Esp[íi]rito)\s*:\s*([\d,\s\u00A0\u202F]+)/i);
+    const ar = extractHeaderNum(/(?:^|\n)(?:Armour|Armure|R[üu]stung|Armadura|Броня)[ \t]*:[ \t]*([\d, \t\u00A0\u202F]+)/i);
+    const ev = extractHeaderNum(/(?:^|\n)(?:Evasion Rating|Score d['’][ÉE]vasion|Ausweichwert|Evasi[óo]n|Уклонение|Evas[ãa]o)[ \t]*:[ \t]*([\d, \t\u00A0\u202F]+)/i);
+    const es = extractHeaderNum(/(?:^|\n)(?:Energy Shield|Bouclier d['’][ée]nergie|Energieschild|Escudo de energ[íi]a|Энергетический щит|Escudo de Energia)[ \t]*:[ \t]*([\d, \t\u00A0\u202F]+)/i);
+    const hdrSpirit = extractHeaderNum(/(?:^|\n)(?:Spirit|Esprit|Wille|Esp[íi]ritu|Дух|Esp[íi]rito)[ \t]*:[ \t]*([\d, \t\u00A0\u202F]+)/i);
 
     return {
       life,
@@ -2815,7 +2834,7 @@ export function compareClipboardItemDeterministic(
 
   const parseEqRangesAvg = (line: string): number => {
     let total = 0;
-    const clean = line.replace(/(\d)[,\u00A0 ](\d{3})(?!\d)/g, '$1$2').replace(/(\d),(\d)/g, '$1.$2');
+    const clean = normalizeEuNumbers(line, { normalizeDashes: true });
     for (const m of clean.matchAll(/(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)/g)) {
       total += (Number(m[1]) + Number(m[2])) / 2;
     }
@@ -2915,42 +2934,6 @@ export function compareClipboardItemDeterministic(
 // Trade2 Upgrade Sniper — Synthesize PoB2 Item Text from /fetch Listing
 // ============================================================
 
-const SNIPER_CATEGORY_TO_ITEM_CLASS: Record<string, string> = {
-  'accessory.amulet': 'Amulets',
-  'accessory.ring': 'Rings',
-  'accessory.belt': 'Belts',
-  'armour.chest': 'Body Armours',
-  'armour.boots': 'Boots',
-  'armour.gloves': 'Gloves',
-  'armour.helmet': 'Helmets',
-  'armour.shield': 'Shields',
-  'armour.towershield': 'Shields',
-  'armour.targe': 'Shields',
-  'armour.crestshield': 'Shields',
-  'armour.buckler': 'Bucklers',
-  'armour.focus': 'Foci',
-  'armour.quiver': 'Quivers',
-  'weapon.bow': 'Bows',
-  'weapon.crossbow': 'Crossbows',
-  'weapon.claw': 'Claws',
-  'weapon.dagger': 'Daggers',
-  'weapon.flail': 'Flails',
-  'weapon.oneaxe': 'One Hand Axes',
-  'weapon.onemace': 'One Hand Maces',
-  'weapon.onesword': 'One Hand Swords',
-  'weapon.twoaxe': 'Two Hand Axes',
-  'weapon.twomace': 'Two Hand Maces',
-  'weapon.twosword': 'Two Hand Swords',
-  'weapon.warstaff': 'Quarterstaves',
-  'weapon.spear': 'Spears',
-  'weapon.sceptre': 'Sceptres',
-  'weapon.staff': 'Staves',
-  'weapon.wand': 'Wands',
-  'weapon.talisman': 'Talismans',
-  'weapon.trap': 'Traps',
-  jewel: 'Jewels',
-};
-
 /**
  * Reconstructs valid English Path of Building 2 item clipboard text directly from a
  * GGG Trade2 `/fetch` listing so the Upgrade Sniper can compute exact `% DPS / % EHP`
@@ -2988,7 +2971,7 @@ export function synthesizePob2ItemTextFromTrade2Listing(
 
   const sections: string[] = [];
   const headerLines: string[] = [];
-  const itemClass = trade2Category ? SNIPER_CATEGORY_TO_ITEM_CLASS[trade2Category] : undefined;
+  const itemClass = trade2CategoryToEnItemClass(trade2Category, 'pob2');
   if (itemClass) {
     headerLines.push(`Item Class: ${itemClass}`);
   }
@@ -3072,7 +3055,7 @@ export function computeSniperGainPerDivine(score: number, priceDivine: number): 
 }
 
 /** Each auto-scanned Upgrade Sniper pin is refreshed at most once per interval. */
-export const SNIPER_SCAN_INTERVAL_MS = 5 * 60 * 1000;
+const SNIPER_SCAN_INTERVAL_MS = 5 * 60 * 1000;
 /** Absorbs timer drift (hidden windows wake about once a minute) and the scan's own duration. */
 const SNIPER_SCAN_TOLERANCE_MS = 30 * 1000;
 

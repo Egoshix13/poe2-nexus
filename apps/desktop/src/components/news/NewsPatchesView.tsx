@@ -71,7 +71,7 @@ function renderInlineSpans(spans: NewsInlineSpan[]) {
           key={idx}
           type="button"
           onClick={() => void openPoeUrl(sp.url).catch(() => {})}
-          className="inline text-accent-hi underline decoration-accent/50 underline-offset-2 transition-colors hover:text-accent-hi"
+          className="inline text-accent underline decoration-accent/50 underline-offset-2 transition-colors hover:text-accent-hi"
         >
           {sp.text}
         </button>
@@ -287,7 +287,7 @@ export const NewsPatchesView: React.FC<NewsPatchesViewProps> = ({
                     onClick={() => setSelectedGid(item.gid)}
                     className={`block w-full px-4 py-3 text-left transition-colors ${
                       active
-                        ? 'bg-accent/11 shadow-[inset_3px_0_0_#e6d8b8]'
+                        ? 'bg-accent/11 shadow-[inset_3px_0_0_var(--color-accent)]'
                         : 'hover:bg-veil'
                     }`}
                   >

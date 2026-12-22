@@ -9,6 +9,7 @@ import {
   sanitizeBuildFilename,
   serializeBuildFile,
   summarizeBuildPassives,
+  type AlvaOverviewPayload,
   type BuildInventorySlot,
   type BuildPassiveObject,
   type BuildSkillObject,
@@ -46,8 +47,8 @@ import { Pob2AuditPanel } from './Pob2AuditPanel';
 
 interface BuildPlannerViewProps {
   poe2DocsPath: string;
+  alvaOverview: AlvaOverviewPayload | null;
   locale: Locale;
-  isOverlay?: boolean;
   externalBuildToImport?: Poe2BuildFile | null;
   onConsumedExternalBuild?: () => void;
   externalSubTab?: { subTab: 'summary' | 'tree' | 'pob2-audit' | 'meta'; nonce: number } | null;
@@ -70,8 +71,8 @@ function createBlankBuild(): Poe2BuildFile {
 
 export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
   poe2DocsPath,
+  alvaOverview,
   locale,
-  isOverlay = false,
   externalBuildToImport,
   onConsumedExternalBuild,
   externalSubTab,
@@ -84,6 +85,16 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
   const [localBuilds, setLocalBuilds] = useState<LocalBuildSummary[]>([]);
   const [activeFileName, setActiveFileName] = useState<string | null>(null);
   const [build, setBuild] = useState<Poe2BuildFile>(createBlankBuild);
+  const [savedJsonSnapshot, setSavedJsonSnapshot] = useState<string>(() =>
+    serializeBuildFile(createBlankBuild())
+  );
+  const [pendingDiscardAction, setPendingDiscardAction] = useState<
+    | { kind: 'new' }
+    | { kind: 'open'; fileName: string }
+    | { kind: 'template'; template: Poe2BuildFile }
+    | { kind: 'clear-passives' }
+    | null
+  >(null);
 
   const [tree, setTree] = useState<CompactSkillTree | null>(null);
   const [treeLoading, setTreeLoading] = useState(false);
@@ -184,7 +195,9 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       externalBuildToImport.inventory_slots?.length ?? 0
     );
     setBuild(externalBuildToImport);
+    setSavedJsonSnapshot('');
     setActiveFileName(null);
+    setPendingDiscardAction(null);
     setSubTab('tree');
     setStatusBanner(
       locale === 'fr'
@@ -265,6 +278,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
   );
 
   const serializedJson = useMemo(() => serializeBuildFile(build), [build]);
+  const isDirty = serializedJson !== savedJsonSnapshot || Object.keys(supportDrafts).length > 0;
 
   const normalizedSkills: BuildSkillObject[] = useMemo(
     () =>
@@ -274,8 +288,9 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
     [build.skills]
   );
 
-  const handleOpenBuild = async (fileName: string) => {
+  const executeOpenBuild = async (fileName: string) => {
     const seq = ++openSeqRef.current;
+    setPendingDiscardAction(null);
     try {
       const raw = await readLocalBuild(poe2DocsPath, fileName);
       if (!mountedRef.current || seq !== openSeqRef.current) return;
@@ -283,6 +298,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       if (parsed) {
         resetSkillsDraftState(parsed.skills?.length ?? 0, parsed.inventory_slots?.length ?? 0);
         setBuild(parsed);
+        setSavedJsonSnapshot(serializeBuildFile(parsed));
         setActiveFileName(fileName);
         setConfirmDeleteFile(null);
         setStatusBanner(
@@ -298,6 +314,39 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
     } catch (err) {
       if (mountedRef.current && seq === openSeqRef.current) setStatusBanner(String(err));
     }
+  };
+
+  const handleOpenBuild = (fileName: string) => {
+    if (fileName === activeFileName && !isDirty) return;
+    if (isDirty) {
+      setPendingDiscardAction({ kind: 'open', fileName });
+      return;
+    }
+    void executeOpenBuild(fileName);
+  };
+
+  const executeNewBuild = () => {
+    const blank = createBlankBuild();
+    resetSkillsDraftState(blank.skills?.length ?? 0);
+    setBuild(blank);
+    setSavedJsonSnapshot(serializeBuildFile(blank));
+    setActiveFileName(null);
+    setPendingDiscardAction(null);
+    setStatusBanner(null);
+  };
+
+  const executeLoadTemplate = (template: Poe2BuildFile) => {
+    resetSkillsDraftState(template.skills?.length ?? 0);
+    setBuild(template);
+    setSavedJsonSnapshot('');
+    setActiveFileName(null);
+    setPendingDiscardAction(null);
+    setSubTab('tree');
+    setStatusBanner(
+      locale === 'fr'
+        ? `Modèle « ${template.name} » chargé — tu peux annoter ton arbre ou importer le .build officiel de l’auteur.`
+        : `Loaded template "${template.name}" — customize your tree or drop the author's official .build file.`
+    );
   };
 
   const commitPendingSupportDrafts = (): { buildToCommit: Poe2BuildFile; jsonToCommit: string } => {
@@ -325,6 +374,8 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       const savedPath = await saveLocalBuild(poe2DocsPath, fileName, jsonToSave);
       if (!mountedRef.current) return;
       setActiveFileName(fileName);
+      setSavedJsonSnapshot(jsonToSave);
+      setPendingDiscardAction(null);
       setStatusBanner(`${t.builds.savedSuccess} (${savedPath})`);
       await refreshBuilds();
     } catch (err) {
@@ -346,9 +397,11 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
       await deleteLocalBuild(poe2DocsPath, fileName);
       if (!mountedRef.current) return;
       if (activeFileName === fileName) {
+        const blank = createBlankBuild();
         setActiveFileName(null);
         resetSkillsDraftState(0, 0);
-        setBuild(createBlankBuild());
+        setBuild(blank);
+        setSavedJsonSnapshot(serializeBuildFile(blank));
       }
       await refreshBuilds();
     } catch (err) {
@@ -428,7 +481,9 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
     }
     resetSkillsDraftState(parsed.skills?.length ?? 0, parsed.inventory_slots?.length ?? 0);
     setBuild(parsed);
+    setSavedJsonSnapshot('');
     setActiveFileName(null);
+    setPendingDiscardAction(null);
     setImportOpen(false);
     setImportRaw('');
     setImportError(null);
@@ -479,61 +534,109 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              const blank = createBlankBuild();
-              resetSkillsDraftState(blank.skills?.length ?? 0);
-              setBuild(blank);
-              setActiveFileName(null);
-              setStatusBanner(null);
-            }}
-            className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-body"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            {t.builds.newBuild}
-          </button>
-          <button
-            type="button"
-            onClick={() => setImportOpen((v) => !v)}
-            className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-body"
-          >
-            <Upload className="h-3.5 w-3.5" />
-            {t.builds.importJson}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const { jsonToCommit } = commitPendingSupportDrafts();
-              void copyClipboardText(jsonToCommit).catch(() => {});
-              setCopiedJson(true);
-              if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-              copyTimerRef.current = window.setTimeout(() => {
-                setCopiedJson(false);
-                copyTimerRef.current = null;
-              }, 1500);
-            }}
-            className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-body"
-          >
-            {copiedJson ? (
-              <Check className="h-3.5 w-3.5 text-gain" />
-            ) : (
-              <Copy className="h-3.5 w-3.5" />
-            )}
-            {t.builds.exportJson}
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void handleSaveBuild()}
-            className="nx-btn-primary flex h-8 items-center gap-1.5 px-3.5 text-body"
-          >
-            <Save className="h-3.5 w-3.5" />
-            {t.builds.saveToGame}
-          </button>
-        </div>
+        {subTab !== 'pob2' && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (isDirty) setPendingDiscardAction({ kind: 'new' });
+                else executeNewBuild();
+              }}
+              className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-body"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {t.builds.newBuild}
+            </button>
+            <button
+              type="button"
+              onClick={() => setImportOpen((v) => !v)}
+              className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-body"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              {t.builds.importJson}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const { jsonToCommit } = commitPendingSupportDrafts();
+                void copyClipboardText(jsonToCommit).catch(() => {});
+                setCopiedJson(true);
+                if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+                copyTimerRef.current = window.setTimeout(() => {
+                  setCopiedJson(false);
+                  copyTimerRef.current = null;
+                }, 1500);
+              }}
+              className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-body"
+            >
+              {copiedJson ? (
+                <Check className="h-3.5 w-3.5 text-gain" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+              {t.builds.exportJson}
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleSaveBuild()}
+              className="nx-btn-primary flex h-8 items-center gap-1.5 px-3.5 text-body"
+            >
+              <Save className="h-3.5 w-3.5" />
+              {t.builds.saveToGame}
+              {isDirty && (
+                <span className="h-1.5 w-1.5 rounded-full bg-accent-ink" aria-label="Unsaved changes" />
+              )}
+            </button>
+          </div>
+        )}
       </div>
+
+      {pendingDiscardAction && subTab !== 'pob2' && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-warn/45 bg-warn/12 px-3.5 py-2 text-body text-warn-hi">
+          <span>
+            {pendingDiscardAction.kind === 'clear-passives'
+              ? isFr
+                ? `Effacer les ${normalizedPassives.length} nœuds passifs alloués sur ce build ?`
+                : `Clear all ${normalizedPassives.length} allocated passive nodes on this build?`
+              : isFr
+                ? 'Modifications non sauvegardées sur le build actif — continuer et les ignorer ?'
+                : 'You have unsaved edits on the active build — discard them and continue?'}
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setPendingDiscardAction(null)}
+              className="nx-btn h-7 px-2.5 text-body"
+            >
+              {isFr ? 'Annuler' : 'Cancel'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (pendingDiscardAction.kind === 'new') executeNewBuild();
+                else if (pendingDiscardAction.kind === 'open') {
+                  void executeOpenBuild(pendingDiscardAction.fileName);
+                } else if (pendingDiscardAction.kind === 'template') {
+                  executeLoadTemplate(pendingDiscardAction.template);
+                } else {
+                  setBuild((b) => ({ ...b, passives: [] }));
+                  setPendingDiscardAction(null);
+                }
+              }}
+              className="rounded-md border border-loss/50 bg-loss/20 px-2.5 py-1 text-body font-semibold text-loss-hi hover:bg-loss/30"
+            >
+              {pendingDiscardAction.kind === 'clear-passives'
+                ? isFr
+                  ? 'Effacer l’arbre'
+                  : 'Clear passives'
+                : isFr
+                  ? 'Ignorer et continuer'
+                  : 'Discard & Continue'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {statusBanner && (
         <div className="flex shrink-0 items-center justify-between rounded-lg border border-accent/35 bg-surface px-3.5 py-2 text-body text-accent-hi">
@@ -548,7 +651,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
         </div>
       )}
 
-      {importOpen && (
+      {importOpen && subTab !== 'pob2' && (
         <div className="shrink-0 rounded-lg border border-accent/35 bg-surface p-4">
           <div className="mb-2 flex items-center justify-between">
             <span className="font-display text-lead font-semibold text-ink">
@@ -584,7 +687,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
 
       {/* Main Split */}
       {subTab === 'pob2' ? (
-        <Pob2AuditPanel locale={locale} isOverlay={isOverlay} />
+        <Pob2AuditPanel locale={locale} alvaOverview={alvaOverview} />
       ) : (
         <div className="flex min-h-0 flex-1 gap-3.5 overflow-hidden">
           {/* Left Sidebar (292px) */}
@@ -672,7 +775,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                       >
                         <button
                           type="button"
-                          onClick={() => void handleOpenBuild(item.fileName)}
+                          onClick={() => handleOpenBuild(item.fileName)}
                           className="min-w-0 flex-1 text-left"
                         >
                           <div className="truncate font-medium text-ink">{item.name}</div>
@@ -729,15 +832,11 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
               <MetaBuildsPanel
                 locale={locale}
                 onLoadTemplate={(template) => {
-                  resetSkillsDraftState(template.skills?.length ?? 0);
-                  setBuild(template);
-                  setActiveFileName(null);
-                  setSubTab('tree');
-                  setStatusBanner(
-                    locale === 'fr'
-                      ? `Modèle « ${template.name} » chargé — tu peux annoter ton arbre ou importer le .build officiel de l’auteur.`
-                      : `Loaded template "${template.name}" — customize your tree or drop the author's official .build file.`
-                  );
+                  if (isDirty) {
+                    setPendingDiscardAction({ kind: 'template', template });
+                  } else {
+                    executeLoadTemplate(template);
+                  }
                 }}
                 onInstallImportedBuild={async (imported, srcName) => {
                   const safeFn = sanitizeBuildFilename(imported.name || srcName);
@@ -746,7 +845,9 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                   if (!mountedRef.current) return;
                   resetSkillsDraftState(imported.skills?.length ?? 0);
                   setBuild(imported);
+                  setSavedJsonSnapshot(json);
                   setActiveFileName(safeFn);
+                  setPendingDiscardAction(null);
                   setSubTab('tree');
                   setStatusBanner(
                     locale === 'fr'
@@ -801,6 +902,7 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
 
                     <button
                       type="button"
+                      aria-pressed={autoPathMode}
                       onClick={() => setAutoPathMode((v) => !v)}
                       className={`flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-body font-medium transition-colors ${
                         autoPathMode
@@ -816,8 +918,13 @@ export const BuildPlannerView: React.FC<BuildPlannerViewProps> = ({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setBuild((b) => ({ ...b, passives: [] }))}
-                      className="rounded-md px-2.5 py-1 text-body text-ink-3 transition-colors hover:bg-loss/12 hover:text-loss-hi"
+                      disabled={normalizedPassives.length === 0}
+                      onClick={() => {
+                        if (normalizedPassives.length > 0) {
+                          setPendingDiscardAction({ kind: 'clear-passives' });
+                        }
+                      }}
+                      className="rounded-md px-2.5 py-1 text-body text-ink-3 transition-colors hover:bg-loss/12 hover:text-loss-hi disabled:opacity-40"
                     >
                       {t.builds.clearPassives}
                     </button>

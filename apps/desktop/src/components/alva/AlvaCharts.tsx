@@ -23,7 +23,12 @@ export const Sparkline: React.FC<{ values: number[]; positive?: boolean | null }
     })
     .join(' ');
 
-  const stroke = positive === true ? '#8bca6a' : positive === false ? '#ec6a55' : '#e6d8b8';
+  const stroke =
+    positive === true
+      ? 'var(--color-gain)'
+      : positive === false
+        ? 'var(--color-loss)'
+        : 'var(--color-accent)';
 
   return (
     <svg viewBox={`0 0 ${w} ${h}`} className="h-[18px] w-[72px] overflow-visible">
@@ -141,8 +146,8 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
         >
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#e6d8b8" stopOpacity="0.22" />
-              <stop offset="100%" stopColor="#e6d8b8" stopOpacity="0" />
+              <stop offset="0%" stopColor="var(--color-accent)" stopOpacity="0.22" />
+              <stop offset="100%" stopColor="var(--color-accent)" stopOpacity="0" />
             </linearGradient>
           </defs>
 
@@ -155,7 +160,8 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
                 x2={w - padR}
                 y1={gy}
                 y2={gy}
-                stroke="rgba(176, 214, 205, 0.06)"
+                stroke="var(--color-line)"
+                strokeOpacity={0.6}
               />
             );
           })}
@@ -168,7 +174,8 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
               width={barW}
               height={c.volH}
               rx={1.5}
-              fill="rgba(98, 172, 223, 0.22)"
+              fill="var(--color-info)"
+              fillOpacity={0.22}
             />
           ))}
 
@@ -178,7 +185,7 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
               <path
                 d={linePath}
                 fill="none"
-                stroke="#e6d8b8"
+                stroke="var(--color-accent)"
                 strokeWidth={1.7}
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -191,15 +198,16 @@ export const AlvaHistoryChart: React.FC<AlvaHistoryChartProps> = ({
             x2={active.x}
             y1={padT}
             y2={padT + plotH}
-            stroke="rgba(230, 216, 184, 0.36)"
+            stroke="var(--color-accent)"
+            strokeOpacity={0.36}
             strokeDasharray="2 2"
           />
           <circle
             cx={active.x}
             cy={active.y}
             r={3.5}
-            fill="#f7eed8"
-            stroke="#0a1314"
+            fill="var(--color-accent-hi)"
+            stroke="var(--color-inset)"
             strokeWidth={1.5}
           />
 

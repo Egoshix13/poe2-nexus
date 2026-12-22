@@ -14,6 +14,7 @@ import {
   type WatchedCastle,
 } from '@poe2-nexus/shared';
 import { formatNumber } from '../../lib/format';
+import { useWindowVisible } from '../../hooks/useWindowVisible';
 
 export type WarHeatmapMode = 'factions' | 'commanders' | 'strength' | 'vulnerability';
 
@@ -953,8 +954,12 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
     hasAnimatedCastle,
   };
 
-  // Demand-driven renderer (0 CPU/GPU idle wakeups when stationary; 60fps during pan/zoom/camera glides;
-  // calm 4Hz pulse only while Blood Moon / Under Attack castles exist and tab is visible)
+  const windowVisible = useWindowVisible();
+  const windowVisibleRef = useRef(windowVisible);
+  windowVisibleRef.current = windowVisible;
+
+  // Demand-driven renderer (0 CPU/GPU idle wakeups when stationary or hidden in tray/minimized;
+  // 60fps during pan/zoom/camera glides; calm 4Hz pulse only while Blood Moon / Under Attack castles exist and visible)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -969,7 +974,7 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
 
     const draw = (timeMs: number) => {
       rafId = 0;
-      if (disposed || document.hidden) return;
+      if (disposed || !windowVisibleRef.current) return;
 
       const s = drawStateRef.current;
       const goal = animTargetRef.current;
@@ -1399,29 +1404,24 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
     };
 
     const scheduleDraw = () => {
-      if (disposed || rafId !== 0) return;
+      if (disposed || rafId !== 0 || !windowVisibleRef.current) return;
       rafId = requestAnimationFrame(draw);
     };
     scheduleDrawRef.current = scheduleDraw;
-
-    const onVisibility = () => {
-      if (!document.hidden) scheduleDraw();
-    };
-    document.addEventListener('visibilitychange', onVisibility);
 
     scheduleDraw();
     return () => {
       disposed = true;
       scheduleDrawRef.current = () => {};
-      document.removeEventListener('visibilitychange', onVisibility);
       if (rafId !== 0) cancelAnimationFrame(rafId);
     };
   }, []);
 
-  // Re-render on demand whenever map inputs change
+  // Re-render on demand whenever map inputs change or window transitions back to visible
   useEffect(() => {
-    scheduleDrawRef.current();
+    if (windowVisible) scheduleDrawRef.current();
   }, [
+    windowVisible,
     orderedCastles,
     edges,
     size,
@@ -1436,14 +1436,14 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
     flatMapDecor,
   ]);
 
-  // Calm 4Hz ambient pulse ONLY when a stronghold is under Blood Moon or Under Attack
+  // Calm 4Hz ambient pulse ONLY when a stronghold is under Blood Moon or Under Attack AND the window is actually visible
   useEffect(() => {
-    if (!hasAnimatedCastle) return;
+    if (!hasAnimatedCastle || !windowVisible) return;
     const id = window.setInterval(() => {
-      if (!document.hidden) scheduleDrawRef.current();
+      if (windowVisibleRef.current) scheduleDrawRef.current();
     }, 250);
     return () => window.clearInterval(id);
-  }, [hasAnimatedCastle]);
+  }, [hasAnimatedCastle, windowVisible]);
 
   const unproject = (sx: number, sy: number) => {
     const vp = viewportRef.current;
@@ -1586,22 +1586,8 @@ export const WarMapCanvas: React.FC<WarMapCanvasProps> = React.memo(({
       }
     }
 
-    if (draggingRef.current.active) {
-      const dx = e.clientX - draggingRef.current.startX;
-      const dy = e.clientY - draggingRef.current.startY;
-      if (Math.hypot(dx, dy) > 4) draggingRef.current.moved = true;
-      viewportRef.current = {
-        ...viewportRef.current,
-        offsetX: draggingRef.current.origOffsetX + dx,
-        offsetY: draggingRef.current.origOffsetY + dy,
-      };
-      if (hoveredCastleRef.current !== null) {
-        hoveredCastleRef.current = null;
-        setHoveredCastle(null);
-      }
-      scheduleDrawRef.current();
-      return;
-    }
+    // Drag viewport updates are handled exclusively by the window mousemove listener above.
+    if (draggingRef.current.active) return;
 
     const hit = findCastleAt(e.clientX, e.clientY);
     if (hit && rect) {

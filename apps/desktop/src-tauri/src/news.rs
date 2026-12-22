@@ -167,6 +167,17 @@ pub fn parse_steam_news_payload(bytes: &[u8]) -> Result<Vec<Poe2NewsEntry>, Stri
     Ok(out)
 }
 
+fn stale_or_err(stale_cache: Option<Value>, err: String) -> Result<Value, String> {
+    if let Some(mut stale) = stale_cache {
+        if let Some(obj) = stale.as_object_mut() {
+            obj.insert("source".to_string(), Value::String("cache".to_string()));
+            obj.insert("stale".to_string(), Value::Bool(true));
+        }
+        return Ok(stale);
+    }
+    Err(err)
+}
+
 pub async fn load_or_fetch_poe2_news(
     client: &Client,
     db_mutex: &Mutex<Connection>,
@@ -216,64 +227,21 @@ pub async fn load_or_fetch_poe2_news(
 
     let resp = match fetch_res {
         Ok(r) if r.status().is_success() => r,
-        Ok(r) => {
-            if let Some(mut stale) = stale_cache {
-                if let Some(obj) = stale.as_object_mut() {
-                    obj.insert("source".to_string(), Value::String("cache".to_string()));
-                    obj.insert("stale".to_string(), Value::Bool(true));
-                }
-                return Ok(stale);
-            }
-            return Err(format!("PoE2 news feed HTTP {}", r.status().as_u16()));
-        }
-        Err(e) => {
-            if let Some(mut stale) = stale_cache {
-                if let Some(obj) = stale.as_object_mut() {
-                    obj.insert("source".to_string(), Value::String("cache".to_string()));
-                    obj.insert("stale".to_string(), Value::Bool(true));
-                }
-                return Ok(stale);
-            }
-            return Err(format!("PoE2 news network error: {e}"));
-        }
+        Ok(r) => return stale_or_err(stale_cache, format!("PoE2 news feed HTTP {}", r.status().as_u16())),
+        Err(e) => return stale_or_err(stale_cache, format!("PoE2 news network error: {e}")),
     };
 
     let bytes = match ggg::read_bounded_bytes(resp, MAX_NEWS_BYTES).await {
         Ok(b) => b,
-        Err(err) => {
-            if let Some(mut stale) = stale_cache {
-                if let Some(obj) = stale.as_object_mut() {
-                    obj.insert("source".to_string(), Value::String("cache".to_string()));
-                    obj.insert("stale".to_string(), Value::Bool(true));
-                }
-                return Ok(stale);
-            }
-            return Err(format!("PoE2 news read error: {err}"));
-        }
+        Err(err) => return stale_or_err(stale_cache, format!("PoE2 news read error: {err}")),
     };
 
     let items = match parse_steam_news_payload(&bytes) {
         Ok(list) => list,
-        Err(err) => {
-            if let Some(mut stale) = stale_cache {
-                if let Some(obj) = stale.as_object_mut() {
-                    obj.insert("source".to_string(), Value::String("cache".to_string()));
-                    obj.insert("stale".to_string(), Value::Bool(true));
-                }
-                return Ok(stale);
-            }
-            return Err(err);
-        }
+        Err(err) => return stale_or_err(stale_cache, err),
     };
     if items.is_empty() {
-        if let Some(mut stale) = stale_cache {
-            if let Some(obj) = stale.as_object_mut() {
-                obj.insert("source".to_string(), Value::String("cache".to_string()));
-                obj.insert("stale".to_string(), Value::Bool(true));
-            }
-            return Ok(stale);
-        }
-        return Err("Official PoE2 news feed returned 0 entries".to_string());
+        return stale_or_err(stale_cache, "Official PoE2 news feed returned 0 entries".to_string());
     }
 
     let payload = serde_json::json!({

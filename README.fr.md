@@ -2,7 +2,7 @@
 
 # PoE2 Nexus (Français)
 
-**Le Centre de Commandement & Overlay In-Game natif Rust (~5 Mo) pour Path of Exile 2 (1.0)**
+**Le Centre de Commandement & Overlay In-Game natif Rust (~5,5 Mo) pour Path of Exile 2 (1.0)**
 
 *Sans Overwolf · Sans Pub · Sans Télémétrie · 100 % Open Source · Sans Lecture Mémoire*
 
@@ -32,8 +32,8 @@
    - Survolez un objet dans PoE2 et appuyez sur **`Ctrl+E`** : le popup s'ouvre au curseur en quelques millisecondes.
    - **Capture avancée (`Ctrl+Alt+C`)** : tiers Préfixe / Suffixe (`P·T1`, `S·T2`), perfection du roll `%` et compteur d'affixes ouverts (`+1 OPEN PREFIX`).
    - **Sélection interactive des sous-stats** : cliquez n'importe où sur une ligne pour inclure/exclure une stat (re-recherche directe), réglez **`Min` ET `Max`** (clic droit pour vider), ou utilisez **`Auto` / `Tout` / `Aucun` / `-15% ↔ Exact`**.
-   - **Double dictionnaire EN + FR simultané (`~18 897` stats GGG)** : jouez en anglais avec l'app en français (ou l'inverse) sans aucune case grisée.
-   - **Estimation Alva instantanée (`<1 ms`)** + **Radar Waystone `<1 ms`** selon votre archétype (`BAL`, `ES·CI`, `AR`, `EVA`, `HC`).
+   - **Dictionnaires Trade2 7 langues (~19 085 stats GGG) & PoB2 6 langues** : charge les locales `EN/FR/DE/ES/RU/PT/KO`, traduit les objets `FR/DE/ES/RU/PT → EN` de manière déterministe en `0 ms` pour les deltas DPS/EHP PoB2 à chaud (`~31 ms`) et filtre les price-fixers via une médiane équitable.
+   - **Estimation Alva instantanée (`<1 ms`), Craft Advisor & Radar Waystone `<1 ms`** selon votre archétype (`BAL`, `ES·CI`, `AR`, `EVA`, `HC`).
 2. **War Map *Conquerors of Wraeclast*** (4 ligues : SC, HC, SSF, HC SSF)
    - Carte tactique Canvas 2D (halos de territoires, lignes de front, 4 heatmaps, inspecteur, classements et **Timelapse**).
    - Suivi de forteresses et comptes avec **alertes toast discrètes en jeu** (Lune de Sang, attaque, capture).
@@ -43,9 +43,9 @@
 4. **Générateur Regex & Antisèches Endgame**
    - Constructeur Regex Waystones (compteur 250 caractères, synchronisé avec le Radar `Ctrl+E`), Regex Marchands/Coffre et antisèches bilingues (Sekhemas, Chaos, iLvl/Omens, Caps).
 5. **Build Planner Natif (`.build`), Filtres (`.filter`), Session `Client.txt` & OAuth 2.1**
-   - Arbre passif officiel PoE2 1.0 (5 593 nœuds) + sauvegarde directe dans `BuildPlanner/`.
-   - Éditeur, linter et *Alva Advisor* pour vos `.filter` locaux avec sauvegardes automatiques (`.nexus-backups/`).
-   - Suivi de session en lecture seule sur `Client.txt` et coffre OAuth 2.1 PKCE chiffré via **Windows DPAPI**.
+   - Arbre passif officiel PoE2 1.0 (5 593 nœuds), import 1-clic `pobb.in`, **Upgrade Sniper** noté par PoB2 et sauvegarde directe dans `BuildPlanner/`.
+   - Éditeur, linter, **simulateur de drop** et *Alva Advisor* pour vos `.filter` locaux avec sauvegardes automatiques (`.nexus-backups/`).
+   - Suivi de session en lecture seule sur `Client.txt` (pause auto hors jeu), coffre OAuth 2.1 PKCE chiffré via **Windows DPAPI** (Dump Tab `Div/h`) et serveur MCP `@poe2-nexus/mcp` (**17 outils**).
 
 ## Raccourcis par défaut
 
@@ -69,7 +69,7 @@ GGG n'approuve ni ne certifie les outils tiers. PoE2 Nexus n'est **ni affilié �
 - **`Ctrl+E`** : un appui = une seule copie `Ctrl+Alt+C` de l'objet survolé, jamais d'action de jeu.
 - **Zéro lecture mémoire**, **zéro modification des fichiers du jeu**, **zéro macro de gameplay**.
 - Tous les installateurs officiels sont **compilés publiquement par GitHub Actions** avec empreintes **SHA-256** vérifiables.
-- **VirusTotal (`v1.2.2` `.exe`) :** [Voir le rapport complet](https://www.virustotal.com/gui/file/b84710930ffcd5247549d3f2d4bebdf4f22897e257ce78798249d22e0a2de756) — **0 détection** sur Microsoft Defender, Kaspersky, BitDefender, CrowdStrike, SentinelOne, ESET, Malwarebytes, Avast, AVG & TrendMicro ; **0 alerte sandbox/réseau** (`3/67` heuristiques ML génériques sur installateur NSIS non signé : SecureAge, Sophos PUA, Trapmine).
+- **Référence historique VirusTotal (installateur NSIS non signé `v1.2.2`) :** [Voir le rapport](https://www.virustotal.com/gui/file/b84710930ffcd5247549d3f2d4bebdf4f22897e257ce78798249d22e0a2de756) — **0 détection** sur Microsoft Defender, Kaspersky, BitDefender, CrowdStrike, SentinelOne, ESET, Malwarebytes, Avast, AVG & TrendMicro ; **0 alerte sandbox/réseau** (`3/67` heuristiques ML génériques classiques sur NSIS non signé). Vérifiez chaque release récente via `SHA256SUMS.txt` et les logs publics GitHub Actions.
 - Détails complets dans [`SECURITY.md`](SECURITY.md).
 
 ## Roadmap Publique & Bot Discord à venir

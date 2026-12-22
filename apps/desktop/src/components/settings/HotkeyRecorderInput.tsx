@@ -55,6 +55,9 @@ function formatKeyFromEvent(e: KeyboardEvent): string | null {
   ) {
     return null;
   }
+  // Prefer layout-mapped ASCII letters (e.g. AZERTY A/Z/Q/W/M match Windows VK_A..VK_Z)
+  // before falling back to physical ANSI e.code for digits and non-Latin keyboard layouts.
+  if (key.length === 1 && /^[a-zA-Z]$/.test(key)) return key.toUpperCase();
   if (/^Key([A-Z])$/.test(code)) return code.slice(3);
   if (/^Digit([0-9])$/.test(code)) return code.slice(5);
   if (/^F([1-9]|1[0-2])$/.test(code)) return code;
@@ -67,7 +70,7 @@ function formatKeyFromEvent(e: KeyboardEvent): string | null {
   if (code === 'End') return 'End';
   if (code === 'PageUp') return 'PageUp';
   if (code === 'PageDown') return 'PageDown';
-  if (key.length === 1 && /[a-zA-Z0-9]/.test(key)) return key.toUpperCase();
+  if (key.length === 1 && /[0-9]/.test(key)) return key;
   return null;
 }
 

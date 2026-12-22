@@ -24,16 +24,16 @@ const COLORS = {
   ink: '#f0e8d6',
   inkSoft: '#c5ccc1',
   inkMuted: '#96a8a2',
-  brass: '#e6d8b8',
-  brassBright: '#f7eed8',
-  emerald: '#8bca6a',
-  emeraldBright: '#b5e29c',
-  blue: '#62acdf',
-  blueBright: '#a8d4f3',
-  amber: '#e3a53c',
-  crimson: '#ec6a55',
-  crimsonBright: '#f9ac9a',
-  purple: '#b995e2',
+  accent: '#e6d8b8',
+  accentHi: '#f7eed8',
+  gain: '#8bca6a',
+  gainHi: '#b5e29c',
+  info: '#62acdf',
+  infoHi: '#a8d4f3',
+  warn: '#e3a53c',
+  loss: '#ec6a55',
+  lossHi: '#f9ac9a',
+  boss: '#b995e2',
 };
 
 function createHiDpiCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
@@ -78,7 +78,7 @@ function drawCardShell(
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, CARD_W, CARD_H);
 
-  // Subtle brass radial glow top-right
+  // Subtle bone-accent radial glow top-right
   const glow = ctx.createRadialGradient(CARD_W - 140, 40, 10, CARD_W - 140, 40, 420);
   glow.addColorStop(0, 'rgba(230, 216, 184, 0.12)');
   glow.addColorStop(1, 'rgba(230, 216, 184, 0)');
@@ -91,10 +91,10 @@ function drawCardShell(
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  // Top burnished brass hairline
+  // Top bone-accent hairline
   const barGrad = ctx.createLinearGradient(18, 18, CARD_W - 18, 18);
   barGrad.addColorStop(0, 'rgba(230,216,184,0.15)');
-  barGrad.addColorStop(0.5, COLORS.brass);
+  barGrad.addColorStop(0.5, COLORS.accent);
   barGrad.addColorStop(1, 'rgba(230,216,184,0.15)');
   ctx.fillStyle = barGrad;
   ctx.fillRect(28, 18, CARD_W - 56, 2.5);
@@ -102,7 +102,7 @@ function drawCardShell(
   // Nexus diamond crest
   ctx.save();
   ctx.translate(64, 68);
-  ctx.strokeStyle = COLORS.brass;
+  ctx.strokeStyle = COLORS.accent;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(0, -14);
@@ -111,7 +111,7 @@ function drawCardShell(
   ctx.lineTo(-14, 0);
   ctx.closePath();
   ctx.stroke();
-  ctx.fillStyle = COLORS.brassBright;
+  ctx.fillStyle = COLORS.accentHi;
   ctx.beginPath();
   ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
   ctx.fill();
@@ -136,7 +136,7 @@ function drawCardShell(
   ctx.strokeStyle = COLORS.borderStrong;
   ctx.lineWidth = 1;
   ctx.stroke();
-  ctx.fillStyle = COLORS.brassBright;
+  ctx.fillStyle = COLORS.accentHi;
   ctx.fillText(badgeText, CARD_W - 44 - bw + 14, 69);
 
   // Header divider
@@ -159,7 +159,7 @@ function drawCardShell(
 
   const brandRight = `PoE2 Nexus v${BRAND.version} · github.com/Egoshix13/poe2-nexus`;
   const rw = ctx.measureText(brandRight).width;
-  ctx.fillStyle = COLORS.brass;
+  ctx.fillStyle = COLORS.accent;
   ctx.fillText(brandRight, CARD_W - 44 - rw, CARD_H - 36);
 }
 
@@ -203,7 +203,7 @@ function drawKpiBox(
   ctx.fillText(truncateText(ctx, sub, w - 28), x + 16, y + 92);
 }
 
-export interface SessionShareCardInput {
+interface SessionShareCardInput {
   summary: ClientSessionSummary;
   profit: SessionProfitSummary;
   league: string;
@@ -266,7 +266,7 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
       : isFr
         ? 'Hors temps AFK'
         : 'Excludes AFK',
-    COLORS.emeraldBright
+    COLORS.gainHi
   );
 
   drawKpiBox(
@@ -282,7 +282,7 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
       : isFr
         ? 'Ventes & drops suivis'
         : 'Tracked sales & drops',
-    COLORS.brassBright
+    COLORS.accentHi
   );
 
   drawKpiBox(
@@ -294,7 +294,7 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
     isFr ? 'Hideout & Survie' : 'Hideout & Survival',
     `${summary.hideoutRatioPct}% HO`,
     `${summary.deathsCount} ${isFr ? 'mort(s)' : 'death(s)'} · +${summary.levelUpsCount} Lv`,
-    summary.deathsCount === 0 ? COLORS.emeraldBright : COLORS.crimsonBright
+    summary.deathsCount === 0 ? COLORS.gainHi : COLORS.lossHi
   );
 
   // Lower Panel Left: Pace Bar Chart (700px)
@@ -362,12 +362,12 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
       roundRect(ctx, bx, by, barW, bh, 4);
       ctx.fillStyle =
         b.kind === 'boss'
-          ? COLORS.purple
+          ? COLORS.boss
           : b.deaths > 0
-            ? COLORS.crimson
+            ? COLORS.loss
             : summary.avgMapDurationSec > 0 && b.activeDurationSec <= summary.avgMapDurationSec
-              ? COLORS.emerald
-              : COLORS.brass;
+              ? COLORS.gain
+              : COLORS.accent;
       ctx.fill();
     });
 
@@ -419,7 +419,7 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
       ctx.strokeStyle = 'rgba(176, 214, 205, 0.06)';
       ctx.stroke();
 
-      ctx.fillStyle = entry.kind === 'sale' ? COLORS.brassBright : COLORS.emeraldBright;
+      ctx.fillStyle = entry.kind === 'sale' ? COLORS.accentHi : COLORS.gainHi;
       ctx.font = '600 11px "Fira Sans Condensed", "Segoe UI", sans-serif';
       const tag = entry.kind === 'sale' ? 'SALE' : 'DROP';
       ctx.fillText(tag, rightX + 26, ey + 21);
@@ -434,7 +434,7 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
           : `${Math.round(entry.valueExalted)} Ex`;
       ctx.font = '600 12px "Fira Sans Condensed", "Segoe UI", sans-serif';
       const vw = ctx.measureText(valStr).width;
-      ctx.fillStyle = COLORS.brassBright;
+      ctx.fillStyle = COLORS.accentHi;
       ctx.fillText(valStr, rightX + rightW - 26 - vw, ey + 21);
     });
   }
@@ -442,7 +442,7 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
   return canvas;
 }
 
-export interface BuildAuditShareCardInput {
+interface BuildAuditShareCardInput {
   build: Pob2BuildDetail;
   stats: Pob2StatSnapshot;
   ratings: readonly SlotRating[];
@@ -507,8 +507,8 @@ export function renderBuildAuditShareCard(input: BuildAuditShareCardInput): HTML
     `${num('FireResist')}/${num('ColdResist')}/${num('LightningResist')}%`,
     `Chaos ${num('ChaosResist')}%`,
     num('FireResist') >= 75 && num('ColdResist') >= 75 && num('LightningResist') >= 75
-      ? COLORS.emeraldBright
-      : COLORS.amber
+      ? COLORS.gainHi
+      : COLORS.warn
   );
 
   drawKpiBox(
@@ -520,7 +520,7 @@ export function renderBuildAuditShareCard(input: BuildAuditShareCardInput): HTML
     isFr ? 'Score équipement moy.' : 'Average gear score',
     `${avgScore}%`,
     `${ratedSlots.length} ${isFr ? 'slots notés' : 'rated slots'}`,
-    avgScore >= 75 ? COLORS.emeraldBright : avgScore >= 55 ? COLORS.brassBright : COLORS.crimsonBright
+    avgScore >= 75 ? COLORS.gainHi : avgScore >= 55 ? COLORS.accentHi : COLORS.lossHi
   );
 
   const weakest = ratedSlots[0];
@@ -537,7 +537,7 @@ export function renderBuildAuditShareCard(input: BuildAuditShareCardInput): HTML
       : isFr
         ? 'Équipement complet'
         : 'All geared',
-    COLORS.brassBright
+    COLORS.accentHi
   );
 
   // Left: Top 5 PoB2 Marginal Stat Weights
@@ -581,7 +581,7 @@ export function renderBuildAuditShareCard(input: BuildAuditShareCardInput): HTML
       const rightTxt = parts.join(' · ') || `w ${w.weightPerUnit}`;
       ctx.font = '600 12.5px "Fira Sans Condensed", "Segoe UI", sans-serif';
       const rw = ctx.measureText(rightTxt).width;
-      ctx.fillStyle = w.dpsPctPerSample >= w.ehpPctPerSample ? COLORS.brassBright : COLORS.emeraldBright;
+      ctx.fillStyle = w.dpsPctPerSample >= w.ehpPctPerSample ? COLORS.accentHi : COLORS.gainHi;
       ctx.fillText(rightTxt, 44 + leftW - 30 - rw, wy + 23);
 
       ctx.fillStyle = COLORS.ink;
@@ -640,12 +640,12 @@ export function renderBuildAuditShareCard(input: BuildAuditShareCardInput): HTML
     const sw = ctx.measureText(scoreTxt).width;
     ctx.fillStyle =
       slot.scorePct >= 80
-        ? COLORS.emeraldBright
+        ? COLORS.gainHi
         : slot.scorePct >= 60
-          ? COLORS.blueBright
+          ? COLORS.infoHi
           : slot.scorePct >= 45
-            ? COLORS.amber
-            : COLORS.crimsonBright;
+            ? COLORS.warn
+            : COLORS.lossHi;
     ctx.fillText(scoreTxt, cx + cellW - 12 - sw, cy + 23);
   });
 

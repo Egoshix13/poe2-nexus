@@ -79,6 +79,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const [characters, setCharacters] = useState<PoeCharacterSummary[]>([]);
   const [cloudFilters, setCloudFilters] = useState<PoeCloudItemFilter[]>([]);
   const [leagues, setLeagues] = useState<PoeTradeLeague[]>([]);
+  const [charsError, setCharsError] = useState<string | null>(null);
+  const [filtersError, setFiltersError] = useState<string | null>(null);
+  const [leaguesError, setLeaguesError] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
   const refreshSeqRef = useRef(0);
@@ -100,23 +103,49 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const refreshAll = useCallback(async () => {
     const seq = ++refreshSeqRef.current;
     setLoading(true);
+    setCharsError(null);
+    setFiltersError(null);
+    setLeaguesError(null);
     try {
-      const [st, lg] = await Promise.all([
+      const [stRes, lgRes] = await Promise.allSettled([
         getOAuthStatus(),
         fetchTrade2Leagues(settings.workerUrl),
       ]);
       if (!mountedRef.current || seq !== refreshSeqRef.current) return;
+
+      if (lgRes.status === 'fulfilled') {
+        setLeagues(lgRes.value);
+      } else {
+        setLeaguesError(String(lgRes.reason));
+      }
+
+      if (stRes.status !== 'fulfilled') {
+        setBanner(String(stRes.reason));
+        return;
+      }
+
+      const st = stRes.value;
       setStatus(st);
       onOAuthStatusChanged(st);
-      setLeagues(lg);
+
       if (st.connected) {
-        const [chars, flts] = await Promise.all([
-          fetchPoeCharacters().catch(() => []),
-          fetchPoeCloudFilters().catch(() => []),
+        const [charsRes, fltsRes] = await Promise.allSettled([
+          fetchPoeCharacters(),
+          fetchPoeCloudFilters(),
         ]);
         if (!mountedRef.current || seq !== refreshSeqRef.current) return;
-        setCharacters(chars);
-        setCloudFilters(flts);
+        if (charsRes.status === 'fulfilled') {
+          setCharacters(charsRes.value);
+        } else {
+          setCharacters([]);
+          setCharsError(String(charsRes.reason));
+        }
+        if (fltsRes.status === 'fulfilled') {
+          setCloudFilters(fltsRes.value);
+        } else {
+          setCloudFilters([]);
+          setFiltersError(String(fltsRes.reason));
+        }
       } else {
         setCharacters([]);
         setCloudFilters([]);
@@ -491,14 +520,35 @@ export const AccountView: React.FC<AccountViewProps> = ({
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
             {subTab === 'characters' && (
               <>
-                {characters.length === 0 ? (
+                {charsError ? (
+                  <div className="flex items-center justify-between gap-3 rounded-lg border border-loss/40 bg-loss/10 p-4 text-body text-loss-hi">
+                    <span className="min-w-0 break-words">
+                      {isFr
+                        ? `Impossible de charger les personnages GGG (${charsError}). Vérifie ou reconnecte ta session OAuth.`
+                        : `Failed to load GGG characters (${charsError}). Verify or reconnect your OAuth session.`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void refreshAll()}
+                      className="nx-btn shrink-0 px-3 py-1 text-body"
+                    >
+                      {isFr ? 'Réessayer' : 'Retry'}
+                    </button>
+                  </div>
+                ) : characters.length === 0 ? (
                   <div className="rounded-lg border border-line bg-inset p-5 text-ink-3">
                     <div className="flex items-center gap-2 font-medium text-ink">
                       <Users className="h-4 w-4 text-accent" />
                       {t.account.tabCharacters}
                     </div>
                     <p className="mt-1.5 text-body leading-relaxed">
-                      {t.account.noCharacters}
+                      {loading
+                        ? isFr ? 'Chargement…' : 'Loading…'
+                        : status.connected
+                          ? isFr
+                            ? 'Aucun personnage Path of Exile 2 trouvé sur ce compte GGG.'
+                            : 'No Path of Exile 2 characters were returned for this GGG account.'
+                          : t.account.noCharacters}
                     </p>
                   </div>
                 ) : (
@@ -537,16 +587,37 @@ export const AccountView: React.FC<AccountViewProps> = ({
 
             {subTab === 'cloud-filters' && (
               <>
-                {cloudFilters.length === 0 ? (
+                {filtersError ? (
+                  <div className="flex items-center justify-between gap-3 rounded-lg border border-loss/40 bg-loss/10 p-4 text-body text-loss-hi">
+                    <span className="min-w-0 break-words">
+                      {isFr
+                        ? `Impossible de charger les filtres cloud GGG (${filtersError}).`
+                        : `Failed to load GGG cloud filters (${filtersError}).`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void refreshAll()}
+                      className="nx-btn shrink-0 px-3 py-1 text-body"
+                    >
+                      {isFr ? 'Réessayer' : 'Retry'}
+                    </button>
+                  </div>
+                ) : cloudFilters.length === 0 ? (
                   <div className="rounded-lg border border-line bg-inset p-5 text-ink-3">
                     <div className="flex items-center gap-2 font-medium text-ink">
                       <Cloud className="h-4 w-4 text-accent" />
                       {t.account.tabCloudFilters}
                     </div>
                     <p className="mt-1.5 text-body">
-                      {isFr
-                        ? 'Connecte ton compte via OAuth 2.1 (account:item_filter) pour synchroniser tes filtres cloud Path of Exile 2.'
-                        : 'Connect via OAuth 2.1 (account:item_filter) to sync filters with your Path of Exile 2 account.'}
+                      {loading
+                        ? isFr ? 'Chargement…' : 'Loading…'
+                        : status.connected
+                          ? isFr
+                            ? 'Aucun filtre cloud PoE2 trouvé sur ce compte GGG.'
+                            : 'No PoE2 cloud item filters found on this GGG account.'
+                          : isFr
+                            ? 'Connecte ton compte via OAuth 2.1 (account:item_filter) pour synchroniser tes filtres cloud Path of Exile 2.'
+                            : 'Connect via OAuth 2.1 (account:item_filter) to sync filters with your Path of Exile 2 account.'}
                     </p>
                   </div>
                 ) : (
@@ -580,36 +651,61 @@ export const AccountView: React.FC<AccountViewProps> = ({
             )}
 
             {subTab === 'leagues' && (
-              <div className="divide-y divide-line overflow-hidden rounded-lg border border-line">
-                {leagues.map((lg) => (
-                  <div
-                    key={lg.id}
-                    className="flex items-center justify-between bg-inset px-4 py-3"
+              leaguesError ? (
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-loss/40 bg-loss/10 p-4 text-body text-loss-hi">
+                  <span className="min-w-0 break-words">
+                    {isFr
+                      ? `Impossible de charger les ligues Trade2 (${leaguesError}).`
+                      : `Failed to load Trade2 leagues (${leaguesError}).`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void refreshAll()}
+                    className="nx-btn shrink-0 px-3 py-1 text-body"
                   >
-                    <div>
-                      <div className="font-semibold text-ink">{lg.text || lg.id}</div>
-                      <div className="font-mono-num text-small text-ink-3">
-                        Realm: {lg.realm} ·{' '}
-                        {isFr
-                          ? 'Ligue officielle GGG Trade2 active'
-                          : 'Live Official GGG Trade2 League'}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void openPoeUrl(
-                          `https://www.pathofexile.com/trade2/search/poe2/${encodeURIComponent(lg.id)}`
-                        ).catch(() => {})
-                      }
-                      className="nx-btn flex items-center gap-1.5 px-3 py-1 text-body"
+                    {isFr ? 'Réessayer' : 'Retry'}
+                  </button>
+                </div>
+              ) : leagues.length === 0 ? (
+                <div className="rounded-lg border border-line bg-inset p-5 text-body text-ink-3">
+                  {loading
+                    ? isFr ? 'Chargement…' : 'Loading…'
+                    : isFr
+                      ? 'Aucune ligue officielle PoE2 disponible.'
+                      : 'No official PoE2 leagues available.'}
+                </div>
+              ) : (
+                <div className="divide-y divide-line overflow-hidden rounded-lg border border-line">
+                  {leagues.map((lg) => (
+                    <div
+                      key={lg.id}
+                      className="flex items-center justify-between bg-inset px-4 py-3"
                     >
-                      <ExternalLink className="h-3 w-3" />
-                      Trade2
-                    </button>
-                  </div>
-                ))}
-              </div>
+                      <div>
+                        <div className="font-semibold text-ink">{lg.text || lg.id}</div>
+                        <div className="font-mono-num text-small text-ink-3">
+                          Realm: {lg.realm} ·{' '}
+                          {isFr
+                            ? 'Ligue officielle GGG Trade2 active'
+                            : 'Live Official GGG Trade2 League'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void openPoeUrl(
+                            `https://www.pathofexile.com/trade2/search/poe2/${encodeURIComponent(lg.id)}`
+                          ).catch(() => {})
+                        }
+                        className="nx-btn flex items-center gap-1.5 px-3 py-1 text-body"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        Trade2
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )
             )}
           </div>
         </section>

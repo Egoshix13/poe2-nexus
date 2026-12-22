@@ -274,45 +274,53 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({
         </span>
       </h2>
       <div className="space-y-2">
-        {presets.map((p) => (
-          <div
-            key={p.id}
-            className="rounded-md border border-line bg-inset p-2.5 transition-colors hover:border-line-strong"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <span
-                  className={`shrink-0 rounded px-1.5 py-0.5 font-mono-num text-micro font-medium ${
-                    p.kind === 'waystone'
-                      ? 'bg-accent/15 text-accent-hi'
-                      : 'bg-info/15 text-info-hi'
-                  }`}
-                >
-                  {p.kind === 'waystone' ? 'WS' : 'Stash'}
-                </span>
-                <span className="truncate text-body font-medium text-ink">{p.name}</span>
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => void handleCopy(p.regex, p.id)}
-                  className="nx-btn px-2 py-0.5 text-small"
-                >
-                  {copiedId === p.id ? '✓' : isFr ? 'Copier' : 'Copy'}
-                </button>
-                <button
-                  type="button"
-                  aria-label="Delete preset"
-                  onClick={() => handleDeletePreset(p.id)}
-                  className="rounded-md p-1 text-ink-3 transition-colors hover:bg-loss/14 hover:text-loss-hi"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-            <div className="mt-1 truncate font-code text-small text-ink-3">{p.regex}</div>
+        {presets.length === 0 ? (
+          <div className="rounded-md border border-dashed border-line bg-inset p-4 text-center text-body text-ink-3">
+            {isFr
+              ? 'Aucun preset enregistré. Sauvegarde ta regex active pour y accéder depuis Ctrl+K.'
+              : 'No saved presets yet. Save your active regex for instant access from Ctrl+K.'}
           </div>
-        ))}
+        ) : (
+          presets.map((p) => (
+            <div
+              key={p.id}
+              className="rounded-md border border-line bg-inset p-2.5 transition-colors hover:border-line-strong"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span
+                    className={`shrink-0 rounded px-1.5 py-0.5 font-mono-num text-micro font-medium ${
+                      p.kind === 'waystone'
+                        ? 'bg-accent/15 text-accent-hi'
+                        : 'bg-info/15 text-info-hi'
+                    }`}
+                  >
+                    {p.kind === 'waystone' ? 'WS' : 'Stash'}
+                  </span>
+                  <span className="truncate text-body font-medium text-ink">{p.name}</span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopy(p.regex, p.id)}
+                    className="nx-btn px-2 py-0.5 text-small"
+                  >
+                    {copiedId === p.id ? '✓' : isFr ? 'Copier' : 'Copy'}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Delete preset"
+                    onClick={() => handleDeletePreset(p.id)}
+                    className="rounded-md p-1 text-ink-3 transition-colors hover:bg-loss/14 hover:text-loss-hi"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+              <div className="mt-1 truncate font-code text-small text-ink-3">{p.regex}</div>
+            </div>
+          ))
+        )}
       </div>
     </div>
   );
@@ -513,6 +521,7 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({
                     <button
                       key={arch.id}
                       type="button"
+                      aria-pressed={archetype === arch.id}
                       onClick={() => handleSelectArchetype(arch.id)}
                       className={`rounded-md border px-3 py-1.5 text-body font-medium transition-colors ${
                         archetype === arch.id
@@ -558,7 +567,7 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({
                                 type="checkbox"
                                 checked={checked}
                                 onChange={() => handleToggleWaystoneMod(m.id)}
-                                className="h-3.5 w-3.5 shrink-0 rounded accent-loss"
+                                className="shrink-0 accent-loss"
                               />
                               <span className="truncate">{isFr ? m.labelFr : m.labelEn}</span>
                             </span>
@@ -743,7 +752,6 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({
                       type="checkbox"
                       checked={vendorNoCorrupt}
                       onChange={(e) => setVendorNoCorrupt(e.target.checked)}
-                      className="rounded accent-accent"
                     />
                     {isFr ? 'Non corrompu' : '!Corrupted'}
                   </label>
@@ -773,7 +781,7 @@ export const ToolsRegexView: React.FC<ToolsRegexViewProps> = ({
                                 : [...prev, tok.id]
                             )
                           }
-                          className="h-3.5 w-3.5 shrink-0 rounded accent-accent"
+                          className="shrink-0"
                         />
                         <span className="truncate">{isFr ? tok.labelFr : tok.labelEn}</span>
                       </span>

@@ -26,7 +26,7 @@ export const CraftAdvisorDrawer: React.FC<CraftAdvisorDrawerProps> = React.memo(
               <div className="flex items-center gap-1.5 font-sans text-small font-medium text-ink">
                 <span className="truncate">{isFr ? st.titleFr : st.titleEn}</span>
                 {st.recommended && (
-                  <span className="shrink-0 rounded bg-gain/16 px-1 py-0.2 font-mono-num text-micro text-gain-hi">
+                  <span className="shrink-0 rounded bg-gain/16 px-1 py-0.5 font-mono-num text-micro text-gain-hi">
                     {isFr ? 'OK' : 'BEST'}
                   </span>
                 )}

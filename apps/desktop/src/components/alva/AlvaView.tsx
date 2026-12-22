@@ -690,32 +690,64 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                   <tr>
                     <th className="px-4 py-2.5 font-medium">{t.alva.item}</th>
                     <th
-                      onClick={() => toggleSort('price')}
-                      className="cursor-pointer whitespace-nowrap px-3 py-2.5 text-right font-medium hover:text-ink"
+                      aria-sort={
+                        sortBy === 'price' ? (sortDesc ? 'descending' : 'ascending') : 'none'
+                      }
+                      className="whitespace-nowrap px-3 py-2.5 text-right font-medium"
                     >
-                      {t.alva.price} ({currencyLabel(refCurrency)})
-                      {sortArrow(sortBy === 'price', sortDesc)}
+                      <button
+                        type="button"
+                        onClick={() => toggleSort('price')}
+                        className="inline-flex items-center hover:text-ink"
+                      >
+                        {t.alva.price} ({currencyLabel(refCurrency)})
+                        {sortArrow(sortBy === 'price', sortDesc)}
+                      </button>
                     </th>
                     <th
-                      onClick={() => toggleSort('change24h')}
-                      className="cursor-pointer whitespace-nowrap px-3 py-2.5 text-right font-medium hover:text-ink"
+                      aria-sort={
+                        sortBy === 'change24h' ? (sortDesc ? 'descending' : 'ascending') : 'none'
+                      }
+                      className="whitespace-nowrap px-3 py-2.5 text-right font-medium"
                     >
-                      {t.alva.change24h}
-                      {sortArrow(sortBy === 'change24h', sortDesc)}
+                      <button
+                        type="button"
+                        onClick={() => toggleSort('change24h')}
+                        className="inline-flex items-center hover:text-ink"
+                      >
+                        {t.alva.change24h}
+                        {sortArrow(sortBy === 'change24h', sortDesc)}
+                      </button>
                     </th>
                     <th
-                      onClick={() => toggleSort('volume24h')}
-                      className="cursor-pointer whitespace-nowrap px-3 py-2.5 text-right font-medium hover:text-ink"
+                      aria-sort={
+                        sortBy === 'volume24h' ? (sortDesc ? 'descending' : 'ascending') : 'none'
+                      }
+                      className="whitespace-nowrap px-3 py-2.5 text-right font-medium"
                     >
-                      {t.alva.volume24h}
-                      {sortArrow(sortBy === 'volume24h', sortDesc)}
+                      <button
+                        type="button"
+                        onClick={() => toggleSort('volume24h')}
+                        className="inline-flex items-center hover:text-ink"
+                      >
+                        {t.alva.volume24h}
+                        {sortArrow(sortBy === 'volume24h', sortDesc)}
+                      </button>
                     </th>
                     <th
-                      onClick={() => toggleSort('stock')}
-                      className="hidden cursor-pointer whitespace-nowrap px-3 py-2.5 text-right font-medium hover:text-ink xl:table-cell"
+                      aria-sort={
+                        sortBy === 'stock' ? (sortDesc ? 'descending' : 'ascending') : 'none'
+                      }
+                      className="hidden whitespace-nowrap px-3 py-2.5 text-right font-medium xl:table-cell"
                     >
-                      {t.alva.stock}
-                      {sortArrow(sortBy === 'stock', sortDesc)}
+                      <button
+                        type="button"
+                        onClick={() => toggleSort('stock')}
+                        className="inline-flex items-center hover:text-ink"
+                      >
+                        {t.alva.stock}
+                        {sortArrow(sortBy === 'stock', sortDesc)}
+                      </button>
                     </th>
                     <th className="px-4 py-2.5 text-center font-medium">{t.alva.trend}</th>
                   </tr>
@@ -726,21 +758,45 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                       <td colSpan={6} className="p-0" />
                     </tr>
                   )}
-                  {windowItems.map((item) => {
+                  {windowItems.map((item, idxInWindow) => {
                     const price = getPriceInRef(item);
                     const isSel = selectedItem?.itemId === item.itemId;
                     const pos = item.change24hPct === null ? null : item.change24hPct >= 0;
+                    const globalIdx = vStart + idxInWindow;
 
                     return (
                       <tr
                         key={item.itemId}
+                        tabIndex={0}
+                        aria-selected={isSel}
                         onClick={() => {
                           setInspectorDismissed(false);
                           setSelectedItemId(item.itemId);
                         }}
-                        className={`h-[42px] cursor-pointer transition-colors ${
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setInspectorDismissed(false);
+                            setSelectedItemId(item.itemId);
+                          } else if (e.key === 'ArrowDown' && globalIdx + 1 < visibleItems.length) {
+                            e.preventDefault();
+                            const nextItem = visibleItems[globalIdx + 1];
+                            setInspectorDismissed(false);
+                            setSelectedItemId(nextItem.itemId);
+                            const nextRow = e.currentTarget.nextElementSibling as HTMLElement | null;
+                            if (nextRow && nextRow.tabIndex >= 0) nextRow.focus();
+                          } else if (e.key === 'ArrowUp' && globalIdx > 0) {
+                            e.preventDefault();
+                            const prevItem = visibleItems[globalIdx - 1];
+                            setInspectorDismissed(false);
+                            setSelectedItemId(prevItem.itemId);
+                            const prevRow = e.currentTarget.previousElementSibling as HTMLElement | null;
+                            if (prevRow && prevRow.tabIndex >= 0) prevRow.focus();
+                          }
+                        }}
+                        className={`h-[42px] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent ${
                           isSel
-                            ? 'bg-accent/11 shadow-[inset_3px_0_0_#e6d8b8]'
+                            ? 'bg-accent/11 shadow-[inset_3px_0_0_var(--color-accent)]'
                             : 'hover:bg-veil'
                         }`}
                       >
@@ -1141,25 +1197,61 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                         <th className="px-3 py-2.5 text-right font-medium">{t.alva.vwap}</th>
                         <th className="px-3 py-2.5 text-right font-medium">{t.alva.range}</th>
                         <th
-                          onClick={() => toggleSpreadSort('spread')}
-                          className="cursor-pointer px-3 py-2.5 text-right font-medium hover:text-ink"
+                          aria-sort={
+                            spreadSort === 'spread'
+                              ? spreadSortDesc
+                                ? 'descending'
+                                : 'ascending'
+                              : 'none'
+                          }
+                          className="px-3 py-2.5 text-right font-medium"
                         >
-                          {t.alva.spreadPct}
-                          {sortArrow(spreadSort === 'spread', spreadSortDesc)}
+                          <button
+                            type="button"
+                            onClick={() => toggleSpreadSort('spread')}
+                            className="inline-flex items-center hover:text-ink"
+                          >
+                            {t.alva.spreadPct}
+                            {sortArrow(spreadSort === 'spread', spreadSortDesc)}
+                          </button>
                         </th>
                         <th
-                          onClick={() => toggleSpreadSort('volume')}
-                          className="cursor-pointer px-3 py-2.5 text-right font-medium hover:text-ink"
+                          aria-sort={
+                            spreadSort === 'volume'
+                              ? spreadSortDesc
+                                ? 'descending'
+                                : 'ascending'
+                              : 'none'
+                          }
+                          className="px-3 py-2.5 text-right font-medium"
                         >
-                          {t.alva.volume1h}
-                          {sortArrow(spreadSort === 'volume', spreadSortDesc)}
+                          <button
+                            type="button"
+                            onClick={() => toggleSpreadSort('volume')}
+                            className="inline-flex items-center hover:text-ink"
+                          >
+                            {t.alva.volume1h}
+                            {sortArrow(spreadSort === 'volume', spreadSortDesc)}
+                          </button>
                         </th>
                         <th
-                          onClick={() => toggleSpreadSort('stock')}
-                          className="cursor-pointer px-4 py-2.5 text-right font-medium hover:text-ink"
+                          aria-sort={
+                            spreadSort === 'stock'
+                              ? spreadSortDesc
+                                ? 'descending'
+                                : 'ascending'
+                              : 'none'
+                          }
+                          className="px-4 py-2.5 text-right font-medium"
                         >
-                          {t.alva.liquidity}
-                          {sortArrow(spreadSort === 'stock', spreadSortDesc)}
+                          <button
+                            type="button"
+                            onClick={() => toggleSpreadSort('stock')}
+                            className="inline-flex items-center hover:text-ink"
+                          >
+                            {t.alva.liquidity}
+                            {sortArrow(spreadSort === 'stock', spreadSortDesc)}
+                          </button>
                         </th>
                       </tr>
                     </thead>

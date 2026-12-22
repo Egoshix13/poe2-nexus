@@ -1,3 +1,4 @@
+import { trade2CategoryToEnItemClass } from './text-utils.js';
 import type { AlvaItemPrice } from './types.js';
 import type { ParsedClipboardItem } from './price-check.js';
 
@@ -24,14 +25,21 @@ export interface FilterRuleBlock {
   exactBaseType: boolean;
   negatedBaseType?: boolean;
   rarity?: string;
+  rarities?: string[];
   areaLevel?: string;
+  areaLevels?: string[];
   itemLevel?: string;
+  itemLevels?: string[];
   gemLevel?: string;
+  gemLevels?: string[];
   waystoneTier?: string;
+  waystoneTiers?: string[];
   stackSize?: string;
+  stackSizes?: string[];
   corrupted?: boolean;
   identified?: boolean;
   mirrored?: boolean;
+  unmodeledConditions?: string[];
   fontSize?: number;
   textColor?: RgbaColor;
   borderColor?: RgbaColor;
@@ -110,6 +118,7 @@ export interface FilterSimulationResult {
   comment?: string;
   tierHint?: string;
   matchedConditions: string[];
+  unmodeledPredicates?: string[];
   style: FilterSimulationStyle;
 }
 
@@ -415,22 +424,40 @@ export function parseLootFilter(
         break;
       }
       case 'Rarity':
-        currentBlock.rarity = rest;
+        if (rest) {
+          (currentBlock.rarities ??= []).push(rest);
+          currentBlock.rarity = currentBlock.rarities.join(' & ');
+        }
         break;
       case 'AreaLevel':
-        currentBlock.areaLevel = rest;
+        if (rest) {
+          (currentBlock.areaLevels ??= []).push(rest);
+          currentBlock.areaLevel = currentBlock.areaLevels.join(' & ');
+        }
         break;
       case 'ItemLevel':
-        currentBlock.itemLevel = rest;
+        if (rest) {
+          (currentBlock.itemLevels ??= []).push(rest);
+          currentBlock.itemLevel = currentBlock.itemLevels.join(' & ');
+        }
         break;
       case 'GemLevel':
-        currentBlock.gemLevel = rest;
+        if (rest) {
+          (currentBlock.gemLevels ??= []).push(rest);
+          currentBlock.gemLevel = currentBlock.gemLevels.join(' & ');
+        }
         break;
       case 'WaystoneTier':
-        currentBlock.waystoneTier = rest;
+        if (rest) {
+          (currentBlock.waystoneTiers ??= []).push(rest);
+          currentBlock.waystoneTier = currentBlock.waystoneTiers.join(' & ');
+        }
         break;
       case 'StackSize':
-        currentBlock.stackSize = rest;
+        if (rest) {
+          (currentBlock.stackSizes ??= []).push(rest);
+          currentBlock.stackSize = currentBlock.stackSizes.join(' & ');
+        }
         break;
       case 'Corrupted':
         currentBlock.corrupted = parseFilterBool(rest);
@@ -520,6 +547,9 @@ export function parseLootFilter(
         currentBlock.continueProcessing = true;
         break;
       default:
+        if (!STYLE_AND_CONTROL_KEYWORDS.has(keyword)) {
+          (currentBlock.unmodeledConditions ??= []).push(rest ? `${keyword} ${rest}` : keyword);
+        }
         break;
     }
   }
@@ -569,10 +599,15 @@ const STYLE_AND_CONTROL_KEYWORDS = new Set([
   'Continue',
 ]);
 
+function getPredicateExprs(list: readonly string[] | undefined, single: string | undefined): readonly string[] {
+  if (list && list.length > 0) return list;
+  return single ? [single] : [];
+}
+
 function blockAllowsSingleEndgameDrop(b: FilterRuleBlock): boolean {
   // Skip rules restricted to large stacks (e.g. StackSize >= 10) or low campaign zones (AreaLevel < 65)
-  if (b.stackSize) {
-    const ss = /^(>=|>|=|==)?\s*(\d+)/.exec(b.stackSize.trim());
+  for (const expr of getPredicateExprs(b.stackSizes, b.stackSize)) {
+    const ss = /^(>=|>|=|==)?\s*(\d+)/.exec(expr.trim());
     if (ss) {
       const op = ss[1] || '==';
       const n = Number(ss[2]);
@@ -581,8 +616,8 @@ function blockAllowsSingleEndgameDrop(b: FilterRuleBlock): boolean {
       }
     }
   }
-  if (b.areaLevel) {
-    const al = /^(<=|<|==|=)?\s*(\d+)/.exec(b.areaLevel.trim());
+  for (const expr of getPredicateExprs(b.areaLevels, b.areaLevel)) {
+    const al = /^(<=|<|==|=)?\s*(\d+)/.exec(expr.trim());
     if (al) {
       const op = al[1] || '==';
       const n = Number(al[2]);
@@ -594,18 +629,23 @@ function blockAllowsSingleEndgameDrop(b: FilterRuleBlock): boolean {
   return true;
 }
 
-function blockAllowsAlvaRarity(rarity?: string): boolean {
-  if (!rarity) return true;
-  const m = /^(==|=|!=|>=|<=|>|<)?\s*(normal|magic|rare|unique)\b/i.exec(rarity.trim());
-  if (!m) return true;
-  const op = m[1] || '==';
-  const r = m[2].toLowerCase();
-  // Currency Exchange items drop as Normal/Currency rarity (never Magic/Rare/Unique)
-  if (op === '==' || op === '=' || op === '>=') return r === 'normal';
-  if (op === '!=') return r !== 'normal';
-  if (op === '>') return false;
-  if (op === '<') return r !== 'normal';
-  if (op === '<=') return true;
+function blockAllowsAlvaRarity(b: Pick<FilterRuleBlock, 'rarity' | 'rarities'>): boolean {
+  for (const expr of getPredicateExprs(b.rarities, b.rarity)) {
+    const m = /^(==|=|!=|>=|<=|>|<)?\s*(normal|magic|rare|unique)\b/i.exec(expr.trim());
+    if (!m) continue;
+    const op = m[1] || '==';
+    const r = m[2].toLowerCase();
+    // Currency Exchange items drop as Normal/Currency rarity (never Magic/Rare/Unique)
+    if (op === '==' || op === '=' || op === '>=') {
+      if (r !== 'normal') return false;
+    } else if (op === '!=') {
+      if (r === 'normal') return false;
+    } else if (op === '>') {
+      return false;
+    } else if (op === '<') {
+      if (r === 'normal') return false;
+    }
+  }
   return true;
 }
 
@@ -765,8 +805,8 @@ export function analyzeFilterAgainstAlva(
     .filter(
       (b) =>
         blockAllowsSingleEndgameDrop(b) &&
-        blockAllowsAlvaRarity(b.rarity) &&
-        !b.waystoneTier &&
+        blockAllowsAlvaRarity(b) &&
+        getPredicateExprs(b.waystoneTiers, b.waystoneTier).length === 0 &&
         b.corrupted !== true &&
         b.mirrored !== true &&
         b.identified !== false
@@ -790,11 +830,15 @@ export function analyzeFilterAgainstAlva(
 
     for (const pb of preparedBlocks) {
       const b = pb.block;
-      // Evaluate ItemLevel / GemLevel constraints when present on the rule block
-      if (b.gemLevel && !evaluateNumericExpr(b.gemLevel, itemLevelVal)) continue;
-      if (b.itemLevel) {
+      // Evaluate ItemLevel / GemLevel constraints when present on the rule block (all stacked lines must pass)
+      const gemExprs = getPredicateExprs(b.gemLevels, b.gemLevel);
+      if (gemExprs.length > 0 && !gemExprs.every((e) => evaluateNumericExpr(e, itemLevelVal))) {
+        continue;
+      }
+      const ilvlExprs = getPredicateExprs(b.itemLevels, b.itemLevel);
+      if (ilvlExprs.length > 0) {
         if (itemLevelVal !== undefined) {
-          if (!evaluateNumericExpr(b.itemLevel, itemLevelVal)) continue;
+          if (!ilvlExprs.every((e) => evaluateNumericExpr(e, itemLevelVal))) continue;
         } else {
           // Non-leveled currency/fragments don't match equipment ItemLevel rules unless explicitly naming this BaseType
           if (pb.baseTypesLower.length === 0) continue;
@@ -1188,69 +1232,10 @@ export function replaceBuildGearOverrideBlock(rawText: string, buildSnippet: str
 // Live Loot Filter Drop Rule Simulator (Clipboard Item -> Rule)
 // ============================================================
 
-const SIM_CATEGORY_TO_EN_CLASS: Record<string, string> = {
-  'accessory.amulet': 'Amulets',
-  'accessory.ring': 'Rings',
-  'accessory.belt': 'Belts',
-  'armour.chest': 'Body Armours',
-  'armour.boots': 'Boots',
-  'armour.gloves': 'Gloves',
-  'armour.helmet': 'Helmets',
-  'armour.shield': 'Shields',
-  'armour.towershield': 'Tower Shields',
-  'armour.targe': 'Targes',
-  'armour.crestshield': 'Crest Shields',
-  'armour.buckler': 'Bucklers',
-  'armour.focus': 'Foci',
-  'armour.quiver': 'Quivers',
-  'weapon.bow': 'Bows',
-  'weapon.crossbow': 'Crossbows',
-  'weapon.claw': 'Claws',
-  'weapon.dagger': 'Daggers',
-  'weapon.flail': 'Flails',
-  'weapon.oneaxe': 'One Hand Axes',
-  'weapon.onemace': 'One Hand Maces',
-  'weapon.onesword': 'One Hand Swords',
-  'weapon.twoaxe': 'Two Hand Axes',
-  'weapon.twomace': 'Two Hand Maces',
-  'weapon.twosword': 'Two Hand Swords',
-  'weapon.warstaff': 'Quarterstaves',
-  'weapon.spear': 'Spears',
-  'weapon.sceptre': 'Sceptres',
-  'weapon.staff': 'Staves',
-  'weapon.wand': 'Wands',
-  'weapon.talisman': 'Talismans',
-  'weapon.rod': 'Fishing Rods',
-  'weapon.trap': 'Traps',
-  jewel: 'Jewels',
-  'flask.charm': 'Charms',
-  'flask.life': 'Life Flasks',
-  'flask.mana': 'Mana Flasks',
-  'map.waystone': 'Waystones',
-  'map.fragment': 'Map Fragments',
-  'map.tablet': 'Tablets',
-  'map.logbook': 'Expedition Logbooks',
-  'map.breachstone': 'Breachstones',
-  'map.barya': 'Trial Coins',
-  'map.ultimatum': 'Inscribed Ultimatums',
-  'map.bosskey': 'Pinnacle Keys',
-  card: 'Divination Cards',
-  'sanctum.relic': 'Relics',
-  'gem.activegem': 'Skill Gems',
-  'gem.supportgem': 'Support Gems',
-  'gem.metagem': 'Meta Gems',
-  'currency.omen': 'Omens',
-  'currency.socketable': 'Socketable',
-  'currency.rune': 'Runes',
-  'currency.soulcore': 'Soul Cores',
-  'currency.idol': 'Idols',
-  currency: 'Stackable Currency',
-};
-
 /**
  * Simulates a parsed PoE2 `.filter` against any copied clipboard item (`ParsedClipboardItem`),
  * returning the matching rule, inherited Continue styles (colors, font size, beam, icon, sound),
- * matched conditions, and tier hint.
+ * matched conditions, unmodeled predicates (if any), and tier hint.
  */
 export function simulateFilterForItem(
   filter: ParsedLootFilter,
@@ -1258,9 +1243,10 @@ export function simulateFilterForItem(
 ): FilterSimulationResult {
   const itemClasses = new Set<string>();
   if (item.itemClass) itemClasses.add(item.itemClass.toLowerCase());
-  if (item.tradeCategory && SIM_CATEGORY_TO_EN_CLASS[item.tradeCategory]) {
-    itemClasses.add(SIM_CATEGORY_TO_EN_CLASS[item.tradeCategory].toLowerCase());
-    if (item.tradeCategory.includes('shield')) itemClasses.add('shields');
+  const mappedEnClass = trade2CategoryToEnItemClass(item.tradeCategory, 'filter');
+  if (mappedEnClass) {
+    itemClasses.add(mappedEnClass.toLowerCase());
+    if (item.tradeCategory?.includes('shield')) itemClasses.add('shields');
     if (
       item.tradeCategory === 'currency.rune' ||
       item.tradeCategory === 'currency.soulcore' ||
@@ -1279,6 +1265,7 @@ export function simulateFilterForItem(
 
   let matchedBlock: FilterRuleBlock | null = null;
   const matchedConditions: string[] = [];
+  const unmodeledPredicates: string[] = [];
   const style: FilterSimulationStyle = {};
 
   for (const b of filter.blocks) {
@@ -1307,34 +1294,40 @@ export function simulateFilterForItem(
       conds.push(`BaseType ${b.negatedBaseType ? '!=' : b.exactBaseType ? '==' : '='} ${b.baseTypes.slice(0, 3).map((t) => `"${t}"`).join(' ')}`);
     }
 
-    if (b.rarity) {
-      if (!evaluateRarityExpr(b.rarity, item.rarity)) continue;
-      conds.push(`Rarity ${b.rarity}`);
+    const rarityExprs = getPredicateExprs(b.rarities, b.rarity);
+    if (rarityExprs.length > 0) {
+      if (!rarityExprs.every((e) => evaluateRarityExpr(e, item.rarity))) continue;
+      for (const e of rarityExprs) conds.push(`Rarity ${e}`);
     }
 
-    if (b.itemLevel) {
-      if (!evaluateNumericExpr(b.itemLevel, effectiveIlvl)) continue;
-      conds.push(`ItemLevel ${b.itemLevel}`);
+    const ilvlExprs = getPredicateExprs(b.itemLevels, b.itemLevel);
+    if (ilvlExprs.length > 0) {
+      if (!ilvlExprs.every((e) => evaluateNumericExpr(e, effectiveIlvl))) continue;
+      for (const e of ilvlExprs) conds.push(`ItemLevel ${e}`);
     }
 
-    if (b.gemLevel) {
-      if (!evaluateNumericExpr(b.gemLevel, item.gemLevel)) continue;
-      conds.push(`GemLevel ${b.gemLevel}`);
+    const gemExprs = getPredicateExprs(b.gemLevels, b.gemLevel);
+    if (gemExprs.length > 0) {
+      if (!gemExprs.every((e) => evaluateNumericExpr(e, item.gemLevel))) continue;
+      for (const e of gemExprs) conds.push(`GemLevel ${e}`);
     }
 
-    if (b.waystoneTier) {
-      if (!evaluateNumericExpr(b.waystoneTier, item.waystoneTier)) continue;
-      conds.push(`WaystoneTier ${b.waystoneTier}`);
+    const wsExprs = getPredicateExprs(b.waystoneTiers, b.waystoneTier);
+    if (wsExprs.length > 0) {
+      if (!wsExprs.every((e) => evaluateNumericExpr(e, item.waystoneTier))) continue;
+      for (const e of wsExprs) conds.push(`WaystoneTier ${e}`);
     }
 
-    if (b.areaLevel) {
-      if (!evaluateNumericExpr(b.areaLevel, item.areaLevel ?? effectiveIlvl)) continue;
-      conds.push(`AreaLevel ${b.areaLevel}`);
+    const areaExprs = getPredicateExprs(b.areaLevels, b.areaLevel);
+    if (areaExprs.length > 0) {
+      if (!areaExprs.every((e) => evaluateNumericExpr(e, item.areaLevel ?? effectiveIlvl))) continue;
+      for (const e of areaExprs) conds.push(`AreaLevel ${e}`);
     }
 
-    if (b.stackSize) {
-      if (!evaluateNumericExpr(b.stackSize, stackCurrent)) continue;
-      conds.push(`StackSize ${b.stackSize}`);
+    const stackExprs = getPredicateExprs(b.stackSizes, b.stackSize);
+    if (stackExprs.length > 0) {
+      if (!stackExprs.every((e) => evaluateNumericExpr(e, stackCurrent))) continue;
+      for (const e of stackExprs) conds.push(`StackSize ${e}`);
     }
 
     if (b.corrupted !== undefined) {
@@ -1358,6 +1351,11 @@ export function simulateFilterForItem(
     matchedBlock = b;
     matchedConditions.length = 0;
     matchedConditions.push(...(conds.length > 0 ? conds : ['Catch-all rule']));
+    if (b.unmodeledConditions && b.unmodeledConditions.length > 0) {
+      for (const u of b.unmodeledConditions) {
+        if (!unmodeledPredicates.includes(u)) unmodeledPredicates.push(u);
+      }
+    }
 
     if (b.textColor) style.textColor = b.textColor;
     if (b.borderColor) style.borderColor = b.borderColor;
@@ -1410,6 +1408,7 @@ export function simulateFilterForItem(
     comment: matchedBlock.comment,
     tierHint,
     matchedConditions,
+    ...(unmodeledPredicates.length > 0 ? { unmodeledPredicates } : {}),
     style,
   };
 }

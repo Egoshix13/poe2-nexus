@@ -589,7 +589,7 @@ pub fn load_local_castle_history(
     }))
 }
 
-fn compress_alva_json(raw_json: &str) -> Result<String, String> {
+pub fn compress_alva_json(raw_json: &str) -> Result<String, String> {
     let mut enc = GzEncoder::new(Vec::new(), Compression::fast());
     enc.write_all(raw_json.as_bytes())
         .map_err(|e| format!("Alva gzip write error: {e}"))?;
@@ -599,7 +599,7 @@ fn compress_alva_json(raw_json: &str) -> Result<String, String> {
     Ok(format!("{GZIP_KV_PREFIX}{}", STANDARD.encode(gz)))
 }
 
-fn decompress_alva_json(stored: String) -> Result<String, String> {
+pub fn decompress_alva_json(stored: String) -> Result<String, String> {
     let Some(b64) = stored.strip_prefix(GZIP_KV_PREFIX) else {
         // Backwards-compatible read of legacy uncompressed JSON rows
         return Ok(stored);
@@ -617,16 +617,42 @@ fn decompress_alva_json(stored: String) -> Result<String, String> {
     String::from_utf8(out).map_err(|_| "Decompressed Alva hour is invalid UTF-8".to_string())
 }
 
-pub fn get_cached_alva_hour(conn: &Connection, hour_ts: i64) -> Result<Option<String>, String> {
-    let raw_opt = conn
-        .query_row(
-            "SELECT raw_json FROM local_alva_hours WHERE hour_ts = ?1",
-            params![hour_ts],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
+/// Fast index-only lookup of which requested Alva hour timestamps are already present in SQLite,
+/// avoiding reading or decompressing multi-MB blobs just to check cache presence.
+pub fn has_cached_alva_hours(
+    conn: &Connection,
+    hours: &[i64],
+) -> Result<std::collections::HashSet<i64>, String> {
+    let mut out = std::collections::HashSet::new();
+    let (Some(&min_ts), Some(&max_ts)) = (hours.iter().min(), hours.iter().max()) else {
+        return Ok(out);
+    };
+    let mut stmt = conn
+        .prepare("SELECT hour_ts FROM local_alva_hours WHERE hour_ts >= ?1 AND hour_ts <= ?2")
         .map_err(|e| e.to_string())?;
-    match raw_opt {
+    let rows = stmt
+        .query_map(params![min_ts, max_ts], |row| row.get::<_, i64>(0))
+        .map_err(|e| e.to_string())?;
+    for r in rows {
+        out.insert(r.map_err(|e| e.to_string())?);
+    }
+    Ok(out)
+}
+
+/// Reads the raw stored (usually `gz:` compressed) Alva blob without decompressing under the DB lock.
+pub fn get_cached_alva_hour_raw(conn: &Connection, hour_ts: i64) -> Result<Option<String>, String> {
+    conn.query_row(
+        "SELECT raw_json FROM local_alva_hours WHERE hour_ts = ?1",
+        params![hour_ts],
+        |row| row.get::<_, String>(0),
+    )
+    .optional()
+    .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+pub fn get_cached_alva_hour(conn: &Connection, hour_ts: i64) -> Result<Option<String>, String> {
+    match get_cached_alva_hour_raw(conn, hour_ts)? {
         Some(stored) => match decompress_alva_json(stored) {
             Ok(json) => Ok(Some(json)),
             Err(_) => Ok(None),
@@ -635,9 +661,13 @@ pub fn get_cached_alva_hour(conn: &Connection, hour_ts: i64) -> Result<Option<St
     }
 }
 
-pub fn save_cached_alva_hour(conn: &Connection, hour_ts: i64, raw_json: &str) -> Result<(), String> {
+/// Persists an already-compressed (or plain fallback) Alva hour payload and prunes beyond 240 hours.
+pub fn save_cached_alva_hour_compressed(
+    conn: &Connection,
+    hour_ts: i64,
+    stored: &str,
+) -> Result<(), String> {
     let now = now_rfc3339_utc();
-    let stored = compress_alva_json(raw_json).unwrap_or_else(|_| raw_json.to_string());
     conn.execute(
         "INSERT OR REPLACE INTO local_alva_hours (hour_ts, raw_json, fetched_at) VALUES (?1, ?2, ?3)",
         params![hour_ts, stored, now],
@@ -655,6 +685,12 @@ pub fn save_cached_alva_hour(conn: &Connection, hour_ts: i64, raw_json: &str) ->
         let _ = conn.execute_batch("PRAGMA incremental_vacuum(32);");
     }
     Ok(())
+}
+
+#[cfg(test)]
+pub fn save_cached_alva_hour(conn: &Connection, hour_ts: i64, raw_json: &str) -> Result<(), String> {
+    let stored = compress_alva_json(raw_json).unwrap_or_else(|_| raw_json.to_string());
+    save_cached_alva_hour_compressed(conn, hour_ts, &stored)
 }
 
 #[cfg(test)]
@@ -796,5 +832,27 @@ mod tests {
 
         drop(conn);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn has_cached_alva_hours_checks_presence_without_blob_decompression() {
+        let conn = init_in_memory_db().expect("in-memory db");
+        assert!(has_cached_alva_hours(&conn, &[]).unwrap().is_empty());
+
+        let h1 = 1_797_494_400;
+        let h2 = 1_797_498_000;
+        let h3 = 1_797_501_600;
+        let c1 = compress_alva_json(r#"{"markets":[]}"#).unwrap();
+        save_cached_alva_hour_compressed(&conn, h1, &c1).unwrap();
+        save_cached_alva_hour_compressed(&conn, h3, &c1).unwrap();
+
+        let present = has_cached_alva_hours(&conn, &[h1, h2, h3]).unwrap();
+        assert!(present.contains(&h1));
+        assert!(!present.contains(&h2));
+        assert!(present.contains(&h3));
+
+        let raw = get_cached_alva_hour_raw(&conn, h1).unwrap().unwrap();
+        assert!(raw.starts_with(GZIP_KV_PREFIX));
+        assert_eq!(decompress_alva_json(raw).unwrap(), r#"{"markets":[]}"#);
     }
 }

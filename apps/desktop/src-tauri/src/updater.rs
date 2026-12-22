@@ -384,6 +384,9 @@ pub async fn download_verify_and_launch_update(
             return Err(format!("Failed launching silent updater: {e}"));
         }
 
+        // Keep UPDATE_IN_FLIGHT asserted through the 320ms grace period until exit(0) terminates the app
+        std::mem::forget(_flight);
+
         let exit_handle = app.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(Duration::from_millis(320)).await;

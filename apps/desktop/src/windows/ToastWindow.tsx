@@ -19,12 +19,12 @@ export const ToastWindow: React.FC = () => {
 
   useEffect(() => {
     let disposed = false;
-    let soundEnabled = true;
+    let currentSettings = mergeSettings(null);
     const timers = new Map<string, number>();
 
     void loadSettings()
       .then((s) => {
-        if (!disposed) soundEnabled = s.soundEnabled;
+        if (!disposed) currentSettings = s;
       })
       .catch(() => {});
 
@@ -39,12 +39,12 @@ export const ToastWindow: React.FC = () => {
     };
 
     register<Partial<AppSettings>>('nexus://settings-updated', (s) => {
-      if (s) soundEnabled = mergeSettings(s).soundEnabled;
+      if (s) currentSettings = mergeSettings(s, currentSettings);
     });
 
     register<AlertNotification>('nexus://toast', (notif) => {
       if (!notif) return;
-      if (soundEnabled) playAlertChime(notif.severity);
+      if (currentSettings.soundEnabled) playAlertChime(notif.severity);
       setToasts((prev) => [notif, ...prev.filter((x) => x.id !== notif.id)].slice(0, 4));
       const existing = timers.get(notif.id);
       if (existing) window.clearTimeout(existing);

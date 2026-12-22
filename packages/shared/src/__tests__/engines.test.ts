@@ -338,3 +338,72 @@ test('war-engine guards NaN/Infinity/invalid timestamps and ignores self-loops, 
   assert.equal(lb.every((r) => Number.isFinite(r.totalCommanders)), true);
   assert.equal(inferCategoryFromId('Metadata/Items/Currency/VerisiumBar'), 'Verisium');
 });
+
+test('alva-engine cross-prices unpriced intermediate stock in Divine during triangular arbitrage scan', () => {
+  const DIV = CORE_CURRENCY_IDS.divine;
+  const EXA = CORE_CURRENCY_IDS.exalted;
+  const CHA = CORE_CURRENCY_IDS.chaos;
+  const TOKEN_A = 'Metadata/Items/Currency/UnanchoredTokenA';
+  const TOKEN_B = 'Metadata/Items/Currency/UnanchoredTokenB';
+
+  // TOKEN_A trades vs DIV (price = 0.01 Div); TOKEN_B has NO direct anchor pair, only trades vs TOKEN_A and EXA?
+  // Wait: if TOKEN_B trades vs DIV/CHA/EXA it gets priced; so test cycle DIV -> TOKEN_A -> TOKEN_B -> DIV?
+  // No, a 3-hop cycle starting at DIV has DIV->TOKEN_A, TOKEN_A->TOKEN_B, TOKEN_B->DIV, so TOKEN_B has a DIV leg.
+  // Instead verify when TOKEN_A trades only vs TOKEN_B (no direct anchor) while TOKEN_A has a DIV pair:
+  // Actually test a 1-hop cross-pair where priceItemsForHour has price for DIV and EXA, and TOKEN_A trades vs EXA (0.005 Div each)
+  const markets: RawAlvaMarket[] = [
+    {
+      league: 'Conquerors of Wraeclast',
+      market_id: `${DIV}|${EXA}`,
+      market_pair: [DIV, EXA],
+      volume_traded: { [DIV]: 1000, [EXA]: 200000 },
+      lowest_stock: { [DIV]: 200, [EXA]: 40000 },
+      highest_stock: { [DIV]: 400, [EXA]: 80000 },
+      lowest_ratio: { [DIV]: 1, [EXA]: 200 },
+      highest_ratio: { [DIV]: 1, [EXA]: 200 },
+    },
+    {
+      league: 'Conquerors of Wraeclast',
+      market_id: `${DIV}|${TOKEN_A}`,
+      market_pair: [DIV, TOKEN_A],
+      volume_traded: { [DIV]: 100, [TOKEN_A]: 10000 },
+      lowest_stock: { [DIV]: 50, [TOKEN_A]: 5000 },
+      highest_stock: { [DIV]: 100, [TOKEN_A]: 10000 },
+      lowest_ratio: { [DIV]: 1, [TOKEN_A]: 100 },
+      highest_ratio: { [DIV]: 1, [TOKEN_A]: 100 },
+    },
+    {
+      league: 'Conquerors of Wraeclast',
+      market_id: `${TOKEN_A}|${EXA}`,
+      market_pair: [TOKEN_A, EXA],
+      volume_traded: { [TOKEN_A]: 10000, [EXA]: 22000 }, // 10% profit cycle DIV -> TOKEN_A -> EXA -> DIV
+      lowest_stock: { [TOKEN_A]: 5000, [EXA]: 2000 }, // 2000 EXA = 10 Div bottleneck
+      highest_stock: { [TOKEN_A]: 8000, [EXA]: 4000 },
+      lowest_ratio: { [TOKEN_A]: 1, [EXA]: 2.2 },
+      highest_ratio: { [TOKEN_A]: 1, [EXA]: 2.2 },
+    },
+    {
+      league: 'Conquerors of Wraeclast',
+      market_id: `${CHA}|${DIV}`,
+      market_pair: [CHA, DIV],
+      volume_traded: { [CHA]: 2500, [DIV]: 100 },
+      lowest_stock: { [CHA]: 500, [DIV]: 20 },
+      highest_stock: { [CHA]: 800, [DIV]: 40 },
+      lowest_ratio: { [CHA]: 25, [DIV]: 1 },
+      highest_ratio: { [CHA]: 25, [DIV]: 1 },
+    },
+    {
+      league: 'Conquerors of Wraeclast',
+      market_id: `${TOKEN_A}|${TOKEN_B}`,
+      market_pair: [TOKEN_A, TOKEN_B],
+      volume_traded: { [TOKEN_A]: 2000, [TOKEN_B]: 200000 },
+      lowest_stock: { [TOKEN_A]: 500, [TOKEN_B]: 50000 },
+      highest_stock: { [TOKEN_A]: 1000, [TOKEN_B]: 100000 },
+      lowest_ratio: { [TOKEN_A]: 1, [TOKEN_B]: 100 },
+      highest_ratio: { [TOKEN_A]: 1, [TOKEN_B]: 100 },
+    },
+  ];
+  const ov = buildAlvaOverview('Conquerors of Wraeclast', [{ hourTs: 1797505200, markets }]);
+  assert.equal(ov.triangular.length, 1);
+  assert.equal(ov.triangular[0]?.bottleneckStockScore, 10);
+});

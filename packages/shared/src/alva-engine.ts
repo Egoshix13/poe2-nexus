@@ -47,7 +47,7 @@ function safeRatio(num: number | undefined, den: number | undefined): number | n
 /**
  * Extracts hourly VWAP rates between the 3 core anchor currencies (Divine, Exalted, Chaos).
  */
-export function computeCoreRates(markets: RawAlvaMarket[]): {
+function computeCoreRates(markets: RawAlvaMarket[]): {
   exaltedPerDivine: number;
   chaosPerDivine: number;
   exaltedPerChaos: number;
@@ -102,7 +102,7 @@ export function computeCoreRates(markets: RawAlvaMarket[]): {
  * Computes Divine-denominated VWAP price for every item present in a single hour's markets,
  * weighting direct Divine, Chaos, and Exalted anchor pairs by Divine volume.
  */
-export function priceItemsForHour(
+function priceItemsForHour(
   markets: RawAlvaMarket[],
   coreRates: { exaltedPerDivine: number; chaosPerDivine: number; exaltedPerChaos: number }
 ): Map<
@@ -291,7 +291,7 @@ function deduplicateChronologicalBatches(
  * Protects against single-trade fat-finger outliers by detecting extreme
  * deviations from hourly VWAP (> 2.5x or < 1/2.5x), clipping them, and penalizing their rank.
  */
-export function scanSpreadOpportunities(
+function scanSpreadOpportunities(
   markets: RawAlvaMarket[],
   itemDivPrices: Map<string, { priceInDivine: number }>,
   options: { minVolumeDivine?: number; minStock?: number; limit?: number } = {}
@@ -370,7 +370,7 @@ export function scanSpreadOpportunities(
  * Scans liquid 3-hop cycles starting and ending in Divine, Chaos, or Exalted
  * using hourly VWAP rates to detect cross-market pricing inefficiencies.
  */
-export function scanTriangularArbitrage(
+function scanTriangularArbitrage(
   markets: RawAlvaMarket[],
   itemDivPrices: Map<string, { priceInDivine: number }>,
   options: { minVolumeDivine?: number; minProfitPct?: number; maxProfitPct?: number; limit?: number } = {}
@@ -407,10 +407,14 @@ export function scanTriangularArbitrage(
     const rBA = safeRatio(va, vb);
     if (!rAB || !rBA) continue;
 
-    const pA = itemDivPrices.get(a)?.priceInDivine;
-    const pB = itemDivPrices.get(b)?.priceInDivine;
-    const stockDivA = pA !== undefined && Number.isFinite(pA) && pA > 0 ? sa * pA : sa;
-    const stockDivB = pB !== undefined && Number.isFinite(pB) && pB > 0 ? sb * pB : sb;
+    const rawPA = itemDivPrices.get(a)?.priceInDivine;
+    const rawPB = itemDivPrices.get(b)?.priceInDivine;
+    const validPA = rawPA !== undefined && Number.isFinite(rawPA) && rawPA > 0 ? rawPA : undefined;
+    const validPB = rawPB !== undefined && Number.isFinite(rawPB) && rawPB > 0 ? rawPB : undefined;
+    const effPA = validPA ?? (validPB !== undefined ? validPB * rAB : undefined);
+    const effPB = validPB ?? (validPA !== undefined ? validPA * rBA : undefined);
+    const stockDivA = effPA !== undefined ? sa * effPA : sa;
+    const stockDivB = effPB !== undefined ? sb * effPB : sb;
 
     addEdge({ from: a, to: b, rate: rAB, volFrom: volDiv, volTo: volDiv, stockFrom: stockDivA, stockTo: stockDivB });
     addEdge({ from: b, to: a, rate: rBA, volFrom: volDiv, volTo: volDiv, stockFrom: stockDivB, stockTo: stockDivA });
@@ -502,7 +506,6 @@ export function buildAlvaOverview(
   }
 
   const latest = sorted[sorted.length - 1];
-  const latestCore = computeCoreRates(latest.markets);
 
   // Price every hour so we can build sparklines, 24h volume sums, and 24h/7d delta %
   const hourlyPriced = sorted.map((b) => {
@@ -514,7 +517,9 @@ export function buildAlvaOverview(
     };
   });
 
-  const latestPriced = hourlyPriced[hourlyPriced.length - 1].priced;
+  const latestHour = hourlyPriced[hourlyPriced.length - 1];
+  const latestCore = latestHour.core;
+  const latestPriced = latestHour.priced;
   const cutoff24h = latest.hourTs - 24 * 3600;
   const cutoff7d = latest.hourTs - 7 * 24 * 3600;
 

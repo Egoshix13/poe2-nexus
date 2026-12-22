@@ -55,7 +55,7 @@ export type DesktopAppSettings = AppSettings & {
   priceCheckOnlyInGame?: boolean;
 };
 
-export interface SharedAlvaRatesSnapshot {
+interface SharedAlvaRatesSnapshot {
   league: string;
   coreRates: AlvaOverviewPayload['coreRates'];
   updatedAt: string;
@@ -647,7 +647,7 @@ export interface DetectedPoe2Paths {
   clientLogPath?: string | null;
 }
 
-export interface ClientLogTailPayload {
+interface ClientLogTailPayload {
   path: string;
   found: boolean;
   changed?: boolean;
@@ -668,14 +668,14 @@ export interface Poe2GameStatusPayload {
   seq: number;
 }
 
-export interface ClientLogLinesPayload {
+interface ClientLogLinesPayload {
   path: string;
   lines: string[];
   reset: boolean;
   sizeBytes: number;
 }
 
-export interface OverlayVisibilityPayload {
+interface OverlayVisibilityPayload {
   label: string;
   visible: boolean;
 }
@@ -1110,7 +1110,7 @@ export async function queryTrade2PriceCheck(
   throw new Error('Live Trade2 queries require the native Windows PoE2 Nexus desktop app (CORS-free).');
 }
 
-export async function fetchTrade2Stats(
+async function fetchTrade2Stats(
   locale: 'en' | 'fr' | 'de' | 'es' | 'ru' | 'pt' | 'ko',
   forceRefresh = false
 ): Promise<Trade2StatEntry[]> {
@@ -1433,13 +1433,13 @@ export async function compareItemWithPob2(
   };
 }
 
-export interface BatchPob2CompareRequestItem {
+interface BatchPob2CompareRequestItem {
   id: string;
   itemText: string;
   slotHint?: string | null;
 }
 
-export interface BatchPob2CompareResultItem {
+interface BatchPob2CompareResultItem {
   id: string;
   ok: boolean;
   result?: Record<string, unknown>;

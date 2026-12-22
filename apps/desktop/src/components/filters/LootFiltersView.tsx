@@ -345,6 +345,16 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
     return analyzeFilterAgainstAlva(parsed, alvaOverview.items, 0.05, 45);
   }, [parsed, alvaOverview]);
 
+  const simItem = useMemo(
+    () => (subTab === 'simulator' && simRawText.trim() ? parsePoe2ClipboardItem(simRawText) : null),
+    [subTab, simRawText]
+  );
+
+  const simResult = useMemo(
+    () => (subTab === 'simulator' && simItem ? simulateFilterForItem(parsed, simItem) : null),
+    [subTab, parsed, simItem]
+  );
+
   const overrideSnippet = useMemo(
     () =>
       generateAlvaOverrideSnippet(alvaAudit, alvaOverview?.league || 'Conquerors of Wraeclast'),
@@ -549,7 +559,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
             <Save className="h-3.5 w-3.5" />
             {t.filters.saveWithBackup}
             {isDirty && (
-              <span className="h-1.5 w-1.5 rounded-full bg-accent-hi" aria-label="Unsaved changes" />
+              <span className="h-1.5 w-1.5 rounded-full bg-accent-ink" aria-label="Unsaved changes" />
             )}
           </button>
         </div>
@@ -762,19 +772,26 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
               </div>
 
               <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3.5">
-                {filteredBlocks.slice(0, visibleLimit).map((b) => {
+                {filteredBlocks.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-line bg-inset p-6 text-center text-body text-ink-3">
+                    {isFr
+                      ? 'Aucune règle ne correspond à ce filtre ou à cette recherche.'
+                      : 'No filter rules match the current search or filter.'}
+                  </div>
+                ) : (
+                  filteredBlocks.slice(0, visibleLimit).map((b) => {
                   const previewLabel =
                     b.baseTypes[0] ||
                     b.classes[0] ||
                     b.comment ||
                     b.section ||
                     `${b.action} Rule`;
-                  const bg = rgbaToCss(b.backgroundColor, 'rgba(17, 17, 16, 0.94)');
+                  const bg = rgbaToCss(b.backgroundColor, 'var(--color-inset)');
                   const fg = rgbaToCss(
                     b.textColor,
-                    b.action === 'Hide' ? 'rgba(147,142,133,0.8)' : 'rgba(238,212,159,1)'
+                    b.action === 'Hide' ? 'var(--color-ink-3)' : 'var(--color-accent-hi)'
                   );
-                  const bd = rgbaToCss(b.borderColor, 'rgba(230, 216, 184, 0.45)');
+                  const bd = rgbaToCss(b.borderColor, 'var(--color-accent)');
                   return (
                     <div
                       key={b.index}
@@ -850,7 +867,8 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                       </div>
                     </div>
                   );
-                })}
+                })
+                )}
                 {filteredBlocks.length > visibleLimit && (
                   <div className="pt-2 text-center">
                     <button
@@ -1046,7 +1064,18 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                 )}
 
                 <div className="overflow-hidden rounded-lg border border-line bg-inset">
-                  <table className="w-full border-collapse text-left">
+                  {!alvaOverview || alvaAudit.length === 0 ? (
+                    <div className="p-6 text-center text-body text-ink-3">
+                      {!alvaOverview
+                        ? isFr
+                          ? 'Données Alva en cours de chargement ou indisponibles — vérifie ta connexion.'
+                          : 'Alva market data is loading or unavailable — check your connection.'
+                        : isFr
+                          ? 'Aucun objet Alva liquide (≥ 0,05 Div) à auditer pour cette ligue.'
+                          : 'No liquid Alva items (≥ 0.05 Div) available to audit for this league.'}
+                    </div>
+                  ) : (
+                    <table className="w-full border-collapse text-left">
                     <thead className="sticky top-0 bg-raised text-small text-ink-3">
                       <tr className="border-b border-line">
                         <th className="px-3.5 py-2.5 font-medium">{isFr ? 'Objet' : 'Item'}</th>
@@ -1116,7 +1145,8 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                    </table>
+                  )}
                 </div>
               </div>
             </div>
@@ -1159,16 +1189,17 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
           )}
 
           {subTab === 'simulator' && (() => {
-            const simItem = simRawText.trim() ? parsePoe2ClipboardItem(simRawText) : null;
-            const simResult = simItem ? simulateFilterForItem(parsed, simItem) : null;
             const st = simResult?.style;
-            const dropBg = rgbaToCss(st?.backgroundColor, 'rgba(17, 17, 16, 0.94)');
+            const dropBg = rgbaToCss(st?.backgroundColor, 'var(--color-inset)');
             const dropFg = rgbaToCss(
               st?.textColor,
-              simResult?.action === 'Hide' ? 'rgba(147,142,133,0.85)' : 'rgba(238,212,159,1)'
+              simResult?.action === 'Hide' ? 'var(--color-ink-3)' : 'var(--color-accent-hi)'
             );
-            const dropBd = rgbaToCss(st?.borderColor, 'rgba(230, 216, 184, 0.5)');
+            const dropBd = rgbaToCss(st?.borderColor, 'var(--color-accent)');
             const dropSize = Math.min(24, Math.max(12, Math.round((st?.fontSize ?? 32) * 0.44)));
+            const unmodeled = (
+              simResult as { unmodeledPredicates?: string[] } | null
+            )?.unmodeledPredicates;
 
             return (
               <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
@@ -1369,6 +1400,17 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                           </div>
                         )}
 
+                        {unmodeled && unmodeled.length > 0 && (
+                          <div className="rounded-md border border-warn/35 bg-warn/10 px-3 py-2 text-small text-warn-hi">
+                            <span className="font-medium">
+                              {isFr
+                                ? 'Prédicats non simulés sur cette règle :'
+                                : 'Unmodeled predicates on this rule:'}{' '}
+                            </span>
+                            <span className="font-mono-num">{unmodeled.join(', ')}</span>
+                          </div>
+                        )}
+
                         {!simResult.matched && (
                           <p className="text-body text-ink-3">
                             {isFr
@@ -1391,7 +1433,7 @@ export const LootFiltersView: React.FC<LootFiltersViewProps> = ({
                   <FileCode2 className="h-3.5 w-3.5 text-accent" />
                   <span>
                     {isFr ? 'Source brute .filter PoE2' : 'Raw PoE2 .filter source'} (
-                    {rawText.length.toLocaleString()} {isFr ? 'octets' : 'bytes'})
+                    {rawText.length.toLocaleString(isFr ? 'fr-FR' : 'en-US')} {isFr ? 'octets' : 'bytes'})
                   </span>
                   {isDirty && (
                     <span className="rounded bg-accent/16 px-1.5 py-0.5 font-mono-num text-small text-accent-hi">

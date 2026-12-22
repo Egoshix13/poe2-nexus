@@ -174,6 +174,18 @@ export async function syncCastlesForLeague(
 
   if (prevRow) {
     if (prevRow.last_update === lastUpdate) {
+      // Quiet-period heartbeat: refresh sync_state.updated_at when GGG's snapshot is unchanged
+      // so /api/health does not false-alarm as degraded while the 5-minute cron is healthy.
+      const heartbeatIso = new Date().toISOString();
+      await db
+        .prepare(
+          `INSERT INTO sync_state (key, value, updated_at) VALUES (?, ?, ?)
+           ON CONFLICT(key) DO UPDATE SET
+             updated_at = excluded.updated_at
+           WHERE sync_state.value = excluded.value`
+        )
+        .bind(`castles:${league}`, lastUpdate, heartbeatIso)
+        .run();
       return { inserted: false, eventsCount: 0, lastUpdate };
     }
     const prevMs = Date.parse(prevRow.last_update);

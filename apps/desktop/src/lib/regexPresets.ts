@@ -1,4 +1,4 @@
-export const LS_REGEX_PRESETS = 'poe2nexus:regex_presets_v1';
+const LS_REGEX_PRESETS = 'poe2nexus:regex_presets_v1';
 const EVENT_REGEX_PRESETS_CHANGED = 'nexus:regex-presets-changed';
 
 export interface SavedRegexPreset {

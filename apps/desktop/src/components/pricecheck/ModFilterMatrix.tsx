@@ -134,7 +134,7 @@ export const ModFilterMatrix: React.FC<ModFilterMatrixProps> = React.memo(
                   next[idx] = { ...m, enabled: e.target.checked };
                   onUpdateMods(next);
                 }}
-                className="h-3.5 w-3.5 shrink-0 accent-accent disabled:opacity-30"
+                className="shrink-0 disabled:opacity-30"
               />
               <span
                 className={`shrink-0 rounded border px-1 font-mono-num text-micro ${

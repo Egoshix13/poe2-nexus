@@ -13,6 +13,7 @@ import {
   mergeEffectiveBuildWeights,
   rankBuildStatWeights,
   rateBuildGear,
+  rateEquippedItem,
   synthesizePob2ItemTextFromTrade2Listing,
   targetGoodModsForLevel,
   verifyTranslatedItemNumbers,
@@ -44,7 +45,6 @@ import {
 import {
   analyzeTrade2Listings,
   buildAdvancedTrade2Payload,
-  buildTrade2SearchPayload,
   buildTrade2StatIndex,
   computeSmartMinRoll,
   computeWeaponDpsFilterPlan,
@@ -56,6 +56,7 @@ import {
   parsePoe2ClipboardItem,
   scoreModForAutoSelect,
   shouldPreferLocalForStat,
+  tradePriceToDivine,
   translateClipboardItemToEnglishForPob2,
 } from '../price-check.js';
 import {
@@ -83,7 +84,6 @@ import {
 } from '../meta-builds.js';
 import {
   buildNewsPlainExcerpt,
-  classifyPoe2News,
   parseNewsInlineSpans,
   parseSteamNewsBlocks,
 } from '../news-engine.js';
@@ -307,7 +307,19 @@ test('price-check parses PoE2 currency and rare weapon clipboards accurately', (
   assert.equal(parsedRare.sockets, 2);
   assert.equal(parsedRare.corrupted, true);
 
-  const payload = buildTrade2SearchPayload(parsedRare, { includeDps: true, includeItemLevel: true });
+  const payload = buildAdvancedTrade2Payload(parsedRare, {
+    listingMode: 'securable',
+    useBaseType: true,
+    useCategory: Boolean(parsedRare.tradeCategory),
+    includeItemLevel: true,
+    includeSockets: false,
+    includeDps: true,
+    includeDefenses: false,
+    includeSpirit: false,
+    corruptedFilter: 'any',
+    collapseByAccount: true,
+    modFilters: [],
+  });
   assert.equal((payload.query as Record<string, unknown>).type, 'Broad Greatsword');
 });
 
@@ -1219,12 +1231,7 @@ test('meta-builds catalog has unique IDs, verified HTTPS hosts, clean filters, a
   assert.ok(stub.skills && stub.skills.length >= 2);
 });
 
-test('news-engine classifies PoE2 updates and parses BBCode safely without raw HTML', () => {
-  assert.equal(classifyPoe2News('1.0.0c Patch Notes & Hotfix 4'), 'patch');
-  assert.equal(classifyPoe2News('Path of Exile 2 Full Release - What We Are Working On'), 'dev');
-  assert.equal(classifyPoe2News('Path of Exile 2: Conquerors of Wraeclast Challenge Rewards'), 'league');
-  assert.equal(classifyPoe2News('Path of Exile 2 Full Release Launch Twitch Drops'), 'event');
-
+test('news-engine parses BBCode safely without raw HTML', () => {
   const sample =
     '[h1][b]Conquerors Balance[/b][/h1]' +
     '[p]Gold costs are [b]halved[/b] — see [url=https://www.pathofexile.com/forum]Forum[/url] and [url=javascript:alert(1)]Bad[/url].[/p]' +
@@ -3639,7 +3646,6 @@ test('Phase 2 news-engine & build-planner: nested BBCode/HTML entities, weapon-s
   const list = blocks.find((b) => b.kind === 'list');
   assert.ok(list && list.kind === 'list');
   assert.ok(list.items.length >= 2);
-  assert.equal(classifyPoe2News('Path of Exile 2 1.0.2a Hotfix Notes', 'Fixed crash'), 'patch');
 
   // 2) build-planner: mutually exclusive Weapon Set 1 + Set 2 not double-counted; additional_text round-trips
   const rawBuild = JSON.stringify({
@@ -3777,4 +3783,286 @@ test('Phase 3C verifier regressions: BBCode flanking [b], resetMs<=lastLineMs, A
   ]);
   assert.equal(slowCmp.slots[0]?.verdict, 'downgrade');
   assert.ok((slowCmp.slots[0]?.score ?? 0) < 0);
+});
+
+test('Core audit fixes: header newline guard, 0,125 EU decimals, multi-predicate filters, zero-amount fixers, currency verdicts, Chance & upgrade apiQuery', () => {
+  // 1) extractHeaderNum must NOT eat newlines into next-line digits (Armour: 420\n25% -> 420, not 42025)
+  const candChest = parsePoe2ClipboardItem(
+    'Item Class: Body Armours\nRarity: Rare\nStrong Vest\nLeather Vest\n--------\nArmour: 600\n--------\n+90 to maximum Life'
+  );
+  assert.ok(candChest);
+  const chestCmp = compareClipboardItemDeterministic(candChest, [
+    {
+      id: 'eq-chest',
+      slot: 'Body Armour',
+      rarity: 'Rare',
+      name: 'Old Vest',
+      baseType: 'Leather Vest',
+      rawText: 'Rarity: Rare\nOld Vest\nLeather Vest\nArmour: 420\n25% increased Armour\n+80 to maximum Life',
+      mods: ['25% increased Armour', '+80 to maximum Life'],
+      implicits: [],
+    },
+  ]);
+  assert.equal(chestCmp.slots[0]?.verdict, 'upgrade');
+  assert.ok((chestCmp.slots[0]?.score ?? 0) > 0);
+
+  // 2) EU 3-decimal 0,125 in trade whisper must parse as 0.125 (NOT 125!)
+  const euWhisperLog =
+    '2026/12/20 12:00:00 100 abc [INFO Client 1] @De Buyer: Bonjour, je souhaiterais acheter votre Ring affiché pour 0,125 Orbe divin dans Conquerors of Wraeclast';
+  const euSess = parseClientLogLines(euWhisperLog, { freezeAtLastLog: true });
+  assert.equal(euSess.whispers[0]?.tradeAmount, 0.125);
+  assert.equal(euSess.whispers[0]?.tradeCurrency, 'divine');
+
+  // 3) Multi-predicate `.filter` range rules (ItemLevel >= 70 + ItemLevel <= 80) + unmodeledPredicates
+  const rangeFilter = parseLootFilter(
+    [
+      'Show # Mid-tier chase',
+      '  Class == "Body Armours"',
+      '  ItemLevel >= 70',
+      '  ItemLevel <= 80',
+      '  HasExplicitMod >= 2 "of the"',
+      '  SetFontSize 42',
+      'Hide # Low-tier',
+      '  Class == "Body Armours"',
+    ].join('\n')
+  );
+  assert.deepEqual(rangeFilter.blocks[0]?.itemLevels, ['>= 70', '<= 80']);
+  const lowChest = parsePoe2ClipboardItem(
+    'Item Class: Body Armours\nRarity: Rare\nLow Vest\nLeather Vest\n--------\nItem Level: 12\n--------\n+5 to maximum Life'
+  );
+  const midChest = parsePoe2ClipboardItem(
+    'Item Class: Body Armours\nRarity: Rare\nMid Vest\nLeather Vest\n--------\nItem Level: 75\n--------\n+50 to maximum Life'
+  );
+  assert.ok(lowChest && midChest);
+  const lowSim = simulateFilterForItem(rangeFilter, lowChest);
+  assert.equal(lowSim.action, 'Hide');
+  const midSim = simulateFilterForItem(rangeFilter, midChest);
+  assert.equal(midSim.action, 'Show');
+  assert.deepEqual(midSim.unmodeledPredicates, ['HasExplicitMod >= 2 "of the"']);
+
+  // 4) analyzeTrade2Listings ignores 0-amount unpriced listings for suspectedFixer / fixerCount
+  const analysis = analyzeTrade2Listings(
+    [
+      { id: '0', amount: 0, currency: 'exalted', account: 'a0', indexedAt: '', itemName: 'X' },
+      { id: '1', amount: 100, currency: 'exalted', account: 'a1', indexedAt: '', itemName: 'X' },
+      { id: '2', amount: 105, currency: 'exalted', account: 'a2', indexedAt: '', itemName: 'X' },
+      { id: '3', amount: 110, currency: 'exalted', account: 'a3', indexedAt: '', itemName: 'X' },
+      { id: '4', amount: 115, currency: 'exalted', account: 'a4', indexedAt: '', itemName: 'X' },
+    ],
+    { exaltedPerDivine: 200, chaosPerDivine: 25, exaltedPerChaos: 8 }
+  );
+  assert.ok(analysis);
+  assert.equal(analysis.sampleCount, 4);
+  assert.equal(analysis.fixerCount, 0);
+  assert.equal(analysis.enrichedListings.find((l) => l.id === '0')?.suspectedFixer, undefined);
+
+  // 5) computeItemDecisionVerdict treats currency.* subtypes with Normal rarity as liquid currency
+  const soulCore = parsePoe2ClipboardItem(
+    'Item Class: Soul Cores\nRarity: Normal\nSoul Core of Azcapa\n--------\n+10% to Spirit'
+  );
+  assert.ok(soulCore);
+  const scVerdict = computeItemDecisionVerdict({
+    parsed: soulCore,
+    alvaValueDivine: 0.5,
+    alvaValueExalted: 100,
+  });
+  assert.equal(scVerdict?.action, 'sell');
+  assert.equal(scVerdict?.badgeEn, 'SELL / LIQUID');
+
+  // 6) Orb of Chance live Alva pricing in both tradePriceToDivine and convertPriceToDivine
+  const chanceOverview = {
+    league: 'Conquerors of Wraeclast',
+    latestHourTs: 1,
+    hoursIncluded: 1,
+    coreRates: { exaltedPerDivine: 300, chaosPerDivine: 30, exaltedPerChaos: 10 },
+    items: [
+      {
+        itemId: CORE_CURRENCY_IDS.chance,
+        name: 'Orb of Chance',
+        category: 'Currency',
+        priceInDivine: 0.02,
+        priceInExalted: 6,
+        priceInChaos: 0.6,
+        volume24hDivine: 50,
+        volume1hDivine: 5,
+        volumeUnits24h: 2500,
+        stockHigh: 500,
+        stockLow: 200,
+        change24hPct: 0,
+        change7dPct: 0,
+        pairCount: 2,
+        sparkline: [],
+      },
+    ],
+    spreads: [],
+    triangular: [],
+  } as AlvaOverviewPayload;
+  assert.equal(tradePriceToDivine(5, 'chance', chanceOverview), 0.1);
+  assert.equal(convertPriceToDivine(5, 'chance', null, chanceOverview).divine, 0.1);
+
+  // 7) buildUpgradeAdvice forwards alvaRates.exaltedPerDivine & exposes apiQuery (no weight group)
+  const bootsRating = rateEquippedItem(
+    { slot: 'Boots', id: 'b1', rarity: 'Rare', name: 'Old Boots', baseType: 'Iron Greaves', rawText: '', mods: ['+20 to maximum Life'], implicits: [] },
+    80
+  );
+  const advice = buildUpgradeAdvice(
+    [bootsRating],
+    { Life: 2000, FireResist: 75, ColdResist: 75, LightningResist: 75 },
+    80,
+    'Conquerors of Wraeclast',
+    2,
+    { exaltedPerDivine: 300, chaosPerDivine: 30, exaltedPerChaos: 10 }
+  );
+  assert.ok(advice[0]);
+  const priceCap = (
+    advice[0].tradeQuery as { query: { filters: { trade_filters: { filters: { price: unknown } } } } }
+  ).query.filters.trade_filters.filters.price;
+  assert.deepEqual(priceCap, { max: 600 });
+  assert.ok(advice[0].apiQuery);
+  assert.equal(JSON.stringify(advice[0].apiQuery).includes('"type":"weight"'), false);
+});
+
+test('6-locale parity matrix (EN/FR/DE/ES/RU/PT): currency plurals, whispers, waystones, mod tags, weapon DPS & research slugs', () => {
+  // 1) Plural & inflected currency names across locales
+  const pluralCases: Array<[string, string]> = [
+    ['Divine Orbs', 'divine'],
+    ['Exalted Orbs', 'exalted'],
+    ['Orbes divins', 'divine'],
+    ['Orbes exaltés', 'exalted'],
+    ['Göttlichen Sphären', 'divine'],
+    ['Erhabenen Sphären', 'exalted'],
+    ['Orbes divinos', 'divine'],
+    ['Orbes exaltados', 'exalted'],
+    ['Orbes divinas', 'divine'],
+    ['Miroirs de Kalandra', 'mirror'],
+    ['Божественных сфер', 'divine'],
+  ];
+  for (const [raw, expected] of pluralCases) {
+    assert.equal(normalizeTradeCurrency(raw), expected, `Failed plural currency "${raw}"`);
+  }
+
+  // 2) DE whisper without trailing "kaufen" + FR multi-orb whisper
+  const multiLog = [
+    '2026/12/20 12:00:00 100 abc [INFO Client 1] @Von Käufer: Hi, ich möchte deinen Ring gelistet für 2 Göttlichen Sphären in Conquerors of Wraeclast',
+    '2026/12/20 12:01:00 100 abc [INFO Client 1] @De Acheteur: Bonjour, je souhaiterais acheter votre Arc affiché pour 3 Orbes divins dans Conquerors of Wraeclast',
+  ].join('\n');
+  const logSummary = parseClientLogLines(multiLog, { freezeAtLastLog: true });
+  assert.equal(logSummary.whispers.length, 2);
+  const deW = logSummary.whispers.find((w) => w.player === 'Käufer');
+  const frW = logSummary.whispers.find((w) => w.player === 'Acheteur');
+  assert.equal(deW?.isTrade, true);
+  assert.equal(deW?.tradeCurrency, 'divine');
+  assert.equal(deW?.tradeAmount, 2);
+  assert.equal(frW?.isTrade, true);
+  assert.equal(frW?.tradeCurrency, 'divine');
+  assert.equal(frW?.tradeAmount, 3);
+
+  // 3) 6-locale Waystone Radar juice extraction, localized Note skipping, and PT/ES/RU hazards
+  const wsCases: Array<{
+    loc: string;
+    raw: string;
+    expectedRarity: number;
+    expectedPack: number;
+    expectedHazard: string;
+  }> = [
+    {
+      loc: 'de',
+      raw: 'Gegenstandsklasse: Wegsteine\nSeltenheit: Selten\nMap\nWegstein (Stufe 15)\n--------\nWegsteinstufe: 15\nGegenstandsseltenheit: +85%\nMonstergruppengröße: +30%\n--------\nMonster durchdringen 25% Elementarwiderstand\n--------\nNotiz: ~price 10 exalted (Players are Cursed with Temporal Chains)',
+      expectedRarity: 85,
+      expectedPack: 30,
+      expectedHazard: 'ele_pen',
+    },
+    {
+      loc: 'es',
+      raw: 'Clase de objeto: Piedras de vía\nRareza: Raro\nMapa\nPiedra de vía (Grado 15)\n--------\nGrado de piedra de vía: 15\nRareza de objetos: +70%\nTamaño de grupo: +22%\n--------\nLos jugadores tienen 40% menor umbral de aturdimiento\n--------\nNota: ~price 5 exalted (Monsters Penetrate Elemental Resistances)',
+      expectedRarity: 70,
+      expectedPack: 22,
+      expectedHazard: 'ailment_thresh',
+    },
+    {
+      loc: 'pt',
+      raw: 'Classe do Item: Pedras de via\nRaridade: Raro\nMapa\nPedra de via (Grau 15)\n--------\nGrau da Pedra de Via: 15\nRaridade de itens: +90%\nTamanho do grupo: +25%\n--------\nMonstros têm 30% de chance de acerto crítico aumentada\n--------\nNota: ~price 5 exalted (Monsters Penetrate Elemental Resistances)',
+      expectedRarity: 90,
+      expectedPack: 25,
+      expectedHazard: 'crit_multi',
+    },
+    {
+      loc: 'ru',
+      raw: 'Класс предмета: Путевые камни\nРедкость: Редкий\nКарта\nПутевой камень (Уровень 15)\n--------\nУровень путевого камня: 15\nРедкость предметов: +65%\nРазмер групп монстров: +18%\n--------\nУ игроков на 35% меньше порог оглушения\n--------\nПримечание: ~price 5 exalted (Monsters Penetrate Elemental Resistances)',
+      expectedRarity: 65,
+      expectedPack: 18,
+      expectedHazard: 'ailment_thresh',
+    },
+  ];
+  for (const tc of wsCases) {
+    const parsedWs = parsePoe2ClipboardItem(tc.raw);
+    assert.ok(parsedWs, `Failed to parse ${tc.loc} waystone`);
+    const ev = evaluateWaystoneItem(parsedWs, 'es_ci');
+    assert.equal(ev.juice.itemRarityPct, tc.expectedRarity, `${tc.loc} rarity`);
+    assert.equal(ev.juice.packSizePct, tc.expectedPack, `${tc.loc} packSize`);
+    const allHitIds = [...ev.fatalHits, ...ev.warnHits, ...ev.safeNotes].map((h) => h.modId);
+    assert.ok(allHitIds.includes(tc.expectedHazard), `${tc.loc} missing hazard ${tc.expectedHazard}`);
+    assert.equal(allHitIds.includes('temp_chains'), false, `${tc.loc} leaked Note section`);
+    if (tc.expectedHazard !== 'ele_pen') {
+      assert.equal(allHitIds.includes('ele_pen'), false, `${tc.loc} leaked Note section`);
+    }
+  }
+
+  // 4) ES/PT mod suffix tags: (runa), (fracturada), (fraturada), (profanada), (implícita)
+  const esItem = parsePoe2ClipboardItem(
+    [
+      'Clase de objeto: Anillos',
+      'Rareza: Raro',
+      'Anillo de Prueba',
+      'Anillo de oro',
+      '--------',
+      '+20 a la vida máxima (implícita)',
+      '--------',
+      '+15% a la resistencia al fuego (runa)',
+      '+90 a la vida máxima (fracturada)',
+      '+30% a la resistencia al hielo (profanada)',
+    ].join('\n')
+  );
+  assert.ok(esItem);
+  assert.deepEqual(
+    esItem.mods.map((m) => m.kind),
+    ['implicit', 'rune', 'fractured', 'desecrated']
+  );
+
+  // 5) buildItemResearchLinks resolves French catalog name ("Orbe divin") to canonical English slug ("Divine_Orb")
+  const frDivine = parsePoe2ClipboardItem(
+    "Classe d'objet: Objets monétaires empilables\nRareté: Objet monétaire\nOrbe divin\n--------\nTaille de pile: 1/20"
+  );
+  assert.ok(frDivine);
+  const links = buildItemResearchLinks(frDivine, 'fr');
+  assert.equal(links.wikiUrl, 'https://www.poe2wiki.net/wiki/Divine_Orb');
+  assert.equal(links.poe2dbUrl, 'https://poe2db.tw/fr/Divine_Orb');
+
+  // 6) buildWeightedSlotUpgradeQuery extracts weapon DPS floor from DE localized equipped weapon
+  const deWpn = {
+    id: 'w-de',
+    slot: 'Weapon 1',
+    rarity: 'Rare',
+    name: 'Schwert',
+    baseType: 'Broad Greatsword',
+    rawText: 'Physischer Schaden: 200-400\nAngriffe pro Sekunde: 1,50',
+    mods: [],
+    implicits: [],
+  };
+  const deQ = buildWeightedSlotUpgradeQuery(
+    { slot: 'Weapon 1', trade2Category: 'weapon.twosword', baseType: 'Broad Greatsword' },
+    { Life: 2000 },
+    85,
+    'Conquerors of Wraeclast',
+    3,
+    null,
+    'dps',
+    'de',
+    [deWpn],
+    250
+  );
+  const eqFilters = (
+    deQ.tradeQuery as { query: { filters: { equipment_filters?: { filters?: { pdps?: { min: number } } } } } }
+  ).query.filters.equipment_filters?.filters;
+  assert.equal(eqFilters?.pdps?.min, Math.floor(450 * 0.9));
 });

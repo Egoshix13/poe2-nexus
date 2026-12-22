@@ -26,16 +26,7 @@ export const BRAND = {
 export const GGG_ENDPOINTS = {
   castlesBase: 'https://web.poecdn.com/api/endgame-castles',
   currencyExchangeBase: 'https://web.poecdn.com/api/currency-exchange/poe2',
-  tradeStaticEn: 'https://www.pathofexile.com/api/trade2/data/static',
-  tradeStaticFr: 'https://fr.pathofexile.com/api/trade2/data/static',
   tradeLeagues: 'https://www.pathofexile.com/api/trade2/data/leagues',
-  tradeSearchBase: 'https://www.pathofexile.com/api/trade2/search',
-  tradeFetchBase: 'https://www.pathofexile.com/api/trade2/fetch',
-  skillTreeExportRepo: 'https://github.com/grindinggear/poe2-skilltree-export',
-  skillTreeDataUrl: 'https://raw.githubusercontent.com/grindinggear/poe2-skilltree-export/main/data.json',
-  oauthAuthorize: 'https://www.pathofexile.com/oauth/authorize',
-  oauthToken: 'https://www.pathofexile.com/oauth/token',
-  apiBase: 'https://api.pathofexile.com',
 } as const;
 
 export const CORE_CURRENCY_IDS = {
@@ -47,4 +38,5 @@ export const CORE_CURRENCY_IDS = {
   regal: 'Metadata/Items/Currency/CurrencyUpgradeMagicToRare',
   alchemy: 'Metadata/Items/Currency/CurrencyUpgradeToRare',
   vaal: 'Metadata/Items/Currency/CurrencyCorrupt',
+  chance: 'Metadata/Items/Currency/CurrencyUpgradeRandomly',
 } as const;

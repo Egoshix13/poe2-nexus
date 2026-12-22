@@ -1,63 +1,68 @@
-# PoE2 Nexus — Public Launch Playbook (`Egoshix13/poe2-nexus`)
+# PoE2 Nexus — Release & Community Playbook (`Egoshix13/poe2-nexus`)
 
-Tout est déjà codé, sécurisé et prêt dans ce dépôt. Suis ces 5 étapes dans l'ordre pour lancer **PoE2 Nexus v1.7.0** publiquement et maximiser tes installations dès le premier jour.
-
----
-
-## Étape 1 — Créer le dépôt GitHub & publier automatiquement `v1.7.0` (3 minutes)
-
-1. Va sur **<https://github.com/new>** (connecté en tant que **Egoshix13**).
-   - **Repository name :** `poe2-nexus`
-   - **Visibility :** `Public`
-   - **Ne coche PAS** *Add a README / .gitignore / license* (tout est déjà commité en local !).
-2. *(Optionnel — annonces auto sur ton Discord)* : dans **Settings → Secrets and variables → Actions**, ajoute le secret `DISCORD_RELEASES_WEBHOOK` (URL webhook de ton salon `#releases`).
-3. Ouvre PowerShell dans `c:\Users\tonyh\Documents\POE2APPS` et pousse le code + le tag `v1.7.0` :
-
-```powershell
-git push -u origin main
-git tag v1.7.0
-git push origin v1.7.0
-```
-
-**Ce qui se passe automatiquement dans GitHub Actions (`.github/workflows/release.yml`) :**
-- Lance tous les tests (`shared`, `worker`, `typecheck`, `npm audit`, `cargo test`).
-- Compile les installateurs Windows **NSIS `.exe`** et **MSI `.msi`** publiquement sur `windows-latest`.
-- Génère `SHA256SUMS.txt`.
-- Crée la **GitHub Release `v1.7.0`** avec les téléchargements directs + annonce Discord !
+Checklist opérationnelle et kit de communication à jour pour **PoE2 Nexus v1.7.0**.
 
 ---
 
-## Étape 2 — Déployer le site vitrine (`apps/web`) gratuitement (2 minutes)
+## 1. Publier une nouvelle release (`vX.Y.Z`)
 
-### Option A — Cloudflare Pages (Recommandé, SSL gratuit + ultra-rapide)
-1. Va sur **Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git**.
-2. Sélectionne `Egoshix13/poe2-nexus`.
-3. Paramètres de build :
-   - **Build command :** *(vide — site statique pur !)*
-   - **Build output directory :** `apps/web`
-4. Déploie ! Ton site est en ligne en 30 secondes (ex. `poe2-nexus.pages.dev`, ou branche ton nom de domaine type `poe2nexus.gg` / `poe2nexus.com`).
+1. Bump atomique des manifests, du site et des docs :
+   ```powershell
+   node scripts/bump-version.mjs --dry-run 1.7.0
+   node scripts/bump-version.mjs <X.Y.Z>
+   ```
+2. Mettre à jour `CHANGELOG.md` et synchroniser les lockfiles :
+   ```powershell
+   npm install --package-lock-only
+   cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+   ```
+3. Vérification complète locale (parité exacte `.github/workflows/ci.yml`) :
+   ```powershell
+   npm run check
+   Push-Location apps/worker; npx wrangler deploy --dry-run; Pop-Location
+   cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+   cargo clippy --locked --all-targets --manifest-path apps/desktop/src-tauri/Cargo.toml -- -D warnings
+   npm audit --omit=dev
+   ```
+4. Pousser `main` et le tag annoté `vX.Y.Z` :
+   ```powershell
+   git push origin main
+   git tag -a vX.Y.Z -m "Release vX.Y.Z"
+   git push origin vX.Y.Z
+   ```
 
-### Option B — GitHub Pages (Gratuit directement depuis ton repo)
-- Dans **GitHub → Settings → Pages**, choisis *GitHub Actions* ou publie le dossier `apps/web`.
-
-*(Pense aussi à déployer la dernière version du Cloudflare Worker avec cache `s-maxage` + `stale-while-revalidate` : `npm --workspace=@poe2-nexus/worker run deploy`.)*
+**Ce qui s'exécute automatiquement dans GitHub Actions (`.github/workflows/release.yml`) :**
+- Valide la correspondance du tag sur les 8 manifests + lance `test:shared`, `test:mcp`, `test:worker`, `typecheck`, `scripts/verify-web.mjs`, `wrangler deploy --dry-run`, `npm audit --omit=dev`, `cargo test --locked`.
+- Compile les installateurs Windows **NSIS `.exe`** et **MSI `.msi`** sur `windows-latest` (et les signe automatiquement si les 6 secrets `AZURE_*` sont présents).
+- Génère `SHA256SUMS.txt`, publie la **GitHub Release** et poste l'annonce Discord (si `DISCORD_RELEASES_WEBHOOK` est configuré).
 
 ---
 
-## Étape 3 — Supprimer Windows SmartScreen (Fort impact conversion)
+## 2. Déploiement Cloudflare (Site statique + Worker API)
 
-1. **Immédiat (gratuit) :**
-   - Upload le `.exe` de la GitHub Release sur **VirusTotal** et ajoute le lien du rapport dans la description de la Release + ton post Reddit.
-   - Soumets le manifeste **`packaging/winget/Egoshix13.PoE2Nexus.yaml`** sur `microsoft/winget-pkgs` (les joueurs adorent `winget install Egoshix13.PoE2Nexus`).
-2. **Dès que tu veux 0 avertissement SmartScreen :**
-   - **Azure Trusted Signing** (~10 €/mois) : configure les 6 secrets `AZURE_*` dans GitHub Actions — le workflow `.github/workflows/release.yml` a **déjà le step `azure/trusted-signing-action` prêt** et signera automatiquement chaque `.exe` et `.msi` !
-   - Ou **SignPath Foundation** (gratuit pour projets open-source éligibles).
+Deux Workers distincts coexistent :
+1. **`poe2-nexus` (Site vitrine `apps/web`) :**
+   - URL : `https://poe2-nexus.voltautonome.workers.dev`
+   - **Auto-déployé automatiquement sur `git push origin main`** avec `_headers` (CSP stricte `style-src 'self'` sans `'unsafe-inline'` + règles `Cache-Control` pour polices/médias).
+2. **`poe2-nexus-worker` (API + Crons + D1 `apps/worker`) :**
+   - URL : `https://poe2-nexus-worker.voltautonome.workers.dev`
+   - Appliquer toute nouvelle migration D1 puis déployer `apps/worker` (`npm --workspace=@poe2-nexus/worker run db:migrate:remote` & `npm --workspace=@poe2-nexus/worker run deploy`), en préservant les crons (`*/5 * * * *`, `5 * * * *`) et les secrets.
 
 ---
 
-## Étape 4 — Enregistrer le Client Public OAuth 2.1 officiel auprès de GGG
+## 3. Distribution Windows & Signature
 
-Envoie cet email depuis **`egoshix30@gmail.com`** à **`oauth@grindinggear.com`** :
+1. **WinGet (`microsoft/winget-pkgs`) :**
+   - Mettre à jour `packaging/winget/` et soumettre la nouvelle version (`winget install Egoshix13.PoE2Nexus`) dès que la PR précédente est mergée.
+2. **Signature Windows (0 alerte SmartScreen) :**
+   - **Azure Trusted Signing** (~15 €/mois) : configurer les 6 secrets `AZURE_*` dans GitHub Actions (`release.yml` contient déjà les steps `azure/trusted-signing-action` avec `files-folder-recurse: true`).
+   - Ou **SignPath Foundation** pour projets open-source éligibles.
+
+---
+
+## 4. Enregistrement OAuth 2.1 Public Client auprès de GGG *(en pause côté GGG)*
+
+> **Statut :** GGG ne traite pas actuellement les nouvelles demandes d'enregistrement OAuth. Conserver ce modèle prêt dès réouverture des inscriptions (`oauth@grindinggear.com` depuis `egoshix30@gmail.com`) :
 
 ```text
 Subject: OAuth 2.1 Public Client Registration — PoE2 Nexus (Open-Source PoE2 1.0 Tool)
@@ -91,57 +96,44 @@ Egoshix13
 
 ---
 
-## Étape 5 — Kit Marketing Jour J (Prêt à copier-coller)
+## 5. Kit Communication Release (EN & FR)
 
-### 1. Prépare 1 vidéo de 35–45 secondes (60 fps, sans blabla)
-Séquence recommandée :
-- `0–12s` : In-game PoE2 → `Ctrl+E` sur un rare → clique sur 2 sous-stats → ajuste Min/Max → résultat live Trade2 instantané.
-- `12–22s` : `Ctrl+E` sur un Waystone → **Hazard Radar `<1ms`** rouge/ambre + clic vers le Regex Builder.
-- `22–34s` : `Alt+W` → **Conquerors of Wraeclast War Map** (zoom, lignes de front, Timelapse).
-- `34–42s` : `Alt+E` → **Alva Spread Scanner & Arbitrage Triangulaire**.
-
-### 2. Post Reddit `r/PathOfExile2` (Meilleur horaire : Mar–Jeu 15h–18h heure FR)
+### Post Reddit `r/PathOfExile2` (Meilleur horaire : Mar–Jeu 15h–18h CET)
 
 **Titre :**
-> `I built a free, 5 MB native Rust overlay for PoE2 1.0 (No Overwolf, No Ads, Open Source): Live Sub-Stat Price Check (Ctrl+E), Waystone Hazard Radar, Conquerors War Map + Timelapse & Alva Arbitrage`
+> `PoE2 Nexus v1.7.0 — Free ~5.5 MB native Rust overlay for PoE2 1.0 (No Overwolf, No Ads, GPLv3): Ctrl+E Sub-Stat Price Check + Warm Headless PoB2 Deltas (6 languages), Upgrade Sniper, Waystone Radar, War Map & Alva Arbitrage`
 
-**1er commentaire (à poster dans la seconde qui suit la publication vidéo) :**
+**1er commentaire :**
 ```markdown
-Hey Exiles! I wanted a single, ultra-lightweight tool built natively for **Path of Exile 2 (1.0 — Conquerors of Wraeclast)** without Electron RAM bloat, Overwolf, or ads — so I built **PoE2 Nexus** in Rust + Tauri v2 (~5.3 MB installer).
+Hey Exiles! **PoE2 Nexus v1.7.0** is live — a free, GPLv3 native Rust + Tauri v2 (~5.5 MB installer) command center & overlay built specifically for **Path of Exile 2 (1.0 — Conquerors of Wraeclast)** with zero Overwolf, zero ads, and zero telemetry.
 
 ### Download & Source (100% Open Source — GPLv3)
 - **Official Website & Interactive Preview:** https://poe2-nexus.voltautonome.workers.dev
 - **Direct Windows Installer (`.exe` / `.msi`):** https://github.com/Egoshix13/poe2-nexus/releases/latest
 - **Source Code & Public CI Builds:** https://github.com/Egoshix13/poe2-nexus
 - **Discord Community (feedback, bugs, `.build` sharing):** https://discord.gg/SF8yBt2559
-- **Optional Support (funds Azure Windows code signing to remove SmartScreen + upcoming 24/7 Guild Bot):** https://ko-fi.com/egoshix · https://github.com/sponsors/Egoshix13
+- **Optional Support (funds Azure Windows code signing + upcoming 24/7 Guild Bot):** https://ko-fi.com/egoshix · https://github.com/sponsors/Egoshix13
 
-### Coming Next (Public Roadmap)
-- **v1.2.0 (Free):** 1-click GGG OAuth 2.1 sign-in (on hold: GGG is not processing new app registrations), DE/ES/RU/PT/KO stat parsers, WinGet package.
-- **Upcoming PoE2 Nexus Cloud & Guild Bot:** 24/7 Discord DM price/Blood Moon alerts (even while PC is off) + a **Conquerors Guild Discord Bot** for live citadel defense feeds! *(Core desktop app stays 100% free, GPLv3, zero ads forever.)*
+### Highlights in v1.7.0
+- **Instant Price Check (`Ctrl+E`) + Warm PoB2 Daemon (~31 ms):** Single `Ctrl+Alt+C` copy, Prefix/Suffix Tiers, clickable sub-stat Min/Max across **7 Trade2 locales (~19,085 stats)**, fair-median price-fixer filtering, Alva Craft Advisor, and **6-language → EN** headless PoB2 DPS/EHP deltas (`EN/FR/DE/ES/RU/PT`).
+- **Upgrade Sniper & 1-Click `pobb.in` Import:** Background Trade2 scans ranked by PoB2 DPS/Divine (works signed out too) + 5,593-node official `.build` planner.
+- **`<1ms` Waystone Hazard Radar & 6-Locale Regex Studio:** Archetype danger verdicts synced with your 250-char stash/vendor regex + EN/FR endgame cheat sheets.
+- **Conquerors of Wraeclast War Map + Alva Economy:** All 4 leagues, live war-front strip, heatmaps, timelapse, Blood Moon toasts, 3,300+ Alva markets, Spread Scanner & Triangular Arbitrage.
+- **Session Tracker, Loot Filter Drop Simulator & `@poe2-nexus/mcp` (17 tools):** Read-only `Client.txt` tracker with PoE2 auto-pause, dump-tab `Div/h`, `.filter` drop simulator, and local MCP server.
 
-### What's inside
-- **Instant Price Check (`Ctrl+E`)**: Captures Advanced Mods (`Ctrl+Alt+C`), shows Prefix/Suffix Tiers (`P·T1`/`S·T2`), roll perfection `%`, open affix count, clickable **sub-stat checkboxes with Min & Max bounds** (works across EN + FR game clients simultaneously), HTTP/2 + Brotli + 45s cache, and `<1ms` Alva instant pricing.
-- **`<1ms` Waystone Hazard Radar + Synced Regex Builder**: Flags bricked mods for your build archetype (`Balanced`, `ES/CI`, `Armour`, `Evasion`, `HC`) + 250-char Stash/Vendor Regex Builder + Endgame Cheat Sheets (Sekhemas, Chaos, iLvl/Omens).
-- **Conquerors of Wraeclast War Map**: All 4 leagues, territory halos, frontlines, 4 heatmaps, historical Timelapse & non-intrusive Blood Moon / capture alerts.
-- **Alva Currency Exchange**: Live VWAP in Div/Ex/Chaos, 24h movers, fat-finger-filtered **Spread Scanner** & **Triangular Arbitrage**.
-- **Native `.build` Planner + `.filter` Advisor + read-only `Client.txt` Session Tracker**.
-
-### FAQ — Is it allowed by GGG?
-- GGG does not certify third-party tools, and this one is **not affiliated with or endorsed by Grinding Gear Games**. It reads GGG's documented public APIs (`web.poecdn.com`) plus the trade website's own endpoints (`pathofexile.com/api/trade2`), which are not part of the documented developer API. Zero memory reading, zero game-file tampering, zero gameplay macros: one `Ctrl+E` press = one item copy.
-- **SmartScreen note:** Because it's a brand-new independent open-source `.exe`, Windows SmartScreen may warn until signing/reputation builds up. Every installer is compiled transparently in public **GitHub Actions** with `SHA256SUMS.txt`, and you can audit or compile from source anytime (`SECURITY.md` has the full breakdown).
-
-Happy to answer any questions and take feature requests in the comments!
+### Policy & Security
+- GGG does not certify third-party tools, and PoE2 Nexus is **not affiliated with or endorsed by Grinding Gear Games**. War Map and Currency Exchange use GGG's documented public APIs (`web.poecdn.com`); price checks use the trade site's endpoints (`pathofexile.com/api/trade2/*`, not part of the documented developer API). Zero memory reading, zero game-file tampering, zero gameplay macros (`Ctrl+E` = one `Ctrl+Alt+C` copy).
+- Every installer is built publicly in **GitHub Actions** with `SHA256SUMS.txt` (`SECURITY.md` has the full architecture).
 ```
 
-### 3. DM Créateurs de Contenu PoE2 (YouTube / Twitch — EN & FR)
+### DM Créateurs de Contenu PoE2 (EN / FR)
 
-**Version EN :**
-> Hey [Name], huge fan of your PoE2 1.0 guides! I just released **PoE2 Nexus**, a free 5 MB open-source Rust overlay (no Overwolf, no ads) built specifically for PoE2 1.0: live `Ctrl+E` sub-stat price check + `<1ms` Waystone Hazard Radar + Conquerors War Map timelapse + Alva Spread/Arbitrage scanner.
-> Here's the live website & GitHub repo: https://poe2-nexus.voltautonome.workers.dev · https://github.com/Egoshix13/poe2-nexus
-> If you ever do a "Best PoE2 1.0 Tools" or Alva currency video, I'd love your honest feedback!
+**EN :**
+> Hey [Name], huge fan of your PoE2 1.0 guides! I just shipped **PoE2 Nexus v1.7.0**, a free ~5.5 MB open-source Rust overlay (no Overwolf, no ads, GPLv3) for PoE2 1.0: `Ctrl+E` sub-stat price check + warm headless PoB2 DPS/EHP deltas (6 languages), Upgrade Sniper, `<1ms` Waystone Radar, Conquerors War Map timelapse, and Alva Arbitrage.
+> Live site & repo: https://poe2-nexus.voltautonome.workers.dev · https://github.com/Egoshix13/poe2-nexus
+> If you ever cover PoE2 1.0 tools or Alva economy, I'd love your honest feedback!
 
-**Version FR :**
-> Salut [Nom], super taf sur tes vidéos PoE2 1.0 ! Je viens de sortir en open-source **PoE2 Nexus** (5 Mo natif en Rust, zéro Overwolf, zéro pub, bilingue FR/EN) : Price Check `Ctrl+E` avec sélection de sous-stats Min/Max, Radar Waystone `<1ms` + générateur Regex, War Map *Conquerors of Wraeclast* avec Timelapse, et Scanner de Spreads / Arbitrage Alva.
+**FR :**
+> Salut [Nom], super taf sur tes vidéos PoE2 1.0 ! Je viens de sortir **PoE2 Nexus v1.7.0** (~5,5 Mo natif en Rust, open-source GPLv3, zéro Overwolf, zéro pub, bilingue FR/EN) : Price Check `Ctrl+E` + deltas DPS/EHP PoB2 headless à chaud (6 langues), Upgrade Sniper, Radar Waystone `<1ms` + Regex, War Map *Conquerors of Wraeclast* avec Timelapse, et Arbitrage Alva.
 > Site + téléchargement : https://poe2-nexus.voltautonome.workers.dev · Repo : https://github.com/Egoshix13/poe2-nexus
 > Si ça t'intéresse de le tester ou de faire un retour, je suis preneur !

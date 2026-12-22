@@ -11,7 +11,7 @@ Only the latest release on [`Egoshix13/poe2-nexus`](https://github.com/Egoshix13
    - Zero memory reading, zero DLL injection, zero game-file tampering, zero automated gameplay macros.
    - `Ctrl+E` reads the hovered item strictly via one standard OS clipboard copy (`Ctrl+Alt+C`) per key press, only when the Path of Exile 2 window is active, then restores the user's previous clipboard.
 2. **Tauri v2 Least-Privilege Capabilities & Strict CSP**
-   - Separate capability profiles per window plus Rust per-window IPC enforcement: `main-and-overlay` (interactive), `hud-window` (drag + position + session read/reset), `toast-window` (read-only event listener — `allow-listen`/`allow-unlisten` only), `pricecheck-window` (cursor popup + Trade2/clipboard/URL only).
+   - Separate least-privilege capability profiles per window plus Rust per-window IPC enforcement: `main-window` (`capabilities/default.json`, interactive Command Center), `overlay-window` (`capabilities/overlay.json`, floating overlay drag + listen only; non-`main` windows enforce stored `poe2_fs` paths and cannot invoke `compare_items_batch_with_pob2`), `hud-window` (drag + position + session read/reset), `toast-window` (read-only event listener — `allow-listen`/`allow-unlisten` only), `pricecheck-window` (cursor popup + Trade2/clipboard/URL only).
    - Unused shell-execution plugins (`tauri-plugin-shell`) are excluded completely.
    - Strict CSP in production (`connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`), routing all external HTTP traffic through the hardened Rust backend.
 3. **Rust Backend Network & Storage Hardening**

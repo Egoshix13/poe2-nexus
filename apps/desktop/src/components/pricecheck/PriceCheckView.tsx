@@ -1,41 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect } from 'react';
 import {
   ALVA_LEAGUES,
   DEFAULT_SETTINGS,
-  analyzeTrade2Listings,
-  buildAdvancedTrade2Payload,
-  buildItemCraftPlan,
-  buildItemResearchLinks,
-  buildTrade2StatIndex,
-  buildWeightedSlotUpgradeQuery,
-  compareClipboardItemDeterministic,
-  computeItemDecisionVerdict,
-  computeWeaponDpsFilterPlan,
-  enrichPob2Comparison,
-  evaluateWaystoneItem,
   getDictionary,
   getLocalizedItemName,
-  getWeaponArchetype,
-  mapTradeCategoryToSlot,
-  matchAlvaPriceCheck,
-  matchItemModsToTrade2Stats,
-  mergeEffectiveBuildWeights,
-  parsePoe2ClipboardItem,
   resolveCatalogItem,
-  translateClipboardItemToEnglishForPob2,
   type AlvaLeague,
   type AlvaOverviewPayload,
-  type AppSettings,
   type Locale,
-  type MatchedModFilter,
-  type Pob2BuildDetail,
-  type Pob2BuildStatWeights,
-  type Pob2ComparisonResult,
-  type Trade2ListingMode,
-  type Trade2Locale,
-  type Trade2PriceCheckResult,
-  type Trade2SearchProgressEvent,
-  type Trade2StatIndex,
 } from '@poe2-nexus/shared';
 import {
   Activity,
@@ -48,26 +20,13 @@ import {
   Settings,
   Zap,
 } from 'lucide-react';
+import { usePriceCheckEngine } from '../../hooks/usePriceCheckEngine';
 import {
-  compareItemWithPob2,
-  copyClipboardText,
-  equipLocalPob2Item,
-  fetchDualTrade2Stats,
-  getActivePob2Build,
-  loadSettings,
-  mergeSettings,
   openPoeUrl,
-  queryTrade2PriceCheck,
   readClipboardText,
-  subscribeTauriEvent,
   triggerQuickPriceCheck,
 } from '../../lib/bridge';
 import { formatNumber, formatPrice } from '../../lib/format';
-import {
-  LS_WAYSTONE_PROFILE,
-  loadWaystoneProfile,
-  type SavedWaystoneProfile,
-} from '../../lib/waystoneProfile';
 import { DecisionVerdictCard } from './DecisionVerdictCard';
 import { ModFilterMatrix } from './ModFilterMatrix';
 import { Pob2DeltaStrip } from './Pob2DeltaStrip';
@@ -77,7 +36,6 @@ import {
   SAMPLE_RARE_WEAPON,
   SAMPLE_WAYSTONE,
   formatLatency,
-  isEquippableItem,
   rarityAccent,
 } from './priceCheckUtils';
 import { Trade2ResultsList } from './Trade2ResultsList';
@@ -88,6 +46,7 @@ interface PriceCheckViewProps {
   onLeagueChange: (league: AlvaLeague) => void;
   alvaOverview: AlvaOverviewPayload | null;
   incomingClipboard?: { text: string; nonce: number } | null;
+  onConsumedIncomingClipboard?: () => void;
   locale: Locale;
   priceCheckHotkey?: string;
   onOpenSession?: () => void;
@@ -99,6 +58,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
   onLeagueChange,
   alvaOverview,
   incomingClipboard,
+  onConsumedIncomingClipboard,
   locale,
   priceCheckHotkey = DEFAULT_SETTINGS.hotkeys.priceCheck,
   onOpenSession,
@@ -107,673 +67,33 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
   const t = getDictionary(locale);
   const isFr = locale === 'fr';
 
-  const [rawClip, setRawClip] = useState('');
-  const [history, setHistory] = useState<
-    Array<{ id: string; label: string; rarity: string; raw: string }>
-  >([]);
-  const [statIndex, setStatIndex] = useState<Trade2StatIndex | null>(null);
-  const [statsCount, setStatsCount] = useState(0);
-  const [modFilters, setModFilters] = useState<MatchedModFilter[]>([]);
-  const [exactRollMode, setExactRollMode] = useState(false);
+  const engine = usePriceCheckEngine({
+    mode: 'main',
+    league,
+    alvaOverview,
+    locale,
+  });
 
-  const [listingMode, setListingMode] = useState<Trade2ListingMode>('securable');
-  const [useBaseType, setUseBaseType] = useState(true);
-  const [includeIlvl, setIncludeIlvl] = useState(false);
-  const [includeSockets, setIncludeSockets] = useState(false);
-  const [includeDps, setIncludeDps] = useState(false);
-  const [includePdps, setIncludePdps] = useState(false);
-  const [includeEdps, setIncludeEdps] = useState(false);
-  const [includeDef, setIncludeDef] = useState(true);
-  const [includeSpirit, setIncludeSpirit] = useState(true);
-  const [corruptedFilter, setCorruptedFilter] = useState<'any' | 'yes' | 'no'>('any');
-  const [upgradeBudgetDivine, setUpgradeBudgetDivine] = useState(
-    DEFAULT_SETTINGS.upgradeBudgetDivine
-  );
-
-  const [tradeResult, setTradeResult] = useState<Trade2PriceCheckResult | null>(null);
-  const [tradeProgress, setTradeProgress] = useState<Trade2SearchProgressEvent | null>(null);
-  const [tradeLoading, setTradeLoading] = useState(false);
-  const [tradeError, setTradeError] = useState<string | null>(null);
-  const [copiedListingId, setCopiedListingId] = useState<string | null>(null);
-
-  // PoB2 Live Build Delta & Craft Advisor parity with PriceCheckPopup
-  const [pob2ActiveBuild, setPob2ActiveBuild] = useState<Pob2BuildDetail | null>(null);
-  const [pob2StatWeights, setPob2StatWeights] = useState<Pob2BuildStatWeights | null>(null);
-  const [pob2Result, setPob2Result] = useState<Pob2ComparisonResult | null>(null);
-  const [pob2Loading, setPob2Loading] = useState(false);
-  const [pob2SelectedSlot, setPob2SelectedSlot] = useState<string | null>(null);
-  const [pob2EquippedFlash, setPob2EquippedFlash] = useState<string | null>(null);
-  const [pob2Equipping, setPob2Equipping] = useState(false);
-  const [pob2EquipError, setPob2EquipError] = useState<string | null>(null);
-  const [craftDrawerOpen, setCraftDrawerOpen] = useState(false);
-
-  const [waystoneProfile, setWaystoneProfile] = useState<SavedWaystoneProfile>(() =>
-    loadWaystoneProfile()
-  );
-
-  const activeReqTokenRef = useRef('');
-  const mountedRef = useRef(true);
-  const copiedTimerRef = useRef<number | null>(null);
-  const equipFlashTimerRef = useRef<number | null>(null);
-  const reqSeqRef = useRef(0);
-  const statLoadSeqRef = useRef(0);
-  const statLocaleKeyRef = useRef('');
-  const statLoadedKeyRef = useRef('');
-  const matchedLocaleKeyRef = useRef('');
-  const pob2ReqRef = useRef(0);
-  const pob2TranslatedKeyRef = useRef('');
-  const pob2BuildSyncSeqRef = useRef(0);
-  const ownEquipUntilRef = useRef(0);
-  const pob2BuildRef = useRef<Pob2BuildDetail | null>(null);
-  pob2BuildRef.current = pob2ActiveBuild;
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
-      if (equipFlashTimerRef.current !== null) window.clearTimeout(equipFlashTimerRef.current);
-    };
-  }, []);
-
-  // Load Trade2 multi-locale stats, active PoB2 build, and live Tauri events
-  useEffect(() => {
-    let active = true;
-    const unsubs: (() => void)[] = [];
-    const register = <T,>(ev: string, fn: (payload: T) => void) => {
-      void subscribeTauriEvent<T>(ev, fn)
-        .then((unsub) => {
-          if (!active) unsub();
-          else unsubs.push(unsub);
-        })
-        .catch(() => {});
-    };
-
-    const loadStatsForLocales = (rawLocales: unknown) => {
-      const list = Array.isArray(rawLocales) ? rawLocales : [];
-      const key = Array.from(new Set(['en', 'fr', ...list]))
-        .sort()
-        .join(',');
-      if (key === statLocaleKeyRef.current) return;
-      statLocaleKeyRef.current = key;
-      const seq = ++statLoadSeqRef.current;
-      void fetchDualTrade2Stats(false, list)
-        .then((entries) => {
-          if (active && seq === statLoadSeqRef.current && entries.length > 0) {
-            statLoadedKeyRef.current = key;
-            setStatsCount(entries.length);
-            setStatIndex(buildTrade2StatIndex(entries));
-          } else if (active && seq === statLoadSeqRef.current) {
-            statLocaleKeyRef.current = statLoadedKeyRef.current;
-          }
-        })
-        .catch(() => {
-          if (active && seq === statLoadSeqRef.current) {
-            statLocaleKeyRef.current = statLoadedKeyRef.current;
-          }
-        });
-    };
-
-    void loadSettings()
-      .then((s) => {
-        if (!active) return;
-        setUpgradeBudgetDivine(s.upgradeBudgetDivine);
-        loadStatsForLocales(s.tradeStatsLocales);
-      })
-      .catch(() => {
-        if (active) loadStatsForLocales([]);
-      });
-
-    void getActivePob2Build()
-      .then((res) => {
-        if (!active || !res?.build) return;
-        setPob2ActiveBuild(res.build);
-        setPob2StatWeights(res.statWeights ?? null);
-      })
-      .catch(() => {});
-
-    register<Partial<AppSettings>>('nexus://settings-updated', (raw) => {
-      if (!active || !raw) return;
-      const s = mergeSettings(raw);
-      setUpgradeBudgetDivine(s.upgradeBudgetDivine);
-      loadStatsForLocales(s.tradeStatsLocales);
-    });
-
-    register<Trade2SearchProgressEvent>('nexus://trade2-search-progress', (ev) => {
-      if (ev?.reqId && ev.reqId === activeReqTokenRef.current) {
-        setTradeProgress(ev);
-      }
-    });
-
-    register<{ kind?: string } | null>('nexus://pob2-build-updated', (payload) => {
-      const fromSelfEquip = Date.now() <= ownEquipUntilRef.current;
-      if (payload?.kind !== 'local_changes' && !fromSelfEquip) {
-        ++pob2ReqRef.current;
-        setPob2Loading(false);
-        setPob2Result(null);
-      }
-      const syncSeq = ++pob2BuildSyncSeqRef.current;
-      void getActivePob2Build()
-        .then((res) => {
-          if (active && syncSeq === pob2BuildSyncSeqRef.current) {
-            setPob2ActiveBuild(res?.build ?? null);
-            setPob2StatWeights(res?.statWeights ?? null);
-          }
-        })
-        .catch(() => {});
-    });
-
-    register<Pob2BuildStatWeights | null>('nexus://pob2-weights-updated', (weights) => {
-      if (active && weights && typeof weights === 'object' && 'probes' in weights) {
-        setPob2StatWeights(weights);
-      }
-    });
-
-    const onWsChange = (e: Event) => {
-      if (e instanceof StorageEvent && e.key !== null && e.key !== LS_WAYSTONE_PROFILE) return;
-      setWaystoneProfile(loadWaystoneProfile());
-    };
-    window.addEventListener('storage', onWsChange);
-    window.addEventListener('nexus:waystone-profile-changed', onWsChange);
-
-    return () => {
-      active = false;
-      unsubs.forEach((u) => u());
-      window.removeEventListener('storage', onWsChange);
-      window.removeEventListener('nexus:waystone-profile-changed', onWsChange);
-    };
-  }, []);
-
-  // Respond to global hotkey clipboard push
+  // Consume explicit clipboard pushes (demo item, Command Palette jump, or live Ctrl+E on active tab) and clear immediately
   useEffect(() => {
     if (!incomingClipboard?.text) return;
-    setRawClip(incomingClipboard.text);
-  }, [incomingClipboard]);
-
-  // Cancel any in-flight Trade2 search and clear stale results when item or league changes
-  useEffect(() => {
-    activeReqTokenRef.current = '';
-    setTradeLoading(false);
-    setTradeProgress(null);
-    setTradeError(null);
-    setTradeResult(null);
-  }, [rawClip, league]);
-
-  const parsedItem = useMemo(() => parsePoe2ClipboardItem(rawClip), [rawClip]);
-  const pob2Translation = useMemo(
-    () => (parsedItem ? translateClipboardItemToEnglishForPob2(parsedItem, statIndex) : null),
-    [parsedItem, statIndex]
-  );
-  const weaponArchetype = useMemo(
-    () => (parsedItem ? getWeaponArchetype(parsedItem.tradeCategory) : 'none'),
-    [parsedItem]
-  );
-  const dpsPlan = useMemo(
-    () => (parsedItem ? computeWeaponDpsFilterPlan(parsedItem) : null),
-    [parsedItem]
-  );
-  const alvaMatch = useMemo(
-    () => (parsedItem ? matchAlvaPriceCheck(parsedItem, alvaOverview) : null),
-    [parsedItem, alvaOverview]
-  );
-  const waystoneEval = useMemo(
-    () =>
-      parsedItem
-        ? evaluateWaystoneItem(
-            parsedItem,
-            waystoneProfile.archetype,
-            waystoneProfile.fatalModIds
-          )
-        : null,
-    [parsedItem, waystoneProfile]
-  );
-  const researchLinks = useMemo(
-    () => (parsedItem ? buildItemResearchLinks(parsedItem, locale) : null),
-    [parsedItem, locale]
-  );
-
-  // Track recent checked items
-  useEffect(() => {
-    if (!parsedItem || !rawClip.trim()) return;
-    setHistory((prev) => {
-      const filtered = prev.filter((h) => h.raw !== rawClip);
-      return [
-        {
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          label: parsedItem.name.slice(0, 26),
-          rarity: parsedItem.rarity,
-          raw: rawClip,
-        },
-        ...filtered,
-      ].slice(0, 8);
-    });
-  }, [parsedItem, rawClip]);
-
-  const runPob2Compare = useCallback(
-    (
-      itemText: string,
-      nextParsed: NonNullable<ReturnType<typeof parsePoe2ClipboardItem>>,
-      idx: Trade2StatIndex | null
-    ) => {
-      const pob2Seq = ++pob2ReqRef.current;
-      let translatedArg: string | undefined;
-      if (nextParsed.clientLocale !== 'en') {
-        const tr = translateClipboardItemToEnglishForPob2(nextParsed, idx);
-        if (!tr.verified) {
-          if (pob2BuildRef.current?.items?.length) {
-            const fb = compareClipboardItemDeterministic(nextParsed, pob2BuildRef.current.items);
-            setPob2Result({ ...fb, reason: tr.reason || fb.reason });
-            setPob2SelectedSlot(fb.slots[0]?.slot ?? null);
-          } else {
-            setPob2Result({
-              ok: false,
-              source: 'fallback_deterministic',
-              reason: tr.reason || 'Deterministic EN translation unavailable for this item.',
-              dpsStat: 'CombinedDPS',
-              itemName: nextParsed.name,
-              unsupportedMods: [],
-              slots: [],
-            });
-          }
-          setPob2Loading(false);
-          return;
-        }
-        translatedArg = tr.translatedText;
-        pob2TranslatedKeyRef.current = `${itemText}::${statLoadedKeyRef.current}`;
-      } else {
-        pob2TranslatedKeyRef.current = `${itemText}::en`;
-      }
-
-      setPob2Loading(true);
-      void compareItemWithPob2(itemText, translatedArg)
-        .then((raw) => {
-          if (!mountedRef.current || pob2Seq !== pob2ReqRef.current) return;
-          const enriched = enrichPob2Comparison(raw);
-          if (enriched.ok && enriched.slots.length > 0) {
-            setPob2Result(enriched);
-            setPob2SelectedSlot(enriched.slots[0]?.slot ?? null);
-          } else if (pob2BuildRef.current?.items?.length) {
-            const fb = compareClipboardItemDeterministic(nextParsed, pob2BuildRef.current.items);
-            setPob2Result({ ...fb, reason: enriched.reason || fb.reason });
-            setPob2SelectedSlot(fb.slots[0]?.slot ?? null);
-          } else {
-            setPob2Result(enriched);
-          }
-        })
-        .catch((err) => {
-          if (!mountedRef.current || pob2Seq !== pob2ReqRef.current) return;
-          setPob2Result({
-            ok: false,
-            source: 'fallback_deterministic',
-            reason: String(err),
-            dpsStat: 'CombinedDPS',
-            itemName: nextParsed.name,
-            unsupportedMods: [],
-            slots: [],
-          });
-        })
-        .finally(() => {
-          if (mountedRef.current && pob2Seq === pob2ReqRef.current) setPob2Loading(false);
-        });
-    },
-    []
-  );
-
-  // Reset filters & kick off live PoB2 delta whenever parsed item changes
-  useEffect(() => {
-    ++pob2ReqRef.current;
-    pob2TranslatedKeyRef.current = '';
-    setPob2Result(null);
-    setPob2SelectedSlot(null);
-    setPob2EquippedFlash(null);
-    setPob2EquipError(null);
-    setPob2Equipping(false);
-    setCraftDrawerOpen(false);
-
-    if (!parsedItem) {
-      matchedLocaleKeyRef.current = '';
-      setModFilters([]);
-      setExactRollMode(false);
-      setIncludeDps(false);
-      setIncludePdps(false);
-      setIncludeEdps(false);
-      setPob2Loading(false);
-      return;
-    }
-
-    const plan = computeWeaponDpsFilterPlan(parsedItem);
-    setExactRollMode(false);
-    setUseBaseType(
-      parsedItem.rarity === 'Unique' ||
-        parsedItem.rarity === 'Normal' ||
-        parsedItem.rarity === 'Gem' ||
-        parsedItem.rarity === 'Currency'
-    );
-    setIncludeIlvl(Boolean(parsedItem.itemLevel && parsedItem.itemLevel >= 81));
-    setIncludeSockets(Boolean(parsedItem.sockets && parsedItem.sockets >= 2));
-    setIncludeDef(
-      Boolean(
-        (parsedItem.defenses.energyShield ?? 0) > 120 ||
-          (parsedItem.defenses.evasion ?? 0) > 350 ||
-          (parsedItem.defenses.armour ?? 0) > 350
-      )
-    );
-    setIncludeSpirit(Boolean(parsedItem.spirit && parsedItem.spirit >= 40));
-    setCorruptedFilter(parsedItem.corrupted ? 'yes' : 'any');
-    setIncludeDps(plan.useTotalDps);
-    setIncludePdps(plan.usePhysicalDps);
-    setIncludeEdps(plan.useElementalDps);
-
-    matchedLocaleKeyRef.current = statIndex ? `${rawClip}::${statLoadedKeyRef.current}` : '';
-    setModFilters(
-      matchItemModsToTrade2Stats(parsedItem, statIndex, {
-        dpsFilterActive: plan.useTotalDps || plan.usePhysicalDps || plan.useElementalDps,
-      })
-    );
-
-    const wsCheck = evaluateWaystoneItem(
-      parsedItem,
-      waystoneProfile.archetype,
-      waystoneProfile.fatalModIds
-    );
-    if (isEquippableItem(parsedItem, wsCheck.isWaystone)) {
-      runPob2Compare(rawClip, parsedItem, statIndex);
-    } else {
-      setPob2Loading(false);
-    }
+    engine.loadItemText(incomingClipboard.text, { recordHistory: true, triggerAutoQuery: false });
+    onConsumedIncomingClipboard?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parsedItem]);
-
-  // Rematch non-EN mods & re-run PoB2 EN translation whenever statIndex finishes loading or locales expand
-  useEffect(() => {
-    if (!parsedItem || !statIndex || !rawClip) return;
-    const loadedKey = `${rawClip}::${statLoadedKeyRef.current}`;
-    if (matchedLocaleKeyRef.current !== loadedKey) {
-      matchedLocaleKeyRef.current = loadedKey;
-      const plan = computeWeaponDpsFilterPlan(parsedItem);
-      setModFilters(
-        matchItemModsToTrade2Stats(parsedItem, statIndex, {
-          dpsFilterActive: plan.useTotalDps || plan.usePhysicalDps || plan.useElementalDps,
-        })
-      );
-    }
-    if (
-      parsedItem.clientLocale !== 'en' &&
-      pob2TranslatedKeyRef.current !== loadedKey &&
-      isEquippableItem(parsedItem, Boolean(waystoneEval?.isWaystone))
-    ) {
-      const tr = translateClipboardItemToEnglishForPob2(parsedItem, statIndex);
-      if (tr.verified) {
-        runPob2Compare(rawClip, parsedItem, statIndex);
-      }
-    }
-  }, [parsedItem, rawClip, statIndex, waystoneEval?.isWaystone, runPob2Compare]);
-
-  const tradeAnalytics = useMemo(() => {
-    if (!tradeResult || tradeResult.listings.length === 0) return null;
-    const rates = alvaOverview?.coreRates ?? {
-      exaltedPerDivine: 220,
-      chaosPerDivine: 24,
-      exaltedPerChaos: 9.2,
-    };
-    return analyzeTrade2Listings(tradeResult.listings, rates, alvaOverview);
-  }, [tradeResult, alvaOverview]);
-
-  const activePob2Slot = useMemo(() => {
-    if (!pob2Result?.ok || pob2Result.slots.length === 0) return null;
-    return pob2Result.slots.find((s) => s.slot === pob2SelectedSlot) ?? pob2Result.slots[0] ?? null;
-  }, [pob2Result, pob2SelectedSlot]);
-
-  const effectivePob2Weights = useMemo(() => {
-    if (pob2ActiveBuild) {
-      return mergeEffectiveBuildWeights(
-        pob2StatWeights,
-        pob2ActiveBuild.stats,
-        pob2ActiveBuild.items
-      );
-    }
-    return pob2StatWeights && Object.keys(pob2StatWeights.probes || {}).length > 0
-      ? pob2StatWeights
-      : null;
-  }, [pob2StatWeights, pob2ActiveBuild]);
-
-  const decisionVerdict = useMemo(() => {
-    if (!parsedItem || waystoneEval?.isWaystone) return null;
-    const exPerDiv = alvaOverview?.coreRates?.exaltedPerDivine || 220;
-    const effectiveMedian = tradeAnalytics
-      ? (tradeAnalytics.fairMedianVal ?? tradeAnalytics.medianVal)
-      : null;
-    const marketMedianDivine =
-      tradeAnalytics && effectiveMedian !== null
-        ? tradeAnalytics.displayCurrency === 'divine'
-          ? effectiveMedian
-          : effectiveMedian / exPerDiv
-        : null;
-    const marketMedianExalted =
-      tradeAnalytics && effectiveMedian !== null
-        ? tradeAnalytics.displayCurrency === 'exalted'
-          ? effectiveMedian
-          : effectiveMedian * exPerDiv
-        : null;
-    return computeItemDecisionVerdict({
-      parsed: parsedItem,
-      pob2Result,
-      activeSlot: activePob2Slot,
-      marketMedianExalted,
-      marketMedianDivine,
-      marketListingsTotal: tradeResult?.total ?? 0,
-      alvaValueExalted: alvaMatch?.stackValueExalted ?? null,
-      alvaValueDivine: alvaMatch?.stackValueDivine ?? null,
-      statWeights: effectivePob2Weights,
-      budgetDivine: upgradeBudgetDivine,
-    });
-  }, [
-    parsedItem,
-    waystoneEval,
-    alvaOverview,
-    pob2Result,
-    activePob2Slot,
-    tradeAnalytics,
-    tradeResult,
-    alvaMatch,
-    effectivePob2Weights,
-    upgradeBudgetDivine,
-  ]);
-
-  const craftPlan = useMemo(() => {
-    if (!parsedItem || waystoneEval?.isWaystone) return null;
-    const exPerDiv = alvaOverview?.coreRates?.exaltedPerDivine || 220;
-    const effectiveMedian = tradeAnalytics
-      ? (tradeAnalytics.fairMedianVal ?? tradeAnalytics.medianVal)
-      : null;
-    const marketMedianDivine =
-      tradeAnalytics && effectiveMedian !== null
-        ? tradeAnalytics.displayCurrency === 'divine'
-          ? effectiveMedian
-          : effectiveMedian / exPerDiv
-        : null;
-    return buildItemCraftPlan({
-      parsed: parsedItem,
-      alvaOverview,
-      statWeights: effectivePob2Weights,
-      targetSlot: activePob2Slot?.slot ?? decisionVerdict?.targetSlot,
-      marketMedianDivine,
-      budgetDivine: upgradeBudgetDivine,
-    });
-  }, [
-    parsedItem,
-    waystoneEval,
-    alvaOverview,
-    tradeAnalytics,
-    effectivePob2Weights,
-    activePob2Slot,
-    decisionVerdict,
-    upgradeBudgetDivine,
-  ]);
-
-  const slotWeightedUpgrade = useMemo(() => {
-    if (!parsedItem || !pob2ActiveBuild || waystoneEval?.isWaystone) return null;
-    if (parsedItem.rarity === 'Currency' || parsedItem.rarity === 'Gem') return null;
-    const mapped = mapTradeCategoryToSlot(parsedItem.tradeCategory);
-    const slotName = activePob2Slot?.slot ?? mapped?.slot;
-    if (!slotName) return null;
-    const budget =
-      typeof upgradeBudgetDivine === 'number' &&
-      Number.isFinite(upgradeBudgetDivine) &&
-      upgradeBudgetDivine > 0
-        ? upgradeBudgetDivine
-        : 2;
-    const tradeLoc: Trade2Locale = locale === 'fr' ? 'fr' : 'en';
-    return buildWeightedSlotUpgradeQuery(
-      {
-        slot: slotName,
-        trade2Category: parsedItem.tradeCategory,
-        baseType: parsedItem.baseType,
-      },
-      pob2ActiveBuild.stats,
-      pob2ActiveBuild.level,
-      league,
-      budget,
-      effectivePob2Weights,
-      'balanced',
-      tradeLoc,
-      pob2ActiveBuild.items
-    );
-  }, [
-    parsedItem,
-    pob2ActiveBuild,
-    waystoneEval,
-    activePob2Slot,
-    upgradeBudgetDivine,
-    locale,
-    league,
-    effectivePob2Weights,
-  ]);
+  }, [incomingClipboard?.nonce]);
 
   const handleReadClipboard = async () => {
     try {
       const txt = await readClipboardText();
       if (txt.trim()) {
-        setRawClip(txt);
+        engine.loadItemText(txt, { recordHistory: true, triggerAutoQuery: false });
       }
     } catch (err) {
-      setTradeError(String(err));
+      engine.setTradeError(String(err));
     }
   };
 
-  const handleTrade2Search = useCallback(
-    async (forceRefresh = false) => {
-      if (!parsedItem) return;
-      const reqToken = `main-${Date.now()}-${++reqSeqRef.current}`;
-      activeReqTokenRef.current = reqToken;
-      setTradeLoading(true);
-      setTradeProgress(null);
-      setTradeError(null);
-      setTradeResult(null);
-      try {
-        const payload = buildAdvancedTrade2Payload(parsedItem, {
-          listingMode,
-          useBaseType,
-          useCategory: Boolean(parsedItem.tradeCategory),
-          includeItemLevel: includeIlvl,
-          includeSockets,
-          includeDps,
-          includePhysicalDps: includePdps,
-          includeElementalDps: includeEdps,
-          includeDefenses: includeDef,
-          includeSpirit,
-          corruptedFilter,
-          collapseByAccount: true,
-          modFilters,
-        });
-        const res = await queryTrade2PriceCheck(league, payload, {
-          reqId: reqToken,
-          forceRefresh,
-          searchLocale: parsedItem.clientLocale,
-        });
-        if (!mountedRef.current || reqToken !== activeReqTokenRef.current || res.superseded) return;
-        setTradeResult(res);
-        setTradeProgress(null);
-      } catch (err) {
-        if (mountedRef.current && reqToken === activeReqTokenRef.current) {
-          setTradeError(String(err));
-        }
-      } finally {
-        if (mountedRef.current && reqToken === activeReqTokenRef.current) {
-          setTradeLoading(false);
-        }
-      }
-    },
-    [
-      parsedItem,
-      listingMode,
-      useBaseType,
-      includeIlvl,
-      includeSockets,
-      includeDps,
-      includePdps,
-      includeEdps,
-      includeDef,
-      includeSpirit,
-      corruptedFilter,
-      modFilters,
-      league,
-    ]
-  );
-
-  const handleEquipSlot = useCallback(
-    (targetSlot: string) => {
-      if (!parsedItem || !pob2Result) return;
-      const seqSnapshot = pob2ReqRef.current;
-      ownEquipUntilRef.current = Date.now() + 2500;
-      setPob2EquipError(null);
-      setPob2Equipping(true);
-      void equipLocalPob2Item({
-        slot: targetSlot,
-        itemName: parsedItem.name,
-        rawItemText: rawClip,
-        weaponSet: pob2Result.weaponSet ?? null,
-        translatedText:
-          parsedItem.clientLocale !== 'en' && pob2Translation?.verified
-            ? pob2Translation.translatedText
-            : null,
-      })
-        .then(() => {
-          if (!mountedRef.current || seqSnapshot !== pob2ReqRef.current) return;
-          setPob2EquippedFlash(targetSlot);
-          if (equipFlashTimerRef.current !== null) {
-            window.clearTimeout(equipFlashTimerRef.current);
-          }
-          equipFlashTimerRef.current = window.setTimeout(() => {
-            setPob2EquippedFlash(null);
-            equipFlashTimerRef.current = null;
-          }, 1800);
-        })
-        .catch((err) => {
-          ownEquipUntilRef.current = 0;
-          if (mountedRef.current && seqSnapshot === pob2ReqRef.current) {
-            setPob2EquipError(String(err));
-          }
-        })
-        .finally(() => {
-          if (mountedRef.current && seqSnapshot === pob2ReqRef.current) {
-            setPob2Equipping(false);
-          }
-        });
-    },
-    [parsedItem, pob2Result, rawClip, pob2Translation]
-  );
-
-  const handleCopyWhisper = useCallback((listingId: string, text: string) => {
-    void copyClipboardText(text).catch(() => {});
-    setCopiedListingId(listingId);
-    if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
-    copiedTimerRef.current = window.setTimeout(() => {
-      setCopiedListingId((cur) => (cur === listingId ? null : cur));
-      copiedTimerRef.current = null;
-    }, 1400);
-  }, []);
-
+  const { parsed: parsedItem } = engine;
   const accent = rarityAccent(parsedItem?.rarity || 'Unknown');
 
   return (
@@ -785,8 +105,8 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
             {t.priceCheck.title}
           </h1>
           <span className="hidden rounded-md border border-line bg-inset px-2 py-0.5 font-mono-num text-small text-ink-3 md:inline">
-            {statsCount > 0
-              ? `${statsCount} stats Trade2`
+            {engine.statsCount > 0
+              ? `${engine.statsCount} stats Trade2`
               : isFr
                 ? 'Chargement stats…'
                 : 'Loading stats…'}
@@ -819,7 +139,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
           <button
             type="button"
             onClick={() =>
-              void triggerQuickPriceCheck(rawClip.trim() || SAMPLE_RARE_WEAPON).catch(() => {})
+              void triggerQuickPriceCheck(engine.rawText.trim() || SAMPLE_RARE_WEAPON).catch(() => {})
             }
             className="nx-btn flex h-8 items-center gap-1.5 px-2.5 text-body"
           >
@@ -863,21 +183,33 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => setRawClip(SAMPLE_DIVINE)}
+                onClick={() =>
+                  engine.loadItemText(SAMPLE_DIVINE, { recordHistory: true, triggerAutoQuery: false })
+                }
                 className="rounded-md border border-line px-2 py-0.5 text-small text-ink-3 transition-colors hover:border-accent/45 hover:text-ink"
               >
                 {t.priceCheck.loadSampleCurrency}
               </button>
               <button
                 type="button"
-                onClick={() => setRawClip(SAMPLE_RARE_WEAPON)}
+                onClick={() =>
+                  engine.loadItemText(SAMPLE_RARE_WEAPON, {
+                    recordHistory: true,
+                    triggerAutoQuery: false,
+                  })
+                }
                 className="rounded-md border border-line px-2 py-0.5 text-small text-ink-3 transition-colors hover:border-accent/45 hover:text-ink"
               >
                 {t.priceCheck.loadSampleRare}
               </button>
               <button
                 type="button"
-                onClick={() => setRawClip(SAMPLE_WAYSTONE)}
+                onClick={() =>
+                  engine.loadItemText(SAMPLE_WAYSTONE, {
+                    recordHistory: true,
+                    triggerAutoQuery: false,
+                  })
+                }
                 className="rounded-md border border-line px-2 py-0.5 text-small text-ink-3 transition-colors hover:border-loss/45 hover:text-loss-hi"
               >
                 T15 Waystone
@@ -886,29 +218,39 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
           </div>
 
           <textarea
-            value={rawClip}
-            onChange={(e) => setRawClip(e.target.value)}
+            value={engine.rawText}
+            onChange={(e) =>
+              engine.loadItemText(e.target.value, { recordHistory: true, triggerAutoQuery: false })
+            }
             rows={4}
             placeholder={t.priceCheck.pastePlaceholder}
             className="nx-input w-full p-2.5 font-mono-num text-body leading-relaxed text-ink placeholder:text-ink-3"
           />
 
-          {/* Recent History Strip */}
-          {history.length > 1 && (
+          {/* Shared Cross-Window Recent History Strip */}
+          {engine.history.length > 0 && (
             <div className="flex items-center gap-1 overflow-x-auto pb-0.5 text-small">
               <History className="h-3 w-3 shrink-0 text-ink-3" />
-              {history.map((h) => (
+              {engine.history.slice(0, 10).map((h) => (
                 <button
                   key={h.id}
                   type="button"
-                  onClick={() => setRawClip(h.raw)}
-                  className={`max-w-[130px] shrink-0 truncate rounded-md border px-2 py-0.5 transition-colors ${
-                    h.raw === rawClip
+                  onClick={() =>
+                    engine.loadItemText(h.rawText, { recordHistory: false, triggerAutoQuery: false })
+                  }
+                  title={[h.name, h.baseType, h.estimateLabel].filter(Boolean).join(' · ')}
+                  className={`flex max-w-[165px] shrink-0 items-center gap-1 truncate rounded-md border px-2 py-0.5 transition-colors ${
+                    h.rawText.trim() === engine.rawText.trim()
                       ? 'border-accent/50 bg-accent/16 text-accent-hi'
                       : 'border-line text-ink-3 hover:border-line-strong hover:text-ink'
                   }`}
                 >
-                  {h.label}
+                  <span className="truncate">{h.name}</span>
+                  {h.estimateLabel && (
+                    <span className="shrink-0 font-mono-num text-micro text-accent">
+                      {h.estimateLabel}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -927,18 +269,20 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                 {parsedItem.baseType && parsedItem.baseType !== parsedItem.name && (
                   <div className="text-lead text-ink-2">{parsedItem.baseType}</div>
                 )}
-                {researchLinks && (
+                {engine.researchLinks && (
                   <div className="mt-2 flex items-center justify-center gap-1.5 text-small">
                     <button
                       type="button"
-                      onClick={() => void openPoeUrl(researchLinks.poe2dbUrl).catch(() => {})}
+                      onClick={() =>
+                        void openPoeUrl(engine.researchLinks!.poe2dbUrl).catch(() => {})
+                      }
                       className="rounded-md border border-line px-2 py-0.5 text-ink-2 transition-colors hover:border-accent/50 hover:text-ink"
                     >
                       PoE2DB ↗
                     </button>
                     <button
                       type="button"
-                      onClick={() => void openPoeUrl(researchLinks.wikiUrl).catch(() => {})}
+                      onClick={() => void openPoeUrl(engine.researchLinks!.wikiUrl).catch(() => {})}
                       className="rounded-md border border-line px-2 py-0.5 text-ink-2 transition-colors hover:border-accent/50 hover:text-ink"
                     >
                       PoE2Wiki ↗
@@ -946,7 +290,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     <button
                       type="button"
                       onClick={() =>
-                        void openPoeUrl(researchLinks.craftOfExileUrl).catch(() => {})
+                        void openPoeUrl(engine.researchLinks!.craftOfExileUrl).catch(() => {})
                       }
                       className="rounded-md border border-line px-2 py-0.5 text-ink-2 transition-colors hover:border-accent/50 hover:text-ink"
                     >
@@ -956,7 +300,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                 )}
               </div>
 
-              {/* Affix & Crafting Potential Strip */}
+              {/* Affix & Crafting Potential Strip (Full Parity with Popup incl. T2 pill) */}
               {parsedItem.affixSummary?.hasAdvancedData && (
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5 font-mono-num text-small">
                   <span className="rounded-md border border-line bg-surface px-2 py-0.5 text-ink-2">
@@ -978,37 +322,42 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                       {parsedItem.affixSummary.t1Count}× T1
                     </span>
                   )}
+                  {parsedItem.affixSummary.t2Count > 0 && (
+                    <span className="rounded-md border border-info/35 bg-info/12 px-2 py-0.5 text-info-hi">
+                      {parsedItem.affixSummary.t2Count}× T2
+                    </span>
+                  )}
                 </div>
               )}
 
-              {/* Decision Verdict & Craft Advisor (Full Parity with Popup) */}
+              {/* Decision Verdict & Craft Advisor */}
               <DecisionVerdictCard
-                decisionVerdict={decisionVerdict}
-                craftPlan={craftPlan}
-                slotWeightedUpgrade={slotWeightedUpgrade}
-                craftDrawerOpen={craftDrawerOpen}
-                onToggleCraftDrawer={() => setCraftDrawerOpen((v) => !v)}
+                decisionVerdict={engine.decisionVerdict}
+                craftPlan={engine.craftPlan}
+                slotWeightedUpgrade={engine.slotWeightedUpgrade}
+                craftDrawerOpen={engine.craftDrawerOpen}
+                onToggleCraftDrawer={() => engine.setCraftDrawerOpen((v) => !v)}
                 isFr={isFr}
               />
 
-              {/* PoB2 Headless Build Delta + Local Equip (Full Parity with Popup) */}
+              {/* PoB2 Headless Build Delta + Local Equip */}
               {parsedItem.rarity !== 'Currency' &&
                 parsedItem.rarity !== 'Gem' &&
-                !waystoneEval?.isWaystone && (
+                !engine.waystoneEval?.isWaystone && (
                   <Pob2DeltaStrip
                     parsed={parsedItem}
-                    pob2Loading={pob2Loading}
-                    pob2Result={pob2Result}
-                    activePob2Slot={activePob2Slot}
-                    pob2ActiveBuild={pob2ActiveBuild}
-                    pob2Translation={pob2Translation}
-                    statIndexLoaded={statIndex !== null}
-                    pob2Equipping={pob2Equipping}
-                    pob2EquippedFlash={pob2EquippedFlash}
-                    pob2EquipError={pob2EquipError}
+                    pob2Loading={engine.pob2Loading}
+                    pob2Result={engine.pob2Result}
+                    activePob2Slot={engine.activePob2Slot}
+                    pob2ActiveBuild={engine.pob2ActiveBuild}
+                    pob2Translation={engine.pob2Translation}
+                    statIndexLoaded={engine.statIndex !== null}
+                    pob2Equipping={engine.pob2Equipping}
+                    pob2EquippedFlash={engine.pob2EquippedFlash}
+                    pob2EquipError={engine.pob2EquipError}
                     isFr={isFr}
-                    onSelectSlot={setPob2SelectedSlot}
-                    onEquipSlot={handleEquipSlot}
+                    onSelectSlot={engine.setPob2SelectedSlot}
+                    onEquipSlot={engine.handleEquipSlot}
                   />
                 )}
 
@@ -1032,14 +381,15 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                 {parsedItem.rarity !== 'Currency' && (
                   <button
                     type="button"
-                    onClick={() => setUseBaseType((v) => !v)}
+                    aria-pressed={engine.useBaseType}
+                    onClick={() => engine.updateFilter('base', !engine.useBaseType)}
                     className={`rounded-md border px-2 py-0.5 transition-colors ${
-                      useBaseType
+                      engine.useBaseType
                         ? 'border-accent/50 bg-accent/16 text-accent-hi'
                         : 'border-line text-ink-3 hover:text-ink'
                     }`}
                   >
-                    {useBaseType
+                    {engine.useBaseType
                       ? isFr
                         ? 'Base exacte'
                         : 'Exact Base'
@@ -1051,9 +401,10 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                 {parsedItem.itemLevel !== undefined && (
                   <button
                     type="button"
-                    onClick={() => setIncludeIlvl((v) => !v)}
+                    aria-pressed={engine.includeIlvl}
+                    onClick={() => engine.updateFilter('ilvl', !engine.includeIlvl)}
                     className={`rounded-md border px-2 py-0.5 transition-colors ${
-                      includeIlvl
+                      engine.includeIlvl
                         ? 'border-accent/50 bg-accent/16 text-accent-hi'
                         : 'border-line text-ink-3 hover:text-ink'
                     }`}
@@ -1061,23 +412,24 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     iLvl {parsedItem.itemLevel}
                   </button>
                 )}
-                {weaponArchetype !== 'none' && (
+                {engine.weaponArchetype !== 'none' && (
                   <span
                     className={`rounded-md border px-2 py-0.5 capitalize ${
-                      weaponArchetype === 'caster'
+                      engine.weaponArchetype === 'caster'
                         ? 'border-boss/40 bg-boss/12 text-boss-hi'
                         : 'border-warn/40 bg-warn/12 text-warn-hi'
                     }`}
                   >
-                    {weaponArchetype}
+                    {engine.weaponArchetype}
                   </span>
                 )}
                 {parsedItem.offense.totalDps !== undefined && (
                   <button
                     type="button"
-                    onClick={() => setIncludeDps((v) => !v)}
+                    aria-pressed={engine.includeDps}
+                    onClick={() => engine.updateFilter('dps', !engine.includeDps)}
                     className={`rounded-md border px-2 py-0.5 transition-colors ${
-                      includeDps
+                      engine.includeDps
                         ? 'border-warn/50 bg-warn/16 text-warn-hi'
                         : 'border-line text-ink-3 hover:text-ink'
                     }`}
@@ -1089,24 +441,27 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                 {(parsedItem.offense.q20PhysicalDps ?? parsedItem.offense.physicalDps ?? 0) > 50 && (
                   <button
                     type="button"
-                    onClick={() => setIncludePdps((v) => !v)}
-                    title={`pDPS (${Math.round((dpsPlan?.physicalShare ?? 0) * 100)}%)`}
+                    aria-pressed={engine.includePdps}
+                    onClick={() => engine.updateFilter('pdps', !engine.includePdps)}
+                    title={`pDPS (${Math.round((engine.dpsPlan?.physicalShare ?? 0) * 100)}%)`}
                     className={`rounded-md border px-2 py-0.5 transition-colors ${
-                      includePdps
+                      engine.includePdps
                         ? 'border-warn/50 bg-warn/16 text-warn-hi'
                         : 'border-line text-ink-3 hover:text-ink'
                     }`}
                   >
                     pDPS {parsedItem.offense.q20PhysicalDps ?? parsedItem.offense.physicalDps}
+                    {parsedItem.offense.q20PhysicalDps ? ' Q20' : ''}
                   </button>
                 )}
                 {parsedItem.offense.elementalDps !== undefined &&
                   parsedItem.offense.elementalDps > 50 && (
                     <button
                       type="button"
-                      onClick={() => setIncludeEdps((v) => !v)}
+                      aria-pressed={engine.includeEdps}
+                      onClick={() => engine.updateFilter('edps', !engine.includeEdps)}
                       className={`rounded-md border px-2 py-0.5 transition-colors ${
-                        includeEdps
+                        engine.includeEdps
                           ? 'border-info/50 bg-info/16 text-info-hi'
                           : 'border-line text-ink-3 hover:text-ink'
                       }`}
@@ -1119,9 +474,10 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                   parsedItem.defenses.armour) && (
                   <button
                     type="button"
-                    onClick={() => setIncludeDef((v) => !v)}
+                    aria-pressed={engine.includeDef}
+                    onClick={() => engine.updateFilter('def', !engine.includeDef)}
                     className={`rounded-md border px-2 py-0.5 transition-colors ${
-                      includeDef
+                      engine.includeDef
                         ? 'border-info/50 bg-info/16 text-info-hi'
                         : 'border-line text-ink-3 hover:text-ink'
                     }`}
@@ -1131,14 +487,19 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                       : parsedItem.defenses.evasion
                         ? `EV ${parsedItem.defenses.q20Evasion ?? parsedItem.defenses.evasion}`
                         : `AR ${parsedItem.defenses.q20Armour ?? parsedItem.defenses.armour}`}
+                    {(parsedItem.defenses.q20EnergyShield ||
+                      parsedItem.defenses.q20Evasion ||
+                      parsedItem.defenses.q20Armour) &&
+                      ' Q20'}
                   </button>
                 )}
                 {parsedItem.spirit !== undefined && (
                   <button
                     type="button"
-                    onClick={() => setIncludeSpirit((v) => !v)}
+                    aria-pressed={engine.includeSpirit}
+                    onClick={() => engine.updateFilter('spirit', !engine.includeSpirit)}
                     className={`rounded-md border px-2 py-0.5 transition-colors ${
-                      includeSpirit
+                      engine.includeSpirit
                         ? 'border-warn/45 bg-warn/15 text-warn-hi'
                         : 'border-line text-ink-3 hover:text-ink'
                     }`}
@@ -1149,9 +510,10 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                 {parsedItem.sockets !== undefined && parsedItem.sockets > 0 && (
                   <button
                     type="button"
-                    onClick={() => setIncludeSockets((v) => !v)}
+                    aria-pressed={engine.includeSockets}
+                    onClick={() => engine.updateFilter('socks', !engine.includeSockets)}
                     className={`rounded-md border px-2 py-0.5 transition-colors ${
-                      includeSockets
+                      engine.includeSockets
                         ? 'border-accent/50 bg-accent/16 text-accent-hi'
                         : 'border-line text-ink-3 hover:text-ink'
                     }`}
@@ -1163,21 +525,28 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                   <button
                     type="button"
                     onClick={() =>
-                      setCorruptedFilter((c) => (c === 'any' ? 'no' : c === 'no' ? 'yes' : 'any'))
+                      engine.updateFilter(
+                        'corr',
+                        engine.corruptedFilter === 'any'
+                          ? 'no'
+                          : engine.corruptedFilter === 'no'
+                            ? 'yes'
+                            : 'any'
+                      )
                     }
                     className={`rounded-md border px-2 py-0.5 transition-colors ${
-                      corruptedFilter === 'yes'
+                      engine.corruptedFilter === 'yes'
                         ? 'border-loss/45 bg-loss/15 text-loss-hi'
-                        : corruptedFilter === 'no'
+                        : engine.corruptedFilter === 'no'
                           ? 'border-gain/40 bg-gain/14 text-gain-hi'
                           : 'border-line text-ink-3 hover:text-ink'
                     }`}
                   >
-                    {corruptedFilter === 'any'
+                    {engine.corruptedFilter === 'any'
                       ? isFr
                         ? 'Corr : Tous'
                         : 'Corr: Any'
-                      : corruptedFilter === 'yes'
+                      : engine.corruptedFilter === 'yes'
                         ? isFr
                           ? 'Corrompu'
                           : 'Corrupted'
@@ -1190,25 +559,15 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
 
               {/* Mod Filter Matrix */}
               <ModFilterMatrix
-                modFilters={modFilters}
-                exactRollMode={exactRollMode}
-                statsCount={statsCount}
+                modFilters={engine.modFilters}
+                exactRollMode={engine.exactRollMode}
+                statsCount={engine.statsCount}
                 isFr={isFr}
                 compact={false}
                 maxHeightClass="max-h-[300px]"
-                onUpdateMods={(next) => setModFilters(next)}
-                onAutoSelect={() => {
-                  setExactRollMode(false);
-                  setModFilters(
-                    matchItemModsToTrade2Stats(parsedItem, statIndex, {
-                      dpsFilterActive: includeDps || includePdps || includeEdps,
-                    })
-                  );
-                }}
-                onToggleExactMode={(nextExact, nextMods) => {
-                  setExactRollMode(nextExact);
-                  setModFilters(nextMods);
-                }}
+                onUpdateMods={engine.handleUpdateMods}
+                onAutoSelect={engine.handleAutoSelectMods}
+                onToggleExactMode={engine.handleToggleExactMode}
               />
             </div>
           )}
@@ -1216,26 +575,26 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
 
         {/* Right Column (7/12): Waystone Radar, Instant Alva, Trade2 Query & Live Results */}
         <div className="flex flex-col space-y-3.5 lg:col-span-7">
-          {waystoneEval?.isWaystone && (
+          {engine.waystoneEval?.isWaystone && (
             <WaystoneRadarCard
-              waystoneEval={waystoneEval}
-              waystoneProfile={waystoneProfile}
-              onChangeProfile={setWaystoneProfile}
+              waystoneEval={engine.waystoneEval}
+              waystoneProfile={engine.waystoneProfile}
+              onChangeProfile={engine.setWaystoneProfile}
               sourceTag="main"
               isFr={isFr}
               rounded
             />
           )}
 
-          {alvaMatch && (
+          {engine.alvaMatch && (
             <div className="rounded-lg border border-accent/30 bg-surface p-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-lead font-semibold text-accent-hi">
                   <Coins className="h-4 w-4 text-accent" />
                   Alva Live ·{' '}
-                  {getLocalizedItemName(resolveCatalogItem(alvaMatch.item.itemId), locale)}
+                  {getLocalizedItemName(resolveCatalogItem(engine.alvaMatch.item.itemId), locale)}
                 </span>
-                <PriceCheckMiniSpark pts={alvaMatch.item.sparkline} />
+                <PriceCheckMiniSpark pts={engine.alvaMatch.item.sparkline} />
               </div>
               <div className="mt-3 grid grid-cols-3 gap-2.5 font-mono-num">
                 <div className="rounded-md border border-line bg-inset px-3 py-2">
@@ -1243,35 +602,35 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     {isFr ? 'Prix unitaire' : 'Unit price'}
                   </div>
                   <div className="text-title font-semibold text-ink">
-                    {formatPrice(alvaMatch.item.priceInDivine)} Div
+                    {formatPrice(engine.alvaMatch.item.priceInDivine)} Div
                   </div>
                   <div className="text-small text-ink-3">
-                    {formatPrice(alvaMatch.item.priceInExalted)} Ex
+                    {formatPrice(engine.alvaMatch.item.priceInExalted)} Ex
                   </div>
                 </div>
                 <div className="rounded-md border border-accent/35 bg-inset px-3 py-2">
                   <div className="font-sans text-small text-accent">
-                    Stack ×{alvaMatch.stackCount}
+                    Stack ×{engine.alvaMatch.stackCount}
                   </div>
                   <div className="text-title font-semibold text-accent-hi">
-                    {formatPrice(alvaMatch.stackValueDivine)} Div
+                    {formatPrice(engine.alvaMatch.stackValueDivine)} Div
                   </div>
                   <div className="text-small text-ink-3">
-                    {formatPrice(alvaMatch.stackValueExalted)} Ex
+                    {formatPrice(engine.alvaMatch.stackValueExalted)} Ex
                   </div>
                 </div>
                 <div className="rounded-md border border-line bg-inset px-3 py-2">
                   <div className="font-sans text-small text-ink-3">Vol 24h</div>
                   <div className="text-title font-semibold text-ink">
-                    {formatNumber(alvaMatch.item.volume24hDivine)} Div
+                    {formatNumber(engine.alvaMatch.item.volume24hDivine)} Div
                   </div>
                   <div
                     className={`text-small ${
-                      (alvaMatch.item.change24hPct ?? 0) >= 0 ? 'text-gain-hi' : 'text-loss-hi'
+                      (engine.alvaMatch.item.change24hPct ?? 0) >= 0 ? 'text-gain-hi' : 'text-loss-hi'
                     }`}
                   >
-                    {alvaMatch.item.change24hPct !== null
-                      ? `${alvaMatch.item.change24hPct >= 0 ? '+' : ''}${alvaMatch.item.change24hPct.toFixed(1)}%`
+                    {engine.alvaMatch.item.change24hPct !== null
+                      ? `${engine.alvaMatch.item.change24hPct >= 0 ? '+' : ''}${engine.alvaMatch.item.change24hPct.toFixed(1)}%`
                       : '—'}
                   </div>
                 </div>
@@ -1294,9 +653,9 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     <button
                       key={mode}
                       type="button"
-                      onClick={() => setListingMode(mode)}
+                      onClick={() => engine.updateFilter('mode', mode)}
                       className={`rounded-[5px] px-2.5 py-1 text-body font-medium transition-colors ${
-                        listingMode === mode
+                        engine.listingMode === mode
                           ? 'bg-raised text-ink'
                           : 'text-ink-3 hover:text-ink'
                       }`}
@@ -1305,21 +664,21 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                     </button>
                   ))}
                 </div>
-                {tradeResult && tradeResult.elapsedMs !== undefined && !tradeLoading && (
+                {engine.tradeResult && engine.tradeResult.elapsedMs !== undefined && !engine.tradeLoading && (
                   <span className="rounded border border-line bg-inset px-2 py-0.5 font-mono-num text-small text-ink-3">
-                    {tradeResult.cached ? 'Cache <1ms' : formatLatency(tradeResult.elapsedMs)}
+                    {engine.tradeResult.cached ? 'Cache <1ms' : formatLatency(engine.tradeResult.elapsedMs)}
                   </span>
                 )}
               </div>
 
               <div className="flex items-center gap-2">
-                {(tradeResult?.tradeUrl || tradeProgress?.tradeUrl) && (
+                {(engine.tradeResult?.tradeUrl || engine.tradeProgress?.tradeUrl) && (
                   <button
                     type="button"
                     onClick={() =>
-                      void openPoeUrl((tradeResult?.tradeUrl || tradeProgress?.tradeUrl)!).catch(
-                        () => {}
-                      )
+                      void openPoeUrl(
+                        (engine.tradeResult?.tradeUrl || engine.tradeProgress?.tradeUrl)!
+                      ).catch(() => {})
                     }
                     className="nx-btn flex h-7.5 items-center gap-1.5 px-2.5 text-body"
                   >
@@ -1329,11 +688,11 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                 )}
                 <button
                   type="button"
-                  disabled={!parsedItem || tradeLoading}
-                  onClick={() => void handleTrade2Search(true)}
+                  disabled={!parsedItem || engine.tradeLoading}
+                  onClick={() => void engine.handleTrade2Search(true)}
                   className="nx-btn-primary flex h-7.5 items-center gap-1.5 px-3 text-body disabled:opacity-45"
                 >
-                  {tradeLoading ? (
+                  {engine.tradeLoading ? (
                     <RefreshCw className="h-3.5 w-3.5 animate-spin" />
                   ) : (
                     <Search className="h-3.5 w-3.5" />
@@ -1358,7 +717,7 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                       : 'Includes 1s Decision Verdict, live PoB2 delta, Alva Craft Advisor, and live Trade2 search.'}
                   </p>
                 </div>
-              ) : !tradeLoading && !tradeResult && !tradeError ? (
+              ) : !engine.tradeLoading && !engine.tradeResult && !engine.tradeError ? (
                 <div className="flex h-full min-h-[220px] flex-col items-center justify-center gap-3 p-6 text-center">
                   <p className="text-lead text-ink-3">
                     {isFr
@@ -1367,8 +726,8 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                   </p>
                   <button
                     type="button"
-                    onClick={() => void handleTrade2Search(false)}
-                    className="nx-btn-gold flex h-8 items-center gap-1.5 px-4 text-lead"
+                    onClick={() => void engine.handleTrade2Search(false)}
+                    className="nx-btn-primary flex h-8 items-center gap-1.5 px-4 text-lead"
                   >
                     <Search className="h-3.5 w-3.5" />
                     {isFr ? 'Lancer la recherche Trade2' : 'Run Trade2 Price Check'}
@@ -1376,15 +735,15 @@ export const PriceCheckView: React.FC<PriceCheckViewProps> = ({
                 </div>
               ) : (
                 <Trade2ResultsList
-                  tradeResult={tradeResult}
-                  analytics={tradeAnalytics}
-                  loading={tradeLoading}
-                  progress={tradeProgress}
-                  error={tradeError}
-                  copiedListingId={copiedListingId}
+                  tradeResult={engine.tradeResult}
+                  analytics={engine.tradeAnalytics}
+                  loading={engine.tradeLoading}
+                  progress={engine.tradeProgress}
+                  error={engine.tradeError}
+                  copiedListingId={engine.copiedListingId}
                   locale={locale}
-                  onRetry={() => void handleTrade2Search(true)}
-                  onCopyWhisper={handleCopyWhisper}
+                  onRetry={() => void engine.handleTrade2Search(true)}
+                  onCopyWhisper={engine.handleCopyWhisper}
                 />
               )}
             </div>

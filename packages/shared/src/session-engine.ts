@@ -11,6 +11,7 @@
 
 import { CORE_CURRENCY_IDS } from './brand.js';
 import { resolveCatalogItem } from './catalog.js';
+import { normalizeEuNumbers } from './text-utils.js';
 import type { AlvaItemPrice, AlvaOverviewPayload } from './types.js';
 
 export type ClientZoneKind = 'map' | 'boss' | 'hideout' | 'town' | 'campaign';
@@ -164,27 +165,37 @@ export function normalizeTradeCurrency(raw: string): TradeCurrencyKind {
   ) {
     return 'other';
   }
-  if (/(?:^|[^a-z])(?:divine|divin|div|divs|divino|divina|gottliche?)(?=$|[^a-z])|божествен/.test(s)) {
+  if (
+    /(?:^|[^a-z])(?:divine|divines|divin|divins|div|divs|divinos?|divinas?|gottlich(?:e[nrsm]?)?)(?=$|[^a-z])|божествен/.test(
+      s
+    )
+  ) {
     return 'divine';
   }
   if (
-    /(?:^|[^a-z])(?:exalted|exalte|exalt|exalts|exaltation|exaltado|ex|erhabene?)(?=$|[^a-z])|возвышен/.test(
+    /(?:^|[^a-z])(?:exalted|exaltes?|exalt|exalts|exaltation|exaltados?|exaltadas?|ex|erhaben(?:e[nrsm]?)?)(?=$|[^a-z])|возвышен/.test(
       s
     )
   ) {
     return 'exalted';
   }
-  if (/(?:^|[^a-z])(?:chaos|caos|chaossphare)(?=$|[^a-z])|хаос/.test(s)) return 'chaos';
-  if (/(?:^|[^a-z])(?:mirror|mirrors|miroir|spiegel|espejo|espelho)(?=$|[^a-z])|зеркал/.test(s)) {
+  if (/(?:^|[^a-z])(?:chaos|caos|chaosspharen?)(?=$|[^a-z])|хаос/.test(s)) return 'chaos';
+  if (/(?:^|[^a-z])(?:mirrors?|miroirs?|spiegeln?|espejos?|espelhos?)(?=$|[^a-z])|зеркал/.test(s)) {
     return 'mirror';
   }
-  if (/(?:^|[^a-z])(?:annul|annulment|annulation|annullierung|anulacion|anulacao)(?=$|[^a-z])|аннулир/.test(s)) {
+  if (
+    /(?:^|[^a-z])(?:annul|annulments?|annulations?|annullierungen?|anulacion(?:es)?|anulac(?:ao|oes))(?=$|[^a-z])|аннулир/.test(
+      s
+    )
+  ) {
     return 'annul';
   }
   if (/(?:^|[^a-z])(?:alch|alchemy|alchimie|alchemie|alquimia)(?=$|[^a-z])|алхим/.test(s)) {
     return 'alchemy';
   }
-  if (/(?:^|[^a-z])(?:regal|royal|koniglich)(?=$|[^a-z])|царск/.test(s)) return 'regal';
+  if (/(?:^|[^a-z])(?:regals?|royal(?:e|es)?|royaux|koniglich(?:e[nrsm]?)?)(?=$|[^a-z])|царск/.test(s)) {
+    return 'regal';
+  }
   if (/(?:^|[^a-z])(?:vaal)(?=$|[^a-z])|ваал/.test(s)) return 'vaal';
   if (/(?:^|[^a-z])(?:chance|gluck|suerte|sorte)(?=$|[^a-z])|удач/.test(s)) return 'chance';
   return 'other';
@@ -201,6 +212,7 @@ function lookupAlvaCurrencyDivinePrice(
     vaal: CORE_CURRENCY_IDS.vaal,
     alchemy: CORE_CURRENCY_IDS.alchemy,
     regal: CORE_CURRENCY_IDS.regal,
+    chance: CORE_CURRENCY_IDS.chance,
   };
   const targetId = idMap[currency];
   if (!targetId) return null;
@@ -518,7 +530,7 @@ function parseLogTimestamp(ts: string): Date {
   return Number.isNaN(d.getTime()) ? new Date() : d;
 }
 
-export function prettifyAreaId(areaId: string): string {
+function prettifyAreaId(areaId: string): string {
   const raw = areaId.trim();
   if (!raw) return 'Unknown Area';
 
@@ -625,11 +637,7 @@ function parseTradePriceParts(rawPrice?: string): {
   if (!rawPrice) return {};
   const pm = /^\s*([0-9]+(?:[.,][0-9]+)*)\s+(.+?)\s*$/.exec(rawPrice);
   if (!pm) return {};
-  let numToken = pm[1];
-  while (/(\d),(\d{3})(?!\d)/.test(numToken)) {
-    numToken = numToken.replace(/(\d),(\d{3})(?!\d)/g, '$1$2');
-  }
-  const amount = Number(numToken.replace(',', '.'));
+  const amount = Number(normalizeEuNumbers(pm[1]));
   if (!Number.isFinite(amount) || amount <= 0) return {};
   return {
     tradeAmount: amount,
@@ -807,8 +815,15 @@ function isTradeMessage(msg: string): boolean {
     m.includes('listé pour') ||
     m.includes('onglet de réserve') ||
     m.includes('kaufen') ||
+    m.includes('gelistet für') ||
+    m.includes('gelistet fur') ||
+    m.includes('zum preis von') ||
     m.includes('truhenfach') ||
     m.includes('comprar') ||
+    m.includes('listado por') ||
+    m.includes('listada por') ||
+    m.includes('publicado por') ||
+    m.includes('publicada por') ||
     m.includes('pestaña de alijo') ||
     m.includes('aba do baú') ||
     m.includes('купить') ||

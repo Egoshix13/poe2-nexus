@@ -126,6 +126,7 @@ export const MCP_TOOLS: McpToolDef[] = [
         mods: { type: 'array', items: { type: 'string' } },
         characterLevel: { type: 'number' },
         budgetDivine: { type: 'number' },
+        exaltedPerDivine: { type: 'number', description: 'Optional live Exalted/Divine rate for multi-currency Trade2 price caps' },
         league: { type: 'string' },
         locale: { type: 'string' },
         focus: { type: 'string', enum: ['balanced', 'dps', 'ehp'] },
@@ -173,7 +174,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   },
   {
     name: 'poe2_trade2_url',
-    description: 'Build a verified regional pathofexile.com/trade2 Weighted Sum search URL and query payload for upgrading an equipment slot.',
+    description: 'Build a verified regional pathofexile.com/trade2 Weighted Sum search URL, browser query, and signed-out API-safe `apiQuery` for upgrading an equipment slot.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -181,6 +182,7 @@ export const MCP_TOOLS: McpToolDef[] = [
         baseType: { type: 'string' },
         characterLevel: { type: 'number' },
         budgetDivine: { type: 'number' },
+        exaltedPerDivine: { type: 'number', description: 'Optional live Exalted/Divine rate for multi-currency Trade2 price caps' },
         league: { type: 'string' },
         locale: { type: 'string' },
         focus: { type: 'string', enum: ['balanced', 'dps', 'ehp'] },
@@ -335,8 +337,19 @@ function getWorkerBase(): string {
 
   const extraOrigins = (process.env.POE2_NEXUS_ALLOWED_WORKER_ORIGINS || '')
     .split(',')
-    .map((s) => s.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .flatMap((entry) => {
+      try {
+        const parsed = new URL(entry);
+        if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) {
+          return [parsed.origin];
+        }
+      } catch {
+        // Ignore malformed allowlist entries
+      }
+      return [];
+    });
   const allowedOrigins = new Set<string>([defaultOrigin, ...extraOrigins]);
   const allowLocal = process.env.POE2_NEXUS_ALLOW_LOCALHOST === '1';
 
@@ -444,6 +457,22 @@ function readFiniteNumber(val: unknown, fallback: number | null, min: number, ma
   return val;
 }
 
+function readOptionalBoolean(val: unknown, fallback: boolean): boolean | null {
+  if (val === undefined) return fallback;
+  if (typeof val !== 'boolean') return null;
+  return val;
+}
+
+const VALID_REGEX_LOCALES = ['en', 'fr', 'de', 'es', 'ru', 'pt'] as const;
+type StrictRegexLocale = (typeof VALID_REGEX_LOCALES)[number];
+
+function readStrictRegexLocale(val: unknown): StrictRegexLocale | null {
+  if (val === undefined) return 'en';
+  if (typeof val !== 'string') return null;
+  const low = val.trim().toLowerCase();
+  return (VALID_REGEX_LOCALES as readonly string[]).includes(low) ? (low as StrictRegexLocale) : null;
+}
+
 function readStringArray(val: unknown, maxItems: number, maxItemLen: number): string[] | null {
   if (val === undefined) return [];
   if (!Array.isArray(val) || val.length > maxItems) return null;
@@ -542,7 +571,7 @@ function sanitizeAlvaItems(val: unknown): AlvaItemPrice[] | null {
   return out;
 }
 
-export async function callMcpTool(
+async function callMcpTool(
   name: string,
   rawArgs: unknown = {},
   signal?: AbortSignal
@@ -610,17 +639,18 @@ export async function callMcpTool(
               ['any', 'yes', 'no'].includes(rawArgs.corruptedFilter)
             ? (rawArgs.corruptedFilter as 'any' | 'yes' | 'no')
             : null;
+      const locale = readStrictRegexLocale(rawArgs.locale);
       if (
         minTier === null ||
         minWaystoneDropPct === null ||
         minRarityPct === null ||
         minPackSizePct === null ||
         rarityFilter === null ||
-        corruptedFilter === null
+        corruptedFilter === null ||
+        locale === null
       ) {
-        return asTextResult({ ok: false, error: 'Invalid threshold or filter enum in poe2_waystone_regex' }, true);
+        return asTextResult({ ok: false, error: 'Invalid threshold, locale, or filter enum in poe2_waystone_regex' }, true);
       }
-      const locale = normalizeTrade2Locale(typeof rawArgs.locale === 'string' ? rawArgs.locale : 'en');
       return asTextResult({
         ok: true,
         result: buildWaystoneRegex(
@@ -670,6 +700,7 @@ export async function callMcpTool(
       const mods = readStringArray(rawArgs.mods, MAX_ARRAY_ITEMS, MAX_MOD_LINE_LEN);
       const lv = readFiniteNumber(rawArgs.characterLevel, null, 1, 100);
       const budget = readFiniteNumber(rawArgs.budgetDivine, 2, 0.01, 10000);
+      const exaltedPerDivine = readFiniteNumber(rawArgs.exaltedPerDivine, null, 1, 100000);
       const league = validateLeagueName(rawArgs.league, null, ALVA_LEAGUES[0]);
       const stats = sanitizeStatsSnapshot(rawArgs.stats);
       const focus: Pob2WeightFocus | null =
@@ -678,7 +709,19 @@ export async function callMcpTool(
           : typeof rawArgs.focus === 'string' && VALID_FOCUS.includes(rawArgs.focus as Pob2WeightFocus)
             ? (rawArgs.focus as Pob2WeightFocus)
             : null;
-      if (!slot || rarity === null || itemName === null || baseType === null || !mods || lv === null || budget === null || !league || !stats || !focus) {
+      if (
+        !slot ||
+        rarity === null ||
+        itemName === null ||
+        baseType === null ||
+        !mods ||
+        lv === null ||
+        budget === null ||
+        (rawArgs.exaltedPerDivine !== undefined && exaltedPerDivine === null) ||
+        !league ||
+        !stats ||
+        !focus
+      ) {
         return asTextResult({ ok: false, error: 'Invalid arguments for poe2_upgrade_advice' }, true);
       }
       const locale = normalizeTrade2Locale(typeof rawArgs.locale === 'string' ? rawArgs.locale : 'en');
@@ -693,7 +736,11 @@ export async function callMcpTool(
         implicits: [],
       };
       const rating = rateEquippedItem(item, lv);
-      const advice = buildUpgradeAdvice([rating], stats, lv, league, budget, null, locale, null, focus, [item]);
+      const alvaRates =
+        exaltedPerDivine !== null
+          ? { exaltedPerDivine, chaosPerDivine: 25, exaltedPerChaos: exaltedPerDivine / 25 }
+          : null;
+      const advice = buildUpgradeAdvice([rating], stats, lv, league, budget, alvaRates, locale, null, focus, [item]);
       return asTextResult({ ok: true, advice: advice[0] ?? null });
     }
     case 'poe2_verify_translation': {
@@ -724,12 +771,22 @@ export async function callMcpTool(
             ? rawArgs.scope
             : null;
       if (!scope) return asTextResult({ ok: false, error: 'scope must be "current" or "all"' }, true);
-      const freezeAtLastLog =
-        rawArgs.freezeAtLastLog === undefined ? true : Boolean(rawArgs.freezeAtLastLog);
-      const sessionResetAtIso =
-        typeof rawArgs.sessionResetAtIso === 'string' && rawArgs.sessionResetAtIso.trim()
-          ? rawArgs.sessionResetAtIso.trim()
-          : null;
+      const freezeAtLastLog = readOptionalBoolean(rawArgs.freezeAtLastLog, true);
+      if (freezeAtLastLog === null) {
+        return asTextResult({ ok: false, error: 'freezeAtLastLog must be a boolean' }, true);
+      }
+      let sessionResetAtIso: string | null = null;
+      if (rawArgs.sessionResetAtIso !== undefined) {
+        if (
+          typeof rawArgs.sessionResetAtIso !== 'string' ||
+          !rawArgs.sessionResetAtIso.trim() ||
+          rawArgs.sessionResetAtIso.length > 64 ||
+          Number.isNaN(Date.parse(rawArgs.sessionResetAtIso.trim()))
+        ) {
+          return asTextResult({ ok: false, error: 'sessionResetAtIso must be a valid ISO timestamp string' }, true);
+        }
+        sessionResetAtIso = rawArgs.sessionResetAtIso.trim();
+      }
       return asTextResult({
         ok: true,
         summary: parseClientLogLines(txt, { scope, freezeAtLastLog, sessionResetAtIso }),
@@ -740,6 +797,7 @@ export async function callMcpTool(
       const baseType = readOptionalString(rawArgs, 'baseType', 120, '');
       const lv = readFiniteNumber(rawArgs.characterLevel, null, 1, 100);
       const budget = readFiniteNumber(rawArgs.budgetDivine, 2, 0.01, 10000);
+      const exaltedPerDivine = readFiniteNumber(rawArgs.exaltedPerDivine, null, 1, 100000);
       const league = validateLeagueName(rawArgs.league, null, ALVA_LEAGUES[0]);
       const stats = sanitizeStatsSnapshot(rawArgs.stats);
       const focus: Pob2WeightFocus | null =
@@ -748,7 +806,16 @@ export async function callMcpTool(
           : typeof rawArgs.focus === 'string' && VALID_FOCUS.includes(rawArgs.focus as Pob2WeightFocus)
             ? (rawArgs.focus as Pob2WeightFocus)
             : null;
-      if (!slot || baseType === null || lv === null || budget === null || !league || !stats || !focus) {
+      if (
+        !slot ||
+        baseType === null ||
+        lv === null ||
+        budget === null ||
+        (rawArgs.exaltedPerDivine !== undefined && exaltedPerDivine === null) ||
+        !league ||
+        !stats ||
+        !focus
+      ) {
         return asTextResult({ ok: false, error: 'Invalid arguments for poe2_trade2_url' }, true);
       }
       const locale = normalizeTrade2Locale(typeof rawArgs.locale === 'string' ? rawArgs.locale : 'en');
@@ -764,15 +831,19 @@ export async function callMcpTool(
         budget,
         null,
         focus,
-        locale
+        locale,
+        undefined,
+        exaltedPerDivine
       );
       const useWeighted = weighted.topWeights.length >= 2;
-      const query = useWeighted ? weighted.tradeQuery : buildSlotUpgradeTradeQuery(fakeRating, stats, lv, budget);
+      const fallbackQuery = buildSlotUpgradeTradeQuery(fakeRating, stats, lv, budget, exaltedPerDivine);
+      const query = useWeighted ? weighted.tradeQuery : fallbackQuery;
+      const apiQuery = useWeighted ? weighted.apiQuery : fallbackQuery;
       const host = SUPPORTED_TRADE2_LOCALES[locale]?.host ?? 'https://www.pathofexile.com';
       const url = useWeighted
         ? weighted.tradeSearchUrl
         : `${host}/trade2/search/poe2/${encodeURIComponent(league)}?q=${encodeURIComponent(
-            JSON.stringify(query)
+            JSON.stringify(fallbackQuery)
           )}`;
       return asTextResult({
         ok: true,
@@ -782,6 +853,7 @@ export async function callMcpTool(
         topWeights: weighted.topWeights.slice(0, 5),
         url,
         query,
+        apiQuery,
       });
     }
     case 'poe2_alva_overview': {
@@ -822,27 +894,33 @@ export async function callMcpTool(
         return asTextResult({ ok: false, error: 'Invalid arguments for poe2_craft_plan' }, true);
       }
       let alvaOverview: AlvaOverviewPayload | null = null;
-      if (isPlainObject(rawArgs.alvaOverview) && Array.isArray(rawArgs.alvaOverview.items)) {
+      if (rawArgs.alvaOverview !== undefined) {
+        if (!isPlainObject(rawArgs.alvaOverview) || !Array.isArray(rawArgs.alvaOverview.items)) {
+          return asTextResult({ ok: false, error: 'alvaOverview must be an object with an items array' }, true);
+        }
         const items = sanitizeAlvaItems(rawArgs.alvaOverview.items);
         if (!items) return asTextResult({ ok: false, error: 'Invalid alvaOverview.items' }, true);
         const cr = isPlainObject(rawArgs.alvaOverview.coreRates) ? rawArgs.alvaOverview.coreRates : {};
+        const exPerDiv =
+          typeof cr.exaltedPerDivine === 'number' && Number.isFinite(cr.exaltedPerDivine) && cr.exaltedPerDivine > 0
+            ? cr.exaltedPerDivine
+            : 220;
+        const chPerDiv =
+          typeof cr.chaosPerDivine === 'number' && Number.isFinite(cr.chaosPerDivine) && cr.chaosPerDivine > 0
+            ? cr.chaosPerDivine
+            : 24;
+        const exPerChaos =
+          typeof cr.exaltedPerChaos === 'number' && Number.isFinite(cr.exaltedPerChaos) && cr.exaltedPerChaos > 0
+            ? cr.exaltedPerChaos
+            : Number((exPerDiv / chPerDiv).toFixed(4));
         alvaOverview = {
           league: typeof rawArgs.alvaOverview.league === 'string' ? rawArgs.alvaOverview.league : ALVA_LEAGUES[0],
           latestHourTs: 0,
           hoursIncluded: 1,
           coreRates: {
-            exaltedPerDivine:
-              typeof cr.exaltedPerDivine === 'number' && Number.isFinite(cr.exaltedPerDivine) && cr.exaltedPerDivine > 0
-                ? cr.exaltedPerDivine
-                : 220,
-            chaosPerDivine:
-              typeof cr.chaosPerDivine === 'number' && Number.isFinite(cr.chaosPerDivine) && cr.chaosPerDivine > 0
-                ? cr.chaosPerDivine
-                : 24,
-            exaltedPerChaos:
-              typeof cr.exaltedPerChaos === 'number' && Number.isFinite(cr.exaltedPerChaos) && cr.exaltedPerChaos > 0
-                ? cr.exaltedPerChaos
-                : 9,
+            exaltedPerDivine: exPerDiv,
+            chaosPerDivine: chPerDiv,
+            exaltedPerChaos: exPerChaos,
           },
           items,
           spreads: [],
@@ -952,8 +1030,11 @@ export async function callMcpTool(
             ? rawArgs.mode
             : null;
       if (!mode) return asTextResult({ ok: false, error: 'mode must be "or" or "and"' }, true);
-      const excludeCorrupted = Boolean(rawArgs.excludeCorrupted);
-      const locale = normalizeTrade2Locale(typeof rawArgs.locale === 'string' ? rawArgs.locale : 'en');
+      const excludeCorrupted = readOptionalBoolean(rawArgs.excludeCorrupted, false);
+      const locale = readStrictRegexLocale(rawArgs.locale);
+      if (excludeCorrupted === null || locale === null) {
+        return asTextResult({ ok: false, error: 'Invalid excludeCorrupted or locale for poe2_vendor_regex' }, true);
+      }
       const unknownIds = includeIds.filter((id) => !VALID_VENDOR_TOKEN_IDS.has(id));
       return asTextResult({
         ok: true,

@@ -3,6 +3,7 @@
  * External Research Links (PoE2DB / PoE2Wiki / Craft of Exile 2),
  * and Bilingual EN/FR Endgame Cheat Sheets.
  */
+import { resolveEnglishCatalogName } from './catalog.js';
 import type { Locale } from './types.js';
 import type { ParsedClipboardItem } from './price-check.js';
 import type { Trade2Locale } from './build-audit.js';
@@ -103,7 +104,7 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelFr: 'Coups critiques & dégâts critiques monstres',
     regexToken: 'crit',
     tokensByLocale: { fr: 'critique', de: 'kritisch', es: 'crític', ru: 'критич', pt: 'crític' },
-    matcher: /monsters?[^.\n]{0,32}critical|critical hit chance[^.\n]{0,40}bonus|coups? critiques?[^.\n]{0,32}monstres?|monster[^.\n]{0,32}kritisch|monstruos[^.\n]{0,32}cr[íi]tic|монстры[^.\n]{0,32}критич/i,
+    matcher: /monsters?[^.\n]{0,32}critical|critical hit chance[^.\n]{0,40}bonus|coups? critiques?[^.\n]{0,32}monstres?|monster[^.\n]{0,32}kritisch|monstruos[^.\n]{0,32}cr[íi]tic|монстры[^.\n]{0,32}критич|monstros[^.\n]{0,32}cr[íi]tic/i,
     category: 'damage',
     defaultSeverity: 'critical',
     fatalFor: ['evasion', 'hc_safe'],
@@ -203,7 +204,7 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelFr: 'Vitesse accrue des monstres',
     regexToken: 'cast and m',
     tokensByLocale: { fr: 'incantation et', de: 'zauber- und bew', es: 'lanzamiento y m', ru: 'сотворения и пер', pt: 'conjuração e m' },
-    matcher: /attack,?\s*cast and movement speed|vitesse d'attaque[^.\n]{0,40}d[ée]placement|angriffs-, zauber- und bewegungsgeschwindigkeit|velocidad de ataque[^.\n]{0,40}movimiento|скорость атаки[^.\n]{0,40}передвижения/i,
+    matcher: /attack,?\s*cast and movement speed|vitesse d'attaque[^.\n]{0,40}d[ée]placement|angriffs-, zauber- und bewegungsgeschwindigkeit|velocidad de ataque[^.\n]{0,40}movimiento|скорость атаки[^.\n]{0,40}передвижения|velocidade de ataque[^.\n]{0,40}movimento/i,
     category: 'damage',
     defaultSeverity: 'warning',
     fatalFor: ['hc_safe'],
@@ -238,7 +239,7 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     regexToken: 'threshold',
     tokensByLocale: { fr: 'seuil d', de: 'schwelle', es: 'umbral de', ru: 'порог оглуш', pt: 'limiar de' },
     // Strictly require player-scoped or negative phrasing so "Monsters have +60% increased Stun Threshold" NEVER false-triggers!
-    matcher: /(?:players?[^.\n]{0,40}(?:less|reduced)|(?:less|reduced)\s+(?:player\s+)?)(?:(?:stun|elemental ailment|ailment)[^.\n]{0,20})?threshold|les joueurs[^.\n]{0,40}seuil d'(?:[ée]tourdissement|alt[ée]ration)|seuil d'(?:[ée]tourdissement|alt[ée]ration)[^.\n]{0,24}r[ée]duit|spieler[^.\n]{0,36}(?:bet[äa]ubungs|beeintr[äa]chtigungs)schwelle/i,
+    matcher: /(?:players?[^.\n]{0,40}(?:less|reduced)|(?:less|reduced)\s+(?:player\s+)?)(?:(?:stun|elemental ailment|ailment)[^.\n]{0,20})?threshold|les joueurs[^.\n]{0,40}seuil d'(?:[ée]tourdissement|alt[ée]ration)|seuil d'(?:[ée]tourdissement|alt[ée]ration)[^.\n]{0,24}r[ée]duit|spieler[^.\n]{0,36}(?:bet[äa]ubungs|beeintr[äa]chtigungs)schwelle|(?:los )?jugadores[^.\n]{0,40}(?:menor|reducid[oa])[^.\n]{0,24}umbral|umbral de (?:aturdimiento|estado alterado)[^.\n]{0,24}reducid|(?:у )?игроков[^.\n]{0,40}(?:меньше|снижен)[^.\n]{0,24}порог|порог (?:оглушения|состоян)[^.\n]{0,24}(?:меньше|снижен)|(?:os )?jogadores[^.\n]{0,40}(?:menor|reduzid[oa])[^.\n]{0,24}limiar|limiar de (?:atordoamento|afec[çc][ãa]o)[^.\n]{0,24}reduzid/i,
     category: 'defense',
     defaultSeverity: 'warning',
     fatalFor: ['es_ci'],
@@ -273,7 +274,7 @@ export const WAYSTONE_MOD_CATALOG: readonly WaystoneModDefinition[] = [
     labelFr: 'Monstres +X% Résistances Élémentaires',
     regexToken: 'monster.*res',
     tokensByLocale: { fr: 'monstres.*résist', de: 'monster.*widerst', es: 'monstruos.*resist', ru: 'монстры.*сопротив', pt: 'monstros.*resist' },
-    matcher: /monsters? have[^.\n]{0,32}elemental resistances?|monstres? ont[^.\n]{0,32}r[ée]sistances?|monster haben[^.\n]{0,32}widerst|monstruos tienen[^.\n]{0,32}resist|монстры имеют[^.\n]{0,32}сопротив/i,
+    matcher: /monsters? have[^.\n]{0,32}elemental resistances?|monstres? ont[^.\n]{0,32}r[ée]sistances?|monster haben[^.\n]{0,32}widerst|monstruos tienen[^.\n]{0,32}resist|монстры имеют[^.\n]{0,32}сопротив|monstros t[êe]m[^.\n]{0,32}resist/i,
     category: 'defense',
     defaultSeverity: 'info',
     fatalFor: [],
@@ -326,7 +327,7 @@ export function getDefaultFatalIdsForArchetype(archetype: BuildArchetypeId): str
   return WAYSTONE_MOD_CATALOG.filter((m) => m.fatalFor.includes(archetype)).map((m) => m.id);
 }
 
-export function isWaystoneOrTabletItem(parsed: ParsedClipboardItem): boolean {
+function isWaystoneOrTabletItem(parsed: ParsedClipboardItem): boolean {
   const cls = parsed.itemClass.toLowerCase();
   return (
     parsed.tradeCategory === 'map.waystone' ||
@@ -363,15 +364,19 @@ export function evaluateWaystoneItem(
     };
   }
 
+  const NOTE_PREFIX_RE = /^(?:Note|Notiz|Nota|Примечание|메모)\s*:/i;
+  const HEADER_META_PREFIX_RE =
+    /^(?:Item Class|Rarity|Classe d'objet|Rareté|Gegenstandsklasse|Seltenheit|Clase de objeto|Rareza|Класс предмета|Редкость|Classe do Item|Raridade|아이템 종류|아이템 희귀도|Note|Notiz|Nota|Примечание|메모)\s*:/i;
+
   const fatalSet = new Set(customFatalIds ?? getDefaultFatalIdsForArchetype(archetype));
-  // Split sections once and exclude Note: sections from both juice & hazard extraction
+  // Split sections once and exclude localized Note sections from both juice & hazard extraction
   const sections = parsed.raw.split(/\n-{5,}\n/);
   const nonNoteLines = sections.flatMap((s) => {
     const secLines = s
       .split('\n')
       .map((l) => l.replace(/[\u2018\u2019]/g, "'").trim())
       .filter(Boolean);
-    if (secLines.length === 0 || /^Note\s*:/i.test(secLines[0])) return [];
+    if (secLines.length === 0 || NOTE_PREFIX_RE.test(secLines[0])) return [];
     return secLines;
   });
 
@@ -381,28 +386,40 @@ export function evaluateWaystoneItem(
 
   for (const line of nonNoteLines) {
     const wsDrop =
-      /Waystone Drop Chance:\s*\+?(\d+)%|Chances d'obtention de Pierres de (?:voie|t[ée]l[ée]portation)\s*:\s*\+?(\d+)%/i.exec(
+      /(?:Waystone Drop Chance|Chances d'obtention de Pierres de (?:voie|t[ée]l[ée]portation)|Wegstein-Beutechance|Probabilidad de (?:bot[íi]n|obtenci[óo]n) de piedras? de v[íi]a|Шанс выпадения путевых камней|Chance de queda de pedras de via)\s*:\s*\+?(\d+)%/i.exec(
         line
       );
-    if (wsDrop) juice.waystoneDropPct = Number(wsDrop[1] || wsDrop[2]);
+    if (wsDrop) juice.waystoneDropPct = Number(wsDrop[1]);
 
-    const rarity = /Item Rarity:\s*\+?(\d+)%|Raret[ée] des objets\s*:\s*\+?(\d+)%/i.exec(line);
-    if (rarity) juice.itemRarityPct = Number(rarity[1] || rarity[2]);
+    const rarity =
+      /(?:Item Rarity|Raret[ée] des objets|Gegenstandsseltenheit|Rareza de objetos|Редкость предметов|Raridade de itens)\s*:\s*\+?(\d+)%/i.exec(
+        line
+      );
+    if (rarity) juice.itemRarityPct = Number(rarity[1]);
 
-    const qty = /Item Quantity:\s*\+?(\d+)%|Quantit[ée] des objets\s*:\s*\+?(\d+)%/i.exec(line);
-    if (qty) juice.itemQuantityPct = Number(qty[1] || qty[2]);
+    const qty =
+      /(?:Item Quantity|Quantit[ée] des objets|Gegenstandsmenge|Cantidad de objetos|Количество предметов|Quantidade de itens)\s*:\s*\+?(\d+)%/i.exec(
+        line
+      );
+    if (qty) juice.itemQuantityPct = Number(qty[1]);
 
-    const pack = /Monster Pack Size:\s*\+?(\d+)%|Taille des groupes de monstres\s*:\s*\+?(\d+)%/i.exec(line);
-    if (pack) juice.packSizePct = Number(pack[1] || pack[2]);
+    const pack =
+      /(?:Monster Pack Size|Taille des groupes de monstres|Monstergruppengr[öo](?:ß|ss)e|Tama[ñn]o de grupos?(?: de monstruos)?|Размер групп монстров|Tamanho do grupo(?: de monstros)?)\s*:\s*\+?(\d+)%/i.exec(
+        line
+      );
+    if (pack) juice.packSizePct = Number(pack[1]);
 
     const rareM =
-      /Rare Monsters:\s*\+?(\d+)%|(\d+)% increased number of Rare Monsters|Monstres rares\s*:\s*\+?(\d+)%|(\d+)%\s+d'augmentation du nombre de monstres rares/i.exec(
+      /(?:Rare Monsters|Monstres rares|Seltene Monster|Monstruos raros|Редкие монстры|Monstros raros)\s*:\s*\+?(\d+)%|(\d+)%\s+(?:increased number of Rare Monsters|d'augmentation du nombre de monstres rares)/i.exec(
         line
       );
-    if (rareM) juice.rareMonstersPct = Number(rareM[1] || rareM[2] || rareM[3] || rareM[4]);
+    if (rareM) juice.rareMonstersPct = Number(rareM[1] || rareM[2]);
 
-    const rev = /Revives Available:\s*(\d+)|R[ée]surrections disponibles\s*:\s*(\d+)/i.exec(line);
-    if (rev) juice.revives = Number(rev[1] || rev[2]);
+    const rev =
+      /(?:Revives Available|R[ée]surrections disponibles|Wiederbelebungen verf[üu]gbar|Reanimaciones disponibles|Доступно возрождений|Ressurrei[çc][õo]es dispon[íi]veis)\s*:\s*(\d+)/i.exec(
+        line
+      );
+    if (rev) juice.revives = Number(rev[1]);
   }
 
   const fatalHits: WaystoneHazardHit[] = [];
@@ -419,7 +436,7 @@ export function evaluateWaystoneItem(
         .map((l) => l.replace(/[\u2018\u2019]/g, "'").trim())
         .filter(Boolean);
       if (secLines.length === 0) return [];
-      if (/^Note\s*:/i.test(secLines[0])) return [];
+      if (NOTE_PREFIX_RE.test(secLines[0])) return [];
       return secLines;
     });
   const candidateLines = [...parsed.mods.map((m) => m.text.replace(/[\u2018\u2019]/g, "'")), ...bodyLines];
@@ -430,7 +447,7 @@ export function evaluateWaystoneItem(
       line.startsWith('"') ||
       line.startsWith('«') ||
       (line.startsWith('(') && line.endsWith(')')) ||
-      /^(?:Item Class|Rarity|Classe d'objet|Rareté|Note)\s*:/i.test(line)
+      HEADER_META_PREFIX_RE.test(line)
     ) {
       continue;
     }
@@ -944,11 +961,17 @@ export function buildItemResearchLinks(
   parsed: ParsedClipboardItem,
   locale: Locale
 ): ItemResearchLinks {
-  const targetName =
+  const rawTargetName =
     parsed.rarity === 'Unique' || parsed.rarity === 'Currency' || parsed.rarity === 'Gem'
       ? parsed.name
       : parsed.baseType || parsed.name;
-  const slug = toUrlSlug(targetName);
+  // PoE2Wiki and PoE2DB both use canonical English URL slugs even under `/fr/`; resolve localized catalog items when known
+  const resolvedEnName =
+    resolveEnglishCatalogName(rawTargetName) ??
+    (parsed.baseType && parsed.baseType !== rawTargetName
+      ? resolveEnglishCatalogName(parsed.baseType)
+      : null);
+  const slug = toUrlSlug(resolvedEnName ?? rawTargetName);
   const dbLang = locale === 'fr' ? 'fr' : 'us';
 
   return {

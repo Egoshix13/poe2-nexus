@@ -297,7 +297,7 @@ pub async fn fetch_castles_latest(
         .await
         .map_err(|e| format!("GGG Castles API error for {valid_league}: {e}"))?;
 
-    let now_iso = chrono::Utc::now().to_rfc3339();
+    let now_iso = db::now_rfc3339_utc();
     let snapshot = serde_json::json!({
         "league": valid_league,
         "data": raw.get("data").cloned().unwrap_or(Value::Array(vec![])),
@@ -379,23 +379,25 @@ async fn fetch_missing_alva_hours_to_db(
     let latest_hour = now_sec - (now_sec % 3600);
 
     let mut target_hours: Vec<i64> = Vec::with_capacity(clamped_hours as usize);
-    let mut missing: Vec<i64> = Vec::new();
+    for offset in (0..clamped_hours).rev() {
+        target_hours.push(latest_hour - offset * 3600);
+    }
 
-    {
+    // Index-only presence check avoids decompressing up to 72 multi-MB gzip blobs under the DB lock!
+    let cached_hours = {
         let conn = db_mutex
             .lock()
             .map_err(|_| "DB lock poisoned".to_string())?;
-        for offset in (0..clamped_hours).rev() {
-            let hour_ts = latest_hour - offset * 3600;
-            target_hours.push(hour_ts);
-            if db::get_cached_alva_hour(&conn, hour_ts)?.is_none() {
-                missing.push(hour_ts);
-            }
-        }
-    }
+        db::has_cached_alva_hours(&conn, &target_hours)?
+    };
+    let missing: Vec<i64> = target_hours
+        .iter()
+        .copied()
+        .filter(|h| !cached_hours.contains(h))
+        .collect();
 
-    // Fetch missing hours concurrently in waves of 4 and persist compressed immediately
-    // (avoids holding 72 multi-MB raw JSON strings simultaneously in RAM!).
+    // Fetch missing hours concurrently in waves of 4, compress off-lock on blocking pool, and persist immediately
+    // (avoids holding 72 multi-MB raw JSON strings in RAM or running gzip while holding SQLite lock!).
     for chunk in missing.chunks(4) {
         let mut join_set = tokio::task::JoinSet::new();
         for &hour_ts in chunk {
@@ -409,17 +411,21 @@ async fn fetch_missing_alva_hours_to_db(
                 let bytes = read_bounded_bytes(resp, MAX_ALVA_HOUR_BYTES).await.ok()?;
                 let text = String::from_utf8(bytes).ok()?;
                 if text.is_empty() {
-                    None
-                } else {
-                    Some((hour_ts, text))
+                    return None;
                 }
+                let stored = tokio::task::spawn_blocking(move || {
+                    db::compress_alva_json(&text).unwrap_or(text)
+                })
+                .await
+                .ok()?;
+                Some((hour_ts, stored))
             });
         }
 
         while let Some(res) = join_set.join_next().await {
-            if let Ok(Some((hour_ts, text))) = res {
+            if let Ok(Some((hour_ts, stored))) = res {
                 if let Ok(conn) = db_mutex.lock() {
-                    let _ = db::save_cached_alva_hour(&conn, hour_ts, &text);
+                    let _ = db::save_cached_alva_hour_compressed(&conn, hour_ts, &stored);
                 }
             }
         }
@@ -459,18 +465,21 @@ pub async fn fetch_alva_data(
     }
 
     let target_hours = fetch_missing_alva_hours_to_db(client, db_mutex, clamped_hours).await?;
-    // Parse one cached hour at a time, discarding each multi-MB raw JSON immediately after filtering to `valid_league`.
+    // Decompress & parse one cached hour at a time OFF the DB lock, discarding each raw JSON immediately.
     let mut parsed_hours: Vec<(i64, Vec<alva::RawMarket>)> = Vec::with_capacity(target_hours.len());
     for hour_ts in target_hours {
-        let raw_opt = {
+        let stored_opt = {
             let conn = db_mutex
                 .lock()
                 .map_err(|_| "DB lock poisoned".to_string())?;
-            db::get_cached_alva_hour(&conn, hour_ts)?
+            db::get_cached_alva_hour_raw(&conn, hour_ts)?
         };
-        if let Some(raw_json) = raw_opt {
+        if let Some(stored) = stored_opt {
             let league_owned = valid_league.to_string();
             let filtered = tokio::task::spawn_blocking(move || {
+                let Ok(raw_json) = db::decompress_alva_json(stored) else {
+                    return Vec::new();
+                };
                 alva::parse_hour_markets_for_league(&league_owned, &raw_json)
             })
             .await
@@ -527,16 +536,17 @@ pub async fn fetch_alva_item_history(
     let target_hours = fetch_missing_alva_hours_to_db(client, db_mutex, hours.clamp(1, 72)).await?;
     let mut points = Vec::new();
     for hour_ts in target_hours {
-        let raw_opt = {
+        let stored_opt = {
             let conn = db_mutex
                 .lock()
                 .map_err(|_| "DB lock poisoned".to_string())?;
-            db::get_cached_alva_hour(&conn, hour_ts)?
+            db::get_cached_alva_hour_raw(&conn, hour_ts)?
         };
-        if let Some(raw_json) = raw_opt {
+        if let Some(stored) = stored_opt {
             let league_owned = valid_league.to_string();
             let item_owned = item_id.to_string();
             if let Some(pt) = tokio::task::spawn_blocking(move || {
+                let raw_json = db::decompress_alva_json(stored).ok()?;
                 alva::extract_item_history_point(&league_owned, &item_owned, hour_ts, &raw_json)
             })
             .await

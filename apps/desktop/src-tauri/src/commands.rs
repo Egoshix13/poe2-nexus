@@ -40,16 +40,19 @@ fn load_stored_worker_url(state: &State<'_, AppState>) -> String {
 }
 
 fn load_stored_log_override(state: &State<'_, AppState>) -> String {
-    let conn = match state.db.lock() {
-        Ok(c) => c,
-        Err(_) => return String::new(),
-    };
-    db::get_kv(&conn, "app_settings")
-        .ok()
-        .flatten()
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .and_then(|s| s.get("clientLogPath").and_then(|v| v.as_str()).map(|u| u.to_string()))
-        .unwrap_or_default()
+    state
+        .client_log_path
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+fn load_stored_docs_override(state: &State<'_, AppState>) -> String {
+    state
+        .poe2_docs_path
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
 }
 
 struct BusyGuard(std::sync::Arc<std::sync::atomic::AtomicBool>);
@@ -280,6 +283,28 @@ pub fn save_settings(
     {
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
         db::set_kv(&conn, "app_settings", &raw)?;
+    }
+
+    // Keep cached AppState path overrides in sync (eliminates 500ms SQLite/JSON reads in log watcher)
+    {
+        let next_log = settings
+            .get("clientLogPath")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let next_docs = settings
+            .get("poe2DocsPath")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        *state
+            .client_log_path
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = next_log;
+        *state
+            .poe2_docs_path
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = next_docs;
     }
 
     let price_check_only_in_game = settings
@@ -586,6 +611,7 @@ pub fn focus_main_window(
         let _ = win.show();
         let _ = win.unminimize();
         let _ = win.set_focus();
+        crate::set_main_visibility(&app, true);
     }
     Ok(())
 }
@@ -595,53 +621,96 @@ pub fn focus_main_window(
 // ============================================================
 
 #[tauri::command]
-pub fn detect_poe2_paths(
+pub async fn detect_poe2_paths(
     window: WebviewWindow,
+    state: State<'_, AppState>,
     docs_override: String,
     log_override: String,
 ) -> Result<poe2_fs::DetectedPoe2Paths, String> {
     require_window(&window, &["main", "overlay"])?;
-    poe2_fs::detect_poe2_paths(&docs_override, &log_override)
+    // Enforce stored path overrides for non-main windows (consistent with save_settings lock)
+    let (eff_docs, eff_log) = if window.label() == "main" {
+        (docs_override, log_override)
+    } else {
+        (load_stored_docs_override(&state), load_stored_log_override(&state))
+    };
+    tokio::task::spawn_blocking(move || poe2_fs::detect_poe2_paths(&eff_docs, &eff_log))
+        .await
+        .map_err(|e| format!("Path detection task error: {e}"))?
 }
 
 #[tauri::command]
-pub fn list_local_builds(
+pub async fn list_local_builds(
     window: WebviewWindow,
+    state: State<'_, AppState>,
     docs_override: String,
 ) -> Result<Vec<poe2_fs::LocalBuildSummary>, String> {
     require_window(&window, &["main", "overlay"])?;
-    poe2_fs::list_local_builds(&docs_override)
+    let eff_docs = if window.label() == "main" {
+        docs_override
+    } else {
+        load_stored_docs_override(&state)
+    };
+    tokio::task::spawn_blocking(move || poe2_fs::list_local_builds(&eff_docs))
+        .await
+        .map_err(|e| format!("List builds task error: {e}"))?
 }
 
 #[tauri::command]
-pub fn read_local_build(
+pub async fn read_local_build(
     window: WebviewWindow,
+    state: State<'_, AppState>,
     docs_override: String,
     file_name: String,
 ) -> Result<String, String> {
     require_window(&window, &["main", "overlay"])?;
-    poe2_fs::read_local_build(&docs_override, &file_name)
+    let eff_docs = if window.label() == "main" {
+        docs_override
+    } else {
+        load_stored_docs_override(&state)
+    };
+    tokio::task::spawn_blocking(move || poe2_fs::read_local_build(&eff_docs, &file_name))
+        .await
+        .map_err(|e| format!("Read build task error: {e}"))?
 }
 
 #[tauri::command]
-pub fn save_local_build(
+pub async fn save_local_build(
     window: WebviewWindow,
+    state: State<'_, AppState>,
     docs_override: String,
     file_name: String,
     json_content: String,
 ) -> Result<String, String> {
     require_window(&window, &["main", "overlay"])?;
-    poe2_fs::save_local_build(&docs_override, &file_name, &json_content)
+    let eff_docs = if window.label() == "main" {
+        docs_override
+    } else {
+        load_stored_docs_override(&state)
+    };
+    tokio::task::spawn_blocking(move || {
+        poe2_fs::save_local_build(&eff_docs, &file_name, &json_content)
+    })
+    .await
+    .map_err(|e| format!("Save build task error: {e}"))?
 }
 
 #[tauri::command]
-pub fn delete_local_build(
+pub async fn delete_local_build(
     window: WebviewWindow,
+    state: State<'_, AppState>,
     docs_override: String,
     file_name: String,
 ) -> Result<(), String> {
     require_window(&window, &["main", "overlay"])?;
-    poe2_fs::delete_local_build(&docs_override, &file_name)
+    let eff_docs = if window.label() == "main" {
+        docs_override
+    } else {
+        load_stored_docs_override(&state)
+    };
+    tokio::task::spawn_blocking(move || poe2_fs::delete_local_build(&eff_docs, &file_name))
+        .await
+        .map_err(|e| format!("Delete build task error: {e}"))?
 }
 
 #[tauri::command]
@@ -655,46 +724,80 @@ pub async fn get_poe2_skilltree(
 }
 
 #[tauri::command]
-pub fn list_local_filters(
+pub async fn list_local_filters(
     window: WebviewWindow,
+    state: State<'_, AppState>,
     docs_override: String,
 ) -> Result<Vec<poe2_fs::LocalFilterSummary>, String> {
     require_window(&window, &["main", "overlay"])?;
-    poe2_fs::list_local_filters(&docs_override)
+    let eff_docs = if window.label() == "main" {
+        docs_override
+    } else {
+        load_stored_docs_override(&state)
+    };
+    tokio::task::spawn_blocking(move || poe2_fs::list_local_filters(&eff_docs))
+        .await
+        .map_err(|e| format!("List filters task error: {e}"))?
 }
 
 #[tauri::command]
-pub fn list_local_filter_sounds(
+pub async fn list_local_filter_sounds(
     window: WebviewWindow,
+    state: State<'_, AppState>,
     docs_override: String,
 ) -> Result<Vec<String>, String> {
     require_window(&window, &["main", "overlay"])?;
-    poe2_fs::list_local_filter_sounds(&docs_override)
+    let eff_docs = if window.label() == "main" {
+        docs_override
+    } else {
+        load_stored_docs_override(&state)
+    };
+    tokio::task::spawn_blocking(move || poe2_fs::list_local_filter_sounds(&eff_docs))
+        .await
+        .map_err(|e| format!("List filter sounds task error: {e}"))?
 }
 
 #[tauri::command]
-pub fn read_local_filter(
+pub async fn read_local_filter(
     window: WebviewWindow,
+    state: State<'_, AppState>,
     docs_override: String,
     file_name: String,
 ) -> Result<String, String> {
     require_window(&window, &["main", "overlay"])?;
-    poe2_fs::read_local_filter(&docs_override, &file_name)
+    let eff_docs = if window.label() == "main" {
+        docs_override
+    } else {
+        load_stored_docs_override(&state)
+    };
+    tokio::task::spawn_blocking(move || poe2_fs::read_local_filter(&eff_docs, &file_name))
+        .await
+        .map_err(|e| format!("Read filter task error: {e}"))?
 }
 
 #[tauri::command]
-pub fn save_local_filter(
+pub async fn save_local_filter(
     window: WebviewWindow,
+    state: State<'_, AppState>,
     docs_override: String,
     file_name: String,
     content: String,
 ) -> Result<Value, String> {
     require_window(&window, &["main", "overlay"])?;
-    poe2_fs::save_local_filter(&docs_override, &file_name, &content)
+    let eff_docs = if window.label() == "main" {
+        docs_override
+    } else {
+        load_stored_docs_override(&state)
+    };
+    tokio::task::spawn_blocking(move || {
+        poe2_fs::save_local_filter(&eff_docs, &file_name, &content)
+    })
+    .await
+    .map_err(|e| format!("Save filter task error: {e}"))?
 }
 
 #[tauri::command]
-pub fn read_client_log_tail_if_changed(
+pub async fn read_client_log_tail_if_changed(
     window: WebviewWindow,
     state: State<'_, AppState>,
     log_override: String,
@@ -702,16 +805,20 @@ pub fn read_client_log_tail_if_changed(
     known_modified_at: Option<String>,
 ) -> Result<poe2_fs::ClientLogTailPayload, String> {
     require_window(&window, &["main", "overlay", "hud"])?;
-    let effective_log = if window.label() == "hud" {
-        load_stored_log_override(&state)
-    } else {
+    let effective_log = if window.label() == "main" {
         log_override
+    } else {
+        load_stored_log_override(&state)
     };
-    poe2_fs::read_client_log_tail_if_changed(
-        &effective_log,
-        known_size,
-        known_modified_at.as_deref(),
-    )
+    tokio::task::spawn_blocking(move || {
+        poe2_fs::read_client_log_tail_if_changed(
+            &effective_log,
+            known_size,
+            known_modified_at.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| format!("Client.txt tail task error: {e}"))?
 }
 
 #[tauri::command]
@@ -1071,43 +1178,49 @@ fn load_pob2_overrides(state: &State<'_, AppState>) -> (String, String) {
 }
 
 #[tauri::command]
-pub fn detect_pob2_info(
+pub async fn detect_pob2_info(
     window: WebviewWindow,
     state: State<'_, AppState>,
 ) -> Result<pob2::Pob2InstallInfo, String> {
     require_window(&window, &["main", "overlay"])?;
     let (install_ov, builds_ov) = load_pob2_overrides(&state);
-    // Perform filesystem probing outside the DB mutex so concurrent IPC commands never stall
-    let install = pob2::auto_detect_pob2_install(&install_ov);
-    let builds = pob2::auto_detect_pob2_builds_dir(&builds_ov);
-    let active_loaded = pob2::load_active_pob2_build_and_xml_unlocked(&state.db, &builds_ov)
-        .ok()
-        .flatten();
-    let (active_build_path, local_changes_count) = match active_loaded {
-        Some((b, _, changes)) => (Some(b.path), changes.len()),
-        None => (None, 0),
-    };
-    Ok(pob2::Pob2InstallInfo {
-        installed: install.is_some(),
-        has_lua51: install
-            .as_ref()
-            .map(|d| d.join("lua51.dll").is_file())
-            .unwrap_or(false),
-        install_dir: install.map(|d| d.to_string_lossy().to_string()),
-        builds_dir: builds.map(|d| d.to_string_lossy().to_string()),
-        active_build_path,
-        local_changes_count,
+    let db = state.db.clone();
+    tokio::task::spawn_blocking(move || {
+        let install = pob2::auto_detect_pob2_install(&install_ov);
+        let builds = pob2::auto_detect_pob2_builds_dir(&builds_ov);
+        let active_loaded = pob2::load_active_pob2_build_and_xml_unlocked(&db, &builds_ov)
+            .ok()
+            .flatten();
+        let (active_build_path, local_changes_count) = match active_loaded {
+            Some((b, _, changes)) => (Some(b.path), changes.len()),
+            None => (None, 0),
+        };
+        Ok(pob2::Pob2InstallInfo {
+            installed: install.is_some(),
+            has_lua51: install
+                .as_ref()
+                .map(|d| d.join("lua51.dll").is_file())
+                .unwrap_or(false),
+            install_dir: install.map(|d| d.to_string_lossy().to_string()),
+            builds_dir: builds.map(|d| d.to_string_lossy().to_string()),
+            active_build_path,
+            local_changes_count,
+        })
     })
+    .await
+    .map_err(|e| format!("PoB2 detect task error: {e}"))?
 }
 
 #[tauri::command]
-pub fn list_pob2_builds(
+pub async fn list_pob2_builds(
     window: WebviewWindow,
     state: State<'_, AppState>,
 ) -> Result<Vec<pob2::Pob2BuildSummary>, String> {
     require_window(&window, &["main", "overlay"])?;
     let (_install_ov, builds_ov) = load_pob2_overrides(&state);
-    pob2::list_pob2_builds(&builds_ov)
+    tokio::task::spawn_blocking(move || pob2::list_pob2_builds(&builds_ov))
+        .await
+        .map_err(|e| format!("PoB2 list builds task error: {e}"))?
 }
 
 fn emit_pob2_build_updated(app: &AppHandle, kind: &str) {
@@ -1118,7 +1231,7 @@ fn emit_pob2_build_updated(app: &AppHandle, kind: &str) {
 }
 
 #[tauri::command]
-pub fn set_active_pob2_build(
+pub async fn set_active_pob2_build(
     window: WebviewWindow,
     state: State<'_, AppState>,
     app: AppHandle,
@@ -1126,7 +1239,12 @@ pub fn set_active_pob2_build(
 ) -> Result<Value, String> {
     require_window(&window, &["main", "overlay"])?;
     let (_install_ov, builds_ov) = load_pob2_overrides(&state);
-    let parsed = pob2::set_active_pob2_build_unlocked(&state.db, &build_path, &builds_ov)?;
+    let db = state.db.clone();
+    let parsed = tokio::task::spawn_blocking(move || {
+        pob2::set_active_pob2_build_unlocked(&db, &build_path, &builds_ov)
+    })
+    .await
+    .map_err(|e| format!("PoB2 select build task error: {e}"))??;
     emit_pob2_build_updated(&app, "build_changed");
     Ok(serde_json::json!({
         "build": parsed,
@@ -1135,26 +1253,29 @@ pub fn set_active_pob2_build(
 }
 
 #[tauri::command]
-pub fn get_active_pob2_build(
+pub async fn get_active_pob2_build(
     window: WebviewWindow,
     state: State<'_, AppState>,
 ) -> Result<Value, String> {
     require_window(&window, &["main", "overlay", "pricecheck"])?;
     let (_install_ov, builds_ov) = load_pob2_overrides(&state);
-    match pob2::load_active_pob2_build_and_xml_unlocked(&state.db, &builds_ov)? {
-        Some((build, _xml, changes)) => {
-            let stat_weights = {
-                let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
-                pob2::load_cached_stat_weights(&conn, &build.path, &changes)
-            };
-            Ok(serde_json::json!({
-                "build": build,
-                "localChanges": changes,
-                "statWeights": stat_weights
-            }))
+    let db = state.db.clone();
+    tokio::task::spawn_blocking(move || {
+        match pob2::load_active_pob2_build_and_xml_unlocked(&db, &builds_ov)? {
+            Some((build, _xml, changes)) => {
+                let stat_weights =
+                    pob2::load_cached_stat_weights_unlocked(&db, &build.path, &changes);
+                Ok(serde_json::json!({
+                    "build": build,
+                    "localChanges": changes,
+                    "statWeights": stat_weights
+                }))
+            }
+            None => Ok(Value::Null),
         }
-        None => Ok(Value::Null),
-    }
+    })
+    .await
+    .map_err(|e| format!("PoB2 active build task error: {e}"))?
 }
 
 #[tauri::command]
@@ -1177,28 +1298,37 @@ pub async fn compare_item_with_pob2(
         }
     }
     let (install_ov, builds_ov) = load_pob2_overrides(&state);
-    let Some(install_dir) = pob2::auto_detect_pob2_install(&install_ov) else {
-        return Ok(serde_json::json!({
-            "ok": false,
-            "source": "fallback_deterministic",
-            "reason": "Path of Building 2 installation not detected."
-        }));
-    };
-    let Some((build, xml, changes)) =
-        pob2::load_active_pob2_build_and_xml_unlocked(&state.db, &builds_ov)?
-    else {
-        return Ok(serde_json::json!({
-            "ok": false,
-            "source": "fallback_deterministic",
-            "reason": "No PoB2 XML build found (save a build in PoB2 or check Build Planner → PoB2 Audit)."
-        }));
+    let db = state.db.clone();
+    let prep = tokio::task::spawn_blocking(move || {
+        let Some(install_dir) = pob2::auto_detect_pob2_install(&install_ov) else {
+            return Ok(Err(serde_json::json!({
+                "ok": false,
+                "source": "fallback_deterministic",
+                "reason": "Path of Building 2 installation not detected."
+            })));
+        };
+        let Some((build, xml, changes)) =
+            pob2::load_active_pob2_build_and_xml_unlocked(&db, &builds_ov)?
+        else {
+            return Ok(Err(serde_json::json!({
+                "ok": false,
+                "source": "fallback_deterministic",
+                "reason": "No PoB2 XML build found (save a build in PoB2 or check Build Planner → PoB2 Audit)."
+            })));
+        };
+        let build_key = pob2::compute_build_cache_key(&xml, &changes);
+        Ok::<_, String>(Ok((install_dir, build.name, build.level, xml, changes, build_key)))
+    })
+    .await
+    .map_err(|e| format!("PoB2 prep task error: {e}"))??;
+
+    let (install_dir, build_name, build_level, xml, changes, build_key) = match prep {
+        Ok(tuple) => tuple,
+        Err(fallback_json) => return Ok(fallback_json),
     };
     let effective = translated_text
         .filter(|s| !s.trim().is_empty())
         .unwrap_or(item_text);
-    let build_key = pob2::compute_build_cache_key(&xml, &changes);
-    let build_name = build.name;
-    let build_level = build.level;
 
     // Move BusyGuard INSIDE spawn_blocking so cancelling the async future never releases pob2_busy early!
     let pob2_guard = acquire_pob2_slot(&state.pob2_busy).await?;
@@ -1233,7 +1363,7 @@ pub async fn compare_items_batch_with_pob2(
     state: State<'_, AppState>,
     items: Vec<pob2::Pob2BatchCompareItem>,
 ) -> Result<Vec<Value>, String> {
-    require_window(&window, &["main", "overlay", "pricecheck"])?;
+    require_window(&window, &["main"])?;
     if items.is_empty() {
         return Ok(Vec::new());
     }
@@ -1248,36 +1378,38 @@ pub async fn compare_items_batch_with_pob2(
     }
 
     let (install_ov, builds_ov) = load_pob2_overrides(&state);
-    let Some(install_dir) = pob2::auto_detect_pob2_install(&install_ov) else {
-        return Ok(items
-            .into_iter()
-            .map(|it| {
-                serde_json::json!({
-                    "id": it.id,
-                    "ok": false,
-                    "error": "Path of Building 2 installation not detected."
+    let db = state.db.clone();
+    let prep = tokio::task::spawn_blocking(move || {
+        let Some(install_dir) = pob2::auto_detect_pob2_install(&install_ov) else {
+            return Ok(Err("Path of Building 2 installation not detected."));
+        };
+        let Some((build, xml, changes)) =
+            pob2::load_active_pob2_build_and_xml_unlocked(&db, &builds_ov)?
+        else {
+            return Ok(Err("No active PoB2 build selected."));
+        };
+        let build_key = pob2::compute_build_cache_key(&xml, &changes);
+        Ok::<_, String>(Ok((install_dir, build.name, build.level, xml, changes, build_key)))
+    })
+    .await
+    .map_err(|e| format!("PoB2 batch prep task error: {e}"))??;
+
+    let (install_dir, build_name, build_level, xml, changes, build_key) = match prep {
+        Ok(tuple) => tuple,
+        Err(reason) => {
+            return Ok(items
+                .into_iter()
+                .map(|it| {
+                    serde_json::json!({
+                        "id": it.id,
+                        "ok": false,
+                        "error": reason
+                    })
                 })
-            })
-            .collect());
-    };
-    let Some((build, xml, changes)) =
-        pob2::load_active_pob2_build_and_xml_unlocked(&state.db, &builds_ov)?
-    else {
-        return Ok(items
-            .into_iter()
-            .map(|it| {
-                serde_json::json!({
-                    "id": it.id,
-                    "ok": false,
-                    "error": "No active PoB2 build selected."
-                })
-            })
-            .collect());
+                .collect());
+        }
     };
 
-    let build_key = pob2::compute_build_cache_key(&xml, &changes);
-    let build_name = build.name;
-    let build_level = build.level;
     let batch_payload: Vec<Value> = items
         .iter()
         .map(|it| {
@@ -1335,23 +1467,35 @@ pub async fn audit_pob2_build_items(
 ) -> Result<Value, String> {
     require_window(&window, &["main", "overlay"])?;
     let (install_ov, builds_ov) = load_pob2_overrides(&state);
-    let Some(install_dir) = pob2::auto_detect_pob2_install(&install_ov) else {
-        return Ok(serde_json::json!({
-            "ok": false,
-            "reason": "PoB2 installation not detected — showing XML-based ratings."
-        }));
-    };
-    let Some((build, xml, changes)) =
-        pob2::load_active_pob2_build_and_xml_unlocked(&state.db, &builds_ov)?
-    else {
-        return Ok(serde_json::json!({
-            "ok": false,
-            "reason": "No active PoB2 build selected."
-        }));
-    };
-    let build_path_for_cache = build.path.clone();
-    let expected_changes_hash = pob2::local_changes_fingerprint(&changes);
-    let build_key = pob2::compute_build_cache_key(&xml, &changes);
+    let db_prep = state.db.clone();
+    let builds_ov_prep = builds_ov.clone();
+    let prep = tokio::task::spawn_blocking(move || {
+        let Some(install_dir) = pob2::auto_detect_pob2_install(&install_ov) else {
+            return Ok(Err(serde_json::json!({
+                "ok": false,
+                "reason": "PoB2 installation not detected — showing XML-based ratings."
+            })));
+        };
+        let Some((build, xml, changes)) =
+            pob2::load_active_pob2_build_and_xml_unlocked(&db_prep, &builds_ov_prep)?
+        else {
+            return Ok(Err(serde_json::json!({
+                "ok": false,
+                "reason": "No active PoB2 build selected."
+            })));
+        };
+        let expected_changes_hash = pob2::local_changes_fingerprint(&changes);
+        let build_key = pob2::compute_build_cache_key(&xml, &changes);
+        Ok::<_, String>(Ok((install_dir, build.path, xml, changes, expected_changes_hash, build_key)))
+    })
+    .await
+    .map_err(|e| format!("PoB2 audit prep task error: {e}"))??;
+
+    let (install_dir, build_path_for_cache, xml, changes, expected_changes_hash, build_key) =
+        match prep {
+            Ok(tuple) => tuple,
+            Err(fallback_json) => return Ok(fallback_json),
+        };
     let changes_for_cache = changes.clone();
 
     let pob2_guard = acquire_pob2_slot(&state.pob2_busy).await?;
@@ -1369,25 +1513,31 @@ pub async fn audit_pob2_build_items(
     .map_err(|e| format!("PoB2 audit task error: {e}"))??;
 
     if result.get("ok").and_then(|v| v.as_bool()) == Some(true) {
-        if let Some(weights) = result.get("statWeights").filter(|v| v.is_object()) {
-            // Re-verify active build + exact content hash of local changes outside DB lock
-            let still_active = matches!(
-                pob2::load_active_pob2_build_and_xml_unlocked(&state.db, &builds_ov),
-                Ok(Some((ref cur_build, _, ref cur_changes)))
-                    if cur_build.path == build_path_for_cache
-                        && pob2::local_changes_fingerprint(cur_changes) == expected_changes_hash
-            );
-            if still_active {
-                if let Ok(conn) = state.db.lock() {
-                    let _ = pob2::save_cached_stat_weights(
-                        &conn,
+        if let Some(weights) = result.get("statWeights").filter(|v| v.is_object()).cloned() {
+            let db_post = state.db.clone();
+            let weights_for_save = weights.clone();
+            let persisted = tokio::task::spawn_blocking(move || {
+                let still_active = matches!(
+                    pob2::load_active_pob2_build_and_xml_unlocked(&db_post, &builds_ov),
+                    Ok(Some((ref cur_build, _, ref cur_changes)))
+                        if cur_build.path == build_path_for_cache
+                            && pob2::local_changes_fingerprint(cur_changes) == expected_changes_hash
+                );
+                if still_active {
+                    let _ = pob2::save_cached_stat_weights_unlocked(
+                        &db_post,
                         &build_path_for_cache,
                         &changes_for_cache,
-                        weights,
+                        &weights_for_save,
                     );
                 }
+                still_active
+            })
+            .await
+            .unwrap_or(false);
+            if persisted {
                 for label in ["main", "overlay", "pricecheck"] {
-                    let _ = app.emit_to(label, "nexus://pob2-weights-updated", weights);
+                    let _ = app.emit_to(label, "nexus://pob2-weights-updated", &weights);
                 }
             }
         }
@@ -1397,7 +1547,7 @@ pub async fn audit_pob2_build_items(
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub fn equip_local_pob2_item(
+pub async fn equip_local_pob2_item(
     window: WebviewWindow,
     state: State<'_, AppState>,
     app: AppHandle,
@@ -1420,18 +1570,22 @@ pub fn equip_local_pob2_item(
         }
     }
     let effective_text = translated_text
-        .as_deref()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or(&raw_item_text);
+        .unwrap_or(raw_item_text);
     let (_install_ov, builds_ov) = load_pob2_overrides(&state);
-    let changes = pob2::equip_local_item_unlocked(
-        &state.db,
-        &builds_ov,
-        &slot,
-        &item_name,
-        effective_text,
-        weapon_set,
-    )?;
+    let db = state.db.clone();
+    let changes = tokio::task::spawn_blocking(move || {
+        pob2::equip_local_item_unlocked(
+            &db,
+            &builds_ov,
+            &slot,
+            &item_name,
+            &effective_text,
+            weapon_set,
+        )
+    })
+    .await
+    .map_err(|e| format!("PoB2 equip task error: {e}"))??;
     emit_pob2_build_updated(&app, "local_changes");
     Ok(changes)
 }
@@ -1468,16 +1622,18 @@ pub async fn import_pob2_build(
     let imports_dir = pob2::app_pob2_imports_dir()
         .ok_or_else(|| "Unable to resolve PoE2 Nexus imports directory".to_string())?;
     let (_install_ov, builds_ov) = load_pob2_overrides(&state);
-    let parsed = {
-        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
-        pob2::save_imported_pob2_xml_into(
-            &conn,
+    let db = state.db.clone();
+    let parsed = tokio::task::spawn_blocking(move || {
+        pob2::save_imported_pob2_xml_into_unlocked(
+            &db,
             &builds_ov,
             &imports_dir,
             &xml,
             custom_name.as_deref(),
-        )?
-    };
+        )
+    })
+    .await
+    .map_err(|e| format!("PoB2 import save task error: {e}"))??;
     emit_pob2_build_updated(&app, "build_imported");
     Ok(serde_json::json!({
         "build": parsed,

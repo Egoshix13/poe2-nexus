@@ -1,6 +1,6 @@
 import type { CatalogItem } from './types.js';
 
-export function humanizeMetadataId(metadataId: string): string {
+function humanizeMetadataId(metadataId: string): string {
   const tail = metadataId.split('/').pop() || metadataId;
   return tail
     .replace(/([a-z])([A-Z])/g, '$1 $2')

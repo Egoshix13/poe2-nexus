@@ -1,6 +1,7 @@
 import { CORE_CURRENCY_IDS } from './brand.js';
 import { resolveCatalogItem } from './catalog.js';
 import { verifyTranslatedItemNumbers, type Trade2Locale } from './build-audit.js';
+import { normalizeEuNumbers, trade2CategoryToEnItemClass } from './text-utils.js';
 import type { AlvaItemPrice, AlvaOverviewPayload } from './types.js';
 
 export type ItemRarity = 'Normal' | 'Magic' | 'Rare' | 'Unique' | 'Currency' | 'Gem' | 'Unknown';
@@ -225,7 +226,7 @@ export interface Trade2PriceHistogramBucket {
   count: number;
 }
 
-export interface Trade2PriceAnalytics {
+export interface Trade2PriceAnalysis {
   sampleCount: number;
   displayCurrency: 'divine' | 'exalted';
   minVal: number;
@@ -240,8 +241,6 @@ export interface Trade2PriceAnalytics {
   histogram: Trade2PriceHistogramBucket[];
   enrichedListings: Trade2ListingSummary[];
 }
-
-export type Trade2PriceAnalysis = Trade2PriceAnalytics;
 
 export interface AdvancedTrade2QueryOptions {
   listingMode: Trade2ListingMode;
@@ -627,18 +626,9 @@ const RARITY_MAP: Record<string, ItemRarity> = {
   젬: 'Gem',
 };
 
-function normalizeNumericText(raw: string): string {
-  // Collapse comma/space thousands separators (only leading [1-9] so `0,125` stays decimal!)
-  // before handling EU decimal commas ("1,45" or "0,125" -> "1.45" / "0.125")
-  return raw
-    .replace(/(^|[^\d])([1-9]\d{0,2})[,\u00A0 ](\d{3})(?!\d)/g, '$1$2$3')
-    .replace(/(^|[^\d])([1-9]\d{0,2})[,\u00A0 ](\d{3})(?!\d)/g, '$1$2$3')
-    .replace(/(\d),(\d)/g, '$1.$2');
-}
-
 function parseDamageAvg(raw: string): number {
   let sum = 0;
-  const clean = normalizeNumericText(raw);
+  const clean = normalizeEuNumbers(raw);
   const matches = clean.matchAll(/(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)/g);
   for (const m of matches) {
     sum += (Number(m[1]) + Number(m[2])) / 2;
@@ -647,7 +637,7 @@ function parseDamageAvg(raw: string): number {
 }
 
 function parseFirstNumber(raw: string): number | undefined {
-  const clean = normalizeNumericText(raw);
+  const clean = normalizeEuNumbers(raw);
   const m = /([0-9]+(?:\.[0-9]+)?)/.exec(clean);
   return m ? Number(m[1]) : undefined;
 }
@@ -791,7 +781,7 @@ function stripAndMeasureRollRanges(rawLine: string): {
   rollRange?: ParsedClipboardMod['rollRange'];
 } {
   const ranges: Array<{ value: number; min: number; max: number; pct: number }> = [];
-  const norm = normalizeNumericText(rawLine).replace(/[–—]/g, '-');
+  const norm = normalizeEuNumbers(rawLine, { normalizeDashes: true });
   // Strip both ranged rolls `176(170-179)` AND fixed rolls `10(10)`
   const cleanText = norm
     .replace(
@@ -978,7 +968,7 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
     let consumedAsMeta = false;
     let pendingAdv: (AdvancedModHeader & { groupId: number }) | null = null;
     const sectionHasTaggedMod = sec.some((l) =>
-      /\((?:implicit|implicite|implizit|impl[íi]cito|собственное|enchant|enchantement|verzaubert|encantamiento|зачарование|encantamento|rune|augment|augmentée?|руна|desecrated|profanée?|entweiht|profanado|осквернённое|fractured|fracturée?|gebrochen|fracturado|расколотое|fraturado)\)$/i.test(
+      /\((?:implicit|implicite|implizit|impl[íi]cit[oa]|собственное|enchant|enchantement|verzaubert|encantamient[oa]|зачарование|encantamento|run[ae]|augment|augmentée?|руна|desecrated|profanée?|entweiht|profanad[oa]|осквернённое|fractured|fracturée?|gebrochen|fracturad[oa]|расколотое|fraturad[oa])\)$/i.test(
         l
       )
     );
@@ -1364,50 +1354,50 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
           line
         )
       ) {
-        const isImplicitSkill = /\((?:implicit|implicite|implizit|impl[íi]cito|собственное)\)$/i.test(line);
+        const isImplicitSkill = /\((?:implicit|implicite|implizit|impl[íi]cit[oa]|собственное)\)$/i.test(line);
         pushModLine(
-          line.replace(/\s*\((?:implicit|implicite|implizit|impl[íi]cito|собственное)\)$/i, '').trim(),
+          line.replace(/\s*\((?:implicit|implicite|implizit|impl[íi]cit[oa]|собственное)\)$/i, '').trim(),
           isImplicitSkill ? 'implicit' : 'explicit',
           true
         );
         continue;
       }
 
-      if (/\((?:implicit|implicite|implizit|impl[íi]cito|собственное)\)$/i.test(line)) {
+      if (/\((?:implicit|implicite|implizit|impl[íi]cit[oa]|собственное)\)$/i.test(line)) {
         if (pendingAdv?.kindOverride && pendingAdv.kindOverride !== 'implicit') pendingAdv = null;
         pushModLine(
-          line.replace(/\s*\((?:implicit|implicite|implizit|impl[íi]cito|собственное)\)$/i, '').trim(),
+          line.replace(/\s*\((?:implicit|implicite|implizit|impl[íi]cit[oa]|собственное)\)$/i, '').trim(),
           'implicit',
           true
         );
-      } else if (/\((?:enchant|enchantement|verzaubert|encantamiento|зачарование|encantamento)\)$/i.test(line)) {
+      } else if (/\((?:enchant|enchantement|verzaubert|encantamient[oa]|зачарование|encantamento)\)$/i.test(line)) {
         if (pendingAdv?.kindOverride && pendingAdv.kindOverride !== 'enchant') pendingAdv = null;
         pushModLine(
           line
-            .replace(/\s*\((?:enchant|enchantement|verzaubert|encantamiento|зачарование|encantamento)\)$/i, '')
+            .replace(/\s*\((?:enchant|enchantement|verzaubert|encantamient[oa]|зачарование|encantamento)\)$/i, '')
             .trim(),
           'enchant',
           true
         );
-      } else if (/\((?:rune|augment|augmentée?|руна)\)$/i.test(line)) {
+      } else if (/\((?:run[ae]|augment|augmentée?|руна)\)$/i.test(line)) {
         if (pendingAdv?.kindOverride && pendingAdv.kindOverride !== 'rune') pendingAdv = null;
         pushModLine(
-          line.replace(/\s*\((?:rune|augment|augmentée?|руна)\)$/i, '').trim(),
+          line.replace(/\s*\((?:run[ae]|augment|augmentée?|руна)\)$/i, '').trim(),
           'rune',
           true
         );
-      } else if (/\((?:desecrated|profanée?|entweiht|profanado|осквернённое)\)$/i.test(line)) {
+      } else if (/\((?:desecrated|profanée?|entweiht|profanad[oa]|осквернённое)\)$/i.test(line)) {
         if (pendingAdv?.kindOverride && pendingAdv.kindOverride !== 'desecrated') pendingAdv = null;
         pushModLine(
-          line.replace(/\s*\((?:desecrated|profanée?|entweiht|profanado|осквернённое)\)$/i, '').trim(),
+          line.replace(/\s*\((?:desecrated|profanée?|entweiht|profanad[oa]|осквернённое)\)$/i, '').trim(),
           'desecrated',
           true
         );
-      } else if (/\((?:fractured|fracturée?|gebrochen|fracturado|расколотое|fraturado)\)$/i.test(line)) {
+      } else if (/\((?:fractured|fracturée?|gebrochen|fracturad[oa]|расколотое|fraturad[oa])\)$/i.test(line)) {
         if (pendingAdv?.kindOverride && pendingAdv.kindOverride !== 'fractured') pendingAdv = null;
         pushModLine(
           line
-            .replace(/\s*\((?:fractured|fracturée?|gebrochen|fracturado|расколотое|fraturado)\)$/i, '')
+            .replace(/\s*\((?:fractured|fracturée?|gebrochen|fracturad[oa]|расколотое|fraturad[oa])\)$/i, '')
             .trim(),
           'fractured',
           true
@@ -1589,8 +1579,8 @@ export interface Trade2StatIndex {
 }
 
 /** Normalize a mod line OR GGG stat template into a canonical hashable pattern */
-export function normalizeStatTemplate(text: string): string {
-  return normalizeNumericText(text)
+function normalizeStatTemplate(text: string): string {
+  return normalizeEuNumbers(text)
     .toLowerCase()
     .replace(/[\u00A0\u202F]/g, ' ')
     .replace(/[’‘]/g, "'")
@@ -1700,7 +1690,7 @@ function flipPolarityTemplateWithAxis(
 }
 
 export function extractModRollValue(text: string): number | null {
-  const clean = normalizeNumericText(text);
+  const clean = normalizeEuNumbers(text);
   const nums = Array.from(clean.matchAll(/[+-]?\d+(?:\.\d+)?/g)).map((m) => Number(m[0]));
   if (nums.length === 0) return null;
   if (
@@ -1937,7 +1927,7 @@ export function getWeaponArchetype(tradeCategory: string | undefined): WeaponArc
 }
 
 /** True for attack weapon classes where high physical DPS is a primary pricing axis (EE2 `isPdpsImportant`). */
-export function isPdpsImportantCategory(tradeCategory: string | undefined): boolean {
+function isPdpsImportantCategory(tradeCategory: string | undefined): boolean {
   return Boolean(tradeCategory && PDPS_IMPORTANT_CATEGORIES.has(tradeCategory));
 }
 
@@ -2811,7 +2801,7 @@ function currencyTagToExalted(
   if (c === 'vaal') return liveEx(CORE_CURRENCY_IDS.vaal) ?? 0.35;
   if (c === 'regal') return liveEx(CORE_CURRENCY_IDS.regal) ?? 0.35;
   if (c === 'alch' || c === 'alchemy') return liveEx(CORE_CURRENCY_IDS.alchemy) ?? 0.35;
-  if (c === 'chance' || c === 'orb-of-chance') return 0.5;
+  if (c === 'chance' || c === 'orb-of-chance') return liveEx(CORE_CURRENCY_IDS.chance) ?? 0.5;
   if (c === 'aug' || c === 'transmute') return 0.05;
   return null;
 }
@@ -2823,6 +2813,7 @@ const TRADE2_TAG_TO_ALVA_ID: Readonly<Record<string, string>> = {
   vaal: CORE_CURRENCY_IDS.vaal,
   regal: CORE_CURRENCY_IDS.regal,
   alch: CORE_CURRENCY_IDS.alchemy,
+  chance: CORE_CURRENCY_IDS.chance,
   aug: 'Metadata/Items/Currency/CurrencyAddModToMagic',
   transmute: 'Metadata/Items/Currency/CurrencyUpgradeToMagic',
 };
@@ -2864,7 +2855,7 @@ export function analyzeTrade2Listings(
   listings: readonly Trade2ListingSummary[],
   coreRates: { exaltedPerDivine: number; chaosPerDivine: number; exaltedPerChaos: number },
   alvaOverview?: AlvaOverviewPayload | null
-): Trade2PriceAnalytics | null {
+): Trade2PriceAnalysis | null {
   if (listings.length === 0) return null;
 
   const alvaById =
@@ -2904,12 +2895,14 @@ export function analyzeTrade2Listings(
   const q75Ex = quantile(validEx, 0.75);
   const minEx = validEx[0];
 
-  // Flag suspected price-fixers (<45% of median when sample >= 4 and not instant buyout)
+  // Flag suspected price-fixers (<45% of median when sample >= 4, strictly positive price, and not instant buyout)
   let fixerCount = 0;
   for (const l of enriched) {
     if (
       validEx.length >= 4 &&
       l.normalizedExalted !== undefined &&
+      Number.isFinite(l.normalizedExalted) &&
+      l.normalizedExalted > 0 &&
       l.normalizedExalted < medianEx * 0.45 &&
       !l.isInstantBuyout
     ) {
@@ -3175,31 +3168,6 @@ export function buildAdvancedTrade2Payload(
   };
 }
 
-/** Backwards-compatible simple wrapper */
-export function buildTrade2SearchPayload(
-  parsed: ParsedClipboardItem,
-  options: {
-    includeItemLevel?: boolean;
-    includeDps?: boolean;
-    includeDefenses?: boolean;
-    onlineOnly?: boolean;
-  } = {}
-): Record<string, unknown> {
-  return buildAdvancedTrade2Payload(parsed, {
-    listingMode: options.onlineOnly === false ? 'any' : 'securable',
-    useBaseType: true,
-    useCategory: Boolean(parsed.tradeCategory),
-    includeItemLevel: Boolean(options.includeItemLevel),
-    includeSockets: false,
-    includeDps: Boolean(options.includeDps),
-    includeDefenses: Boolean(options.includeDefenses),
-    includeSpirit: false,
-    corruptedFilter: 'any',
-    collapseByAccount: true,
-    modFilters: [],
-  });
-}
-
 // ============================================================
 // Deterministic Multi-Locale -> EN PoB2 Item Translator (0 LLM, 0ms)
 // ============================================================
@@ -3229,43 +3197,6 @@ const LOSSLESS_SYNTHETIC_BASE_CATEGORIES = new Set([
   'weapon.staff',
   'weapon.sceptre',
 ]);
-
-const TRADE2_CATEGORY_TO_EN_ITEM_CLASS: Record<string, string> = {
-  'accessory.amulet': 'Amulets',
-  'accessory.ring': 'Rings',
-  'accessory.belt': 'Belts',
-  'armour.chest': 'Body Armours',
-  'armour.boots': 'Boots',
-  'armour.gloves': 'Gloves',
-  'armour.helmet': 'Helmets',
-  'armour.shield': 'Shields',
-  'armour.towershield': 'Shields',
-  'armour.targe': 'Shields',
-  'armour.crestshield': 'Shields',
-  'armour.buckler': 'Bucklers',
-  'armour.focus': 'Foci',
-  'armour.quiver': 'Quivers',
-  'weapon.bow': 'Bows',
-  'weapon.crossbow': 'Crossbows',
-  'weapon.claw': 'Claws',
-  'weapon.dagger': 'Daggers',
-  'weapon.flail': 'Flails',
-  'weapon.oneaxe': 'One Hand Axes',
-  'weapon.onemace': 'One Hand Maces',
-  'weapon.onesword': 'One Hand Swords',
-  'weapon.twoaxe': 'Two Hand Axes',
-  'weapon.twomace': 'Two Hand Maces',
-  'weapon.twosword': 'Two Hand Swords',
-  'weapon.warstaff': 'Quarterstaves',
-  'weapon.spear': 'Spears',
-  'weapon.sceptre': 'Sceptres',
-  'weapon.staff': 'Staves',
-  'weapon.wand': 'Wands',
-  'weapon.talisman': 'Talismans',
-  'weapon.rod': 'Fishing Rods',
-  'weapon.trap': 'Traps',
-  jewel: 'Jewels',
-};
 
 /** Verified PoB2 English base type names (directly matching PoB2 `Data/Bases/*.lua`) per category & defense profile. */
 function pickVerifiedPob2BaseType(parsed: ParsedClipboardItem): string | null {
@@ -3343,15 +3274,7 @@ function pickVerifiedPob2BaseType(parsed: ParsedClipboardItem): string | null {
 }
 
 function normalizeEuNumbersInLine(line: string): string {
-  // Normalize Unicode spaces & dashes, collapse thousands separators ONLY when leading digit is [1-9]
-  // (so `0,125` stays decimal!), and turn EU decimal commas (`1,45` / `0,125`) into English dots for PoB2 LuaJIT.
-  let s = line.replace(/[\u00A0\u202F]/g, ' ').replace(/[−–—]/g, '-');
-  let prev = '';
-  while (s !== prev) {
-    prev = s;
-    s = s.replace(/(^|[^\d])([1-9]\d{0,2})[, ](\d{3})(?!\d)/g, '$1$2$3');
-  }
-  return s.replace(/(\d),(\d)/g, '$1.$2');
+  return normalizeEuNumbers(line, { normalizeDashes: true });
 }
 
 function flipEnglishTemplatePolarity(template: string, preferredAxis?: PolarityAxis): string {
@@ -3560,7 +3483,7 @@ function translateAdvancedHeaderLine(line: string): string | null {
     }
     extraNums.push(tok);
   }
-  const extraPart = extraNums.length > 0 ? ` — ${extraNums.join(' ')}` : '';
+  const extraPart = extraNums.length > 0 ? ` — ${extraNums.join(' / ')}` : '';
   return `{ ${kindPrefix}${genLabel}${tierPart}${extraPart} }`;
 }
 
@@ -3570,11 +3493,11 @@ function stripLocalizedModTag(line: string): {
   kind: ParsedClipboardMod['kind'];
 } {
   const rules: Array<[RegExp, string, ParsedClipboardMod['kind']]> = [
-    [/\s*\((?:implicit|implicite|implizit|impl[íi]cito|собственное)\)$/i, ' (implicit)', 'implicit'],
-    [/\s*\((?:enchant|enchantement|verzaubert|encantamiento|зачарование|encantamento)\)$/i, ' (enchant)', 'enchant'],
-    [/\s*\((?:rune|augment|augmentée?|руна)\)$/i, ' (rune)', 'rune'],
-    [/\s*\((?:desecrated|profanée?|entweiht|profanado|осквернённое)\)$/i, ' (desecrated)', 'desecrated'],
-    [/\s*\((?:fractured|fracturée?|gebrochen|fracturado|расколотое|fraturado)\)$/i, ' (fractured)', 'fractured'],
+    [/\s*\((?:implicit|implicite|implizit|impl[íi]cit[oa]|собственное)\)$/i, ' (implicit)', 'implicit'],
+    [/\s*\((?:enchant|enchantement|verzaubert|encantamient[oa]|зачарование|encantamento)\)$/i, ' (enchant)', 'enchant'],
+    [/\s*\((?:run[ae]|augment|augmentée?|руна)\)$/i, ' (rune)', 'rune'],
+    [/\s*\((?:desecrated|profanée?|entweiht|profanad[oa]|осквернённое)\)$/i, ' (desecrated)', 'desecrated'],
+    [/\s*\((?:fractured|fracturée?|gebrochen|fracturad[oa]|расколотое|fraturad[oa])\)$/i, ' (fractured)', 'fractured'],
   ];
   for (const [re, enTag, kind] of rules) {
     if (re.test(line)) {
@@ -3655,9 +3578,7 @@ export function translateClipboardItemToEnglishForPob2(
   }
 
   const verifiedBase = parsed.rarity !== 'Unique' ? pickVerifiedPob2BaseType(parsed) : null;
-  const enItemClass =
-    (parsed.tradeCategory ? TRADE2_CATEGORY_TO_EN_ITEM_CLASS[parsed.tradeCategory] : undefined) ||
-    parsed.itemClass;
+  const enItemClass = trade2CategoryToEnItemClass(parsed.tradeCategory, 'pob2') || parsed.itemClass;
 
   for (let i = 0; i < rawLines.length; i++) {
     const rawLine = rawLines[i];

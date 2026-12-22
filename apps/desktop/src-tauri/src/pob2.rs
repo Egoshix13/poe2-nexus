@@ -14,7 +14,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Stdio};
 use std::sync::{
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     mpsc, Mutex, OnceLock,
 };
 use std::time::{Duration, Instant};
@@ -27,7 +27,7 @@ const MAX_POB2_XML_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_POBBIN_CODE_BYTES: usize = 512 * 1024;
 const MAX_POB2_RESP_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_POB2_PLAYER_STATS: usize = 512;
-const MAX_POB2_ITEMS: usize = 512;
+const MAX_POB2_ITEMS: usize = 2048;
 const MAX_POB2_EQUIPPED_SLOTS: usize = 64;
 const MAX_POB2_CLONED_ITEM_BYTES: usize = 2 * 1024 * 1024;
 const MAX_POB2_LOCAL_CHANGES: usize = 32;
@@ -38,6 +38,8 @@ const KV_STAT_WEIGHTS: &str = "pob2_stat_weights_v1";
 
 static POB2_MUTEX: Mutex<()> = Mutex::new(());
 static POB2_DAEMON: OnceLock<Mutex<Option<Pob2Daemon>>> = OnceLock::new();
+static POB2_SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
+static ACTIVE_POB2_CHILD_PID: AtomicU32 = AtomicU32::new(0);
 static LOCAL_EQUIP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1276,13 +1278,13 @@ pub fn compute_build_cache_key(xml: &str, changes: &[Pob2LocalEquipChange]) -> S
     format!("{:x}", hasher.finalize())
 }
 
-pub fn save_cached_stat_weights(
+fn save_cached_stat_weights_with_fp(
     conn: &Connection,
     build_path: &str,
     local_changes: &[Pob2LocalEquipChange],
     weights: &Value,
+    fingerprint: &str,
 ) -> Result<(), String> {
-    let fingerprint = build_xml_fingerprint(build_path);
     let changes_hash = local_changes_fingerprint(local_changes);
     let envelope = serde_json::json!({
         "buildPath": build_path,
@@ -1298,16 +1300,39 @@ pub fn save_cached_stat_weights(
     db::set_kv(conn, KV_STAT_WEIGHTS, &raw)
 }
 
-pub fn load_cached_stat_weights(
+#[cfg(test)]
+pub fn save_cached_stat_weights(
     conn: &Connection,
     build_path: &str,
     local_changes: &[Pob2LocalEquipChange],
+    weights: &Value,
+) -> Result<(), String> {
+    let fingerprint = build_xml_fingerprint(build_path);
+    save_cached_stat_weights_with_fp(conn, build_path, local_changes, weights, &fingerprint)
+}
+
+/// Computes XML fingerprint outside the DB mutex before persisting stat weights to SQLite.
+pub fn save_cached_stat_weights_unlocked(
+    db_mutex: &Mutex<Connection>,
+    build_path: &str,
+    local_changes: &[Pob2LocalEquipChange],
+    weights: &Value,
+) -> Result<(), String> {
+    let fingerprint = build_xml_fingerprint(build_path);
+    let conn = db_mutex.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    save_cached_stat_weights_with_fp(&conn, build_path, local_changes, weights, &fingerprint)
+}
+
+fn parse_cached_stat_weights(
+    raw: &str,
+    build_path: &str,
+    local_changes: &[Pob2LocalEquipChange],
+    current_fp: &str,
 ) -> Option<Value> {
-    let raw = db::get_kv(conn, KV_STAT_WEIGHTS).ok().flatten()?;
     if raw.trim().is_empty() {
         return None;
     }
-    let env: Value = serde_json::from_str(&raw).ok()?;
+    let env: Value = serde_json::from_str(raw).ok()?;
     let cached_path = env.get("buildPath").and_then(|v| v.as_str())?;
     let cached_count = env.get("localChangesCount").and_then(|v| v.as_u64())? as usize;
     if cached_path != build_path || cached_count != local_changes.len() {
@@ -1318,7 +1343,6 @@ pub fn load_cached_stat_weights(
             return None;
         }
     }
-    let current_fp = build_xml_fingerprint(build_path);
     if !current_fp.is_empty() {
         let cached_fp = env.get("xmlFingerprint").and_then(|v| v.as_str()).unwrap_or("");
         if !cached_fp.is_empty() && cached_fp != current_fp {
@@ -1328,9 +1352,36 @@ pub fn load_cached_stat_weights(
     env.get("weights").cloned().filter(|v| v.is_object())
 }
 
+#[cfg(test)]
+pub fn load_cached_stat_weights(
+    conn: &Connection,
+    build_path: &str,
+    local_changes: &[Pob2LocalEquipChange],
+) -> Option<Value> {
+    let raw = db::get_kv(conn, KV_STAT_WEIGHTS).ok().flatten()?;
+    let current_fp = build_xml_fingerprint(build_path);
+    parse_cached_stat_weights(&raw, build_path, local_changes, &current_fp)
+}
+
+/// Loads cached stat weights while performing filesystem fingerprinting & JSON parsing outside the DB mutex.
+pub fn load_cached_stat_weights_unlocked(
+    db_mutex: &Mutex<Connection>,
+    build_path: &str,
+    local_changes: &[Pob2LocalEquipChange],
+) -> Option<Value> {
+    let raw = {
+        let conn = db_mutex.lock().ok()?;
+        db::get_kv(&conn, KV_STAT_WEIGHTS).ok().flatten()?
+    };
+    let current_fp = build_xml_fingerprint(build_path);
+    parse_cached_stat_weights(&raw, build_path, local_changes, &current_fp)
+}
+
 /// Lock-free active build loader: acquires `db_mutex` only for microsecond SQLite reads/writes
 /// and performs all filesystem validation, directory scanning, and 2 MB XML reading/parsing
-/// OUTSIDE the SQLite mutex so concurrent commands never stall!
+/// OUTSIDE the SQLite mutex so concurrent commands never stall.
+/// If the saved build or `Settings.xml` points to a corrupt/invalid XML, gracefully falls back
+/// to the next valid build in `Builds/` instead of aborting startup.
 pub fn load_active_pob2_build_and_xml_unlocked(
     db_mutex: &Mutex<Connection>,
     builds_override: &str,
@@ -1342,32 +1393,39 @@ pub fn load_active_pob2_build_and_xml_unlocked(
         (saved, ch)
     };
 
+    let try_load = |p: PathBuf| -> Option<(PathBuf, String, Pob2ParsedBuild)> {
+        let xml = read_safe_pob2_xml(&p).ok()?;
+        let parsed = parse_pob2_xml_summary(&xml, &p).ok()?;
+        Some((p, xml, parsed))
+    };
+
     let mut auto_selected = false;
-    let valid_path = if let Some(saved) = saved_path_opt.filter(|s| !s.trim().is_empty()) {
-        validate_build_xml_path(&saved, builds_override).ok()
-    } else {
-        None
-    };
+    let mut loaded = saved_path_opt
+        .filter(|s| !s.trim().is_empty())
+        .and_then(|saved| validate_build_xml_path(&saved, builds_override).ok())
+        .and_then(try_load);
 
-    let resolved = match valid_path {
-        Some(p) => Some(p),
-        None => {
-            auto_selected = true;
-            try_last_opened_build_from_pob2_settings(builds_override).or_else(|| {
-                list_pob2_builds(builds_override)
-                    .ok()
-                    .and_then(|mut list| if list.is_empty() { None } else { Some(list.remove(0).path) })
-                    .and_then(|p| validate_build_xml_path(&p, builds_override).ok())
-            })
+    if loaded.is_none() {
+        auto_selected = true;
+        loaded = try_last_opened_build_from_pob2_settings(builds_override).and_then(try_load);
+        if loaded.is_none() {
+            if let Ok(list) = list_pob2_builds(builds_override) {
+                for cand in list {
+                    if let Ok(valid_p) = validate_build_xml_path(&cand.path, builds_override) {
+                        if let Some(hit) = try_load(valid_p) {
+                            loaded = Some(hit);
+                            break;
+                        }
+                    }
+                }
+            }
         }
-    };
+    }
 
-    let Some(path) = resolved else {
+    let Some((path, xml, mut parsed)) = loaded else {
         return Ok(None);
     };
 
-    let xml = read_safe_pob2_xml(&path)?;
-    let mut parsed = parse_pob2_xml_summary(&xml, &path)?;
     let effective_changes = if auto_selected {
         if let Ok(conn) = db_mutex.lock() {
             let _ = db::set_kv(&conn, KV_ACTIVE_BUILD, &path.to_string_lossy());
@@ -1712,8 +1770,7 @@ fn sanitize_imported_build_stem(raw: &str) -> String {
     }
 }
 
-pub fn save_imported_pob2_xml_into(
-    conn: &Connection,
+fn write_imported_pob2_xml_file(
     builds_override: &str,
     imports_dir: &Path,
     xml: &str,
@@ -1721,15 +1778,15 @@ pub fn save_imported_pob2_xml_into(
 ) -> Result<Pob2ParsedBuild, String> {
     validate_safe_pob2_xml_content(xml)?;
 
-    // Parse once to derive default descriptive filename (`Ascendancy_Lv90`)
-    let probe = parse_pob2_xml_summary(xml, Path::new("Imported.xml"))?;
+    // Parse once to derive default descriptive filename (`Ascendancy_Lv90`) and full build summary
+    let mut parsed = parse_pob2_xml_summary(xml, Path::new("Imported.xml"))?;
     let default_stem = {
-        let who = if !probe.ascendancy.trim().is_empty() && probe.ascendancy != "None" {
-            probe.ascendancy.as_str()
+        let who = if !parsed.ascendancy.trim().is_empty() && parsed.ascendancy != "None" {
+            parsed.ascendancy.as_str()
         } else {
-            probe.class_name.as_str()
+            parsed.class_name.as_str()
         };
-        format!("{who}_Lv{}", probe.level)
+        format!("{who}_Lv{}", parsed.level)
     };
     let stem = custom_name
         .map(str::trim)
@@ -1799,8 +1856,41 @@ pub fn save_imported_pob2_xml_into(
         builds_override,
         Some(&canon_imp),
     )?;
-    let parsed = parse_pob2_xml_summary(xml, &valid_path)?;
-    db::set_kv(conn, KV_ACTIVE_BUILD, &valid_path.to_string_lossy())?;
+    parsed.path = valid_path.to_string_lossy().to_string();
+    parsed.name = valid_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("PoB2 Build")
+        .to_string();
+    Ok(parsed)
+}
+
+/// Validates, parses once, and writes the imported PoB2 XML OUTSIDE `db_mutex`, acquiring SQLite
+/// only for microsecond KV persistence at the very end.
+pub fn save_imported_pob2_xml_into_unlocked(
+    db_mutex: &Mutex<Connection>,
+    builds_override: &str,
+    imports_dir: &Path,
+    xml: &str,
+    custom_name: Option<&str>,
+) -> Result<Pob2ParsedBuild, String> {
+    let parsed = write_imported_pob2_xml_file(builds_override, imports_dir, xml, custom_name)?;
+    let conn = db_mutex.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::set_kv(&conn, KV_ACTIVE_BUILD, &parsed.path)?;
+    save_local_changes(&conn, &[])?;
+    Ok(parsed)
+}
+
+#[cfg(test)]
+pub fn save_imported_pob2_xml_into(
+    conn: &Connection,
+    builds_override: &str,
+    imports_dir: &Path,
+    xml: &str,
+    custom_name: Option<&str>,
+) -> Result<Pob2ParsedBuild, String> {
+    let parsed = write_imported_pob2_xml_file(builds_override, imports_dir, xml, custom_name)?;
+    db::set_kv(conn, KV_ACTIVE_BUILD, &parsed.path)?;
     save_local_changes(conn, &[])?;
     Ok(parsed)
 }
@@ -1839,21 +1929,6 @@ pub fn set_active_pob2_build_unlocked(
     let conn = db_mutex.lock().map_err(|_| "DB lock poisoned".to_string())?;
     db::set_kv(&conn, KV_ACTIVE_BUILD, &valid_path.to_string_lossy())?;
     save_local_changes(&conn, &[])?;
-    Ok(parsed)
-}
-
-#[cfg(test)]
-pub fn set_active_pob2_build(
-    conn: &Connection,
-    build_path: &str,
-    builds_override: &str,
-) -> Result<Pob2ParsedBuild, String> {
-    let valid_path = validate_build_xml_path(build_path, builds_override)?;
-    let xml = read_safe_pob2_xml(&valid_path)?;
-    let parsed = parse_pob2_xml_summary(&xml, &valid_path)?;
-    db::set_kv(conn, KV_ACTIVE_BUILD, &valid_path.to_string_lossy())?;
-    // Switching build resets pending local equip diffs from the previous character
-    save_local_changes(conn, &[])?;
     Ok(parsed)
 }
 
@@ -1902,58 +1977,6 @@ fn try_last_opened_build_from_pob2_settings(builds_override: &str) -> Option<Pat
         }
     }
     None
-}
-
-/// Resolves the active PoB2 build path. If none is configured yet (or the old XML was deleted),
-/// automatically selects PoB2's last-opened build from `Settings.xml` or the most recently modified
-/// valid build in `Builds/` and persists it so `Ctrl+E` works out-of-the-box with zero manual setup.
-#[cfg(test)]
-fn resolve_or_auto_select_active_build_path(
-    conn: &Connection,
-    builds_override: &str,
-) -> Result<Option<PathBuf>, String> {
-    if let Some(saved) = db::get_kv(conn, KV_ACTIVE_BUILD)? {
-        if !saved.trim().is_empty() {
-            if let Ok(valid) = validate_build_xml_path(&saved, builds_override) {
-                return Ok(Some(valid));
-            }
-        }
-    }
-
-    let auto_candidate = try_last_opened_build_from_pob2_settings(builds_override).or_else(|| {
-        list_pob2_builds(builds_override)
-            .ok()
-            .and_then(|mut list| if list.is_empty() { None } else { Some(list.remove(0).path) })
-            .and_then(|p| validate_build_xml_path(&p, builds_override).ok())
-    });
-
-    if let Some(valid_path) = auto_candidate {
-        // Verify XML parses cleanly before persisting as the auto-selected active build
-        if let Ok(xml) = read_safe_pob2_xml(&valid_path) {
-            if parse_pob2_xml_summary(&xml, &valid_path).is_ok() {
-                let _ = db::set_kv(conn, KV_ACTIVE_BUILD, &valid_path.to_string_lossy());
-                let _ = save_local_changes(conn, &[]);
-                return Ok(Some(valid_path));
-            }
-        }
-    }
-
-    Ok(None)
-}
-
-#[cfg(test)]
-pub fn get_active_pob2_build(
-    conn: &Connection,
-    builds_override: &str,
-) -> Result<Option<(Pob2ParsedBuild, Vec<Pob2LocalEquipChange>)>, String> {
-    let Some(valid_path) = resolve_or_auto_select_active_build_path(conn, builds_override)? else {
-        return Ok(None);
-    };
-    let xml = read_safe_pob2_xml(&valid_path)?;
-    let mut parsed = parse_pob2_xml_summary(&xml, &valid_path)?;
-    let changes = load_local_changes(conn);
-    apply_local_changes_to_summary(&mut parsed, &changes);
-    Ok(Some((parsed, changes)))
 }
 
 fn is_valid_pob2_slot(slot: &str) -> bool {
@@ -2169,13 +2192,110 @@ fn configure_pob2_child_cmd(cmd: &mut std::process::Command) {
     }
 }
 
+#[cfg(target_os = "windows")]
+struct Pob2JobObject(windows_sys::Win32::Foundation::HANDLE);
+
+#[cfg(target_os = "windows")]
+unsafe impl Send for Pob2JobObject {}
+
+#[cfg(target_os = "windows")]
+impl Pob2JobObject {
+    /// Attaches a PoB2 headless child process to an anonymous Win32 Job Object configured with
+    /// `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` so even a hard parent crash leaves zero orphaned helpers.
+    fn create_and_assign(child: &Child) -> Option<Self> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+            SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        };
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job.is_null() {
+                return None;
+            }
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let set_ok = SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                &info as *const _ as *const core::ffi::c_void,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            );
+            if set_ok == 0 {
+                CloseHandle(job);
+                return None;
+            }
+            let proc_handle = child.as_raw_handle();
+            if AssignProcessToJobObject(job, proc_handle) == 0 {
+                CloseHandle(job);
+                return None;
+            }
+            Some(Self(job))
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl Drop for Pob2JobObject {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe {
+                windows_sys::Win32::Foundation::CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+struct Pob2JobObject;
+
+#[cfg(not(target_os = "windows"))]
+impl Pob2JobObject {
+    fn create_and_assign(_child: &Child) -> Option<Self> {
+        None
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn terminate_pid_nonblocking(pid: u32) {
+    if pid == 0 {
+        return;
+    }
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+    unsafe {
+        let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        if !h.is_null() {
+            let _ = TerminateProcess(h, 1);
+            CloseHandle(h);
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn terminate_pid_nonblocking(_pid: u32) {}
+
 struct Pob2Daemon {
     install_dir: PathBuf,
     _temp_dir: TempDirGuard,
+    _job: Option<Pob2JobObject>,
     child: Child,
+    pid: u32,
     stdin: ChildStdin,
     rx: mpsc::Receiver<Result<String, String>>,
     last_used: Instant,
+}
+
+/// Opaque handle returned when reaping an idle daemon so the caller can perform graceful shutdown
+/// and temp-dir cleanup off the Tokio async worker thread via `spawn_blocking`.
+pub struct ExpiredPob2Daemon(Pob2Daemon);
+
+impl ExpiredPob2Daemon {
+    pub fn shutdown_graceful(mut self) {
+        self.0.shutdown_graceful();
+    }
 }
 
 /// Reads a single newline-delimited stdout line from the PoB2 daemon with a hard byte bound
@@ -2213,6 +2333,9 @@ fn read_bounded_daemon_frame<R: BufRead>(
 
 impl Pob2Daemon {
     fn spawn(canon_install: &Path) -> Result<Self, String> {
+        if POB2_SHUTTING_DOWN.load(Ordering::Acquire) {
+            return Err("PoB2 headless daemon shutting down".to_string());
+        }
         let tmp = make_temp_dir("poe2_nexus_pob2")?;
         let user_dir = tmp.0.join("user");
         std::fs::create_dir(&user_dir).map_err(|e| e.to_string())?;
@@ -2233,6 +2356,21 @@ impl Pob2Daemon {
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("Failed spawning PoB2 headless daemon: {e}"))?;
+        let job = Pob2JobObject::create_and_assign(&child);
+        let pid = child.id();
+        ACTIVE_POB2_CHILD_PID.store(pid, Ordering::Release);
+        if POB2_SHUTTING_DOWN.load(Ordering::Acquire) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = ACTIVE_POB2_CHILD_PID.compare_exchange(
+                pid,
+                0,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
+            return Err("PoB2 headless daemon shutting down".to_string());
+        }
+
         let stdin = child
             .stdin
             .take()
@@ -2265,7 +2403,9 @@ impl Pob2Daemon {
         let mut daemon = Self {
             install_dir: canon_install.to_path_buf(),
             _temp_dir: tmp,
+            _job: job,
             child,
+            pid,
             stdin,
             rx,
             last_used: Instant::now(),
@@ -2311,17 +2451,43 @@ impl Pob2Daemon {
         serde_json::from_str(&resp_line)
             .map_err(|e| format!("Invalid PoB2 headless JSON response: {e}"))
     }
+
+    /// Sends graceful `{"action":"shutdown"}` to Lua daemon on idle reap before Drop kills fallback.
+    fn shutdown_graceful(&mut self) {
+        if self.is_alive() {
+            let _ = self
+                .stdin
+                .write_all(b"{\"action\":\"shutdown\"}\n")
+                .and_then(|_| self.stdin.flush());
+            let _ = self.rx.recv_timeout(Duration::from_millis(300));
+            for _ in 0..10 {
+                if !self.is_alive() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+        }
+    }
 }
 
 impl Drop for Pob2Daemon {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+        let _ = ACTIVE_POB2_CHILD_PID.compare_exchange(
+            self.pid,
+            0,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
     }
 }
 
-/// Reaps the warm PoB2 headless daemon if it has been idle longer than `POB2_DAEMON_IDLE_TIMEOUT_SECS`.
-pub fn reap_idle_pob2_daemon() {
+/// Removes an idle-expired warm PoB2 daemon from the slot without blocking so the caller can
+/// run graceful shutdown + temp-dir cleanup off the Tokio async worker pool.
+pub fn take_expired_pob2_daemon() -> Option<ExpiredPob2Daemon> {
     let slot = POB2_DAEMON.get_or_init(|| Mutex::new(None));
     if let Ok(mut guard) = slot.try_lock() {
         let expired = guard
@@ -2329,32 +2495,49 @@ pub fn reap_idle_pob2_daemon() {
             .map(|d| d.last_used.elapsed() >= Duration::from_secs(POB2_DAEMON_IDLE_TIMEOUT_SECS))
             .unwrap_or(false);
         if expired {
-            *guard = None;
+            return guard.take().map(ExpiredPob2Daemon);
         }
     }
+    None
 }
 
-/// Immediately shuts down any resident PoB2 headless daemon (called on app exit).
+/// Immediately shuts down any resident or actively-running PoB2 headless helper WITHOUT EVER
+/// blocking the main GUI thread on `POB2_DAEMON.lock()` (safe on Quit and auto-update exit).
 pub fn shutdown_pob2_daemon() {
+    POB2_SHUTTING_DOWN.store(true, Ordering::SeqCst);
+    let pid = ACTIVE_POB2_CHILD_PID.load(Ordering::Acquire);
     let slot = POB2_DAEMON.get_or_init(|| Mutex::new(None));
-    if let Ok(mut guard) = slot.lock() {
-        *guard = None;
+    if let Ok(mut guard) = slot.try_lock() {
+        if let Some(daemon) = guard.take() {
+            drop(daemon);
+            return;
+        }
     }
+    // Mutex is held by an active calculation (or oneshot helper is running): kill child PID directly
+    // so the worker thread unblocks immediately while the main GUI thread exits cleanly.
+    terminate_pid_nonblocking(pid);
 }
 
 /// Executes a request against the persistent warm sandboxed PoB2 headless daemon (~30–80ms when warm!),
-/// auto-restarting cleanly on crash/timeout/install-dir change, and falling back to classic one-shot
-/// file mode if daemon boot fails.
+/// auto-restarting cleanly on crash/install-dir change (never redundantly respawning on timeout),
+/// and falling back to classic one-shot file mode if daemon boot fails.
 pub fn execute_pob2_headless(
     install_dir: &Path,
     request_payload: &Value,
 ) -> Result<Value, String> {
+    if POB2_SHUTTING_DOWN.load(Ordering::Acquire) {
+        return Err("PoB2 headless daemon shutting down".to_string());
+    }
     let canon_install = validate_pob2_install_dir(install_dir)
         .ok_or_else(|| "PoB2 installation directory failed security validation".to_string())?;
     let _guard = POB2_MUTEX.lock().map_err(|_| "PoB2 mutex poisoned".to_string())?;
 
     let daemon_slot = POB2_DAEMON.get_or_init(|| Mutex::new(None));
     let mut slot = daemon_slot.lock().unwrap_or_else(|e| e.into_inner());
+    if POB2_SHUTTING_DOWN.load(Ordering::Acquire) {
+        *slot = None;
+        return Err("PoB2 headless daemon shutting down".to_string());
+    }
 
     // Try warm daemon first (with one clean respawn retry ONLY if an existing reused daemon died mid-call)
     let needs_spawn = match slot.as_mut() {
@@ -2379,22 +2562,38 @@ pub fn execute_pob2_headless(
             Err(first_err) => {
                 // Kill failed/timed-out daemon immediately
                 *slot = None;
-                // Only respawn once if we reused an older daemon that may have gone stale
-                if reused_existing {
-                    if let Ok(mut respawned) = Pob2Daemon::spawn(&canon_install) {
-                        if let Ok(val) = respawned.send_request(request_payload) {
-                            *slot = Some(respawned);
-                            return Ok(val);
-                        }
-                    }
+                if POB2_SHUTTING_DOWN.load(Ordering::Acquire) {
+                    return Err("PoB2 headless daemon shutting down".to_string());
                 }
+                // Never waste 38s respawning + retrying a request that already timed out
                 if first_err.contains("timed out") {
                     return Err(first_err);
+                }
+                // Respawn once if we reused an older daemon that may have crashed/gone stale
+                if reused_existing {
+                    if let Ok(mut respawned) = Pob2Daemon::spawn(&canon_install) {
+                        match respawned.send_request(request_payload) {
+                            Ok(val) => {
+                                *slot = Some(respawned);
+                                return Ok(val);
+                            }
+                            Err(respawn_err) => {
+                                drop(respawned);
+                                if respawn_err.contains("timed out") {
+                                    return Err(respawn_err);
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
     drop(slot);
+
+    if POB2_SHUTTING_DOWN.load(Ordering::Acquire) {
+        return Err("PoB2 headless daemon shutting down".to_string());
+    }
 
     // Resilient fallback: classic isolated one-shot process (`--pob2-headless <install> <req> <resp> <user>`)
     execute_pob2_headless_oneshot(&canon_install, request_payload)
@@ -2404,6 +2603,9 @@ fn execute_pob2_headless_oneshot(
     canon_install: &Path,
     request_payload: &Value,
 ) -> Result<Value, String> {
+    if POB2_SHUTTING_DOWN.load(Ordering::Acquire) {
+        return Err("PoB2 headless daemon shutting down".to_string());
+    }
     let tmp = make_temp_dir("poe2_nexus_pob2")?;
     let req_path = tmp.0.join("req.json");
     let resp_path = tmp.0.join("resp.json");
@@ -2429,21 +2631,41 @@ fn execute_pob2_headless_oneshot(
     let child = cmd
         .spawn()
         .map_err(|e| format!("Failed spawning PoB2 headless helper: {e}"))?;
+    let job = Pob2JobObject::create_and_assign(&child);
+    let pid = child.id();
+    ACTIVE_POB2_CHILD_PID.store(pid, Ordering::Release);
 
-    struct KillChildOnDrop(Child);
+    struct KillChildOnDrop {
+        child: Child,
+        pid: u32,
+        _job: Option<Pob2JobObject>,
+    }
     impl Drop for KillChildOnDrop {
         fn drop(&mut self) {
-            if matches!(self.0.try_wait(), Ok(None)) {
-                let _ = self.0.kill();
-                let _ = self.0.wait();
+            if matches!(self.child.try_wait(), Ok(None)) {
+                let _ = self.child.kill();
+                let _ = self.child.wait();
             }
+            let _ = ACTIVE_POB2_CHILD_PID.compare_exchange(
+                self.pid,
+                0,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
         }
     }
-    let mut child_guard = KillChildOnDrop(child);
+    let mut child_guard = KillChildOnDrop {
+        child,
+        pid,
+        _job: job,
+    };
+    if POB2_SHUTTING_DOWN.load(Ordering::Acquire) {
+        return Err("PoB2 headless daemon shutting down".to_string());
+    }
 
     let start = Instant::now();
     loop {
-        match child_guard.0.try_wait() {
+        match child_guard.child.try_wait() {
             Ok(Some(status)) => {
                 if !resp_path.is_file() || is_symlink_or_reparse(&resp_path) {
                     return Err(format!(
@@ -2466,9 +2688,12 @@ fn execute_pob2_headless_oneshot(
                     .map_err(|e| format!("Invalid PoB2 headless JSON response: {e}"));
             }
             Ok(None) => {
+                if POB2_SHUTTING_DOWN.load(Ordering::Acquire) {
+                    return Err("PoB2 headless daemon shutting down".to_string());
+                }
                 if start.elapsed() > Duration::from_secs(POB2_WORKER_TIMEOUT_SECS) {
-                    let _ = child_guard.0.kill();
-                    let _ = child_guard.0.wait();
+                    let _ = child_guard.child.kill();
+                    let _ = child_guard.child.wait();
                     return Err(format!(
                         "PoB2 headless calculation timed out ({POB2_WORKER_TIMEOUT_SECS}s)"
                     ));
@@ -2476,8 +2701,8 @@ fn execute_pob2_headless_oneshot(
                 std::thread::sleep(Duration::from_millis(30));
             }
             Err(e) => {
-                let _ = child_guard.0.kill();
-                let _ = child_guard.0.wait();
+                let _ = child_guard.child.kill();
+                let _ = child_guard.child.wait();
                 return Err(format!("Failed polling PoB2 headless helper: {e}"));
             }
         }
@@ -2889,6 +3114,7 @@ Implicits: 0
             "CREATE TABLE kv_store (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);",
         )
         .unwrap();
+        let db_mutex = Mutex::new(conn);
 
         let root = std::env::temp_dir().join(format!(
             "poe2_nexus_autosel_{}",
@@ -2908,46 +3134,107 @@ Implicits: 0
 
         let ov = builds_dir.to_string_lossy().to_string();
 
-        // 1. No Settings.xml and no saved build -> auto-picks most recently modified build (Beta)
-        let first = get_active_pob2_build(&conn, &ov).unwrap().unwrap();
+        // 1. No Settings.xml and no saved build -> real prod loader auto-picks most recently modified build (Beta)
+        let first = load_active_pob2_build_and_xml_unlocked(&db_mutex, &ov)
+            .unwrap()
+            .unwrap();
         assert_eq!(first.0.name, "Beta");
         assert_eq!(first.0.level, 88);
 
         // 2. Explicit user selection (Alpha) is always respected over auto-pick
-        set_active_pob2_build(&conn, &path_a.to_string_lossy(), &ov).unwrap();
-        let explicit = get_active_pob2_build(&conn, &ov).unwrap().unwrap();
+        set_active_pob2_build_unlocked(&db_mutex, &path_a.to_string_lossy(), &ov).unwrap();
+        let explicit = load_active_pob2_build_and_xml_unlocked(&db_mutex, &ov)
+            .unwrap()
+            .unwrap();
         assert_eq!(explicit.0.name, "Alpha");
 
         // 3. If saved build is cleared and Settings.xml names Alpha, auto-pick prefers Settings.xml
-        db::set_kv(&conn, KV_ACTIVE_BUILD, "").unwrap();
+        {
+            let guard = db_mutex.lock().unwrap();
+            db::set_kv(&guard, KV_ACTIVE_BUILD, "").unwrap();
+        }
         let settings_xml = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><PathOfBuilding2><Mode mode="BUILD"><Arg boolean="false"/><Arg string="{}"/></Mode></PathOfBuilding2>"#,
             path_a.to_string_lossy()
         );
         std::fs::write(root.join("Settings.xml"), settings_xml).unwrap();
-        let from_settings = get_active_pob2_build(&conn, &ov).unwrap().unwrap();
+        let from_settings = load_active_pob2_build_and_xml_unlocked(&db_mutex, &ov)
+            .unwrap()
+            .unwrap();
         assert_eq!(from_settings.0.name, "Alpha");
         assert!(!from_settings.0.path.starts_with(r"\\?\"));
 
-        // 4. Legacy Windows verbatim drive prefix (\\?\C:\...) recovers cleanly while UNC stays blocked
+        // 4. Regression: corrupt XML referenced by Settings.xml must NOT fail hard — falls back to valid build
+        let corrupt_path = builds_dir.join("Corrupt.xml");
+        std::fs::write(&corrupt_path, "<!DOCTYPE evil [<!ENTITY x \"y\">]><NotPoB/>").unwrap();
+        {
+            let guard = db_mutex.lock().unwrap();
+            db::set_kv(&guard, KV_ACTIVE_BUILD, "").unwrap();
+        }
+        let bad_settings = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><PathOfBuilding2><Mode mode="BUILD"><Arg string="{}"/></Mode></PathOfBuilding2>"#,
+            corrupt_path.to_string_lossy()
+        );
+        std::fs::write(root.join("Settings.xml"), bad_settings).unwrap();
+        let fallback = load_active_pob2_build_and_xml_unlocked(&db_mutex, &ov)
+            .unwrap()
+            .unwrap();
+        assert!(
+            fallback.0.name == "Alpha" || fallback.0.name == "Beta",
+            "expected fallback to valid build, got {}",
+            fallback.0.name
+        );
+
+        // 5. Real prod equip_local_item_unlocked persists and applies local override cleanly
+        let changes = equip_local_item_unlocked(
+            &db_mutex,
+            &ov,
+            "Ring 1",
+            "Storm Loop",
+            "Rarity: Rare\nStorm Loop\nTopaz Ring\n--------\n+90 to maximum Life",
+            None,
+        )
+        .unwrap();
+        assert_eq!(changes.len(), 1);
+        let with_equip = load_active_pob2_build_and_xml_unlocked(&db_mutex, &ov)
+            .unwrap()
+            .unwrap();
+        assert!(with_equip.0.items.iter().any(|i| i.slot == "Ring 1" && i.name == "Storm Loop"));
+
+        // 6. Legacy Windows verbatim drive prefix (\\?\C:\...) recovers cleanly while UNC stays blocked
         let verbatim_b = format!(r"\\?\{}", path_b.to_string_lossy());
         assert!(validate_build_xml_path(&verbatim_b, &ov).is_ok());
         assert!(validate_build_xml_path(r"\\?\UNC\attacker\share\Beta.xml", &ov).is_err());
 
-        // 5. Custom PoB2 install directory override succeeds on Windows (clean_canonical_path strips \\?\)
+        // 7. Custom PoB2 install directory override succeeds on Windows (clean_canonical_path strips \\?\)
         let fake_pob2 = root.join("PoB2Install");
         std::fs::create_dir_all(fake_pob2.join("Modules")).unwrap();
         std::fs::write(fake_pob2.join("Launch.lua"), "-- launch").unwrap();
         std::fs::write(fake_pob2.join("lua51.dll"), b"MZ").unwrap();
         assert!(validate_pob2_dir_override(&fake_pob2.to_string_lossy(), true).is_ok());
 
-        // 6. Ritualist 3rd ring slot is accepted and self-closing ItemSet parses cleanly
+        // 8. Ritualist 3rd ring slot is accepted and self-closing ItemSet parses cleanly
         assert!(is_valid_pob2_slot("Ring 3"));
         let summary = parse_pob2_xml_summary(xml_a, &path_a).unwrap();
         assert_eq!(summary.name, "Alpha");
         assert!(summary.items.is_empty());
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn shutdown_pob2_daemon_never_blocks_when_daemon_mutex_is_contended() {
+        let slot = POB2_DAEMON.get_or_init(|| Mutex::new(None));
+        let _held = slot.lock().unwrap();
+        let t0 = Instant::now();
+        shutdown_pob2_daemon();
+        let elapsed = t0.elapsed();
+        POB2_SHUTTING_DOWN.store(false, Ordering::SeqCst);
+        assert!(
+            elapsed < Duration::from_millis(200),
+            "shutdown_pob2_daemon must not block on contended POB2_DAEMON lock (took {:?})",
+            elapsed
+        );
     }
 
     #[test]

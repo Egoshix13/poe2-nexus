@@ -47,6 +47,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useSessionTracker } from '../../hooks/useSessionTracker';
+import { useWindowVisible } from '../../hooks/useWindowVisible';
 import { copyClipboardText, fetchPoeStashItems, fetchPoeStashTabs } from '../../lib/bridge';
 import {
   addSessionLootDrop,
@@ -105,14 +106,15 @@ const StashCellMiniGrid: React.FC<{ x: number; y: number }> = ({ x, y }) => {
         width={isQuad ? 1.8 : 1.15}
         height={isQuad ? 1.8 : 1.15}
         rx={0.25}
-        fill="#f7eed8"
+        fill="var(--color-accent-hi)"
       />
       <line
         x1={cellX - 0.5}
         y1={0}
         x2={cellX - 0.5}
         y2={rows}
-        stroke="rgba(230,216,184,0.22)"
+        stroke="var(--color-accent)"
+        strokeOpacity={0.22}
         strokeWidth={isQuad ? 0.45 : 0.25}
       />
       <line
@@ -120,7 +122,8 @@ const StashCellMiniGrid: React.FC<{ x: number; y: number }> = ({ x, y }) => {
         y1={cellY - 0.5}
         x2={cols}
         y2={cellY - 0.5}
-        stroke="rgba(230,216,184,0.22)"
+        stroke="var(--color-accent)"
+        strokeOpacity={0.22}
         strokeWidth={isQuad ? 0.45 : 0.25}
       />
     </svg>
@@ -139,15 +142,16 @@ const SessionClockProvider: React.FC<{ active: boolean; children: React.ReactNod
   active,
   children,
 }) => {
+  const windowVisible = useWindowVisible();
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
-    if (!active) return;
+    if (!active || !windowVisible) return;
     setNowMs(Date.now());
     const id = window.setInterval(() => {
-      if (!document.hidden) setNowMs(Date.now());
+      setNowMs(Date.now());
     }, 1000);
     return () => window.clearInterval(id);
-  }, [active]);
+  }, [active, windowVisible]);
   return <SessionClockContext.Provider value={nowMs}>{children}</SessionClockContext.Provider>;
 };
 
@@ -256,11 +260,30 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
   dumpBusyRef.current = dumpBusy;
   const [dumpError, setDumpError] = useState<string | null>(null);
   const [cardStatus, setCardStatus] = useState<'idle' | 'copied' | 'downloaded'>('idle');
+  const [confirmResetTarget, setConfirmResetTarget] = useState<'session' | 'ledger' | null>(null);
   const [coarseNowMs, setCoarseNowMs] = useState(() => Date.now());
+  const windowVisible = useWindowVisible();
+  const numLocale = isFr ? 'fr-FR' : 'en-US';
   const copyTimerRef = useRef<number | null>(null);
   const cardTimerRef = useRef<number | null>(null);
+  const confirmTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const dumpSeqRef = useRef(0);
+
+  const armResetConfirm = (target: 'session' | 'ledger') => {
+    setConfirmResetTarget(target);
+    if (confirmTimerRef.current !== null) window.clearTimeout(confirmTimerRef.current);
+    confirmTimerRef.current = window.setTimeout(() => {
+      setConfirmResetTarget(null);
+      confirmTimerRef.current = null;
+    }, 4500);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (confirmTimerRef.current !== null) window.clearTimeout(confirmTimerRef.current);
+    };
+  }, []);
 
   const hasStashScope = Boolean(
     oauthStatus?.connected && oauthStatus.scopes?.includes('account:stashes')
@@ -402,6 +425,7 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
     ledger.confirmedWhisperIds.length > 0 || ledger.manualDrops.length > 0;
   useEffect(() => {
     if (
+      !windowVisible ||
       !gameRunning ||
       awaitingFreshLog ||
       summary.isAfk ||
@@ -412,10 +436,10 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
     }
     setCoarseNowMs(Date.now());
     const id = window.setInterval(() => {
-      if (!document.hidden) setCoarseNowMs(Date.now());
+      setCoarseNowMs(Date.now());
     }, 15_000);
     return () => window.clearInterval(id);
-  }, [gameRunning, awaitingFreshLog, summary.isAfk, hasLoggedEarnings, summary.sessionStartedAt]);
+  }, [windowVisible, gameRunning, awaitingFreshLog, summary.isAfk, hasLoggedEarnings, summary.sessionStartedAt]);
 
   const liveSessionSec = useMemo(() => {
     if (!summary.sessionStartedAt) return summary.sessionDurationSec;
@@ -821,27 +845,50 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                 onClick={() => void clearReset()}
                 title={
                   isFr
-                    ? 'Annuler le reset manuel et revoir la session complète'
-                    : 'Undo manual reset'
+                    ? 'Réafficher les maps du log précédent (le ledger effacé reste vide)'
+                    : 'Show earlier maps from log again (cleared manual drops/sales remain empty)'
                 }
                 className="flex h-8 items-center gap-1.5 rounded-md border border-warn/40 bg-warn/14 px-3 text-body font-medium text-warn-hi transition-colors hover:bg-warn/22"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                {isFr ? 'Reset actif · Voir tout' : 'Reset active · Undo'}
+                {isFr ? 'Reset actif · Voir log' : 'Reset active · Show log'}
               </button>
+            ) : confirmResetTarget === 'session' ? (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (confirmTimerRef.current !== null) {
+                      window.clearTimeout(confirmTimerRef.current);
+                      confirmTimerRef.current = null;
+                    }
+                    setConfirmResetTarget(null);
+                    clearSessionLedger();
+                    setDumpBaseline(null);
+                    setDumpLastDiff(null);
+                    void resetSession();
+                  }}
+                  className="flex h-8 items-center gap-1.5 rounded-md border border-loss/50 bg-loss/18 px-3 text-body font-semibold text-loss-hi transition-colors hover:bg-loss/28"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  {isFr ? 'Confirmer reset (efface gains)' : 'Confirm reset (clears loot)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetTarget(null)}
+                  className="nx-btn h-8 px-2 text-body"
+                >
+                  {isFr ? 'Annuler' : 'Cancel'}
+                </button>
+              </div>
             ) : (
               <button
                 type="button"
-                onClick={() => {
-                  clearSessionLedger();
-                  setDumpBaseline(null);
-                  setDumpLastDiff(null);
-                  void resetSession();
-                }}
+                onClick={() => armResetConfirm('session')}
                 title={
                   isFr
-                    ? 'Démarrer un nouveau compteur de session (synchronisé avec le Mini-HUD)'
-                    : 'Start a fresh session counter (synced with Mini-HUD)'
+                    ? 'Démarrer un nouveau compteur de session (efface aussi les gains et le Dump Tab)'
+                    : 'Start a fresh session counter (also clears logged earnings & Dump Tab baseline)'
                 }
                 className="nx-btn flex h-8 items-center gap-1.5 px-3 text-body"
               >
@@ -1028,7 +1075,13 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
           </div>
           <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-veil-strong">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-loss via-warn to-gain transition-all duration-500"
+              className={`h-full rounded-full transition-all duration-500 ${
+                summary.hideoutRatioPct <= 20
+                  ? 'bg-gain'
+                  : summary.hideoutRatioPct <= 35
+                    ? 'bg-warn'
+                    : 'bg-loss'
+              }`}
               style={{
                 width: `${Math.min(100, Math.max(4, 100 - summary.hideoutRatioPct))}%`,
               }}
@@ -1051,7 +1104,7 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
             </span>
           </div>
           <div className="mt-1 font-mono-num text-small text-ink-3">
-            {summary.linesParsed.toLocaleString()} {isFr ? 'lignes lues' : 'log lines'}
+            {summary.linesParsed.toLocaleString(numLocale)} {isFr ? 'lignes lues' : 'log lines'}
           </div>
         </div>
 
@@ -1241,7 +1294,7 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
             </div>
           )}
           {dumpError && (
-            <div className="text-body text-warn-hi">{dumpError}</div>
+            <div className="text-body text-loss-hi">{dumpError}</div>
           )}
         </div>
       )}
@@ -1484,7 +1537,7 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                           )}
                         </div>
                         <div className="font-mono-num text-small text-ink-3">
-                          {new Date(z.enteredAt).toLocaleTimeString()}
+                          {new Date(z.enteredAt).toLocaleTimeString(numLocale)}
                           {z.loadTimeSec !== undefined && ` · load ${z.loadTimeSec.toFixed(1)}s`}
                           {z.afkSec > 0 && ` · AFK ${formatClockDuration(z.afkSec)}`}
                         </div>
@@ -1525,7 +1578,7 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                 )}
               </div>
             ) : (
-              filteredRuns.map((run: ClientMapRun) => {
+              filteredRuns.map((run: ClientMapRun, runIdx: number) => {
                 const isActive = run.status === 'active';
                 const delta =
                   !isActive && summary.avgMapDurationSec > 0
@@ -1537,8 +1590,25 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                   <div
                     key={run.id}
                     data-run-id={run.id}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isSelectedRun}
                     onClick={() => setSelectedRunId((cur) => (cur === run.id ? null : run.id))}
-                    className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 transition-colors ${
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedRunId((cur) => (cur === run.id ? null : run.id));
+                      } else if (e.key === 'ArrowDown' && runIdx + 1 < filteredRuns.length) {
+                        e.preventDefault();
+                        const nextEl = e.currentTarget.nextElementSibling as HTMLElement | null;
+                        nextEl?.focus();
+                      } else if (e.key === 'ArrowUp' && runIdx > 0) {
+                        e.preventDefault();
+                        const prevEl = e.currentTarget.previousElementSibling as HTMLElement | null;
+                        prevEl?.focus();
+                      }
+                    }}
+                    className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent ${
                       isSelectedRun
                         ? 'bg-accent/14 ring-1 ring-inset ring-accent/45'
                         : isActive && gameRunning
@@ -1604,7 +1674,7 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                         )}
                       </div>
                       <div className="mt-0.5 font-mono-num text-small text-ink-3">
-                        {new Date(run.startedAt).toLocaleTimeString()}
+                        {new Date(run.startedAt).toLocaleTimeString(numLocale)}
                         {run.areaLevel ? ` · Area Lv ${run.areaLevel}` : ''}
                         {run.loadTimeSec !== undefined
                           ? ` · Load ${run.loadTimeSec.toFixed(1)}s`
@@ -1711,7 +1781,7 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                         )}
                       </div>
                       <div className="flex shrink-0 items-center gap-2 text-ink-3">
-                        <span>{new Date(w.timestamp).toLocaleTimeString()}</span>
+                        <span>{new Date(w.timestamp).toLocaleTimeString(numLocale)}</span>
                         <button
                           type="button"
                           onClick={() => handleCopy(w.id, `@${w.player} `)}
@@ -1853,13 +1923,39 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                       Drops:{' '}
                       <strong className="text-gain-hi">{profit.dropsDivine.toFixed(2)}D</strong>
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => clearSessionLedger()}
-                      className="text-small text-ink-3 hover:text-loss-hi"
-                    >
-                      {isFr ? 'Vider' : 'Clear'}
-                    </button>
+                    {confirmResetTarget === 'ledger' ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (confirmTimerRef.current !== null) {
+                              window.clearTimeout(confirmTimerRef.current);
+                              confirmTimerRef.current = null;
+                            }
+                            setConfirmResetTarget(null);
+                            clearSessionLedger();
+                          }}
+                          className="rounded border border-loss/50 bg-loss/18 px-2 py-0.5 text-small font-semibold text-loss-hi hover:bg-loss/28"
+                        >
+                          {isFr ? 'Confirmer' : 'Confirm'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmResetTarget(null)}
+                          className="text-small text-ink-3 hover:text-ink"
+                        >
+                          {isFr ? 'Annuler' : 'Cancel'}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => armResetConfirm('ledger')}
+                        className="text-small text-ink-3 hover:text-loss-hi"
+                      >
+                        {isFr ? 'Vider' : 'Clear'}
+                      </button>
+                    )}
                   </div>
                   {profit.entries.map((entry) => (
                     <div
@@ -1933,7 +2029,7 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                     </div>
                   </div>
                   <span className="shrink-0 font-mono-num text-small text-ink-3">
-                    {new Date(ms.timestamp).toLocaleTimeString()}
+                    {new Date(ms.timestamp).toLocaleTimeString(numLocale)}
                   </span>
                 </div>
               ))

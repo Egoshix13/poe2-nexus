@@ -183,7 +183,7 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
       ctx.lineWidth = Math.max(0.85, Math.min(2.2, zoom * 24));
       ctx.strokeStyle = 'rgba(150, 168, 162, 0.28)';
       ctx.beginPath();
-      const brassEdges: number[] = [];
+      const accentEdges: number[] = [];
       const set1Edges: number[] = [];
       const set2Edges: number[] = [];
 
@@ -206,7 +206,7 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
         const allocB = allocMap.get(b.id);
         if (allocA && allocB) {
           const ws = allocA.weaponSet || allocB.weaponSet;
-          const arr = ws === 1 ? set1Edges : ws === 2 ? set2Edges : brassEdges;
+          const arr = ws === 1 ? set1Edges : ws === 2 ? set2Edges : accentEdges;
           arr.push(ax, ay, bx, by);
         } else {
           ctx.moveTo(ax, ay);
@@ -217,7 +217,7 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
 
       ctx.lineWidth = Math.max(1.8, Math.min(4, zoom * 42));
       for (const [col, arr] of [
-        ['#e6d8b8', brassEdges],
+        ['#e6d8b8', accentEdges],
         ['#ec6a55', set1Edges],
         ['#62acdf', set2Edges],
       ] as const) {
@@ -452,16 +452,8 @@ export const PassiveTreeCanvas: React.FC<PassiveTreeCanvasProps> = React.memo(
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
 
-      if (dragRef.current.active) {
-        const dx = e.clientX - dragRef.current.startX;
-        const dy = e.clientY - dragRef.current.startY;
-        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragRef.current.moved = true;
-        camRef.current.x = dragRef.current.camX - dx / camRef.current.zoom;
-        camRef.current.y = dragRef.current.camY - dy / camRef.current.zoom;
-        clearHover();
-        scheduleDraw();
-        return;
-      }
+      // Camera drag pan is handled exclusively by the window mousemove listener above.
+      if (dragRef.current.active) return;
 
       const hit = findNearestNode(sx, sy);
       if (hit) {

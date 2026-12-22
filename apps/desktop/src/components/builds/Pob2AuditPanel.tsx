@@ -63,7 +63,6 @@ import {
   auditPob2BuildItems,
   copyClipboardText,
   detectPob2Info,
-  fetchAlvaOverview,
   getActivePob2Build,
   importPob2Build,
   listPob2Builds,
@@ -73,12 +72,13 @@ import {
   setActivePob2Build,
   subscribeTauriEvent,
   undoLocalPob2Changes,
+  type DesktopAppSettings,
   type Pob2InstallInfoPayload,
 } from '../../lib/bridge';
 
 interface Pob2AuditPanelProps {
   locale: Locale;
-  isOverlay?: boolean;
+  alvaOverview: AlvaOverviewPayload | null;
 }
 
 interface LiveAuditState {
@@ -97,9 +97,9 @@ function tierBadgeClass(tier: GearRatingTier): string {
     case 'Good':
       return 'border-info/40 bg-info/14 text-info-hi';
     case 'OK':
-      return 'border-warn/40 bg-warn/14 text-warn-hi';
+      return 'border-accent/40 bg-accent/14 text-accent-hi';
     case 'Weak':
-      return 'border-warn/45 bg-warn/14 text-warn-hi';
+      return 'border-warn/45 bg-warn/16 text-warn-hi';
     case 'Very weak':
       return 'border-loss/45 bg-loss/16 text-loss-hi';
   }
@@ -148,10 +148,10 @@ function formatSigned(n: number, suffix = ''): string {
 
 export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
   locale,
-  isOverlay: _isOverlay = false,
+  alvaOverview,
 }) => {
-  void _isOverlay;
   const isFr = locale === 'fr';
+  const numLocale = isFr ? 'fr-FR' : 'en-US';
   const [info, setInfo] = useState<Pob2InstallInfoPayload | null>(null);
   const [builds, setBuilds] = useState<Pob2BuildSummary[]>([]);
   const [activeBuild, setActiveBuild] = useState<Pob2BuildDetail | null>(null);
@@ -160,7 +160,6 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
   const [budgetDivine, setBudgetDivine] = useState(2);
   const [budgetInput, setBudgetInput] = useState('2');
   const [tradeLocale, setTradeLocale] = useState<Trade2Locale>(locale === 'fr' ? 'fr' : 'en');
-  const [alvaOverview, setAlvaOverview] = useState<AlvaOverviewPayload | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [selectingPath, setSelectingPath] = useState<string | null>(null);
@@ -198,6 +197,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
   const preferredExtraLocaleRef = useRef<Trade2Locale | null>(null);
   const localeRef = useRef(locale);
   localeRef.current = locale;
+  const settingsRef = useRef<DesktopAppSettings>(mergeSettings(null));
   const relevantSettingsKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -234,6 +234,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
       const errors: string[] = [];
       if (settingsRes.status === 'fulfilled' && settingsRes.value) {
         const s = settingsRes.value;
+        settingsRef.current = s;
         const extraLocales = Array.isArray(s.tradeStatsLocales) ? s.tradeStatsLocales : [];
         relevantSettingsKeyRef.current = JSON.stringify([
           s.pob2InstallDir || '',
@@ -261,11 +262,6 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
         setTradeLocale(
           localeRef.current === 'fr' ? 'fr' : preferredExtraLocaleRef.current || 'en'
         );
-        void fetchAlvaOverview(s.defaultAlvaLeague, 12, s.workerUrl)
-          .then((ov) => {
-            if (mountedRef.current && seq === loadSeqRef.current) setAlvaOverview(ov);
-          })
-          .catch(() => {});
       }
       if (installRes.status === 'fulfilled') setInfo(installRes.value);
       else errors.push(String(installRes.reason));
@@ -338,7 +334,8 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
     });
     register<Partial<AppSettings>>('nexus://settings-updated', (raw) => {
       if (disposed || !raw) return;
-      const s = mergeSettings(raw);
+      const s = mergeSettings(raw, settingsRef.current);
+      settingsRef.current = s;
       setToastsEnabled(s.toastsEnabled !== false);
       const extraLocales = Array.isArray(s.tradeStatsLocales) ? s.tradeStatsLocales : [];
       const nextKey = JSON.stringify([
@@ -557,6 +554,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
   const weightedQueriesBySlot = useMemo(() => {
     const map = new Map<string, WeightedSlotUpgradeQueryResult>();
     if (!activeBuild) return map;
+    const exRate = alvaOverview?.league === league ? alvaOverview.coreRates.exaltedPerDivine : null;
     for (const r of ratings) {
       if (r.skipReason) continue;
       map.set(
@@ -570,7 +568,8 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
           effectiveWeights,
           weightFocus,
           tradeLocale,
-          effectiveItems
+          effectiveItems,
+          exRate
         )
       );
     }
@@ -585,6 +584,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
     weightFocus,
     tradeLocale,
     effectiveItems,
+    alvaOverview,
   ]);
 
   const visibleSniperPins = useMemo(
@@ -1077,19 +1077,19 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                 <div className="rounded-md border border-line bg-inset px-3 py-2">
                   <div className="text-small text-ink-3">EHP</div>
                   <div className="font-mono-num text-title font-semibold text-ink">
-                    {Math.round(safeFinite(effectiveStats.TotalEHP)).toLocaleString()}
+                    {Math.round(safeFinite(effectiveStats.TotalEHP)).toLocaleString(numLocale)}
                   </div>
                 </div>
                 <div className="rounded-md border border-line bg-inset px-3 py-2">
                   <div className="text-small text-ink-3">{isFr ? 'Vie' : 'Life'}</div>
                   <div className="font-mono-num text-title font-semibold text-loss-hi">
-                    {Math.round(safeFinite(effectiveStats.Life)).toLocaleString()}
+                    {Math.round(safeFinite(effectiveStats.Life)).toLocaleString(numLocale)}
                   </div>
                 </div>
                 <div className="rounded-md border border-line bg-inset px-3 py-2">
                   <div className="text-small text-ink-3">ES</div>
                   <div className="font-mono-num text-title font-semibold text-info-hi">
-                    {Math.round(safeFinite(effectiveStats.EnergyShield)).toLocaleString()}
+                    {Math.round(safeFinite(effectiveStats.EnergyShield)).toLocaleString(numLocale)}
                   </div>
                 </div>
                 <div className="rounded-md border border-line bg-inset px-3 py-2">
@@ -1210,7 +1210,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                     key={key}
                     type="button"
                     onClick={() => setWeightFocus(key)}
-                    className={`nx-segment-btn !px-2.5 !py-0.5 !text-small ${
+                    className={`nx-segment-btn px-2.5 py-0.5 text-small ${
                       weightFocus === key ? 'nx-segment-btn-active' : ''
                     }`}
                   >
@@ -1482,7 +1482,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                       <div className="flex items-center justify-between font-mono-num text-micro text-ink-3">
                         <span>
                           {pin.lastScannedAt
-                            ? `${isFr ? 'Scanné' : 'Scanned'} ${new Date(pin.lastScannedAt).toLocaleTimeString()}`
+                            ? `${isFr ? 'Scanné' : 'Scanned'} ${new Date(pin.lastScannedAt).toLocaleTimeString(numLocale)}`
                             : pin.league}
                         </span>
                         {pin.tradeUrl && (

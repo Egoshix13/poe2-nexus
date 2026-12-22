@@ -254,7 +254,7 @@ jobs:
           body: |
             ### PoE2 Nexus `${{ needs.verify.outputs.release_tag }}` — Windows Desktop + In-Game Overlay
 
-            - **No Overwolf · No Ads · ~5.2 MB Native Rust (Tauri v2) · 100% Open Source**
+            - **No Overwolf · No Ads · ~5.5 MB Native Rust (Tauri v2) · 100% Open Source**
             - **Read-only, zero memory reading** — not affiliated with or endorsed by Grinding Gear Games
             - Built publicly by GitHub Actions — verify your download against `SHA256SUMS.txt` below.
 
@@ -316,7 +316,7 @@ jobs:
                   title: `PoE2 Nexus ${tag} is now live!`,
                   url: releaseUrl,
                   description: `New Windows installers (.exe & .msi) and SHA-256 checksums are ready to download.\n\n**Download:** ${releaseUrl}`,
-                  color: 0xc99c5e,
+                  color: 0xe6d8b8,
                   timestamp: new Date().toISOString(),
                   footer: { text: "PoE2 Nexus · https://discord.gg/SF8yBt2559" },
                 },

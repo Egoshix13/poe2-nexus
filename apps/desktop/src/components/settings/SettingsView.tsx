@@ -180,6 +180,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       `Worker Configured: ${draft.workerUrl.trim() ? 'yes' : 'no (Direct GGG)'}`,
       `PoE2 Docs Detected: ${detectedPaths ? (detectedPaths.docsExists ? 'yes' : 'no') : 'unknown'}`,
       `Client.txt Detected: ${detectedPaths ? (detectedPaths.clientLogPath ? 'yes' : 'no') : 'unknown'}`,
+      `PoB2 Detected: ${
+        detectedPob2
+          ? detectedPob2.installed
+            ? `yes (Lua51: ${detectedPob2.hasLua51 ? 'yes' : 'no'}, activeBuild: ${detectedPob2.activeBuildPath ? 'yes' : 'no'})`
+            : 'no'
+          : 'unknown'
+      }`,
       `Viewport: ${window.innerWidth}x${window.innerHeight} @ ${window.devicePixelRatio || 1}x`,
     ].join('\n');
     await copyClipboardText(diagLines).catch(() => {});
@@ -206,6 +213,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
     setDraft((cur) => ({
       ...cur,
+      locale: cur.locale === prev.locale ? settings.locale : cur.locale,
       hud:
         cur.hud.x === prev.hud.x &&
         cur.hud.y === prev.hud.y &&
@@ -555,7 +563,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onChange={(e) =>
                     setDraft({ ...draft, respectHalfRateLimit: e.target.checked })
                   }
-                  className="h-3.5 w-3.5 shrink-0 accent-accent"
+                  className="shrink-0"
                 />
               </label>
 
@@ -633,7 +641,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             else next.delete(loc);
                             setDraft({ ...draft, tradeStatsLocales: Array.from(next) });
                           }}
-                          className="h-3 w-3 accent-accent"
                         />
                         <span className="uppercase">{loc}</span>
                         {!cfg.regionalHostVerified && (
@@ -709,7 +716,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onChange={(e) =>
                       setDraft({ ...draft, hud: { ...draft.hud, enabled: e.target.checked } })
                     }
-                    className="h-3.5 w-3.5 accent-accent"
                   />
                 </label>
                 <label className="flex cursor-pointer items-center justify-between">
@@ -720,7 +726,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onChange={(e) =>
                       setDraft({ ...draft, hud: { ...draft.hud, locked: e.target.checked } })
                     }
-                    className="h-3.5 w-3.5 accent-accent"
                   />
                 </label>
                 <label className="flex cursor-pointer items-center justify-between">
@@ -734,7 +739,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         hud: { ...draft.hud, showSessionTimer: e.target.checked },
                       })
                     }
-                    className="h-3.5 w-3.5 accent-accent"
                   />
                 </label>
                 <label className="flex cursor-pointer items-center justify-between">
@@ -748,7 +752,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         hud: { ...draft.hud, showFactions: e.target.checked },
                       })
                     }
-                    className="h-3.5 w-3.5 accent-accent"
                   />
                 </label>
                 <label className="block space-y-1.5 pt-1">
@@ -780,7 +783,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     type="checkbox"
                     checked={draft.toastsEnabled}
                     onChange={(e) => setDraft({ ...draft, toastsEnabled: e.target.checked })}
-                    className="h-3.5 w-3.5 accent-accent"
                   />
                 </label>
                 <label className="flex cursor-pointer items-center justify-between">
@@ -789,7 +791,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     type="checkbox"
                     checked={draft.soundEnabled}
                     onChange={(e) => setDraft({ ...draft, soundEnabled: e.target.checked })}
-                    className="h-3.5 w-3.5 accent-accent"
                   />
                 </label>
                 <label className="flex cursor-pointer items-center justify-between">
@@ -804,7 +805,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onChange={(e) =>
                       setDraft({ ...draft, autoCheckUpdates: e.target.checked })
                     }
-                    className="h-3.5 w-3.5 accent-accent"
                   />
                 </label>
                 <label className="flex cursor-pointer items-center justify-between gap-3">
@@ -819,7 +819,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onChange={(e) =>
                       setDraft({ ...draft, minimizeToTray: e.target.checked })
                     }
-                    className="h-3.5 w-3.5 shrink-0 accent-accent"
+                    className="shrink-0"
                   />
                 </label>
                 <label className="flex cursor-pointer items-center justify-between gap-3">
@@ -834,7 +834,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onChange={(e) =>
                       setDraft({ ...draft, priceCheckOnlyInGame: e.target.checked })
                     }
-                    className="h-3.5 w-3.5 shrink-0 accent-accent"
+                    className="shrink-0"
                   />
                 </label>
               </div>
@@ -1056,7 +1056,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   title={BRAND.githubSponsorsUrl}
                   className="nx-btn flex h-8 items-center gap-1.5 px-3 text-body"
                 >
-                  <Heart className="h-3.5 w-3.5 text-loss" />
+                  <Heart className="h-3.5 w-3.5 text-loss-hi" />
                   <span>Sponsors</span>
                   <ExternalLink className="h-3 w-3 opacity-60" />
                 </button>
@@ -1085,7 +1085,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* Sticky Unsaved Changes Bar */}
       {isDirty && (
-        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-accent/40 bg-surface px-6 py-2.5 shadow-[0_-8px_24px_rgba(0,0,0,0.4)]">
+        <div className="nx-shadow-bar flex shrink-0 items-center justify-between gap-3 border-t border-accent/40 bg-surface px-6 py-2.5">
           <div className="flex items-center gap-2 text-lead font-medium text-accent-hi">
             <span className="h-2 w-2 rounded-full bg-accent" />
             <span>
@@ -1105,7 +1105,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               type="button"
               disabled={saving}
               onClick={() => void handleSave()}
-              className="nx-btn-gold flex h-8 items-center gap-1.5 px-4 text-body disabled:opacity-50"
+              className="nx-btn-primary flex h-8 items-center gap-1.5 px-4 text-body disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" />
               {t.settings.save}

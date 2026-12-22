@@ -33,11 +33,22 @@ import {
   X,
 } from 'lucide-react';
 import { copyClipboardText } from '../../lib/bridge';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
+import {
+  loadPriceCheckHistory,
+  subscribePriceCheckHistory,
+  type PriceCheckHistoryEntry,
+} from '../../lib/priceCheckHistory';
 import {
   loadRegexPresets,
   subscribeRegexPresets,
   type SavedRegexPreset,
 } from '../../lib/regexPresets';
+import {
+  loadSniperPins,
+  subscribeSniperPins,
+  type UpgradeSniperPin,
+} from '../../lib/sniperStore';
 import type { PrimaryTab } from './TopBar';
 
 interface CommandPaletteModalProps {
@@ -53,13 +64,14 @@ interface CommandPaletteModalProps {
   onSelectAlvaItem: (itemId: string) => void;
   onJumpToCastle: (league: CoWLeague, castleIndex: number) => void;
   onOpenPob2Audit: () => void;
+  onOpenPriceCheckItem?: (rawText: string) => void;
   onToggleHud: () => void;
   onOpenOverlay: () => void;
   onToggleLocale: () => void;
   onTryDemoPriceCheck: () => void;
 }
 
-type CommandCategory = 'action' | 'nav' | 'regex' | 'alva' | 'castle';
+type CommandCategory = 'action' | 'nav' | 'regex' | 'sniper' | 'price-check' | 'alva' | 'castle';
 
 interface PaletteEntry {
   id: string;
@@ -67,7 +79,7 @@ interface PaletteEntry {
   title: string;
   subtitle?: string;
   badge?: string;
-  badgeTone?: 'brass' | 'emerald' | 'crimson' | 'neutral';
+  badgeTone?: 'accent' | 'gain' | 'loss' | 'neutral';
   icon?: React.ReactNode;
   imageUrl?: string;
   keywords: string;
@@ -120,6 +132,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onSelectAlvaItem,
   onJumpToCastle,
   onOpenPob2Audit,
+  onOpenPriceCheckItem,
   onToggleHud,
   onOpenOverlay,
   onToggleLocale,
@@ -130,11 +143,27 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [regexPresets, setRegexPresets] = useState<SavedRegexPreset[]>(() => loadRegexPresets());
+  const [sniperPins, setSniperPins] = useState<UpgradeSniperPin[]>(() => loadSniperPins());
+  const [recentChecks, setRecentChecks] = useState<PriceCheckHistoryEntry[]>(() =>
+    loadPriceCheckHistory()
+  );
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const closeTimerRef = useRef<number | null>(null);
 
-  useEffect(() => subscribeRegexPresets(setRegexPresets), []);
+  useDialogFocus(open, dialogRef, inputRef);
+
+  useEffect(() => {
+    const u1 = subscribeRegexPresets(setRegexPresets);
+    const u2 = subscribeSniperPins(setSniperPins);
+    const u3 = subscribePriceCheckHistory(setRecentChecks);
+    return () => {
+      u1();
+      u2();
+      u3();
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -142,9 +171,9 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     setSelectedIdx(0);
     setCopiedId(null);
     setRegexPresets(loadRegexPresets());
-    const raf = window.requestAnimationFrame(() => inputRef.current?.focus());
+    setSniperPins(loadSniperPins());
+    setRecentChecks(loadPriceCheckHistory());
     return () => {
-      window.cancelAnimationFrame(raf);
       if (closeTimerRef.current !== null) {
         window.clearTimeout(closeTimerRef.current);
         closeTimerRef.current = null;
@@ -165,7 +194,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     [onClose]
   );
 
-  const staticEntries = useMemo<PaletteEntry[]>(() => {
+  const staticEntries = useMemo(() => {
     const navs: PaletteEntry[] = [
       {
         id: 'nav:war-map',
@@ -209,7 +238,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         title: isFr ? 'PoB2 Live Audit & Upgrade Sniper' : 'PoB2 Live Audit & Upgrade Sniper',
         subtitle: isFr ? 'Analyse DPS/EHP & slots épinglés' : 'DPS/EHP analysis & pinned Trade2 upgrade slots',
         badge: 'PoB2',
-        badgeTone: 'emerald',
+        badgeTone: 'gain',
         icon: <Crosshair className="h-3.5 w-3.5 text-gain-hi" />,
         keywords: 'pob2 audit sniper upgrade dps ehp build planner import pobb.in',
         run: () => onOpenPob2Audit(),
@@ -289,7 +318,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             : 'Show Mini-HUD',
         subtitle: isFr ? 'Overlay compact Chrono + Factions + Div/h' : 'Compact Chrono + Factions + Div/h overlay',
         badge: hudEnabled ? 'ON' : 'OFF',
-        badgeTone: hudEnabled ? 'emerald' : 'neutral',
+        badgeTone: hudEnabled ? 'gain' : 'neutral',
         icon: <LayoutGrid className="h-3.5 w-3.5 text-accent" />,
         keywords: 'toggle hud mini-hud overlay chrono',
         run: onToggleHud,
@@ -331,8 +360,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       category: 'regex',
       title: p.name,
       subtitle: p.regex,
-      badge: p.kind === 'waystone' ? 'Waystone' : 'Vendor',
-      badgeTone: 'brass',
+      badge: p.kind === 'waystone' ? 'Waystone' : isFr ? 'Vendeur' : 'Vendor',
+      badgeTone: 'accent',
       icon:
         copiedId === p.id ? (
           <Check className="h-3.5 w-3.5 text-gain-hi" />
@@ -344,15 +373,68 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       run: () => handleCopyRegex(p),
     }));
 
-    return [...actions, ...navs, ...presets];
+    const sniperEntries: PaletteEntry[] = sniperPins.map((pin) => {
+      const top = pin.candidates.find((c) => c.verdict === 'upgrade') ?? pin.candidates[0];
+      const deltaBits = top
+        ? [
+            Math.abs(top.dpsDeltaPct) >= 0.1
+              ? `${top.dpsDeltaPct > 0 ? '+' : ''}${top.dpsDeltaPct}% DPS`
+              : '',
+            Math.abs(top.ehpDeltaPct) >= 0.1
+              ? `${top.ehpDeltaPct > 0 ? '+' : ''}${top.ehpDeltaPct}% EHP`
+              : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : '';
+      return {
+        id: `sniper:${pin.id}`,
+        category: 'sniper',
+        title: `Sniper · ${pin.slot}${pin.baseType ? ` (${pin.baseType})` : ''}`,
+        subtitle: top
+          ? `${top.itemName} · ${top.priceAmount} ${top.priceCurrency}${deltaBits ? ` · ${deltaBits}` : ''}`
+          : `${pin.league} · ${pin.budgetDivine} Div · ${pin.focus.toUpperCase()}`,
+        badge: top?.verdict === 'upgrade' ? `+${top.score.toFixed(1)}` : `${pin.budgetDivine}D`,
+        badgeTone: top?.verdict === 'upgrade' ? 'gain' : 'accent',
+        icon: <Crosshair className="h-3.5 w-3.5 text-gain-hi" />,
+        keywords: `sniper upgrade pob2 ${pin.slot} ${pin.baseType} ${pin.league} ${top?.itemName ?? ''}`,
+        run: () => onOpenPob2Audit(),
+      };
+    });
+
+    const recentPcEntries: PaletteEntry[] = recentChecks.map((entry) => ({
+      id: `pc:${entry.id}`,
+      category: 'price-check',
+      title: entry.name,
+      subtitle: [entry.baseType && entry.baseType !== entry.name ? entry.baseType : '', entry.rarity, entry.category]
+        .filter(Boolean)
+        .join(' · '),
+      badge: entry.estimateLabel || entry.rarity,
+      badgeTone: entry.estimateLabel ? 'accent' : 'neutral',
+      icon: <SearchCheck className="h-3.5 w-3.5 text-accent" />,
+      keywords: `price check recent history ${entry.name} ${entry.baseType} ${entry.rarity} ${entry.category}`,
+      run: () => {
+        if (onOpenPriceCheckItem) {
+          onOpenPriceCheckItem(entry.rawText);
+        } else {
+          void copyClipboardText(entry.rawText).catch(() => {});
+          onSelectTab('price-check');
+        }
+      },
+    }));
+
+    return { actions, navs, presets, sniperEntries, recentPcEntries };
   }, [
     isFr,
     hudEnabled,
     isOverlay,
     regexPresets,
+    sniperPins,
+    recentChecks,
     copiedId,
     onSelectTab,
     onOpenPob2Audit,
+    onOpenPriceCheckItem,
     onToggleHud,
     onOpenOverlay,
     onTryDemoPriceCheck,
@@ -361,15 +443,23 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   ]);
 
   const results = useMemo<PaletteEntry[]>(() => {
+    const { actions, navs, presets, sniperEntries, recentPcEntries } = staticEntries;
+    const allStatic = [...actions, ...presets, ...sniperEntries, ...recentPcEntries, ...navs];
     const q = query.trim();
     if (!q) {
-      // Curated landing list: quick actions + key tabs + regex presets
-      return staticEntries.slice(0, 16);
+      // Curated landing list: quick actions + saved regex presets + pinned sniper slots + recent price checks + key tabs
+      return [
+        ...actions,
+        ...presets.slice(0, 4),
+        ...sniperEntries.slice(0, 3),
+        ...recentPcEntries.slice(0, 3),
+        ...navs.slice(0, 6),
+      ];
     }
 
     const scored: { entry: PaletteEntry; score: number }[] = [];
 
-    for (const e of staticEntries) {
+    for (const e of allStatic) {
       const s = Math.max(
         fuzzyScore(q, e.title) * 1.15,
         fuzzyScore(q, e.keywords)
@@ -399,9 +489,9 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               id: `alva:${item.itemId}`,
               category: 'alva',
               title: locName,
-              subtitle: `${meta.category} · 24h Vol ${Math.round(vol24h).toLocaleString()} Div`,
+              subtitle: `${meta.category} · 24h Vol ${Math.round(vol24h).toLocaleString(isFr ? 'fr-FR' : 'en-US')} Div`,
               badge: priceLabel,
-              badgeTone: 'brass',
+              badgeTone: 'accent',
               imageUrl: meta.icon,
               keywords: searchText,
               run: () => onSelectAlvaItem(item.itemId),
@@ -431,7 +521,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               title: `${isFr ? 'Citadelle' : 'Citadel'} #${c.index} · ${c.faction}`,
               subtitle: c.account || (isFr ? 'Non revendiquée' : 'Unclaimed'),
               badge: bm ? (isFr ? 'Lune de Sang' : 'Blood Moon') : ua ? (isFr ? 'Attaque' : 'Attack') : leagueForJump,
-              badgeTone: bm ? 'crimson' : ua ? 'brass' : 'neutral',
+              badgeTone: bm ? 'loss' : ua ? 'accent' : 'neutral',
               icon: bm ? (
                 <Flame className="h-3.5 w-3.5 text-loss" />
               ) : ua ? (
@@ -513,6 +603,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         return isFr ? 'Onglet' : 'Tab';
       case 'regex':
         return isFr ? 'Copier Regex' : 'Copy Regex';
+      case 'sniper':
+        return 'Sniper';
+      case 'price-check':
+        return isFr ? 'Récent' : 'Recent';
       case 'alva':
         return 'Alva';
       case 'castle':
@@ -530,7 +624,11 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex w-full max-w-[600px] flex-col overflow-hidden rounded-xl border border-accent/35 bg-bar shadow-2xl">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="flex w-full max-w-[600px] flex-col overflow-hidden rounded-xl border border-accent/35 bg-bar shadow-2xl outline-none"
+      >
         {/* Search Input Header */}
         <div className="flex items-center gap-2.5 border-b border-line bg-inset px-4 py-3">
           <Search className="h-4 w-4 shrink-0 text-accent" />
@@ -541,10 +639,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={
               isFr
-                ? 'Rechercher un onglet, un item Alva, une citadelle #18, un preset Regex...'
-                : 'Search tabs, live Alva items, citadel #18, saved Regex presets...'
+                ? 'Rechercher un onglet, un item Alva, une citadelle #18, un preset Regex, Sniper...'
+                : 'Search tabs, live Alva items, citadel #18, saved Regex presets, Sniper...'
             }
-            className="w-full bg-transparent text-title text-ink placeholder-ink-3 focus:outline-none"
+            className="w-full bg-transparent text-title text-ink placeholder:text-ink-3 focus:outline-none"
           />
           {query && (
             <button
@@ -572,11 +670,11 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               {results.map((entry, idx) => {
                 const isSelected = idx === selectedIdx;
                 const badgeClass =
-                  entry.badgeTone === 'emerald'
+                  entry.badgeTone === 'gain'
                     ? 'border-gain/40 bg-gain/14 text-gain-hi'
-                    : entry.badgeTone === 'crimson'
+                    : entry.badgeTone === 'loss'
                       ? 'border-loss/40 bg-loss/14 text-loss-hi'
-                      : entry.badgeTone === 'brass'
+                      : entry.badgeTone === 'accent'
                         ? 'border-accent/35 bg-accent/12 text-accent-hi'
                         : 'border-line bg-inset text-ink-3';
                 return (

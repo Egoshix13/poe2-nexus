@@ -2,7 +2,7 @@
 
 # PoE2 Nexus
 
-**The 5 MB Native Rust Command Center & In-Game Overlay for Path of Exile 2 (1.0)**
+**The ~5.5 MB Native Rust Command Center & In-Game Overlay for Path of Exile 2 (1.0)**
 
 *No Overwolf · No Ads · No Telemetry · 100% Open Source · No Memory Reading*
 
@@ -28,17 +28,19 @@
 
 ## Why PoE2 Nexus?
 
-Most ARPG overlays ship a 120 MB Electron browser or require Overwolf + ads just to price check an item. **PoE2 Nexus** is built from scratch in **Rust + Tauri v2 (~5 MB installer)** specifically for **Path of Exile 2 (1.0 — *Conquerors of Wraeclast*)**, combining every endgame tool into one fast native window and overlay:
+Most ARPG overlays ship a 120 MB Electron browser or require Overwolf + ads just to price check an item. **PoE2 Nexus** is built from scratch in **Rust + Tauri v2 (~5.5 MB installer)** specifically for **Path of Exile 2 (1.0 — *Conquerors of Wraeclast*)**, combining every endgame tool into one fast native window and overlay:
 
 | Feature | PoE2 Nexus (`v1.7.0`) | Typical Overlays |
 | :--- | :---: | :---: |
-| **Installer Size** | **~5.3 MB (Native Rust / Tauri v2)** | 90–150 MB (Electron / Overwolf) |
+| **Installer Size** | **~5.5 MB (Native Rust / Tauri v2)** | 90–150 MB (Electron / Overwolf) |
 | **Ads / Overwolf / Tracking** | **Zero** | Often bundled |
-| **Live `Ctrl+E` Price Check + Sub-Stat Min/Max** | **Yes** (Dual EN+FR, 18,897 stats, HTTP/2 + Brotli) | Partial / EN-only |
-| **Instant `<1ms` Waystone Hazard Radar** | **Yes** (Build archetypes + synced Regex Builder) | Basic or absent |
+| **Live `Ctrl+E` Price Check + Sub-Stat Min/Max** | **Yes** (7 Trade2 locales, ~19,085 stats, fair-median filter) | Partial / EN-only |
+| **Headless PoB2 DPS/EHP + Upgrade Sniper** | **Yes** (~31 ms warm LuaJIT daemon, 6-lang → EN, `pobb.in`) | Manual copy-paste |
+| **Instant `<1ms` Waystone Hazard Radar** | **Yes** (Build archetypes + 6-locale synced Regex Builder) | Basic or absent |
 | **Conquerors of Wraeclast War Map + Timelapse** | **Yes** (4 leagues, Blood Moon alerts, frontlines) | No |
 | **Alva Currency Exchange Spreads & Arbitrage** | **Yes** (3,300+ markets, VWAP, triangular loops) | No |
-| **Native `.build` Planner + `.filter` Advisor** | **Yes** (Official 5,593-node tree + Alva filter linting) | No |
+| **Native `.build` Planner + `.filter` Simulator** | **Yes** (Official 5,593-node tree + drop simulator & Alva advisor) | No |
+| **Local AI / Automation (`@poe2-nexus/mcp`)** | **Yes** (17 deterministic stdio MCP tools) | Closed |
 | **100% Open Source & Public CI Builds** | **Yes** (GitHub Actions + SHA-256 checksums) | Varies |
 
 ---
@@ -49,8 +51,8 @@ Most ARPG overlays ship a 120 MB Electron browser or require Overwolf + ads just
 - Hover any item in Path of Exile 2 and press **`Ctrl+E`** — pops up right at your cursor in milliseconds.
 - **Advanced Mod Capture (`Ctrl+Alt+C`)**: displays **Prefix / Suffix Tier (`P·T1` / `S·T2`)**, roll perfection `%`, and **open Prefix / Suffix slots** (`+1 OPEN PREFIX`).
 - **Interactive Sub-Stat Filtering**: click any mod row to toggle it ON/OFF with immediate live Trade2 re-query, adjust **both `Min` and `Max`** bounds (right-click to clear), or hit **`Auto` / `All` / `None` / `-15% ↔ Exact`**.
-- **Cross-Language Dual Dictionary (EN + FR)**: preloads ~18,897 official GGG Trade2 stat templates on startup — play PoE2 in English while using the UI in French (or vice versa) with 100% stat matching.
-- **Alva Instant Valuation (`<1ms`)**: currencies, runes, soul cores, catalysts, omens & fragments price instantly from the live Alva Exchange before Trade2 even responds.
+- **Multi-Locale Trade2 Dictionaries (7 Locales) & 6-Language PoB2 Translator**: preloads ~19,085 official GGG Trade2 stat templates (`EN/FR/DE/ES/RU/PT/KO`) and deterministically translates `FR/DE/ES/RU/PT` clipboard items to English in `0ms` for warm headless PoB2 DPS/EHP evaluation (`~31 ms` warm LuaJIT compares).
+- **Alva Instant Valuation (`<1ms`) & Craft Advisor**: currencies, runes, soul cores, catalysts, omens & fragments price instantly from the live Alva Exchange, with Craft vs Buy slam cost guidance.
 - **Built-in `<1ms` Waystone Hazard Radar**: flags dangerous modifiers against your build archetype (`Balanced`, `ES / CI`, `Armour`, `Evasion`, `Hardcore`) and syncs with the Regex Builder.
 - 1-click **PoE2DB / Wiki / Craft of Exile** links, 1-click Trade2 whisper copy, price-fixer detection, and recent check history.
 
@@ -105,7 +107,7 @@ GGG does not approve or certify third-party tools, and PoE2 Nexus is **not affil
 New independent open-source executables that do not yet carry an EV code-signing certificate trigger a generic Microsoft Defender SmartScreen warning until enough users install them or signing is attached.
 - Every official release installer is **built publicly by GitHub Actions** directly from this repository's source code (inspect the build logs in the **Actions** tab).
 - Every release ships with **`SHA256SUMS.txt`** so you can verify your download independently, or build from source in 2 minutes below.
-- **VirusTotal (`v1.2.2` NSIS `.exe`):** [View full report](https://www.virustotal.com/gui/file/b84710930ffcd5247549d3f2d4bebdf4f22897e257ce78798249d22e0a2de756) — `0` detections across Microsoft Defender, Kaspersky, BitDefender, CrowdStrike, SentinelOne, ESET, Malwarebytes, Avast, AVG & TrendMicro; `0` sandbox/network detections (`3/67` generic ML heuristics on unsigned NSIS overlay: SecureAge, Sophos PUA, Trapmine).
+- **Historical VirusTotal baseline (unsigned `v1.2.2` NSIS `.exe`):** [View report](https://www.virustotal.com/gui/file/b84710930ffcd5247549d3f2d4bebdf4f22897e257ce78798249d22e0a2de756) — `0` detections across Microsoft Defender, Kaspersky, BitDefender, CrowdStrike, SentinelOne, ESET, Malwarebytes, Avast, AVG & TrendMicro; `0` sandbox/network detections (`3/67` generic ML heuristics typical of unsigned NSIS installers). Verify any newer release directly via its `SHA256SUMS.txt` and public GitHub Actions run.
 - Read the full security architecture in [**`SECURITY.md`**](SECURITY.md).
 
 ---
@@ -120,13 +122,15 @@ git clone https://github.com/Egoshix13/poe2-nexus.git
 cd poe2-nexus
 npm ci
 
-# Run all TypeScript & Worker tests
-npm run test:shared
-npm run test:worker
-npm run typecheck
+# Run all TypeScript, MCP, Worker, desktop build & web integrity checks
+npm run check
 
-# Run Rust security & engine tests
-cd apps/desktop/src-tauri && cargo test && cd ../../..
+# Verify Worker bundle (workerd compatibility) & prod dependency audit
+cd apps/worker && npx wrangler deploy --dry-run && cd ../..
+npm audit --omit=dev
+
+# Run Rust tests & clippy (matches CI --locked)
+cd apps/desktop/src-tauri && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings && cd ../../..
 
 # Launch desktop app in dev mode
 npm run tauri:dev

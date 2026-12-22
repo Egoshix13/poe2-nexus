@@ -7,15 +7,18 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Mutex, OnceLock,
 };
+use tokio::sync::Notify;
 
 static SKILLTREE_MEM_CACHE: OnceLock<Mutex<Option<(i64, Value)>>> = OnceLock::new();
 static SKILLTREE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+static SKILLTREE_NOTIFY: OnceLock<Notify> = OnceLock::new();
 
 struct SkilltreeFlightGuard;
 
 impl Drop for SkilltreeFlightGuard {
     fn drop(&mut self) {
         SKILLTREE_IN_FLIGHT.store(false, Ordering::SeqCst);
+        SKILLTREE_NOTIFY.get_or_init(Notify::new).notify_waiters();
     }
 }
 
@@ -302,23 +305,20 @@ pub async fn load_or_fetch_skilltree(
         }
     }
 
-    // 3) Single-flight deduplication so main + overlay never trigger duplicate 10+ MB downloads on cold start
-    let mut waited_ms = 0u64;
+    // 3) Event-driven single-flight deduplication so main + overlay never trigger duplicate 10+ MB downloads on cold start
+    let notify = SKILLTREE_NOTIFY.get_or_init(Notify::new);
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
+    let mut waited = false;
     let _flight_guard = loop {
+        let notified = notify.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
         if SKILLTREE_IN_FLIGHT
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_ok()
         {
             break SkilltreeFlightGuard;
         }
-        if waited_ms >= 20_000 {
-            if let Some(stale) = stale_cache {
-                return Ok(stale);
-            }
-            return Err("Timed out waiting for skill tree download".to_string());
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
-        waited_ms += 80;
         if !force_refresh {
             if let Ok(guard) = mem.lock() {
                 if let Some((fetched_ts, ref val)) = *guard {
@@ -328,8 +328,17 @@ pub async fn load_or_fetch_skilltree(
                 }
             }
         }
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            if let Some(stale) = stale_cache {
+                return Ok(stale);
+            }
+            return Err("Timed out waiting for skill tree download".to_string());
+        }
+        waited = true;
+        let _ = tokio::time::timeout(deadline.saturating_duration_since(now), notified).await;
     };
-    if waited_ms > 0 && !force_refresh {
+    if waited && !force_refresh {
         if let Ok(guard) = mem.lock() {
             if let Some((fetched_ts, ref val)) = *guard {
                 if is_cache_fresh(fetched_ts) {
@@ -399,7 +408,10 @@ pub async fn load_or_fetch_skilltree(
         *guard = Some((fetched_ts, val.clone()));
     }
 
-    if let Ok(serialized) = serde_json::to_string(&val) {
+    let val_for_ser = val.clone();
+    if let Ok(Ok(serialized)) =
+        tokio::task::spawn_blocking(move || serde_json::to_string(&val_for_ser)).await
+    {
         if let Ok(conn) = db_mutex.lock() {
             let _ = db::set_kv(&conn, SKILLTREE_CACHE_KEY, &serialized);
         }

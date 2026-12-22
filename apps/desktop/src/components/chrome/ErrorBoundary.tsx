@@ -60,7 +60,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
               onClick={() =>
                 this.props.inline ? this.setState({ error: null, copied: false }) : window.location.reload()
               }
-              className="nx-btn-gold flex h-8 items-center gap-1.5 px-3.5 text-lead"
+              className="nx-btn-primary flex h-8 items-center gap-1.5 px-3.5 text-lead"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               {this.props.inline ? 'Retry view' : 'Reload app'}
@@ -278,7 +278,7 @@ export class SecondaryErrorBoundary extends React.Component<SecondaryProps, Seco
           <button
             type="button"
             onClick={() => this.setState({ error: null })}
-            className="nx-btn-gold flex h-7 items-center gap-1.5 px-3 text-body"
+            className="nx-btn-primary flex h-7 items-center gap-1.5 px-3 text-body"
           >
             <RefreshCw className="h-3 w-3" />
             Retry

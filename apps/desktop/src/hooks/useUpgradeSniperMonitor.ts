@@ -63,7 +63,7 @@ function setScanningPinState(pinId: string | null) {
   }
 }
 
-export interface RunSniperScanOptions {
+interface RunSniperScanOptions {
   pin: UpgradeSniperPin;
   isManual: boolean;
   activeBuild: Pob2BuildDetail;
@@ -78,7 +78,7 @@ export interface RunSniperScanOptions {
   toastsEnabled: boolean;
 }
 
-export interface RunSniperScanResult {
+interface RunSniperScanResult {
   ok: boolean;
   error?: string;
   freshUpgradeCount: number;

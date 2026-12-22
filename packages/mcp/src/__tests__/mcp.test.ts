@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 import { MCP_TOOLS, handleJsonRpcMessage } from '../server.js';
 
 test('MCP server exposes all 17 PoE2 Nexus tools and handles initialize / ping / unknown method', async () => {
@@ -423,4 +426,215 @@ test('MCP server Phase 2 tools & security hardening (6 new tools + strict valida
         (s.costExalted === null || Number.isFinite(s.costExalted))
     )
   );
+});
+
+test('MCP v2.1: apiQuery + exaltedPerDivine parity, strict input validation, and origin allowlist canonicalization', async () => {
+  const parseToolJson = (res: unknown) =>
+    JSON.parse(((res as { result: { content: Array<{ text: string }> } }).result.content[0]!).text);
+
+  // 1) poe2_trade2_url returns BOTH browser `query` (weight) AND signed-out API-safe `apiQuery` (no weight) + exaltedPerDivine cap
+  const tradeRes = await handleJsonRpcMessage({
+    jsonrpc: '2.0',
+    id: 50,
+    method: 'tools/call',
+    params: {
+      name: 'poe2_trade2_url',
+      arguments: { slot: 'Boots', characterLevel: 85, budgetDivine: 1.5, exaltedPerDivine: 300, focus: 'ehp' },
+    },
+  });
+  assert.equal((tradeRes?.result as { isError: boolean }).isError, false);
+  const tradeBody = parseToolJson(tradeRes);
+  assert.ok(tradeBody.apiQuery);
+  assert.equal(JSON.stringify(tradeBody.apiQuery).includes('"type":"weight"'), false);
+  assert.deepEqual(tradeBody.apiQuery.query.filters.trade_filters.filters.price, { max: 450 });
+
+  // 2) poe2_upgrade_advice supports exaltedPerDivine and exposes apiQuery
+  const advRes = await handleJsonRpcMessage({
+    jsonrpc: '2.0',
+    id: 51,
+    method: 'tools/call',
+    params: {
+      name: 'poe2_upgrade_advice',
+      arguments: {
+        slot: 'Boots',
+        characterLevel: 85,
+        budgetDivine: 2,
+        exaltedPerDivine: 250,
+        mods: ['+30 to maximum Life'],
+        stats: { Life: 2000, FireResist: 75, ColdResist: 75, LightningResist: 75 },
+      },
+    },
+  });
+  assert.equal((advRes?.result as { isError: boolean }).isError, false);
+  const advBody = parseToolJson(advRes);
+  assert.equal(advBody.advice.budgetExalted, 500);
+  assert.ok(advBody.advice.apiQuery);
+  assert.equal(JSON.stringify(advBody.advice.apiQuery).includes('"type":"weight"'), false);
+  assert.deepEqual(advBody.advice.apiQuery.query.filters.trade_filters.filters.price, { max: 500 });
+
+  // 3) Strict validation rejects bad locales, string booleans, bad ISO dates, and malformed alvaOverview
+  const badWsLocale = await handleJsonRpcMessage({
+    jsonrpc: '2.0',
+    id: 52,
+    method: 'tools/call',
+    params: { name: 'poe2_waystone_regex', arguments: { locale: 'xx' } },
+  });
+  assert.equal((badWsLocale?.result as { isError: boolean }).isError, true);
+
+  const badVendorBool = await handleJsonRpcMessage({
+    jsonrpc: '2.0',
+    id: 53,
+    method: 'tools/call',
+    params: { name: 'poe2_vendor_regex', arguments: { includeIds: ['ms_30'], excludeCorrupted: 'false' } },
+  });
+  assert.equal((badVendorBool?.result as { isError: boolean }).isError, true);
+
+  const badSessionBool = await handleJsonRpcMessage({
+    jsonrpc: '2.0',
+    id: 54,
+    method: 'tools/call',
+    params: {
+      name: 'poe2_session_parse',
+      arguments: { logText: '2026/12/20 10:00:00 1 a [INFO Client 1] : hi', freezeAtLastLog: 'false' },
+    },
+  });
+  assert.equal((badSessionBool?.result as { isError: boolean }).isError, true);
+
+  const badSessionDate = await handleJsonRpcMessage({
+    jsonrpc: '2.0',
+    id: 55,
+    method: 'tools/call',
+    params: {
+      name: 'poe2_session_parse',
+      arguments: { logText: '2026/12/20 10:00:00 1 a [INFO Client 1] : hi', sessionResetAtIso: 'not-a-date' },
+    },
+  });
+  assert.equal((badSessionDate?.result as { isError: boolean }).isError, true);
+
+  const badCraftAlva = await handleJsonRpcMessage({
+    jsonrpc: '2.0',
+    id: 56,
+    method: 'tools/call',
+    params: {
+      name: 'poe2_craft_plan',
+      arguments: {
+        itemText: 'Item Class: Rings\nRarity: Rare\nR\nGold Ring\n--------\n+50 to maximum Life',
+        alvaOverview: 'not-an-object',
+      },
+    },
+  });
+  assert.equal((badCraftAlva?.result as { isError: boolean }).isError, true);
+
+  // 4) POE2_NEXUS_ALLOWED_WORKER_ORIGINS canonicalizes uppercase / :443 / trailing slash and rejects non-https
+  const prevUrl = process.env.POE2_NEXUS_WORKER_URL;
+  const prevAllowed = process.env.POE2_NEXUS_ALLOWED_WORKER_ORIGINS;
+  process.env.POE2_NEXUS_ALLOWED_WORKER_ORIGINS = 'http://insecure.invalid, HTTPS://ALLOWLIST-TEST.INVALID:443/prefix/';
+  process.env.POE2_NEXUS_WORKER_URL = 'http://insecure.invalid';
+  try {
+    const httpRejected = await handleJsonRpcMessage({
+      jsonrpc: '2.0',
+      id: 57,
+      method: 'tools/call',
+      params: { name: 'poe2_alva_overview', arguments: {} },
+    });
+    assert.equal((httpRejected?.result as { isError: boolean }).isError, true);
+    assert.ok(parseToolJson(httpRejected).error.includes('allowlisted'));
+
+    // Canonicalized https origin passes allowlist check and reaches fetch (failing at DNS, not allowlist)
+    process.env.POE2_NEXUS_WORKER_URL = 'https://allowlist-test.invalid';
+    const httpsAllowed = await handleJsonRpcMessage({
+      jsonrpc: '2.0',
+      id: 58,
+      method: 'tools/call',
+      params: { name: 'poe2_alva_overview', arguments: {} },
+    });
+    assert.equal((httpsAllowed?.result as { isError: boolean }).isError, true);
+    assert.ok(!parseToolJson(httpsAllowed).error.includes('allowlisted'));
+  } finally {
+    if (prevUrl === undefined) delete process.env.POE2_NEXUS_WORKER_URL;
+    else process.env.POE2_NEXUS_WORKER_URL = prevUrl;
+    if (prevAllowed === undefined) delete process.env.POE2_NEXUS_ALLOWED_WORKER_ORIGINS;
+    else process.env.POE2_NEXUS_ALLOWED_WORKER_ORIGINS = prevAllowed;
+  }
+});
+
+test('MCP stdio entrypoint (dist/index.js): chunked UTF-8, parse error, >2MB oversized recovery, notification silence, and EOF drain', async () => {
+  const testDir = path.dirname(fileURLToPath(import.meta.url));
+  const entryPath = path.resolve(testDir, '..', 'index.js');
+
+  const child = spawn(process.execPath, [entryPath], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+
+  const stdoutChunks: Buffer[] = [];
+  child.stdout.on('data', (c: Buffer) => stdoutChunks.push(c));
+
+  const exitPromise = new Promise<number | null>((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', (code) => resolve(code));
+  });
+
+  // 1) Chunked multi-byte UTF-8 JSON-RPC request split right inside a multi-byte character ("Rareté")
+  const utf8Req = Buffer.from(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'poe2_price_parse',
+        arguments: {
+          itemText: "Classe d'objet: Anneaux\nRareté: Rare\nBoucle\nAnneau d'or\n--------\n+80 à la Vie maximale",
+        },
+      },
+    }) + '\n',
+    'utf8'
+  );
+  const splitIdx = utf8Req.indexOf(Buffer.from('Rareté', 'utf8')) + 6; // right inside 'é' (0xC3 0xA9)
+  child.stdin.write(utf8Req.subarray(0, splitIdx));
+  child.stdin.write(utf8Req.subarray(splitIdx));
+
+  // 2) Notification (must produce ZERO output)
+  child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+
+  // 3) Malformed JSON -> -32700 Parse error
+  child.stdin.write('{not valid json\n');
+
+  // 4) Oversized > 2 MB line -> -32600 max size error, followed by valid recovery request without trailing newline before EOF
+  const hugePrefix = '{"jsonrpc":"2.0","id":99,"method":"ping","pad":"';
+  const hugePad = 'a'.repeat(2 * 1024 * 1024 + 64);
+  child.stdin.write(hugePrefix + hugePad + '"}\n');
+
+  // 5) Final request without trailing newline (tests EOF buffer flush + queue drain)
+  child.stdin.end(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'ping' }));
+
+  const exitCode = await exitPromise;
+  assert.equal(exitCode, 0);
+
+  const lines = Buffer.concat(stdoutChunks)
+    .toString('utf8')
+    .trim()
+    .split(/\r?\n/)
+    .map((l) => JSON.parse(l) as { id: number | null; result?: unknown; error?: { code: number; message: string } });
+
+  assert.equal(lines.length, 4);
+  // Response 1: chunked UTF-8 parse succeeded
+  assert.equal(lines[0]?.id, 1);
+  const parsedUtf8 = JSON.parse(
+    ((lines[0]?.result as { content: Array<{ text: string }> }).content[0]!).text
+  );
+  assert.equal(parsedUtf8.ok, true);
+  assert.equal(parsedUtf8.item.clientLocale, 'fr');
+
+  // Response 2: malformed JSON -> -32700
+  assert.equal(lines[1]?.id, null);
+  assert.equal(lines[1]?.error?.code, -32700);
+
+  // Response 3: oversized > 2 MB -> -32600
+  assert.equal(lines[2]?.id, null);
+  assert.equal(lines[2]?.error?.code, -32600);
+  assert.ok(lines[2]?.error?.message.includes('max size'));
+
+  // Response 4: clean recovery + EOF flush -> ping id 2 succeeded
+  assert.equal(lines[3]?.id, 2);
+  assert.deepEqual(lines[3]?.result, {});
 });

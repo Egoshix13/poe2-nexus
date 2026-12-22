@@ -567,8 +567,12 @@ local ok_boot, boot_err = pcall(function()
 			localChangeWarnings = localChangeWarnings,
 		}
 		if isDaemon and key ~= nil then
+			local switched = (cachedState ~= nil)
 			cachedBuildKey = key
 			cachedState = st
+			if switched then
+				collectgarbage("collect")
+			end
 		end
 		return st, nil
 	end
@@ -825,9 +829,6 @@ local ok_boot, boot_err = pcall(function()
 	local function handleRequest(req)
 		if type(req) ~= "table" then
 			return { ok = false, error = "Malformed PoB2 request JSON" }
-		end
-		if req.action == "ping" then
-			return { ok = true, pong = true, cachedBuildKey = cachedBuildKey }
 		end
 		local st, loadErr = ensureBuildState(req)
 		if not st then

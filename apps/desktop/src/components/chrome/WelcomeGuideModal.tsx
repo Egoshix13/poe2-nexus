@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ALVA_LEAGUES,
   BRAND,
@@ -29,6 +29,7 @@ import {
   type SavedWaystoneProfile,
 } from '../../lib/waystoneProfile';
 import { ONBOARDING_STORAGE_KEY } from '../../lib/constants';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { NexusCrest } from './Sigils';
 
 interface WelcomeGuideModalProps {
@@ -49,6 +50,8 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
   onTryDemoPriceCheck,
 }) => {
   const [wsProfile, setWsProfile] = useState<SavedWaystoneProfile>(() => loadWaystoneProfile());
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(open, dialogRef);
 
   React.useEffect(() => {
     if (!open) return;
@@ -125,10 +128,12 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={isFr ? 'Bienvenue sur PoE2 Nexus' : 'Welcome to PoE2 Nexus'}
-        className="nx-card relative flex max-h-[90vh] w-full max-w-[780px] flex-col overflow-hidden bg-bar"
+        className="nx-card relative flex max-h-[90vh] w-full max-w-[780px] flex-col overflow-hidden bg-bar outline-none"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-line bg-surface px-5 py-4">
@@ -382,7 +387,7 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
           <button
             type="button"
             onClick={handleDismiss}
-            className="nx-btn-gold flex h-8 items-center gap-1.5 px-4 text-lead"
+            className="nx-btn-primary flex h-8 items-center gap-1.5 px-4 text-lead"
           >
             {isFr ? 'Commencer' : 'Get started'}
             <ArrowRight className="h-3.5 w-3.5" />

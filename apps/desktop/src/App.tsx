@@ -250,6 +250,8 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
   const watchesRef = useRef(watches);
   watchesRef.current = watches;
   const priceAlertsRef = useRef(priceAlerts);
@@ -775,9 +777,10 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
     });
     register<string>('nexus://main-tab', applyTab);
 
-    // Store captured clipboard passively for PriceCheckView without hijacking active tab / unsaved edits!
+    // Only live-push clipboard to PriceCheckView when that tab is currently active
+    // (otherwise the Ctrl+E popup handles it and saves it to shared cross-window history without stale replay later).
     register<string>('nexus://price-check-clipboard', (clipText) => {
-      if (typeof clipText === 'string' && clipText.trim()) {
+      if (typeof clipText === 'string' && clipText.trim() && activeTabRef.current === 'price-check') {
         setIncomingClipboard({ text: clipText, nonce: Date.now() + Math.random() });
       }
     });
@@ -961,6 +964,11 @@ const CommandCenterApp: React.FC<{ isOverlay: boolean }> = ({ isOverlay }) => {
     setExternalBuildSubTab({ subTab: 'pob2-audit', nonce: Date.now() + Math.random() });
   }, []);
 
+  const handleOpenPriceCheckItem = useCallback((rawText: string) => {
+    setIncomingClipboard({ text: rawText, nonce: Date.now() + Math.random() });
+    setActiveTab('price-check');
+  }, []);
+
   const handleTryDemoPriceCheck = useCallback(() => {
     const demoRare = `Item Class: Two Hand Swords
 Rarity: Rare
@@ -1062,8 +1070,8 @@ Adds 28(25-32) to 54(48-60) Physical Damage
 
   return (
     <div
-      className={`flex h-screen w-screen flex-col overflow-hidden border border-line ${
-        isOverlay ? 'rounded-xl bg-ground/95 shadow-2xl backdrop-blur-xl' : 'bg-ground'
+      className={`flex h-screen w-screen flex-col overflow-hidden border border-line bg-ground ${
+        isOverlay ? 'rounded-xl shadow-2xl' : ''
       }`}
     >
       <TopBar
@@ -1184,6 +1192,7 @@ Adds 28(25-32) to 54(48-60) Physical Damage
                   onLeagueChange={setAlvaLeague}
                   alvaOverview={alvaOverview}
                   incomingClipboard={incomingClipboard}
+                  onConsumedIncomingClipboard={() => setIncomingClipboard(null)}
                   locale={settings.locale}
                   priceCheckHotkey={settings.hotkeys.priceCheck}
                   onOpenSession={() => setActiveTab('session')}
@@ -1213,8 +1222,8 @@ Adds 28(25-32) to 54(48-60) Physical Damage
               {activeTab === 'build-planner' && (
                 <BuildPlannerView
                   poe2DocsPath={settings.poe2DocsPath}
+                  alvaOverview={alvaOverview}
                   locale={settings.locale}
-                  isOverlay={isOverlay}
                   externalBuildToImport={externalBuildToImport}
                   onConsumedExternalBuild={() => setExternalBuildToImport(null)}
                   externalSubTab={externalBuildSubTab}
@@ -1323,6 +1332,7 @@ Adds 28(25-32) to 54(48-60) Physical Damage
                 onSelectAlvaItem={handleSelectAlvaItemFromPalette}
                 onJumpToCastle={handleJumpToCastle}
                 onOpenPob2Audit={handleOpenPob2Audit}
+                onOpenPriceCheckItem={handleOpenPriceCheckItem}
                 onToggleHud={() => void handleToggleHudQuick()}
                 onOpenOverlay={() => void showOverlay(activeTab)}
                 onToggleLocale={() => void handleQuickLocaleToggle()}

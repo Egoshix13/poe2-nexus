@@ -1,37 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_SETTINGS,
-  analyzeTrade2Listings,
-  buildAdvancedTrade2Payload,
-  buildItemCraftPlan,
-  buildItemResearchLinks,
-  buildTrade2StatIndex,
-  buildWeightedSlotUpgradeQuery,
-  compareClipboardItemDeterministic,
-  computeItemDecisionVerdict,
-  computeWeaponDpsFilterPlan,
-  enrichPob2Comparison,
-  evaluateWaystoneItem,
   getLocalizedItemName,
-  getWeaponArchetype,
-  mapTradeCategoryToSlot,
-  matchAlvaPriceCheck,
-  matchItemModsToTrade2Stats,
-  mergeEffectiveBuildWeights,
-  parsePoe2ClipboardItem,
   resolveCatalogItem,
-  translateClipboardItemToEnglishForPob2,
   type AlvaOverviewPayload,
   type AppSettings,
-  type MatchedModFilter,
-  type Pob2BuildDetail,
-  type Pob2BuildStatWeights,
-  type Pob2ComparisonResult,
-  type Trade2ListingMode,
-  type Trade2Locale,
-  type Trade2PriceCheckResult,
-  type Trade2SearchProgressEvent,
-  type Trade2StatIndex,
 } from '@poe2-nexus/shared';
 import {
   AlertTriangle,
@@ -53,162 +26,80 @@ import {
   POPUP_DEMO_WAYSTONE,
   PriceCheckMiniSpark,
   formatLatency,
-  isAlvaEligibleCandidate,
-  isEquippableItem,
   rarityAccent,
 } from '../components/pricecheck/priceCheckUtils';
 import { Trade2ResultsList } from '../components/pricecheck/Trade2ResultsList';
 import { WaystoneRadarCard } from '../components/pricecheck/WaystoneRadarCard';
+import { usePriceCheckEngine } from '../hooks/usePriceCheckEngine';
 import {
-  compareItemWithPob2,
-  copyClipboardText,
-  equipLocalPob2Item,
   fetchAlvaOverview,
-  fetchDualTrade2Stats,
-  getActivePob2Build,
   hidePriceCheckWindow,
   loadSettings,
   mergeSettings,
   openPoeUrl,
-  queryTrade2PriceCheck,
   startDraggingCurrentWindow,
   subscribeSharedAlvaRates,
   subscribeTauriEvent,
   type DesktopAppSettings,
 } from '../lib/bridge';
 import { formatNumber, formatPrice } from '../lib/format';
-import {
-  LS_WAYSTONE_PROFILE,
-  loadWaystoneProfile,
-  type SavedWaystoneProfile,
-} from '../lib/waystoneProfile';
 
 export const PriceCheckPopup: React.FC = () => {
   const [settings, setSettings] = useState<DesktopAppSettings>(() =>
     mergeSettings(DEFAULT_SETTINGS)
   );
   const [alvaOverview, setAlvaOverview] = useState<AlvaOverviewPayload | null>(null);
-  const [statIndex, setStatIndex] = useState<Trade2StatIndex | null>(null);
-  const [statsCount, setStatsCount] = useState(0);
-
-  const [rawText, setRawText] = useState('');
-  const [nonPoeClipboardHint, setNonPoeClipboardHint] = useState(false);
   const [pinned, setPinned] = useState(false);
-  const [history, setHistory] = useState<
-    Array<{ id: string; label: string; rarity: string; raw: string }>
-  >([]);
-  const [waystoneProfile, setWaystoneProfile] = useState<SavedWaystoneProfile>(() =>
-    loadWaystoneProfile()
-  );
-  const [copiedListingId, setCopiedListingId] = useState<string | null>(null);
-
-  // Interactive query filters
-  const [listingMode, setListingMode] = useState<Trade2ListingMode>('securable');
-  const [useBaseType, setUseBaseType] = useState(true);
-  const [includeIlvl, setIncludeIlvl] = useState(false);
-  const [includeSockets, setIncludeSockets] = useState(false);
-  const [includeDps, setIncludeDps] = useState(false);
-  const [includePdps, setIncludePdps] = useState(false);
-  const [includeEdps, setIncludeEdps] = useState(false);
-  const [includeDef, setIncludeDef] = useState(true);
-  const [includeSpirit, setIncludeSpirit] = useState(true);
-  const [corruptedFilter, setCorruptedFilter] = useState<'any' | 'yes' | 'no'>('any');
-  const [modFilters, setModFilters] = useState<MatchedModFilter[]>([]);
-  const [exactRollMode, setExactRollMode] = useState(false);
-
-  const [tradeResult, setTradeResult] = useState<Trade2PriceCheckResult | null>(null);
-  const [progress, setProgress] = useState<Trade2SearchProgressEvent | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [pendingRequery, setPendingRequery] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // PoB2 Headless Build Delta & Local "Equipped" tracker
-  const [pob2ActiveBuild, setPob2ActiveBuild] = useState<Pob2BuildDetail | null>(null);
-  const [pob2StatWeights, setPob2StatWeights] = useState<Pob2BuildStatWeights | null>(null);
-  const [pob2Result, setPob2Result] = useState<Pob2ComparisonResult | null>(null);
-  const [pob2Loading, setPob2Loading] = useState(false);
-  const [pob2SelectedSlot, setPob2SelectedSlot] = useState<string | null>(null);
-  const [pob2EquippedFlash, setPob2EquippedFlash] = useState<string | null>(null);
-  const [pob2Equipping, setPob2Equipping] = useState(false);
-  const [pob2EquipError, setPob2EquipError] = useState<string | null>(null);
-  const [craftDrawerOpen, setCraftDrawerOpen] = useState(false);
 
   const mountedRef = useRef(true);
-  const statLoadSeqRef = useRef(0);
-  const statsLoadPromiseRef = useRef<Promise<Trade2StatIndex | null> | null>(null);
-  const alvaLoadPromiseRef = useRef<Promise<AlvaOverviewPayload | null> | null>(null);
-  const evalSeqRef = useRef(0);
-  const equipFlashTimerRef = useRef<number | null>(null);
-  const copiedListingTimerRef = useRef<number | null>(null);
-  const statLocaleKeyRef = useRef('');
-  const statLoadedKeyRef = useRef('');
-  const matchedLocaleKeyRef = useRef('');
-  const pob2ReqRef = useRef(0);
-  const pob2BuildSyncSeqRef = useRef(0);
-  const ownEquipUntilRef = useRef(0);
-  const pob2BuildRef = useRef<Pob2BuildDetail | null>(null);
-  pob2BuildRef.current = pob2ActiveBuild;
-
-  const reqIdRef = useRef(0);
-  const activeReqTokenRef = useRef('');
-  const debounceRef = useRef<number | null>(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const alvaRef = useRef(alvaOverview);
   alvaRef.current = alvaOverview;
-  const statIndexRef = useRef(statIndex);
-  statIndexRef.current = statIndex;
   const pinnedRef = useRef(pinned);
   pinnedRef.current = pinned;
-  const listingModeRef = useRef(listingMode);
-  listingModeRef.current = listingMode;
-  const filterOptsRef = useRef({
-    base: useBaseType,
-    ilvl: includeIlvl,
-    socks: includeSockets,
-    dps: includeDps,
-    pdps: includePdps,
-    edps: includeEdps,
-    def: includeDef,
-    spirit: includeSpirit,
-    corr: corruptedFilter,
-  });
-  filterOptsRef.current = {
-    base: useBaseType,
-    ilvl: includeIlvl,
-    socks: includeSockets,
-    dps: includeDps,
-    pdps: includePdps,
-    edps: includeEdps,
-    def: includeDef,
-    spirit: includeSpirit,
-    corr: corruptedFilter,
-  };
-
+  const alvaLoadPromiseRef = useRef<Promise<AlvaOverviewPayload | null> | null>(null);
   const settingsReadyRef = useRef<Promise<DesktopAppSettings> | null>(null);
   const settingsLoadedRef = useRef(false);
   const incomingQuickSeqRef = useRef(0);
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      if (equipFlashTimerRef.current !== null) window.clearTimeout(equipFlashTimerRef.current);
-      if (copiedListingTimerRef.current !== null)
-        window.clearTimeout(copiedListingTimerRef.current);
-    };
+  const engine = usePriceCheckEngine({
+    mode: 'popup',
+    league: settings.defaultAlvaLeague,
+    alvaOverview,
+    locale: settings.locale,
+    externalSettings: settings,
+    alvaLoadPromiseRef,
+  });
+
+  const loadItemTextRef = useRef(engine.loadItemText);
+  loadItemTextRef.current = engine.loadItemText;
+
+  const ensureAlvaWarmup = useCallback((s: DesktopAppSettings) => {
+    if (alvaRef.current || alvaLoadPromiseRef.current) return;
+    const freshAlva = fetchAlvaOverview(s.defaultAlvaLeague, 12, s.workerUrl)
+      .then((ov) => {
+        if (mountedRef.current) {
+          alvaRef.current = ov;
+          setAlvaOverview(ov);
+        }
+        return ov;
+      })
+      .catch(() => null)
+      .finally(() => {
+        if (alvaLoadPromiseRef.current === freshAlva) {
+          alvaLoadPromiseRef.current = null;
+        }
+      });
+    alvaLoadPromiseRef.current = freshAlva;
   }, []);
 
-  // Warm up settings, Alva Exchange rates, and DUAL EN+FR GGG Trade2 stats in background
+  // Warm up settings & Alva Exchange rates in background
   useEffect(() => {
+    mountedRef.current = true;
     let active = true;
     const settingsPromise = loadSettings().catch(() => mergeSettings(DEFAULT_SETTINGS));
     settingsReadyRef.current = settingsPromise;
-
-    let resolveStatsGate!: (idx: Trade2StatIndex | null) => void;
-    statsLoadPromiseRef.current = new Promise<Trade2StatIndex | null>((resolve) => {
-      resolveStatsGate = resolve;
-    });
 
     let resolveAlvaGate!: (ov: AlvaOverviewPayload | null) => void;
     const bootAlvaGate = new Promise<AlvaOverviewPayload | null>((resolve) => {
@@ -226,7 +117,6 @@ export const PriceCheckPopup: React.FC = () => {
       try {
         const s = await settingsPromise;
         if (!active) {
-          resolveStatsGate(null);
           finishBootAlvaGate(null);
           return;
         }
@@ -236,62 +126,21 @@ export const PriceCheckPopup: React.FC = () => {
           setSettings(s);
         }
         const effectiveSettings = settingsRef.current;
-        const initLocales = Array.isArray(effectiveSettings.tradeStatsLocales)
-          ? effectiveSettings.tradeStatsLocales
-          : [];
-        const initKey = Array.from(new Set(['en', 'fr', ...initLocales]))
-          .sort()
-          .join(',');
-        statLocaleKeyRef.current = initKey;
-        const statSeq = ++statLoadSeqRef.current;
-
-        const alvaP = fetchAlvaOverview(
-          effectiveSettings.defaultAlvaLeague,
-          12,
-          effectiveSettings.workerUrl
-        )
-          .then((ov) => {
-            if (active) {
-              alvaRef.current = ov;
-              setAlvaOverview(ov);
-            }
-            finishBootAlvaGate(ov);
-            return ov;
-          })
-          .catch(() => {
-            finishBootAlvaGate(alvaRef.current);
-            return null;
-          });
-
-        const [stats, activePob2] = await Promise.all([
-          fetchDualTrade2Stats(false, initLocales).catch(() => []),
-          getActivePob2Build().catch(() => null),
-        ]);
-        void alvaP;
-
-        if (!active) {
-          resolveStatsGate(null);
-          return;
-        }
-        if (activePob2?.build) {
-          setPob2ActiveBuild(activePob2.build);
-          setPob2StatWeights(activePob2.statWeights ?? null);
-        }
-        if (statSeq === statLoadSeqRef.current && stats.length > 0) {
-          const built = buildTrade2StatIndex(stats);
-          setStatsCount(stats.length);
-          statLoadedKeyRef.current = initKey;
-          statIndexRef.current = built;
-          setStatIndex(built);
-          resolveStatsGate(built);
-        } else {
-          if (statSeq === statLoadSeqRef.current) {
-            statLocaleKeyRef.current = statLoadedKeyRef.current;
+        try {
+          const ov = await fetchAlvaOverview(
+            effectiveSettings.defaultAlvaLeague,
+            12,
+            effectiveSettings.workerUrl
+          );
+          if (active) {
+            alvaRef.current = ov;
+            setAlvaOverview(ov);
           }
-          resolveStatsGate(statIndexRef.current);
+          finishBootAlvaGate(ov);
+        } catch {
+          finishBootAlvaGate(alvaRef.current);
         }
       } catch {
-        resolveStatsGate(statIndexRef.current);
         finishBootAlvaGate(alvaRef.current);
       }
     })();
@@ -302,9 +151,9 @@ export const PriceCheckPopup: React.FC = () => {
     });
 
     return () => {
+      mountedRef.current = false;
       active = false;
       unsubRates();
-      resolveStatsGate(null);
       finishBootAlvaGate(null);
     };
   }, []);
@@ -341,494 +190,12 @@ export const PriceCheckPopup: React.FC = () => {
     window.addEventListener('blur', onBlur);
     return () => {
       if (blurTimer) window.clearTimeout(blurTimer);
-      if (debounceRef.current) {
-        window.clearTimeout(debounceRef.current);
-        debounceRef.current = null;
-      }
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('blur', onBlur);
     };
   }, []);
 
-  const parsed = useMemo(() => parsePoe2ClipboardItem(rawText), [rawText]);
-  const pob2Translation = useMemo(
-    () => (parsed ? translateClipboardItemToEnglishForPob2(parsed, statIndex) : null),
-    [parsed, statIndex]
-  );
-  const pob2TranslatedKeyRef = useRef<string>('');
-  const weaponArchetype = useMemo(
-    () => (parsed ? getWeaponArchetype(parsed.tradeCategory) : 'none'),
-    [parsed]
-  );
-  const dpsPlan = useMemo(
-    () => (parsed ? computeWeaponDpsFilterPlan(parsed) : null),
-    [parsed]
-  );
-
-  const alvaMatch = useMemo(
-    () => (parsed ? matchAlvaPriceCheck(parsed, alvaOverview) : null),
-    [parsed, alvaOverview]
-  );
-
-  const waystoneEval = useMemo(
-    () =>
-      parsed
-        ? evaluateWaystoneItem(parsed, waystoneProfile.archetype, waystoneProfile.fatalModIds)
-        : null,
-    [parsed, waystoneProfile]
-  );
-
-  const researchLinks = useMemo(
-    () => (parsed ? buildItemResearchLinks(parsed, settings.locale) : null),
-    [parsed, settings.locale]
-  );
-
-  const runTrade2Query = useCallback(
-    async (
-      item: NonNullable<ReturnType<typeof parsePoe2ClipboardItem>>,
-      mods: readonly MatchedModFilter[],
-      opts: {
-        mode: Trade2ListingMode;
-        base: boolean;
-        ilvl: boolean;
-        socks: boolean;
-        dps: boolean;
-        pdps: boolean;
-        edps: boolean;
-        def: boolean;
-        spirit: boolean;
-        corr: 'any' | 'yes' | 'no';
-      },
-      forceRefresh = false
-    ) => {
-      if (debounceRef.current) {
-        window.clearTimeout(debounceRef.current);
-        debounceRef.current = null;
-      }
-      setPendingRequery(false);
-      const reqToken = `pop-${++reqIdRef.current}-${Date.now()}`;
-      activeReqTokenRef.current = reqToken;
-      setLoading(true);
-      setProgress(null);
-      setError(null);
-      try {
-        const payload = buildAdvancedTrade2Payload(item, {
-          listingMode: opts.mode,
-          useBaseType: opts.base,
-          useCategory: Boolean(item.tradeCategory),
-          includeItemLevel: opts.ilvl,
-          includeSockets: opts.socks,
-          includeDps: opts.dps,
-          includePhysicalDps: opts.pdps,
-          includeElementalDps: opts.edps,
-          includeDefenses: opts.def,
-          includeSpirit: opts.spirit,
-          corruptedFilter: opts.corr,
-          collapseByAccount: true,
-          modFilters: mods,
-        });
-        const res = await queryTrade2PriceCheck(settingsRef.current.defaultAlvaLeague, payload, {
-          reqId: reqToken,
-          forceRefresh,
-          searchLocale: item.clientLocale,
-        });
-        if (!mountedRef.current || reqToken !== activeReqTokenRef.current || res.superseded) return;
-        setTradeResult(res);
-        setProgress(null);
-      } catch (err) {
-        if (mountedRef.current && reqToken === activeReqTokenRef.current) setError(String(err));
-      } finally {
-        if (mountedRef.current && reqToken === activeReqTokenRef.current) setLoading(false);
-      }
-    },
-    []
-  );
-
-  const modFiltersRef = useRef(modFilters);
-  modFiltersRef.current = modFilters;
-
-  const runPob2Compare = useCallback(
-    (
-      itemText: string,
-      nextParsed: NonNullable<ReturnType<typeof parsePoe2ClipboardItem>>,
-      idx: Trade2StatIndex | null
-    ) => {
-      const pob2Seq = ++pob2ReqRef.current;
-      let translatedArg: string | undefined;
-      if (nextParsed.clientLocale !== 'en') {
-        const tr = translateClipboardItemToEnglishForPob2(nextParsed, idx);
-        if (!tr.verified) {
-          if (pob2BuildRef.current?.items?.length) {
-            const fb = compareClipboardItemDeterministic(nextParsed, pob2BuildRef.current.items);
-            setPob2Result({
-              ...fb,
-              reason: tr.reason || fb.reason,
-            });
-            setPob2SelectedSlot(fb.slots[0]?.slot ?? null);
-            setPob2Loading(false);
-            return;
-          }
-          setPob2Loading(true);
-          void getActivePob2Build()
-            .then((res) => {
-              if (!mountedRef.current || pob2Seq !== pob2ReqRef.current) return;
-              if (res?.build) {
-                setPob2ActiveBuild(res.build);
-                setPob2StatWeights(res.statWeights ?? null);
-                if (res.build.items?.length) {
-                  const fb = compareClipboardItemDeterministic(nextParsed, res.build.items);
-                  setPob2Result({
-                    ...fb,
-                    reason: tr.reason || fb.reason,
-                  });
-                  setPob2SelectedSlot(fb.slots[0]?.slot ?? null);
-                  return;
-                }
-              }
-              setPob2Result({
-                ok: false,
-                source: 'fallback_deterministic',
-                reason: tr.reason || 'Deterministic EN translation unavailable for this item.',
-                dpsStat: 'CombinedDPS',
-                itemName: nextParsed.name,
-                unsupportedMods: [],
-                slots: [],
-              });
-            })
-            .catch(() => {
-              if (!mountedRef.current || pob2Seq !== pob2ReqRef.current) return;
-              setPob2Result({
-                ok: false,
-                source: 'fallback_deterministic',
-                reason: tr.reason || 'Deterministic EN translation unavailable for this item.',
-                dpsStat: 'CombinedDPS',
-                itemName: nextParsed.name,
-                unsupportedMods: [],
-                slots: [],
-              });
-            })
-            .finally(() => {
-              if (mountedRef.current && pob2Seq === pob2ReqRef.current) setPob2Loading(false);
-            });
-          return;
-        }
-        translatedArg = tr.translatedText;
-        pob2TranslatedKeyRef.current = `${itemText}::${statLoadedKeyRef.current}`;
-      } else {
-        pob2TranslatedKeyRef.current = `${itemText}::en`;
-      }
-
-      setPob2Loading(true);
-      void compareItemWithPob2(itemText, translatedArg)
-        .then((raw) => {
-          if (!mountedRef.current || pob2Seq !== pob2ReqRef.current) return;
-          const enriched = enrichPob2Comparison(raw);
-          if (enriched.ok && enriched.slots.length > 0) {
-            setPob2Result(enriched);
-            setPob2SelectedSlot(enriched.slots[0]?.slot ?? null);
-            if (!pob2BuildRef.current) {
-              void getActivePob2Build()
-                .then((res) => {
-                  if (mountedRef.current && res?.build) {
-                    setPob2ActiveBuild(res.build);
-                    setPob2StatWeights(res.statWeights ?? null);
-                  }
-                })
-                .catch(() => {});
-            }
-          } else if (pob2BuildRef.current?.items?.length) {
-            const fb = compareClipboardItemDeterministic(nextParsed, pob2BuildRef.current.items);
-            setPob2Result({
-              ...fb,
-              reason: enriched.reason || fb.reason,
-            });
-            setPob2SelectedSlot(fb.slots[0]?.slot ?? null);
-          } else {
-            setPob2Result(enriched);
-          }
-        })
-        .catch((err) => {
-          if (!mountedRef.current || pob2Seq !== pob2ReqRef.current) return;
-          setPob2Result({
-            ok: false,
-            source: 'fallback_deterministic',
-            reason: String(err),
-            dpsStat: 'CombinedDPS',
-            itemName: nextParsed.name,
-            unsupportedMods: [],
-            slots: [],
-          });
-        })
-        .finally(() => {
-          if (mountedRef.current && pob2Seq === pob2ReqRef.current) setPob2Loading(false);
-        });
-    },
-    []
-  );
-
-  // If multi-locale stats finish loading late or user adds DE/ES/RU/PT in Settings, unlock checkboxes,
-  // re-query Trade2 once, AND re-run PoB2 with verified EN translation for non-EN items.
-  useEffect(() => {
-    if (!parsed || !statIndex || !rawText) return;
-    const loadedKey = `${rawText}::${statLoadedKeyRef.current}`;
-    const curMods = modFiltersRef.current;
-    const needsModRematch =
-      parsed.mods.length > 0 &&
-      (matchedLocaleKeyRef.current !== loadedKey ||
-        curMods.length === 0 ||
-        !curMods.some((m) => m.statId !== null));
-    if (needsModRematch) {
-      const matched = matchItemModsToTrade2Stats(parsed, statIndex, {
-        dpsFilterActive:
-          filterOptsRef.current.dps || filterOptsRef.current.pdps || filterOptsRef.current.edps,
-      });
-      matchedLocaleKeyRef.current = loadedKey;
-      setModFilters(matched);
-      if (matched.some((m) => m.enabled && m.statId)) {
-        const instantAlva = matchAlvaPriceCheck(parsed, alvaRef.current);
-        const prof = loadWaystoneProfile();
-        const wsCheck = evaluateWaystoneItem(parsed, prof.archetype, prof.fatalModIds);
-        if (!instantAlva && !(wsCheck.isWaystone && parsed.rarity !== 'Unique')) {
-          void runTrade2Query(parsed, matched, {
-            mode: listingModeRef.current,
-            ...filterOptsRef.current,
-          });
-        }
-      }
-    }
-    if (
-      parsed.clientLocale !== 'en' &&
-      pob2TranslatedKeyRef.current !== loadedKey &&
-      isEquippableItem(parsed, Boolean(waystoneEval?.isWaystone))
-    ) {
-      const tr = translateClipboardItemToEnglishForPob2(parsed, statIndex);
-      if (tr.verified) {
-        runPob2Compare(rawText, parsed, statIndex);
-      }
-    }
-  }, [parsed, rawText, statIndex, waystoneEval?.isWaystone, runTrade2Query, runPob2Compare]);
-
-  const evaluateIncomingItemText = useCallback(
-    (itemText: string, addToHistory = true) => {
-      if (!itemText) return;
-      const evalSeq = ++evalSeqRef.current;
-      // Cancel any in-flight or debounced Trade2 & PoB2 queries from the previous item
-      if (debounceRef.current) {
-        window.clearTimeout(debounceRef.current);
-        debounceRef.current = null;
-      }
-      ++pob2ReqRef.current;
-      pob2TranslatedKeyRef.current = '';
-      ownEquipUntilRef.current = 0;
-      setPendingRequery(false);
-      activeReqTokenRef.current = '';
-      setLoading(false);
-      setRawText(itemText);
-      setTradeResult(null);
-      setProgress(null);
-      setError(null);
-      setPob2Result(null);
-      setPob2SelectedSlot(null);
-      setPob2EquippedFlash(null);
-      setPob2EquipError(null);
-      setPob2Equipping(false);
-      setCraftDrawerOpen(false);
-      setWaystoneProfile(loadWaystoneProfile());
-
-      const nextParsed = parsePoe2ClipboardItem(itemText);
-      if (!nextParsed) {
-        // Properly clean up stale UI state and show clear guidance for non-PoE2 clipboard content
-        setPob2Loading(false);
-        setModFilters([]);
-        matchedLocaleKeyRef.current = '';
-        setNonPoeClipboardHint(true);
-        return;
-      }
-      setNonPoeClipboardHint(false);
-
-      if (addToHistory) {
-        setHistory((prev) => {
-          const filtered = prev.filter((h) => h.raw !== itemText);
-          return [
-            {
-              id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              label: nextParsed.name.slice(0, 24),
-              rarity: nextParsed.rarity,
-              raw: itemText,
-            },
-            ...filtered,
-          ].slice(0, 8);
-        });
-      }
-
-      if (!alvaRef.current) {
-        const pendingAlva = alvaLoadPromiseRef.current;
-        if (pendingAlva) {
-          void pendingAlva.catch(() => null);
-        } else {
-          const freshAlva = fetchAlvaOverview(
-            settingsRef.current.defaultAlvaLeague,
-            12,
-            settingsRef.current.workerUrl
-          )
-            .then((ov) => {
-              if (mountedRef.current) {
-                alvaRef.current = ov;
-                setAlvaOverview(ov);
-              }
-              return ov;
-            })
-            .catch(() => null)
-            .finally(() => {
-              if (alvaLoadPromiseRef.current === freshAlva) {
-                alvaLoadPromiseRef.current = null;
-              }
-            });
-          alvaLoadPromiseRef.current = freshAlva;
-        }
-      }
-
-      const nextDpsPlan = computeWeaponDpsFilterPlan(nextParsed);
-      const nextDps = nextDpsPlan.useTotalDps;
-      const nextPdps = nextDpsPlan.usePhysicalDps;
-      const nextEdps = nextDpsPlan.useElementalDps;
-      const initialMods = matchItemModsToTrade2Stats(nextParsed, statIndexRef.current, {
-        dpsFilterActive: nextDps || nextPdps || nextEdps,
-      });
-      setExactRollMode(false);
-      setModFilters(initialMods);
-
-      const nextBase =
-        nextParsed.rarity === 'Unique' ||
-        nextParsed.rarity === 'Normal' ||
-        nextParsed.rarity === 'Gem' ||
-        nextParsed.rarity === 'Currency';
-      const nextIlvl = Boolean(nextParsed.itemLevel && nextParsed.itemLevel >= 81);
-      const nextSocks = Boolean(nextParsed.sockets && nextParsed.sockets >= 2);
-      const nextDef = Boolean(
-        (nextParsed.defenses.energyShield ?? 0) > 120 ||
-          (nextParsed.defenses.evasion ?? 0) > 350 ||
-          (nextParsed.defenses.armour ?? 0) > 350
-      );
-      const nextSpirit = Boolean(nextParsed.spirit && nextParsed.spirit >= 40);
-      const nextCorr: 'any' | 'yes' | 'no' = nextParsed.corrupted ? 'yes' : 'any';
-
-      setUseBaseType(nextBase);
-      setIncludeIlvl(nextIlvl);
-      setIncludeSockets(nextSocks);
-      setIncludeDps(nextDps);
-      setIncludePdps(nextPdps);
-      setIncludeEdps(nextEdps);
-      setIncludeDef(nextDef);
-      setIncludeSpirit(nextSpirit);
-      setCorruptedFilter(nextCorr);
-
-      matchedLocaleKeyRef.current = statIndexRef.current
-        ? `${itemText}::${statLoadedKeyRef.current}`
-        : '';
-
-      const queryOpts = {
-        mode: listingModeRef.current,
-        base: nextBase,
-        ilvl: nextIlvl,
-        socks: nextSocks,
-        dps: nextDps,
-        pdps: nextPdps,
-        edps: nextEdps,
-        def: nextDef,
-        spirit: nextSpirit,
-        corr: nextCorr,
-      };
-
-      const prof = loadWaystoneProfile();
-      const wsCheck = evaluateWaystoneItem(nextParsed, prof.archetype, prof.fatalModIds);
-      if (wsCheck.isWaystone && nextParsed.rarity !== 'Unique') {
-        setPob2Loading(false);
-        return;
-      }
-
-      const continueAfterAlvaCheck = (resolvedAlva: AlvaOverviewPayload | null) => {
-        if (!mountedRef.current || evalSeq !== evalSeqRef.current) return;
-        const instantAlva = matchAlvaPriceCheck(nextParsed, resolvedAlva);
-        if (instantAlva) {
-          setPob2Loading(false);
-          setLoading(false);
-          return;
-        }
-
-        // Run PoB2 headless delta comparison in parallel (never blocks Trade2)
-        if (isEquippableItem(nextParsed, wsCheck.isWaystone)) {
-          if (
-            nextParsed.clientLocale !== 'en' &&
-            !statIndexRef.current &&
-            statsLoadPromiseRef.current
-          ) {
-            setPob2Loading(true);
-            void Promise.race([
-              statsLoadPromiseRef.current,
-              new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1500)),
-            ]).then((loadedIdx) => {
-              if (!mountedRef.current || evalSeq !== evalSeqRef.current) return;
-              runPob2Compare(itemText, nextParsed, loadedIdx ?? statIndexRef.current);
-            });
-          } else {
-            runPob2Compare(itemText, nextParsed, statIndexRef.current);
-          }
-        } else {
-          setPob2Loading(false);
-        }
-
-        // Prevent cold-start double-fire: wait up to 1.5s for stats index and record matchedLocaleKeyRef
-        const needsStatsForMods =
-          !statIndexRef.current &&
-          Boolean(statsLoadPromiseRef.current) &&
-          nextParsed.mods.length > 0 &&
-          nextParsed.rarity !== 'Unique' &&
-          nextParsed.rarity !== 'Currency';
-
-        if (needsStatsForMods && statsLoadPromiseRef.current) {
-          setLoading(true);
-          void Promise.race([
-            statsLoadPromiseRef.current,
-            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1500)),
-          ]).then((loadedIdx) => {
-            if (!mountedRef.current || evalSeq !== evalSeqRef.current) return;
-            const idx = loadedIdx ?? statIndexRef.current;
-            const resolvedMods = idx
-              ? matchItemModsToTrade2Stats(nextParsed, idx, {
-                  dpsFilterActive: nextDps || nextPdps || nextEdps,
-                })
-              : initialMods;
-            if (idx) {
-              matchedLocaleKeyRef.current = `${itemText}::${statLoadedKeyRef.current}`;
-              setModFilters(resolvedMods);
-            }
-            void runTrade2Query(nextParsed, resolvedMods, queryOpts);
-          });
-          return;
-        }
-
-        void runTrade2Query(nextParsed, initialMods, queryOpts);
-      };
-
-      // Prevent cold-start Alva race for currencies/fragments/omens while initial overview is loading
-      if (!alvaRef.current && alvaLoadPromiseRef.current && isAlvaEligibleCandidate(nextParsed)) {
-        setLoading(true);
-        void Promise.race([
-          alvaLoadPromiseRef.current,
-          new Promise<AlvaOverviewPayload | null>((resolve) =>
-            window.setTimeout(() => resolve(alvaRef.current), 900)
-          ),
-        ]).then((ov) => continueAfterAlvaCheck(ov ?? alvaRef.current));
-        return;
-      }
-
-      continueAfterAlvaCheck(alvaRef.current);
-    },
-    [runTrade2Query, runPob2Compare]
-  );
-
-  // Listen for instant Ctrl+E item capture events from Rust
+  // Listen for instant Ctrl+E item capture & settings updates from Rust
   useEffect(() => {
     let disposed = false;
     const unsubs: (() => void)[] = [];
@@ -853,11 +220,13 @@ export const PriceCheckPopup: React.FC = () => {
             settingsRef.current = loaded;
             setSettings(loaded);
           }
-          evaluateIncomingItemText(ev.text, true);
+          ensureAlvaWarmup(settingsRef.current);
+          loadItemTextRef.current(ev.text, { recordHistory: true, triggerAutoQuery: true });
         });
         return;
       }
-      evaluateIncomingItemText(ev.text, true);
+      ensureAlvaWarmup(settingsRef.current);
+      loadItemTextRef.current(ev.text, { recordHistory: true, triggerAutoQuery: true });
     });
 
     register<Partial<AppSettings>>('nexus://settings-updated', (raw) => {
@@ -877,341 +246,20 @@ export const PriceCheckPopup: React.FC = () => {
           })
           .catch(() => {});
       }
-      const nextList = Array.isArray(s.tradeStatsLocales) ? s.tradeStatsLocales : [];
-      const nextLocalesKey = Array.from(new Set(['en', 'fr', ...nextList]))
-        .sort()
-        .join(',');
-      if (nextLocalesKey !== statLocaleKeyRef.current) {
-        statLocaleKeyRef.current = nextLocalesKey;
-        const statSeq = ++statLoadSeqRef.current;
-        void fetchDualTrade2Stats(false, nextList)
-          .then((stats) => {
-            if (!disposed && statSeq === statLoadSeqRef.current && stats.length > 0) {
-              const built = buildTrade2StatIndex(stats);
-              setStatsCount(stats.length);
-              statLoadedKeyRef.current = nextLocalesKey;
-              statIndexRef.current = built;
-              setStatIndex(built);
-            } else if (!disposed && statSeq === statLoadSeqRef.current) {
-              statLocaleKeyRef.current = statLoadedKeyRef.current;
-            }
-          })
-          .catch(() => {
-            if (!disposed && statSeq === statLoadSeqRef.current) {
-              statLocaleKeyRef.current = statLoadedKeyRef.current;
-            }
-          });
-      }
-    });
-
-    register<{ kind?: string } | null>('nexus://pob2-build-updated', (payload) => {
-      const fromSelfEquip = Date.now() <= ownEquipUntilRef.current;
-      const isExternalBuildChange = payload?.kind !== 'local_changes' && !fromSelfEquip;
-      if (isExternalBuildChange) {
-        ++pob2ReqRef.current;
-        setPob2Loading(false);
-        setPob2Result(null);
-      }
-      const syncSeq = ++pob2BuildSyncSeqRef.current;
-      void getActivePob2Build()
-        .then((res) => {
-          if (!disposed && syncSeq === pob2BuildSyncSeqRef.current) {
-            setPob2ActiveBuild(res?.build ?? null);
-            setPob2StatWeights(res?.statWeights ?? null);
-          }
-        })
-        .catch(() => {});
-    });
-
-    register<Pob2BuildStatWeights | null>('nexus://pob2-weights-updated', (weights) => {
-      if (!disposed && weights && typeof weights === 'object' && 'probes' in weights) {
-        setPob2StatWeights(weights);
-      }
-    });
-
-    const onStorage = (e: Event) => {
-      if (e instanceof StorageEvent && e.key !== null && e.key !== LS_WAYSTONE_PROFILE) return;
-      setWaystoneProfile(loadWaystoneProfile());
-    };
-    window.addEventListener('storage', onStorage);
-    window.addEventListener('nexus:waystone-profile-changed', onStorage);
-    unsubs.push(() => {
-      window.removeEventListener('storage', onStorage);
-      window.removeEventListener('nexus:waystone-profile-changed', onStorage);
-    });
-
-    register<Trade2SearchProgressEvent>('nexus://trade2-search-progress', (ev) => {
-      if (ev?.reqId && ev.reqId === activeReqTokenRef.current) {
-        setProgress(ev);
-      }
     });
 
     return () => {
       disposed = true;
       unsubs.forEach((u) => u());
     };
-  }, [evaluateIncomingItemText]);
+  }, [ensureAlvaWarmup]);
 
-  const scheduleRequery = useCallback(
-    (
-      nextMods: MatchedModFilter[],
-      overrides?: Partial<{
-        mode: Trade2ListingMode;
-        base: boolean;
-        ilvl: boolean;
-        socks: boolean;
-        dps: boolean;
-        pdps: boolean;
-        edps: boolean;
-        def: boolean;
-        spirit: boolean;
-        corr: 'any' | 'yes' | 'no';
-      }>,
-      delayMs = 500
-    ) => {
-      if (!parsed) return;
-      if (debounceRef.current) {
-        window.clearTimeout(debounceRef.current);
-        debounceRef.current = null;
-      }
-      const cur = filterOptsRef.current;
-      const opts = {
-        mode: overrides?.mode ?? listingModeRef.current,
-        base: overrides?.base ?? cur.base,
-        ilvl: overrides?.ilvl ?? cur.ilvl,
-        socks: overrides?.socks ?? cur.socks,
-        dps: overrides?.dps ?? cur.dps,
-        pdps: overrides?.pdps ?? cur.pdps,
-        edps: overrides?.edps ?? cur.edps,
-        def: overrides?.def ?? cur.def,
-        spirit: overrides?.spirit ?? cur.spirit,
-        corr: overrides?.corr ?? cur.corr,
-      };
-      if (delayMs <= 0) {
-        setPendingRequery(false);
-        void runTrade2Query(parsed, nextMods, opts, false);
-      } else {
-        setPendingRequery(true);
-        debounceRef.current = window.setTimeout(() => {
-          debounceRef.current = null;
-          setPendingRequery(false);
-          void runTrade2Query(parsed, nextMods, opts, false);
-        }, delayMs);
-      }
-    },
-    [parsed, runTrade2Query]
-  );
-
-  const analytics = useMemo(() => {
-    if (!tradeResult || tradeResult.listings.length === 0) return null;
-    const rates = alvaOverview?.coreRates ?? {
-      exaltedPerDivine: 220,
-      chaosPerDivine: 24,
-      exaltedPerChaos: 9.2,
-    };
-    return analyzeTrade2Listings(tradeResult.listings, rates, alvaOverview);
-  }, [tradeResult, alvaOverview]);
-
-  const activePob2Slot = useMemo(() => {
-    if (!pob2Result?.ok || pob2Result.slots.length === 0) return null;
-    return pob2Result.slots.find((s) => s.slot === pob2SelectedSlot) ?? pob2Result.slots[0] ?? null;
-  }, [pob2Result, pob2SelectedSlot]);
-
-  const effectivePob2Weights = useMemo(() => {
-    if (pob2ActiveBuild) {
-      return mergeEffectiveBuildWeights(
-        pob2StatWeights,
-        pob2ActiveBuild.stats,
-        pob2ActiveBuild.items
-      );
-    }
-    return pob2StatWeights && Object.keys(pob2StatWeights.probes || {}).length > 0
-      ? pob2StatWeights
-      : null;
-  }, [pob2StatWeights, pob2ActiveBuild]);
-
-  const decisionVerdict = useMemo(() => {
-    if (!parsed || waystoneEval?.isWaystone) return null;
-    const exPerDiv = alvaOverview?.coreRates?.exaltedPerDivine || 220;
-    const effectiveMedian = analytics ? (analytics.fairMedianVal ?? analytics.medianVal) : null;
-    const marketMedianDivine =
-      analytics && effectiveMedian !== null
-        ? analytics.displayCurrency === 'divine'
-          ? effectiveMedian
-          : effectiveMedian / exPerDiv
-        : null;
-    const marketMedianExalted =
-      analytics && effectiveMedian !== null
-        ? analytics.displayCurrency === 'exalted'
-          ? effectiveMedian
-          : effectiveMedian * exPerDiv
-        : null;
-    return computeItemDecisionVerdict({
-      parsed,
-      pob2Result,
-      activeSlot: activePob2Slot,
-      marketMedianExalted,
-      marketMedianDivine,
-      marketListingsTotal: tradeResult?.total ?? 0,
-      alvaValueExalted: alvaMatch?.stackValueExalted ?? null,
-      alvaValueDivine: alvaMatch?.stackValueDivine ?? null,
-      statWeights: effectivePob2Weights,
-      budgetDivine: settings.upgradeBudgetDivine,
-    });
-  }, [
-    parsed,
-    waystoneEval,
-    alvaOverview,
-    pob2Result,
-    activePob2Slot,
-    analytics,
-    tradeResult,
-    alvaMatch,
-    effectivePob2Weights,
-    settings.upgradeBudgetDivine,
-  ]);
-
-  const craftPlan = useMemo(() => {
-    if (!parsed || waystoneEval?.isWaystone) return null;
-    const exPerDiv = alvaOverview?.coreRates?.exaltedPerDivine || 220;
-    const effectiveMedian = analytics ? (analytics.fairMedianVal ?? analytics.medianVal) : null;
-    const marketMedianDivine =
-      analytics && effectiveMedian !== null
-        ? analytics.displayCurrency === 'divine'
-          ? effectiveMedian
-          : effectiveMedian / exPerDiv
-        : null;
-    return buildItemCraftPlan({
-      parsed,
-      alvaOverview,
-      statWeights: effectivePob2Weights,
-      targetSlot: activePob2Slot?.slot ?? decisionVerdict?.targetSlot,
-      marketMedianDivine,
-      budgetDivine: settings.upgradeBudgetDivine,
-    });
-  }, [
-    parsed,
-    waystoneEval,
-    alvaOverview,
-    analytics,
-    effectivePob2Weights,
-    activePob2Slot,
-    decisionVerdict,
-    settings.upgradeBudgetDivine,
-  ]);
-
-  const slotWeightedUpgrade = useMemo(() => {
-    if (!parsed || !pob2ActiveBuild || waystoneEval?.isWaystone) return null;
-    if (parsed.rarity === 'Currency' || parsed.rarity === 'Gem') return null;
-    const mapped = mapTradeCategoryToSlot(parsed.tradeCategory);
-    const slotName = activePob2Slot?.slot ?? mapped?.slot;
-    if (!slotName) return null;
-    const budget =
-      typeof settings.upgradeBudgetDivine === 'number' &&
-      Number.isFinite(settings.upgradeBudgetDivine) &&
-      settings.upgradeBudgetDivine > 0
-        ? settings.upgradeBudgetDivine
-        : 2;
-    const tradeLoc: Trade2Locale = settings.locale === 'fr' ? 'fr' : 'en';
-    return buildWeightedSlotUpgradeQuery(
-      {
-        slot: slotName,
-        trade2Category: parsed.tradeCategory,
-        baseType: parsed.baseType,
-      },
-      pob2ActiveBuild.stats,
-      pob2ActiveBuild.level,
-      settings.defaultAlvaLeague,
-      budget,
-      effectivePob2Weights,
-      'balanced',
-      tradeLoc,
-      pob2ActiveBuild.items
-    );
-  }, [
-    parsed,
-    pob2ActiveBuild,
-    waystoneEval,
-    activePob2Slot,
-    settings.upgradeBudgetDivine,
-    settings.locale,
-    settings.defaultAlvaLeague,
-    effectivePob2Weights,
-  ]);
-
-  const handleEquipSlot = useCallback(
-    (targetSlot: string) => {
-      if (!parsed || !pob2Result) return;
-      const seqSnapshot = pob2ReqRef.current;
-      ownEquipUntilRef.current = Date.now() + 2500;
-      setPob2EquipError(null);
-      setPob2Equipping(true);
-      void equipLocalPob2Item({
-        slot: targetSlot,
-        itemName: parsed.name,
-        rawItemText: rawText,
-        weaponSet: pob2Result.weaponSet ?? null,
-        translatedText:
-          parsed.clientLocale !== 'en' && pob2Translation?.verified
-            ? pob2Translation.translatedText
-            : null,
-      })
-        .then(() => {
-          if (!mountedRef.current || seqSnapshot !== pob2ReqRef.current) return;
-          setPob2EquippedFlash(targetSlot);
-          if (equipFlashTimerRef.current !== null) {
-            window.clearTimeout(equipFlashTimerRef.current);
-          }
-          equipFlashTimerRef.current = window.setTimeout(() => {
-            setPob2EquippedFlash(null);
-            equipFlashTimerRef.current = null;
-          }, 1800);
-        })
-        .catch((err) => {
-          ownEquipUntilRef.current = 0;
-          if (mountedRef.current && seqSnapshot === pob2ReqRef.current) {
-            setPob2EquipError(String(err));
-          }
-        })
-        .finally(() => {
-          if (mountedRef.current && seqSnapshot === pob2ReqRef.current) {
-            setPob2Equipping(false);
-          }
-        });
-    },
-    [parsed, pob2Result, rawText, pob2Translation]
-  );
-
-  const handleForceSearch = useCallback(() => {
-    if (!parsed) return;
-    void runTrade2Query(
-      parsed,
-      modFiltersRef.current,
-      {
-        mode: listingModeRef.current,
-        ...filterOptsRef.current,
-      },
-      true
-    );
-  }, [parsed, runTrade2Query]);
-
-  const handleCopyWhisper = useCallback((listingId: string, text: string) => {
-    void copyClipboardText(text).catch(() => {});
-    setCopiedListingId(listingId);
-    if (copiedListingTimerRef.current !== null) {
-      window.clearTimeout(copiedListingTimerRef.current);
-    }
-    copiedListingTimerRef.current = window.setTimeout(() => {
-      setCopiedListingId((cur) => (cur === listingId ? null : cur));
-      copiedListingTimerRef.current = null;
-    }, 1400);
-  }, []);
-
+  const { parsed } = engine;
   const accent = rarityAccent(parsed?.rarity || 'Unknown');
   const isFr = settings.locale === 'fr';
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden rounded-[10px] border border-line-strong bg-inset/98 text-body text-ink shadow-[0_24px_64px_rgba(0,0,0,0.82)] select-none">
+    <div className="nx-shadow-popup flex h-screen w-screen flex-col overflow-hidden rounded-[10px] border border-line-strong bg-inset/98 text-body text-ink select-none">
       {/* 2px subtle rarity hairline */}
       <div className={`h-[2px] w-full shrink-0 ${accent.topBar}`} />
 
@@ -1234,27 +282,27 @@ export const PriceCheckPopup: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-1.5">
-          {tradeResult && tradeResult.elapsedMs !== undefined && !loading && (
+          {engine.tradeResult && engine.tradeResult.elapsedMs !== undefined && !engine.tradeLoading && (
             <span
               title={
-                tradeResult.cached
+                engine.tradeResult.cached
                   ? isFr
                     ? 'Servi depuis le cache mémoire 3 min (0 requête GGG)'
                     : 'Served from 3 min in-memory LRU cache (0 GGG calls)'
-                  : `POST /search ${formatLatency(tradeResult.searchMs)} + GET /fetch ${formatLatency(tradeResult.fetchMs)}`
+                  : `POST /search ${formatLatency(engine.tradeResult.searchMs)} + GET /fetch ${formatLatency(engine.tradeResult.fetchMs)}`
               }
               className={`rounded-md border px-1.5 py-0.5 font-mono-num text-small ${
-                tradeResult.cached
+                engine.tradeResult.cached
                   ? 'border-gain/35 bg-gain/12 text-gain-hi'
                   : 'border-line bg-veil text-ink-3'
               }`}
             >
-              {tradeResult.cached ? 'Cache <1ms' : formatLatency(tradeResult.elapsedMs)}
+              {engine.tradeResult.cached ? 'Cache <1ms' : formatLatency(engine.tradeResult.elapsedMs)}
             </span>
           )}
-          {(tradeResult?.rateLimit || progress?.rateLimit) &&
+          {(engine.tradeResult?.rateLimit || engine.tradeProgress?.rateLimit) &&
             (() => {
-              const rl = (tradeResult?.rateLimit || progress?.rateLimit)!;
+              const rl = (engine.tradeResult?.rateLimit || engine.tradeProgress?.rateLimit)!;
               return (
                 <span
                   title={`GGG Trade2 Rate Limit (${rl.rule})`}
@@ -1270,6 +318,7 @@ export const PriceCheckPopup: React.FC = () => {
             })()}
           <button
             type="button"
+            aria-pressed={pinned}
             onClick={() => setPinned((p) => !p)}
             title={
               pinned
@@ -1304,13 +353,13 @@ export const PriceCheckPopup: React.FC = () => {
       {!parsed ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3.5 p-6 text-center">
           <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-line bg-surface text-accent">
-            {nonPoeClipboardHint ? (
+            {engine.nonPoeClipboardHint ? (
               <AlertTriangle className="h-4.5 w-4.5 text-warn" />
             ) : (
               <Search className="h-4.5 w-4.5" />
             )}
           </div>
-          {nonPoeClipboardHint && (
+          {engine.nonPoeClipboardHint && (
             <div className="max-w-[340px] rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-body text-warn-hi">
               {isFr
                 ? `Le presse-papiers ne contient pas un objet PoE2 valide. Place le curseur sur un objet dans PoE2 avant d'appuyer sur ${settings.hotkeys.priceCheck}.`
@@ -1332,24 +381,31 @@ export const PriceCheckPopup: React.FC = () => {
           <div className="flex items-center gap-2 pt-1">
             <button
               type="button"
-              onClick={() => evaluateIncomingItemText(POPUP_DEMO_RARE, true)}
+              onClick={() =>
+                engine.loadItemText(POPUP_DEMO_RARE, { recordHistory: true, triggerAutoQuery: true })
+              }
               className="nx-btn-primary px-3 py-1.5 text-body"
             >
               {isFr ? 'Tester Rare T1' : 'Demo Rare T1'}
             </button>
             <button
               type="button"
-              onClick={() => evaluateIncomingItemText(POPUP_DEMO_WAYSTONE, true)}
+              onClick={() =>
+                engine.loadItemText(POPUP_DEMO_WAYSTONE, {
+                  recordHistory: true,
+                  triggerAutoQuery: true,
+                })
+              }
               className="nx-btn px-3 py-1.5 text-body"
             >
               {isFr ? 'Tester Waystone T15' : 'Demo Waystone T15'}
             </button>
           </div>
           <p className="font-mono-num text-small text-ink-3">
-            {statsCount > 0
+            {engine.statsCount > 0
               ? isFr
-                ? `${statsCount} stats GGG Trade2 prêtes`
-                : `${statsCount} GGG Trade2 stats ready`
+                ? `${engine.statsCount} stats GGG Trade2 prêtes`
+                : `${engine.statsCount} GGG Trade2 stats ready`
               : isFr
                 ? 'Chargement des stats GGG Trade2…'
                 : 'Loading GGG Trade2 stats…'}
@@ -1369,11 +425,13 @@ export const PriceCheckPopup: React.FC = () => {
                 )}
               </div>
               <div className="flex shrink-0 items-center gap-1 text-small">
-                {researchLinks && (
+                {engine.researchLinks && (
                   <>
                     <button
                       type="button"
-                      onClick={() => void openPoeUrl(researchLinks.poe2dbUrl).catch(() => {})}
+                      onClick={() =>
+                        void openPoeUrl(engine.researchLinks!.poe2dbUrl).catch(() => {})
+                      }
                       title="Open on PoE2DB"
                       className="rounded-md border border-line bg-veil px-2 py-0.5 text-ink-2 transition-colors hover:border-accent/50 hover:text-ink"
                     >
@@ -1381,7 +439,7 @@ export const PriceCheckPopup: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => void openPoeUrl(researchLinks.wikiUrl).catch(() => {})}
+                      onClick={() => void openPoeUrl(engine.researchLinks!.wikiUrl).catch(() => {})}
                       title="Open on PoE2Wiki"
                       className="rounded-md border border-line bg-veil px-2 py-0.5 text-ink-2 transition-colors hover:border-accent/50 hover:text-ink"
                     >
@@ -1390,7 +448,7 @@ export const PriceCheckPopup: React.FC = () => {
                     <button
                       type="button"
                       onClick={() =>
-                        void openPoeUrl(researchLinks.craftOfExileUrl).catch(() => {})
+                        void openPoeUrl(engine.researchLinks!.craftOfExileUrl).catch(() => {})
                       }
                       title="Open Craft of Exile 2"
                       className="rounded-md border border-line bg-veil px-2 py-0.5 text-ink-2 transition-colors hover:border-accent/50 hover:text-ink"
@@ -1434,32 +492,32 @@ export const PriceCheckPopup: React.FC = () => {
 
             {/* 1-Second Decision Verdict & Craft Advisor */}
             <DecisionVerdictCard
-              decisionVerdict={decisionVerdict}
-              craftPlan={craftPlan}
-              slotWeightedUpgrade={slotWeightedUpgrade}
-              craftDrawerOpen={craftDrawerOpen}
-              onToggleCraftDrawer={() => setCraftDrawerOpen((v) => !v)}
+              decisionVerdict={engine.decisionVerdict}
+              craftPlan={engine.craftPlan}
+              slotWeightedUpgrade={engine.slotWeightedUpgrade}
+              craftDrawerOpen={engine.craftDrawerOpen}
+              onToggleCraftDrawer={() => engine.setCraftDrawerOpen((v) => !v)}
               isFr={isFr}
             />
 
             {/* PoB2 Headless Build Delta Strip */}
             {parsed.rarity !== 'Currency' &&
               parsed.rarity !== 'Gem' &&
-              !waystoneEval?.isWaystone && (
+              !engine.waystoneEval?.isWaystone && (
                 <Pob2DeltaStrip
                   parsed={parsed}
-                  pob2Loading={pob2Loading}
-                  pob2Result={pob2Result}
-                  activePob2Slot={activePob2Slot}
-                  pob2ActiveBuild={pob2ActiveBuild}
-                  pob2Translation={pob2Translation}
-                  statIndexLoaded={statIndex !== null}
-                  pob2Equipping={pob2Equipping}
-                  pob2EquippedFlash={pob2EquippedFlash}
-                  pob2EquipError={pob2EquipError}
+                  pob2Loading={engine.pob2Loading}
+                  pob2Result={engine.pob2Result}
+                  activePob2Slot={engine.activePob2Slot}
+                  pob2ActiveBuild={engine.pob2ActiveBuild}
+                  pob2Translation={engine.pob2Translation}
+                  statIndexLoaded={engine.statIndex !== null}
+                  pob2Equipping={engine.pob2Equipping}
+                  pob2EquippedFlash={engine.pob2EquippedFlash}
+                  pob2EquipError={engine.pob2EquipError}
                   isFr={isFr}
-                  onSelectSlot={setPob2SelectedSlot}
-                  onEquipSlot={handleEquipSlot}
+                  onSelectSlot={engine.setPob2SelectedSlot}
+                  onEquipSlot={engine.handleEquipSlot}
                 />
               )}
 
@@ -1478,18 +536,15 @@ export const PriceCheckPopup: React.FC = () => {
               {parsed.rarity !== 'Currency' && (
                 <button
                   type="button"
-                  onClick={() => {
-                    const next = !useBaseType;
-                    setUseBaseType(next);
-                    scheduleRequery(modFilters, { base: next });
-                  }}
+                  aria-pressed={engine.useBaseType}
+                  onClick={() => engine.updateFilter('base', !engine.useBaseType)}
                   className={`rounded-md border px-1.5 py-0.5 transition-colors ${
-                    useBaseType
+                    engine.useBaseType
                       ? 'border-accent/50 bg-accent/16 text-accent-hi'
                       : 'border-line text-ink-3 hover:text-ink'
                   }`}
                 >
-                  {useBaseType
+                  {engine.useBaseType
                     ? isFr
                       ? 'Base exacte'
                       : 'Exact Base'
@@ -1501,13 +556,10 @@ export const PriceCheckPopup: React.FC = () => {
               {parsed.itemLevel !== undefined && (
                 <button
                   type="button"
-                  onClick={() => {
-                    const next = !includeIlvl;
-                    setIncludeIlvl(next);
-                    scheduleRequery(modFilters, { ilvl: next });
-                  }}
+                  aria-pressed={engine.includeIlvl}
+                  onClick={() => engine.updateFilter('ilvl', !engine.includeIlvl)}
                   className={`rounded-md border px-1.5 py-0.5 transition-colors ${
-                    includeIlvl
+                    engine.includeIlvl
                       ? 'border-accent/50 bg-accent/16 text-accent-hi'
                       : 'border-line text-ink-3 hover:text-ink'
                   }`}
@@ -1515,10 +567,10 @@ export const PriceCheckPopup: React.FC = () => {
                   iLvl {parsed.itemLevel}
                 </button>
               )}
-              {weaponArchetype !== 'none' && (
+              {engine.weaponArchetype !== 'none' && (
                 <span
                   title={
-                    weaponArchetype === 'caster'
+                    engine.weaponArchetype === 'caster'
                       ? isFr
                         ? 'Profil arme caster (+Sort, Vitesse d’incantation, Esprit, Crit — DPS attaque désactivé)'
                         : 'Caster weapon profile (+Skills, Cast Speed, Spirit, Crit — attack DPS disabled)'
@@ -1527,25 +579,22 @@ export const PriceCheckPopup: React.FC = () => {
                         : 'Attack weapon profile (Q20 pDPS/eDPS/DPS split + Crit/AS/+Skills/+Proj priority)'
                   }
                   className={`rounded-md border px-1.5 py-0.5 capitalize ${
-                    weaponArchetype === 'caster'
+                    engine.weaponArchetype === 'caster'
                       ? 'border-boss/35 bg-boss/12 text-boss-hi'
                       : 'border-warn/35 bg-warn/12 text-warn-hi'
                   }`}
                 >
-                  {weaponArchetype}
+                  {engine.weaponArchetype}
                 </span>
               )}
               {parsed.offense.totalDps !== undefined && (
                 <button
                   type="button"
-                  onClick={() => {
-                    const next = !includeDps;
-                    setIncludeDps(next);
-                    scheduleRequery(modFilters, { dps: next });
-                  }}
+                  aria-pressed={engine.includeDps}
+                  onClick={() => engine.updateFilter('dps', !engine.includeDps)}
                   title={isFr ? 'Filtre Total DPS (Q20, -15%)' : 'Total DPS filter (Q20, -15%)'}
                   className={`rounded-md border px-1.5 py-0.5 transition-colors ${
-                    includeDps
+                    engine.includeDps
                       ? 'border-warn/50 bg-warn/16 text-warn-hi'
                       : 'border-line text-ink-3 hover:text-ink'
                   }`}
@@ -1557,18 +606,15 @@ export const PriceCheckPopup: React.FC = () => {
               {(parsed.offense.q20PhysicalDps ?? parsed.offense.physicalDps ?? 0) > 50 && (
                 <button
                   type="button"
-                  onClick={() => {
-                    const next = !includePdps;
-                    setIncludePdps(next);
-                    scheduleRequery(modFilters, { pdps: next });
-                  }}
+                  aria-pressed={engine.includePdps}
+                  onClick={() => engine.updateFilter('pdps', !engine.includePdps)}
                   title={
                     isFr
-                      ? `pDPS (${Math.round((dpsPlan?.physicalShare ?? 0) * 100)}% du total — auto ≥ 67%)`
-                      : `pDPS (${Math.round((dpsPlan?.physicalShare ?? 0) * 100)}% of total — auto ≥ 67%)`
+                      ? `pDPS (${Math.round((engine.dpsPlan?.physicalShare ?? 0) * 100)}% du total — auto ≥ 67%)`
+                      : `pDPS (${Math.round((engine.dpsPlan?.physicalShare ?? 0) * 100)}% of total — auto ≥ 67%)`
                   }
                   className={`rounded-md border px-1.5 py-0.5 transition-colors ${
-                    includePdps
+                    engine.includePdps
                       ? 'border-warn/50 bg-warn/16 text-warn-hi'
                       : 'border-line text-ink-3 hover:text-ink'
                   }`}
@@ -1580,18 +626,15 @@ export const PriceCheckPopup: React.FC = () => {
               {parsed.offense.elementalDps !== undefined && parsed.offense.elementalDps > 50 && (
                 <button
                   type="button"
-                  onClick={() => {
-                    const next = !includeEdps;
-                    setIncludeEdps(next);
-                    scheduleRequery(modFilters, { edps: next });
-                  }}
+                  aria-pressed={engine.includeEdps}
+                  onClick={() => engine.updateFilter('edps', !engine.includeEdps)}
                   title={
                     isFr
-                      ? `eDPS (${Math.round((dpsPlan?.elementalShare ?? 0) * 100)}% du total — auto ≥ 67%)`
-                      : `eDPS (${Math.round((dpsPlan?.elementalShare ?? 0) * 100)}% of total — auto ≥ 67%)`
+                      ? `eDPS (${Math.round((engine.dpsPlan?.elementalShare ?? 0) * 100)}% du total — auto ≥ 67%)`
+                      : `eDPS (${Math.round((engine.dpsPlan?.elementalShare ?? 0) * 100)}% of total — auto ≥ 67%)`
                   }
                   className={`rounded-md border px-1.5 py-0.5 transition-colors ${
-                    includeEdps
+                    engine.includeEdps
                       ? 'border-info/50 bg-info/16 text-info-hi'
                       : 'border-line text-ink-3 hover:text-ink'
                   }`}
@@ -1604,13 +647,10 @@ export const PriceCheckPopup: React.FC = () => {
                 parsed.defenses.armour) && (
                 <button
                   type="button"
-                  onClick={() => {
-                    const next = !includeDef;
-                    setIncludeDef(next);
-                    scheduleRequery(modFilters, { def: next });
-                  }}
+                  aria-pressed={engine.includeDef}
+                  onClick={() => engine.updateFilter('def', !engine.includeDef)}
                   className={`rounded-md border px-1.5 py-0.5 transition-colors ${
-                    includeDef
+                    engine.includeDef
                       ? 'border-info/50 bg-info/16 text-info-hi'
                       : 'border-line text-ink-3 hover:text-ink'
                   }`}
@@ -1629,13 +669,10 @@ export const PriceCheckPopup: React.FC = () => {
               {parsed.spirit !== undefined && (
                 <button
                   type="button"
-                  onClick={() => {
-                    const next = !includeSpirit;
-                    setIncludeSpirit(next);
-                    scheduleRequery(modFilters, { spirit: next });
-                  }}
+                  aria-pressed={engine.includeSpirit}
+                  onClick={() => engine.updateFilter('spirit', !engine.includeSpirit)}
                   className={`rounded-md border px-1.5 py-0.5 transition-colors ${
-                    includeSpirit
+                    engine.includeSpirit
                       ? 'border-warn/45 bg-warn/15 text-warn-hi'
                       : 'border-line text-ink-3 hover:text-ink'
                   }`}
@@ -1646,13 +683,10 @@ export const PriceCheckPopup: React.FC = () => {
               {parsed.sockets !== undefined && parsed.sockets > 0 && (
                 <button
                   type="button"
-                  onClick={() => {
-                    const next = !includeSockets;
-                    setIncludeSockets(next);
-                    scheduleRequery(modFilters, { socks: next });
-                  }}
+                  aria-pressed={engine.includeSockets}
+                  onClick={() => engine.updateFilter('socks', !engine.includeSockets)}
                   className={`rounded-md border px-1.5 py-0.5 transition-colors ${
-                    includeSockets
+                    engine.includeSockets
                       ? 'border-accent/50 bg-accent/16 text-accent-hi'
                       : 'border-line text-ink-3 hover:text-ink'
                   }`}
@@ -1663,29 +697,29 @@ export const PriceCheckPopup: React.FC = () => {
               {parsed.rarity !== 'Currency' && (
                 <button
                   type="button"
-                  onClick={() => {
-                    const next =
-                      corruptedFilter === 'any'
+                  onClick={() =>
+                    engine.updateFilter(
+                      'corr',
+                      engine.corruptedFilter === 'any'
                         ? 'no'
-                        : corruptedFilter === 'no'
+                        : engine.corruptedFilter === 'no'
                           ? 'yes'
-                          : 'any';
-                    setCorruptedFilter(next);
-                    scheduleRequery(modFilters, { corr: next });
-                  }}
+                          : 'any'
+                    )
+                  }
                   className={`rounded-md border px-1.5 py-0.5 transition-colors ${
-                    corruptedFilter === 'yes'
+                    engine.corruptedFilter === 'yes'
                       ? 'border-loss/45 bg-loss/15 text-loss-hi'
-                      : corruptedFilter === 'no'
+                      : engine.corruptedFilter === 'no'
                         ? 'border-gain/40 bg-gain/14 text-gain-hi'
                         : 'border-line text-ink-3 hover:text-ink'
                   }`}
                 >
-                  {corruptedFilter === 'any'
+                  {engine.corruptedFilter === 'any'
                     ? isFr
                       ? 'Corr : Tous'
                       : 'Corr: Any'
-                    : corruptedFilter === 'yes'
+                    : engine.corruptedFilter === 'yes'
                       ? isFr
                         ? 'Corrompu'
                         : 'Corrupted'
@@ -1698,29 +732,29 @@ export const PriceCheckPopup: React.FC = () => {
           </div>
 
           {/* Instant Waystone Hazard Radar */}
-          {waystoneEval?.isWaystone && (
+          {engine.waystoneEval?.isWaystone && (
             <WaystoneRadarCard
-              waystoneEval={waystoneEval}
-              waystoneProfile={waystoneProfile}
-              onChangeProfile={setWaystoneProfile}
+              waystoneEval={engine.waystoneEval}
+              waystoneProfile={engine.waystoneProfile}
+              onChangeProfile={engine.setWaystoneProfile}
               sourceTag="popup"
               isFr={isFr}
             />
           )}
 
           {/* Instant Alva Exchange Hero Card */}
-          {alvaMatch && (
+          {engine.alvaMatch && (
             <div className="shrink-0 border-b border-line bg-surface px-3 py-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-body font-medium text-accent-hi">
                   <Coins className="h-3.5 w-3.5 text-accent" />
                   Alva Live ·{' '}
                   {getLocalizedItemName(
-                    resolveCatalogItem(alvaMatch.item.itemId),
+                    resolveCatalogItem(engine.alvaMatch.item.itemId),
                     settings.locale
                   )}
                 </span>
-                <PriceCheckMiniSpark pts={alvaMatch.item.sparkline} />
+                <PriceCheckMiniSpark pts={engine.alvaMatch.item.sparkline} />
               </div>
               <div className="mt-2 grid grid-cols-3 gap-2 font-mono-num">
                 <div className="rounded-md border border-line bg-inset px-2.5 py-1.5">
@@ -1728,37 +762,37 @@ export const PriceCheckPopup: React.FC = () => {
                     {isFr ? 'Unitaire' : 'Unit'}
                   </div>
                   <div className="text-lead font-semibold text-ink">
-                    {formatPrice(alvaMatch.item.priceInDivine)} Div
+                    {formatPrice(engine.alvaMatch.item.priceInDivine)} Div
                   </div>
                   <div className="text-small text-ink-3">
-                    {formatPrice(alvaMatch.item.priceInExalted)} Ex
+                    {formatPrice(engine.alvaMatch.item.priceInExalted)} Ex
                   </div>
                 </div>
                 <div className="rounded-md border border-accent/35 bg-inset px-2.5 py-1.5">
                   <div className="font-sans text-small text-accent">
-                    Stack ×{alvaMatch.stackCount}
+                    Stack ×{engine.alvaMatch.stackCount}
                   </div>
                   <div className="text-lead font-semibold text-accent-hi">
-                    {formatPrice(alvaMatch.stackValueDivine)} Div
+                    {formatPrice(engine.alvaMatch.stackValueDivine)} Div
                   </div>
                   <div className="text-small text-ink-3">
-                    {formatPrice(alvaMatch.stackValueExalted)} Ex
+                    {formatPrice(engine.alvaMatch.stackValueExalted)} Ex
                   </div>
                 </div>
                 <div className="rounded-md border border-line bg-inset px-2.5 py-1.5">
                   <div className="font-sans text-small text-ink-3">Vol 24h</div>
                   <div className="text-lead font-semibold text-ink">
-                    {formatNumber(alvaMatch.item.volume24hDivine)} Div
+                    {formatNumber(engine.alvaMatch.item.volume24hDivine)} Div
                   </div>
                   <div
                     className={`text-small ${
-                      (alvaMatch.item.change24hPct ?? 0) >= 0
+                      (engine.alvaMatch.item.change24hPct ?? 0) >= 0
                         ? 'text-gain-hi'
                         : 'text-loss-hi'
                     }`}
                   >
-                    {alvaMatch.item.change24hPct !== null
-                      ? `${alvaMatch.item.change24hPct >= 0 ? '+' : ''}${alvaMatch.item.change24hPct.toFixed(1)}%`
+                    {engine.alvaMatch.item.change24hPct !== null
+                      ? `${engine.alvaMatch.item.change24hPct >= 0 ? '+' : ''}${engine.alvaMatch.item.change24hPct.toFixed(1)}%`
                       : '—'}
                   </div>
                 </div>
@@ -1779,12 +813,9 @@ export const PriceCheckPopup: React.FC = () => {
                 <button
                   key={mode}
                   type="button"
-                  onClick={() => {
-                    setListingMode(mode);
-                    scheduleRequery(modFilters, { mode });
-                  }}
+                  onClick={() => engine.updateFilter('mode', mode)}
                   className={`rounded-[5px] px-2 py-0.5 text-small font-medium transition-colors ${
-                    listingMode === mode
+                    engine.listingMode === mode
                       ? 'bg-raised text-ink'
                       : 'text-ink-3 hover:text-ink'
                   }`}
@@ -1795,11 +826,13 @@ export const PriceCheckPopup: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-1.5">
-              {(tradeResult?.tradeUrl || progress?.tradeUrl) && (
+              {(engine.tradeResult?.tradeUrl || engine.tradeProgress?.tradeUrl) && (
                 <button
                   type="button"
                   onClick={() =>
-                    void openPoeUrl((tradeResult?.tradeUrl || progress?.tradeUrl)!).catch(() => {})
+                    void openPoeUrl(
+                      (engine.tradeResult?.tradeUrl || engine.tradeProgress?.tradeUrl)!
+                    ).catch(() => {})
                   }
                   className="nx-btn flex h-6.5 items-center gap-1 px-2 text-small"
                 >
@@ -1809,8 +842,8 @@ export const PriceCheckPopup: React.FC = () => {
               )}
               <button
                 type="button"
-                disabled={loading}
-                onClick={handleForceSearch}
+                disabled={engine.tradeLoading}
+                onClick={() => void engine.handleTrade2Search(true)}
                 title={
                   isFr
                     ? 'Lancer une recherche live immédiate (ignore le cache 3 min)'
@@ -1818,16 +851,16 @@ export const PriceCheckPopup: React.FC = () => {
                 }
                 className="nx-btn-primary flex h-6.5 items-center gap-1.5 px-2.5 text-small"
               >
-                {loading ? (
+                {engine.tradeLoading ? (
                   <RefreshCw className="h-3 w-3 animate-spin" />
                 ) : (
                   <Search className="h-3 w-3" />
                 )}
-                {loading
+                {engine.tradeLoading
                   ? isFr
                     ? 'En cours'
                     : 'Loading'
-                  : pendingRequery
+                  : engine.pendingRequery
                     ? isFr
                       ? 'Mettre à jour…'
                       : 'Updating…'
@@ -1841,58 +874,51 @@ export const PriceCheckPopup: React.FC = () => {
           {/* Scrollable Body: Mod Filters + Fair Price Band + Listings */}
           <div className="min-h-0 flex-1 overflow-y-auto bg-ground">
             <ModFilterMatrix
-              modFilters={modFilters}
-              exactRollMode={exactRollMode}
+              modFilters={engine.modFilters}
+              exactRollMode={engine.exactRollMode}
               isFr={isFr}
-              onUpdateMods={(next, delayMs) => {
-                setModFilters(next);
-                scheduleRequery(next, undefined, delayMs);
-              }}
-              onAutoSelect={() => {
-                if (!parsed) return;
-                const next = matchItemModsToTrade2Stats(parsed, statIndexRef.current, {
-                  dpsFilterActive: includeDps || includePdps || includeEdps,
-                });
-                setExactRollMode(false);
-                setModFilters(next);
-                scheduleRequery(next);
-              }}
-              onToggleExactMode={(nextExact, nextMods) => {
-                setExactRollMode(nextExact);
-                setModFilters(nextMods);
-                scheduleRequery(nextMods);
-              }}
+              onUpdateMods={engine.handleUpdateMods}
+              onAutoSelect={engine.handleAutoSelectMods}
+              onToggleExactMode={engine.handleToggleExactMode}
             />
 
             <Trade2ResultsList
-              tradeResult={tradeResult}
-              analytics={analytics}
-              loading={loading}
-              progress={progress}
-              error={error}
-              copiedListingId={copiedListingId}
+              tradeResult={engine.tradeResult}
+              analytics={engine.tradeAnalytics}
+              loading={engine.tradeLoading}
+              progress={engine.tradeProgress}
+              error={engine.tradeError}
+              copiedListingId={engine.copiedListingId}
               locale={settings.locale}
-              onRetry={handleForceSearch}
-              onCopyWhisper={handleCopyWhisper}
+              onRetry={() => void engine.handleTrade2Search(true)}
+              onCopyWhisper={engine.handleCopyWhisper}
             />
           </div>
 
-          {/* Recent Check History Strip */}
-          {history.length > 1 && (
+          {/* Shared Recent Check History Strip */}
+          {engine.history.length > 1 && (
             <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-line bg-bar px-2.5 py-1.5 text-small">
               <History className="h-3 w-3 shrink-0 text-ink-3" />
-              {history.map((h) => (
+              {engine.history.slice(0, 8).map((h) => (
                 <button
                   key={h.id}
                   type="button"
-                  onClick={() => evaluateIncomingItemText(h.raw, false)}
-                  className={`max-w-[116px] shrink-0 truncate rounded-md border px-2 py-0.5 transition-colors ${
-                    h.raw === rawText
+                  onClick={() =>
+                    engine.loadItemText(h.rawText, { recordHistory: false, triggerAutoQuery: true })
+                  }
+                  title={[h.name, h.baseType, h.estimateLabel].filter(Boolean).join(' · ')}
+                  className={`flex max-w-[136px] shrink-0 items-center gap-1 truncate rounded-md border px-2 py-0.5 transition-colors ${
+                    h.rawText.trim() === engine.rawText.trim()
                       ? 'border-accent/50 bg-accent/16 text-accent-hi'
                       : 'border-line text-ink-3 hover:border-line-strong hover:text-ink'
                   }`}
                 >
-                  {h.label}
+                  <span className="truncate">{h.name}</span>
+                  {h.estimateLabel && (
+                    <span className="shrink-0 font-mono-num text-micro text-accent">
+                      {h.estimateLabel}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -1904,7 +930,7 @@ export const PriceCheckPopup: React.FC = () => {
               ESC {isFr ? 'fermer' : 'close'} · {settings.hotkeys.priceCheck} ·{' '}
               {isFr ? 'Clic ligne = whisper' : 'Click row = whisper'}
             </span>
-            <span>{statsCount > 0 ? `${statsCount} stats` : 'Alva + Trade2'}</span>
+            <span>{engine.statsCount > 0 ? `${engine.statsCount} stats` : 'Alva + Trade2'}</span>
           </footer>
         </div>
       )}

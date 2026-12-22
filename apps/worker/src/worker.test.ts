@@ -1680,4 +1680,86 @@ describe('Additional edge-case, concurrency, admin & SQLite coverage', () => {
     );
     expect(r2.status).toBe(500);
   });
+
+  it('queryAlvaOverview fast path honors hours > 24 without truncating at 25 digests', async () => {
+    const { db, raw } = createSqliteD1();
+    const latestTs = 1797951600;
+    const illiquidId = 'Metadata/Items/Currency/CurrencyUpgradeRandomly';
+    const insertDigest = raw.prepare(
+      `INSERT INTO alva_hourly_digests
+        (hour_ts, league, exalted_per_divine, chaos_per_divine, exalted_per_chaos, market_count, spreads_json, triangular_json, ingested_at, items_json, top_pairs_json)
+       VALUES (?, 'Conquerors of Wraeclast', ?, ?, ?, 10, '[]', '[]', '2026-12-22T00:00:00Z', ?, '{}')`
+    );
+
+    raw.exec('BEGIN');
+    for (let h = 0; h < 30; h++) {
+      const ts = latestTs - h * 3600;
+      const exPerDiv = h === 0 ? 400 : 200;
+      const items: Record<string, [number, number, number, number, number, number, number, number]> = {
+        [DIV_ID]: [1, exPerDiv, 25, 100, 100, 50, 10, 5],
+      };
+      // Illiquid item last traded 28 hours ago (outside 24h, inside 48h)
+      if (h === 28) {
+        items[illiquidId] = [0.5, 100, 12.5, 10, 20, 5, 1, 2];
+      }
+      insertDigest.run(ts, exPerDiv, 25, exPerDiv / 25, JSON.stringify(items));
+    }
+    raw.exec('COMMIT');
+
+    const ov48 = await queryAlvaOverview(db, 'Conquerors of Wraeclast', 48);
+    expect(ov48.hoursIncluded).toBe(30);
+    const illiquid48 = ov48.items.find((i) => i.itemId === illiquidId);
+    expect(illiquid48).toBeDefined();
+    expect(illiquid48!.volume24hDivine).toBe(0);
+    expect(illiquid48!.priceInExalted).toBeCloseTo(200, 4); // 0.5 * latest 400 ex/div
+
+    const ov24 = await queryAlvaOverview(db, 'Conquerors of Wraeclast', 24);
+    expect(ov24.hoursIncluded).toBe(25);
+    expect(ov24.items.find((i) => i.itemId === illiquidId)).toBeUndefined();
+  });
+
+  it('syncCastlesForLeague refreshes sync_state.updated_at on unchanged GGG snapshot (quiet-period heartbeat)', async () => {
+    const { db, raw } = createSqliteD1();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    // Initial snapshot committed 4 hours ago
+    const oldUpdatedAt = '2026-12-22T10:00:00.000Z';
+    const snapTime = '2026-12-22T09:58:00.000Z';
+    raw
+      .prepare(
+        `INSERT INTO castle_snapshots (league, last_update, captured_at, ezomyte_count, maraketh_count, karui_count, total_commanders, castles_json)
+         VALUES ('Conquerors of Wraeclast', ?, ?, 1, 0, 0, 12, ?)`
+      )
+      .run(snapTime, oldUpdatedAt, JSON.stringify([makeCastle(1)]));
+    raw
+      .prepare(
+        `INSERT INTO sync_state (key, value, updated_at)
+         VALUES ('castles:Conquerors of Wraeclast', ?, ?)`
+      )
+      .run(snapTime, oldUpdatedAt);
+
+    // GGG returns identical last_update on the 5-min cron -> heartbeat refreshes updated_at
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: [makeCastle(1)],
+          meta: { last_update: snapTime },
+        }),
+        { status: 200 }
+      )
+    );
+    const r = await syncCastlesForLeague(db, 'Conquerors of Wraeclast');
+    expect(r.inserted).toBe(false);
+
+    const stateRow = raw
+      .prepare(`SELECT value, updated_at FROM sync_state WHERE key = 'castles:Conquerors of Wraeclast'`)
+      .get() as { value: string; updated_at: string };
+    expect(stateRow.value).toBe(snapTime);
+    expect(Date.parse(stateRow.updated_at)).toBeGreaterThan(Date.parse(oldUpdatedAt));
+
+    const health = await queryHealthFreshness(db, Date.parse(stateRow.updated_at) + 60_000);
+    expect(health.freshness.castlesByLeague['Conquerors of Wraeclast'].ageMin).toBe(1);
+    expect(health.freshness.degraded).toBe(false);
+  });
 });

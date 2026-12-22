@@ -16,6 +16,7 @@ import {
   type ReleaseCheckResult,
   type UpdateProgressEvent,
 } from '../../lib/bridge';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 
 interface UpdateModalProps {
   open: boolean;
@@ -40,6 +41,8 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const unlockTimerRef = useRef<number | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(open && Boolean(releaseInfo), dialogRef);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -144,10 +147,12 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={isFr ? 'Mise à jour disponible' : 'Update Available'}
-        className="nx-card w-full max-w-md border-gain/30 bg-surface p-5"
+        className="nx-card w-full max-w-md border-gain/30 bg-surface p-5 outline-none"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">

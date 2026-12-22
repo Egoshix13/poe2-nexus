@@ -8,13 +8,15 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
-    Mutex,
+    Mutex, OnceLock,
 };
 use std::time::{Duration as StdDuration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Notify;
 
 static OAUTH_REFRESH_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+static OAUTH_REFRESH_NOTIFY: OnceLock<Notify> = OnceLock::new();
 static OAUTH_LOGIN_GEN: AtomicU64 = AtomicU64::new(0);
 static OAUTH_ACTIVE_PORT: Mutex<Option<u16>> = Mutex::new(None);
 static LAST_STASH_TABS_CALL: Mutex<Option<Instant>> = Mutex::new(None);
@@ -27,6 +29,7 @@ struct OAuthRefreshGuard;
 impl Drop for OAuthRefreshGuard {
     fn drop(&mut self) {
         OAUTH_REFRESH_IN_FLIGHT.store(false, Ordering::SeqCst);
+        OAUTH_REFRESH_NOTIFY.get_or_init(Notify::new).notify_waiters();
     }
 }
 
@@ -434,7 +437,7 @@ pub async fn start_oauth_login(
         let returned_code = parse_query_param(first_line, "code");
 
         if !constant_time_eq(&returned_state, &state) {
-            let bad_html = "<!doctype html><html><body style=\"background:#111315;color:#f87171;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;\"><div style=\"border:1px solid #d94c3d;padding:24px 32px;text-align:center;\"><h2>Invalid OAuth State</h2><p style=\"color:#d6d3d1;\">Ignored request with invalid CSRF state token.</p></div></body></html>";
+            let bad_html = "<!doctype html><html><body style=\"background:#0f1a1b;color:#ec6a55;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;\"><div style=\"background:#172526;border:1px solid #ec6a55;border-radius:8px;padding:24px 32px;text-align:center;\"><h2>Invalid OAuth State</h2><p style=\"color:#f0e8d6;\">Ignored request with invalid CSRF state token.</p></div></body></html>";
             let bad_resp = format!(
                 "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                 bad_html.len(),
@@ -445,9 +448,9 @@ pub async fn start_oauth_login(
         }
 
         let html_body = if returned_error.is_none() && returned_code.is_some() {
-            "<!doctype html><html><body style=\"background:#111315;color:#eceef0;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;\"><div style=\"border:1px solid #c94a38;padding:24px 32px;text-align:center;\"><h2>PoE2 Nexus — Connected</h2><p style=\"color:#c8cdd3;\">Authorization received safely. You can close this browser tab.</p></div></body></html>"
+            "<!doctype html><html><body style=\"background:#0f1a1b;color:#f0e8d6;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;\"><div style=\"background:#172526;border:1px solid #8bca6a;border-radius:8px;padding:24px 32px;text-align:center;\"><h2 style=\"color:#e6d8b8;\">PoE2 Nexus — Connected</h2><p style=\"color:#f0e8d6;\">Authorization received safely. You can close this browser tab.</p></div></body></html>"
         } else {
-            "<!doctype html><html><body style=\"background:#111315;color:#f87171;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;\"><div style=\"border:1px solid #d94c3d;padding:24px 32px;text-align:center;\"><h2>PoE2 Nexus — Authorization Failed</h2><p style=\"color:#c8cdd3;\">Access was denied or authorization code missing.</p></div></body></html>"
+            "<!doctype html><html><body style=\"background:#0f1a1b;color:#ec6a55;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;\"><div style=\"background:#172526;border:1px solid #ec6a55;border-radius:8px;padding:24px 32px;text-align:center;\"><h2>PoE2 Nexus — Authorization Failed</h2><p style=\"color:#f0e8d6;\">Access was denied or authorization code missing.</p></div></body></html>"
         };
 
         let response = format!(
@@ -633,21 +636,26 @@ async fn get_valid_access_token(
         return Ok(vault.access_token);
     }
 
-    // Serialize concurrent refresh attempts so OAuth 2.1 refresh-token rotation never collides
+    // Event-driven single-flight serialization so OAuth 2.1 refresh-token rotation never collides
+    // and waiting callers never spin calling Windows DPAPI / SQLite every 80ms.
     let stale_token = vault.access_token.clone();
-    let mut waited_ms = 0u64;
+    let notify = OAUTH_REFRESH_NOTIFY.get_or_init(Notify::new);
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
     let _refresh_guard = loop {
+        let notified = notify.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
         if OAUTH_REFRESH_IN_FLIGHT
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_ok()
         {
             break OAuthRefreshGuard;
         }
-        if waited_ms >= 15_000 {
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
             return Err("Timed out waiting for concurrent OAuth token refresh".to_string());
         }
-        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
-        waited_ms += 80;
+        let _ = tokio::time::timeout(deadline.saturating_duration_since(now), notified).await;
         if let Some(fresh) = load_vault(db_mutex)? {
             if fresh.access_token != stale_token && !is_vault_expired(&fresh.expires_at, 60) {
                 return Ok(fresh.access_token);

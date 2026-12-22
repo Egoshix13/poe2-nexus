@@ -55,7 +55,6 @@
   --color-line: rgb(176 214 205 / 0.1);
   --color-line-strong: rgb(176 214 205 / 0.2);
   --color-veil: rgb(176 214 205 / 0.045);
-  --color-veil-strong: rgb(176 214 205 / 0.09);
 
   /* Bone */
   --color-ink: #f0e8d6;
@@ -68,11 +67,8 @@
   /* Data hues. The -hi variant is for text on a tint of the same hue. */
   --color-gain: #8bca6a;
   --color-gain-hi: #b5e29c;
-  --color-loss: #ec6a55;
   --color-loss-hi: #f9ac9a;
-  --color-warn: #e3a53c;
   --color-warn-hi: #f3cb7e;
-  --color-info: #62acdf;
   --color-info-hi: #a8d4f3;
 
   /* Factions, from FACTION_COLORS in packages/shared */

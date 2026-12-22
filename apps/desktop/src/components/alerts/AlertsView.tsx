@@ -11,6 +11,7 @@ import {
 } from '@poe2-nexus/shared';
 import { Bell, BellOff, BellRing, Crosshair, Flame, Trash2 } from 'lucide-react';
 import { currencyLabel, formatRelativeTime } from '../../lib/format';
+import { useWindowVisible } from '../../hooks/useWindowVisible';
 
 interface AlertsViewProps {
   watches: WatchedCastle[];
@@ -40,16 +41,18 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
   locale,
 }) => {
   const t = getDictionary(locale);
+  const windowVisible = useWindowVisible();
   const [, setRelTick] = useState(0);
 
   // Keep relative timestamps in the notification feed fresh every 30s while populated & visible
   useEffect(() => {
-    if (feed.length === 0) return;
+    if (feed.length === 0 || !windowVisible) return;
+    setRelTick((n) => n + 1);
     const id = window.setInterval(() => {
-      if (!document.hidden) setRelTick((n) => n + 1);
+      setRelTick((n) => n + 1);
     }, 30_000);
     return () => window.clearInterval(id);
-  }, [feed.length]);
+  }, [feed.length, windowVisible]);
 
   return (
     <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden bg-ground p-4 text-body text-ink">
@@ -157,6 +160,7 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
                         <button
                           key={field}
                           type="button"
+                          aria-pressed={active}
                           onClick={() => onUpdateWatch({ ...w, [field]: !active })}
                           className={`rounded-md border px-2 py-0.5 transition-colors ${
                             active

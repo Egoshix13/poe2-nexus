@@ -228,7 +228,39 @@ pub fn validate_hotkey_combo(combo: &str) -> Result<(), String> {
         .map_err(|_| format!("Unrecognized shortcut syntax: '{trimmed}'"))
 }
 
+fn normalize_hotkey_signature(combo: &str) -> Option<String> {
+    let trimmed = combo.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let parts: Vec<String> = trimmed
+        .split('+')
+        .map(|p| p.trim().to_ascii_lowercase())
+        .filter(|p| !p.is_empty())
+        .collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    let mut mods: Vec<&str> = parts[..parts.len() - 1]
+        .iter()
+        .map(|m| match m.as_str() {
+            "control" => "ctrl",
+            "command" | "cmd" | "meta" => "super",
+            other => other,
+        })
+        .collect();
+    mods.sort_unstable();
+    mods.dedup();
+    let key = match parts[parts.len() - 1].as_str() {
+        "esc" => "escape",
+        "del" => "delete",
+        other => other,
+    };
+    Some(format!("{}+{key}", mods.join("+")))
+}
+
 pub fn validate_hotkey_config(cfg: &HotkeyConfig) -> Result<(), String> {
+    let mut seen: std::collections::HashMap<String, &'static str> = std::collections::HashMap::new();
     for (name, val) in [
         ("toggleOverlay", &cfg.toggle_overlay),
         ("openWarMap", &cfg.open_war_map),
@@ -237,6 +269,14 @@ pub fn validate_hotkey_config(cfg: &HotkeyConfig) -> Result<(), String> {
         ("priceCheck", &cfg.price_check),
     ] {
         validate_hotkey_combo(val).map_err(|e| format!("{name}: {e}"))?;
+        if let Some(sig) = normalize_hotkey_signature(val) {
+            if let Some(prev_name) = seen.insert(sig, name) {
+                return Err(format!(
+                    "Duplicate shortcut '{}' assigned to both {prev_name} and {name}",
+                    val.trim()
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -319,6 +359,7 @@ pub fn toggle_overlay_window(app: &AppHandle) {
             emit_overlay_visibility(app, "overlay", false);
         } else {
             let _ = win.show();
+            let _ = win.unminimize();
             let _ = win.set_focus();
             emit_overlay_visibility(app, "overlay", true);
         }
@@ -690,6 +731,30 @@ mod tests {
                 "Expected hotkey to be rejected: {bad}"
             );
         }
+
+        // Duplicate hotkey rejection across slots (including modifier order / alias normalization)
+        assert!(validate_hotkey_config(&HotkeyConfig::default()).is_ok());
+        let dup = HotkeyConfig {
+            price_check: "alt+w".to_string(),
+            ..Default::default()
+        };
+        let err = validate_hotkey_config(&dup).unwrap_err();
+        assert!(err.contains("Duplicate shortcut"), "got: {err}");
+
+        let alias_dup = HotkeyConfig {
+            toggle_overlay: "Ctrl+Alt+H".to_string(),
+            price_check: "alt+control+h".to_string(),
+            ..Default::default()
+        };
+        assert!(validate_hotkey_config(&alias_dup).is_err());
+
+        // Multiple empty (disabled) shortcuts are allowed and must not collide
+        let disabled = HotkeyConfig {
+            open_war_map: String::new(),
+            open_alva: String::new(),
+            ..Default::default()
+        };
+        assert!(validate_hotkey_config(&disabled).is_ok());
     }
 
     #[test]

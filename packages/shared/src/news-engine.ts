@@ -36,26 +36,6 @@ export type NewsBlock =
   | { kind: 'list'; items: NewsInlineSpan[][] }
   | { kind: 'quote'; spans: NewsInlineSpan[] };
 
-export function classifyPoe2News(title: string, contents = ''): Poe2NewsCategory {
-  const t = title.toLowerCase();
-  if (/patch\s*notes?|hotfix|restart|maintenance|\b\d+\.\d+\.\d+[a-z]?\b/.test(t)) {
-    return 'patch';
-  }
-  if (/what we are working on|dev(?:eloper)?\s*(?:post|update|q&a|interview)|balance|changes coming|upcoming/.test(t)) {
-    return 'dev';
-  }
-  if (/conquerors|challenge rewards|full release is here|fully releases|expansion|league|cinematic|new .* uniques|ascendancy/.test(t)) {
-    return 'league';
-  }
-  if (/twitch drops|mystery box|discord quest|refer a friend|giveaway|race|event|supporter/.test(t)) {
-    return 'event';
-  }
-  if (/halved the gold|patch notes|bug fix/i.test(contents)) {
-    return 'dev';
-  }
-  return 'news';
-}
-
 function decodeHtmlEntities(input: string): string {
   return input
     .replace(/&#x([0-9a-f]{1,6});/gi, (m, hex: string) => {

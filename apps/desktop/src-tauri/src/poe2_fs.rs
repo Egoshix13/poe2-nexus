@@ -1015,6 +1015,36 @@ pub fn read_client_log_tail_if_changed(
     })
 }
 
+/// Splits any incomplete trailing multi-byte UTF-8 sequence (1..=3 bytes) off the end of `buf`
+/// so chunked 256 KB reads or mid-character writes never corrupt non-ASCII lines into U+FFFD.
+fn split_trailing_incomplete_utf8(buf: &[u8]) -> (&[u8], &[u8]) {
+    let tail_start = buf.len().saturating_sub(4);
+    let mut i = buf.len();
+    while i > tail_start {
+        i -= 1;
+        let b = buf[i];
+        if (b & 0xC0) != 0x80 {
+            let expected_len = if b < 0x80 {
+                1
+            } else if (b & 0xE0) == 0xC0 {
+                2
+            } else if (b & 0xF0) == 0xE0 {
+                3
+            } else if (b & 0xF8) == 0xF0 {
+                4
+            } else {
+                return (buf, &[]);
+            };
+            let actual_len = buf.len() - i;
+            if actual_len < expected_len && buf[i + 1..].iter().all(|&c| (c & 0xC0) == 0x80) {
+                return (&buf[..i], &buf[i..]);
+            }
+            return (buf, &[]);
+        }
+    }
+    (buf, &[])
+}
+
 /// Lightweight incremental byte-offset delta watcher for `Client.txt`.
 /// Uses handle-based `file.metadata()` so appended lines (whispers, zone changes, boss kills)
 /// are emitted in <500ms while reading only the newly appended delta bytes (instead of 768 KB).
@@ -1023,6 +1053,7 @@ pub struct ClientLogDeltaWatcher {
     tracked_path: Option<PathBuf>,
     last_offset: u64,
     partial_line: String,
+    pending_utf8: Vec<u8>,
     initialized: bool,
 }
 
@@ -1042,16 +1073,20 @@ impl ClientLogDeltaWatcher {
             self.tracked_path = Some(path);
             self.last_offset = total_len;
             self.partial_line.clear();
+            self.pending_utf8.clear();
             self.initialized = true;
             return None;
         }
 
         let mut reset = false;
         if total_len < self.last_offset {
-            // File was truncated or rotated
+            // File was truncated or rotated: rewind at most CLIENT_DELTA_MAX_BYTES so the reset tick
+            // lands cleanly at EOF (`last_offset == total_len`) and never replays duplicate lines on tick 2
+            // after the frontend reloads the full tail on `reset: true`.
             reset = true;
-            self.last_offset = total_len.saturating_sub(CLIENT_TAIL_BYTES);
+            self.last_offset = total_len.saturating_sub(CLIENT_DELTA_MAX_BYTES);
             self.partial_line.clear();
+            self.pending_utf8.clear();
         }
 
         if total_len == self.last_offset && !reset {
@@ -1075,14 +1110,25 @@ impl ClientLogDeltaWatcher {
 
         let start_pos = self.last_offset;
         file.seek(SeekFrom::Start(start_pos)).ok()?;
-        let mut buf = Vec::with_capacity(to_read as usize);
-        (&file).take(to_read).read_to_end(&mut buf).ok()?;
-        if buf.is_empty() && !reset {
+        let mut raw_buf = Vec::with_capacity(self.pending_utf8.len() + to_read as usize);
+        if !self.pending_utf8.is_empty() {
+            raw_buf.extend_from_slice(&self.pending_utf8);
+            self.pending_utf8.clear();
+        }
+        let read_start = raw_buf.len();
+        (&file).take(to_read).read_to_end(&mut raw_buf).ok()?;
+        let bytes_read = (raw_buf.len() - read_start) as u64;
+        if bytes_read == 0 && !reset {
             return None;
         }
-        self.last_offset = start_pos.saturating_add(buf.len() as u64);
+        self.last_offset = start_pos.saturating_add(bytes_read);
 
-        let mut chunk = String::from_utf8_lossy(&buf).into_owned();
+        let (valid_slice, trailing_incomplete) = split_trailing_incomplete_utf8(&raw_buf);
+        if !trailing_incomplete.is_empty() {
+            self.pending_utf8.extend_from_slice(trailing_incomplete);
+        }
+
+        let mut chunk = String::from_utf8_lossy(valid_slice).into_owned();
         if reset && start_pos > 0 {
             if let Some(nl) = chunk.find('\n') {
                 chunk = chunk[nl + 1..].to_string();
@@ -1266,6 +1312,77 @@ mod tests {
         assert!(ev2.reset);
         assert_eq!(ev2.lines.len(), 1);
         assert!(ev2.lines[0].contains("LOG FILE OPENING"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn client_log_delta_watcher_handles_large_truncation_without_replay_and_utf8_splits() {
+        use std::io::Write;
+
+        let dir = std::env::temp_dir().join(format!(
+            "poe2_nexus_delta_edge_{}",
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let log_path = dir.join("Client.txt");
+        let path_str = log_path.to_string_lossy().to_string();
+
+        // 1. Seed a large >500 KB file so watcher arms past 500 KB
+        let big_initial = "2026/12/22 10:00:00 1 a [INFO Client 1] Initial log line padding 0123456789\n"
+            .repeat(8000);
+        assert!(big_initial.len() > 500_000);
+        fs::write(&log_path, &big_initial).unwrap();
+
+        let mut watcher = ClientLogDeltaWatcher::new();
+        assert!(watcher.poll_delta(&path_str).is_none());
+
+        // 2. Rotate/truncate to ~320 KB (> CLIENT_DELTA_MAX_BYTES 256 KB, < initial 500 KB)
+        let rotated = "2026/12/22 11:00:00 2 b [INFO Client 1] Rotated map line padding 0123456789\n"
+            .repeat(4400);
+        assert!(rotated.len() as u64 > CLIENT_DELTA_MAX_BYTES);
+        assert!(rotated.len() < big_initial.len());
+        fs::write(&log_path, &rotated).unwrap();
+
+        let reset_ev = watcher
+            .poll_delta(&path_str)
+            .expect("expected reset delta on large truncation");
+        assert!(reset_ev.reset);
+        assert_eq!(reset_ev.size_bytes, rotated.len() as u64);
+        // CRITICAL regression check: next poll must return None (zero duplicate replay of rotated lines!)
+        assert!(
+            watcher.poll_delta(&path_str).is_none(),
+            "poll immediately after >256 KB truncation must not replay duplicate lines"
+        );
+
+        // 3. Split 2-byte ('é' = C3 A9), 3-byte ('Я' = D0 AF? actually '€' = E2 82 AC), and 4-byte ('🔥' = F0 9F 94 A5)
+        //    UTF-8 sequences across consecutive writes — must reassemble cleanly with zero U+FFFD!
+        {
+            let mut f = fs::OpenOptions::new().append(true).open(&log_path).unwrap();
+            f.write_all(b"2026/12/22 11:05:00 3 c [INFO Client 1] @From \xC3").unwrap();
+        }
+        assert!(watcher.poll_delta(&path_str).is_none());
+        {
+            let mut f = fs::OpenOptions::new().append(true).open(&log_path).unwrap();
+            f.write_all(b"\xA9ric: Prix 10\xE2\x82").unwrap();
+        }
+        assert!(watcher.poll_delta(&path_str).is_none());
+        {
+            let mut f = fs::OpenOptions::new().append(true).open(&log_path).unwrap();
+            f.write_all(b"\xAC \xF0\x9F").unwrap();
+        }
+        assert!(watcher.poll_delta(&path_str).is_none());
+        {
+            let mut f = fs::OpenOptions::new().append(true).open(&log_path).unwrap();
+            f.write_all(b"\x94\xA5\n").unwrap();
+        }
+        let utf8_ev = watcher
+            .poll_delta(&path_str)
+            .expect("expected reassembled multi-byte UTF-8 line");
+        assert!(!utf8_ev.reset);
+        assert_eq!(utf8_ev.lines.len(), 1);
+        assert!(utf8_ev.lines[0].contains("@From éric: Prix 10€ 🔥"));
+        assert!(!utf8_ev.lines[0].contains('\u{FFFD}'));
 
         let _ = fs::remove_dir_all(&dir);
     }

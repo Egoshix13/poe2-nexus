@@ -16,7 +16,7 @@
       navFaq: 'ToS & FAQ',
       navDownload: 'Download',
       heroNote: 'Free and open source, for Path of Exile 2 (1.0) and Conquerors of Wraeclast',
-      heroTitle: 'The ~5.2 MB native command center for Path of Exile 2',
+      heroTitle: 'The ~5.5 MB native command center for Path of Exile 2',
       heroLead:
         'Press <strong>Ctrl+E</strong> on an item and get its price, its <strong>PoB2 DPS/EHP delta</strong> and its craft cost at your cursor. Waystone radar, war map, Alva economy and session tracking live in the same window. No Overwolf, no ads, no telemetry.',
       heroDownload: 'Download for Windows',
@@ -49,6 +49,7 @@
       demoWsMods: 'Mods on this Waystone',
       demoWsTip: 'Pick your build above: the verdict changes with it.',
       demoFoot: 'ESC close · Ctrl+E · Click row = whisper',
+      demoStatsCount: '19,085 stats',
       pulseLabel: 'Live in Conquerors, softcore',
       pulseDivineKey: '1 Divine',
       pulseWarKey: 'Citadels',
@@ -88,7 +89,7 @@
       cmpColFeature: 'Feature',
       cmpColOthers: 'Typical Electron or Overwolf overlay',
       cmpRow1: 'Installer size',
-      cmpRow1Nexus: '~5.2 MB native Rust (Tauri v2)',
+      cmpRow1Nexus: '~5.5 MB native Rust (Tauri v2)',
       cmpRow1Other: '90–150 MB',
       cmpRow2: 'Ads, paid tiers, telemetry',
       cmpRow2Nexus: 'None, free and GPLv3',
@@ -183,7 +184,7 @@
       navFaq: 'ToS & FAQ',
       navDownload: 'Télécharger',
       heroNote: 'Gratuit et open source, pour Path of Exile 2 (1.0) et Conquerors of Wraeclast',
-      heroTitle: 'Le command center natif de ~5,2 Mo pour Path of Exile 2',
+      heroTitle: 'Le command center natif de ~5,5 Mo pour Path of Exile 2',
       heroLead:
         'Appuyez sur <strong>Ctrl+E</strong> sur un objet : son prix, son <strong>delta DPS/EHP PoB2</strong> et son coût de craft s’affichent au curseur. Radar Waystone, carte de guerre, économie Alva et suivi de session tiennent dans la même fenêtre. Sans Overwolf, sans pub, sans télémétrie.',
       heroDownload: 'Télécharger pour Windows',
@@ -216,6 +217,7 @@
       demoWsMods: 'Mods de cette Waystone',
       demoWsTip: 'Choisissez votre build au-dessus : le verdict change avec lui.',
       demoFoot: 'ESC fermer · Ctrl+E · Clic ligne = whisper',
+      demoStatsCount: '19 085 stats',
       pulseLabel: 'En direct dans Conquerors, softcore',
       pulseDivineKey: '1 Divine',
       pulseWarKey: 'Citadelles',
@@ -255,7 +257,7 @@
       cmpColFeature: 'Fonction',
       cmpColOthers: 'Overlay Electron ou Overwolf classique',
       cmpRow1: 'Taille de l’installateur',
-      cmpRow1Nexus: '~5,2 Mo natif Rust (Tauri v2)',
+      cmpRow1Nexus: '~5,5 Mo natif Rust (Tauri v2)',
       cmpRow1Other: '90–150 Mo',
       cmpRow2: 'Pubs, abonnements, télémétrie',
       cmpRow2Nexus: 'Aucun, gratuit et GPLv3',
@@ -632,7 +634,7 @@
   let activeScreen = 'map';
   let warCounts = null;
   let hydratedVersion = '1.7.0';
-  let hydratedMb = '5.2';
+  let hydratedMb = '5.5';
 
   const byId = (id) => document.getElementById(id);
   const make = (tag, className, text) => {
@@ -652,6 +654,22 @@
     return svg;
   };
 
+  const prefersReducedMotion = () =>
+    Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+  function setFormattedText(el, text) {
+    el.textContent = '';
+    const parts = text.split(/(<strong>.*?<\/strong>)/g);
+    parts.forEach((part) => {
+      if (!part) return;
+      if (part.startsWith('<strong>') && part.endsWith('</strong>')) {
+        el.append(make('strong', '', part.slice(8, -9)));
+      } else {
+        el.append(document.createTextNode(part));
+      }
+    });
+  }
+
   function syncVersionAndSizeCopy() {
     const fr = lang === 'fr';
     const size = fr ? `${hydratedMb.replace('.', ',')} Mo` : `${hydratedMb} MB`;
@@ -662,6 +680,12 @@
     set('nav-version', `v${hydratedVersion}`);
     set('footer-version', `v${hydratedVersion}`);
     set('cmp-version', `v${hydratedVersion}`);
+    set(
+      'hero-title',
+      fr
+        ? `Le command center natif de ~${size} pour Path of Exile 2`
+        : `The ~${size} native command center for Path of Exile 2`
+    );
     set('hero-download-meta', `v${hydratedVersion} · ~${size}`);
     set('stat-size', size);
     set('rm1-badge', `${fr ? 'DISPO' : 'LIVE'} · v${hydratedVersion}`);
@@ -682,7 +706,8 @@
     if (!video || !source) return;
     const file = lang === 'fr' ? './demo-fr.mp4' : './demo.mp4';
     if (source.getAttribute('src') === file) return;
-    const wasPaused = video.paused && !video.autoplay;
+    const reduced = prefersReducedMotion();
+    const wasPaused = reduced || (video.paused && !video.autoplay);
     source.setAttribute('src', file);
     video.poster = `shots/demo-poster-${lang}.webp`;
     byId('demo-reel-link')?.setAttribute('href', file);
@@ -697,7 +722,7 @@
       const key = el.getAttribute('data-i18n');
       if (!key || !(key in dict)) return;
       if (key === 'heroLead' || key === 'heroHypeText') {
-        el.innerHTML = dict[key];
+        setFormattedText(el, dict[key]);
       } else {
         el.textContent = dict[key];
       }
@@ -967,7 +992,7 @@
       const mb =
         exeAsset && typeof exeAsset.size === 'number' && Number.isFinite(exeAsset.size) && exeAsset.size > 0
           ? (exeAsset.size / 1_000_000).toFixed(1)
-          : '5.2';
+          : '5.5';
 
       const info = {
         version: cleanVer,
@@ -1084,7 +1109,7 @@
     const btn = byId('demo-reel-toggle');
     if (!video || !btn) return;
 
-    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (prefersReducedMotion()) {
       video.autoplay = false;
       video.removeAttribute('autoplay');
       video.pause();
@@ -1146,12 +1171,18 @@
     activeScreen = key;
     renderScreen();
   });
+  const preloadedShots = new Set();
   railButtons.forEach((btn) => {
-    // Load the capture as soon as the pointer or the focus reaches the button
+    // Load the capture as soon as the pointer or keyboard focus reaches the button
+    const screen = btn.getAttribute('data-screen');
     const preload = () => {
-      new Image().src = `shots/${btn.getAttribute('data-screen')}-${lang}.webp`;
+      const src = `shots/${screen}-${lang}.webp`;
+      if (preloadedShots.has(src)) return;
+      preloadedShots.add(src);
+      new Image().src = src;
     };
-    btn.addEventListener('pointerenter', preload, { once: true });
+    btn.addEventListener('pointerenter', preload);
+    btn.addEventListener('focus', preload);
   });
 
   const setMods = (pick) => {
@@ -1182,8 +1213,8 @@
     renderWaystoneDemo();
   });
 
-  applyTranslations();
   setupDemoReelMotion();
+  applyTranslations();
   void hydrateLatestGitHubRelease();
   void hydrateWraeclastPulse();
 })();

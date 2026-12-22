@@ -407,6 +407,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
         >
           <button
             type="button"
+            aria-pressed={showTerritories}
             onClick={() => setShowTerritories((v) => !v)}
             title={t.war.territories}
             className={`flex h-7 items-center gap-1.5 rounded-md px-2 text-body font-medium transition-colors ${
@@ -423,6 +424,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
 
           <button
             type="button"
+            aria-pressed={frontlinesOnly}
             onClick={() => setFrontlinesOnly((v) => !v)}
             title={t.war.frontline}
             className={`flex h-7 items-center gap-1.5 rounded-md px-2 text-body font-medium transition-colors ${
@@ -567,7 +569,7 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                   <div className="flex flex-wrap gap-1.5">
                     {selectedCastle.adjacent_castle_indices.map((adjIdx) => {
                       const adj = castleMap.get(adjIdx);
-                      const col = adj ? FACTION_COLORS[adj.faction].primary : '#96a8a2';
+                      const col = adj ? FACTION_COLORS[adj.faction].primary : 'var(--color-ink-3)';
                       return (
                         <button
                           key={adjIdx}
@@ -645,111 +647,148 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
             <div className="min-h-0 flex-1 overflow-y-auto text-body">
               {rightTab === 'leaderboard' && (
                 <div className="divide-y divide-line">
-                  {leaderboard.slice(0, 50).map((entry, idx) => (
-                    <button
-                      key={entry.account}
-                      type="button"
-                      onClick={() => focusCastle(entry.strongestCastleIndex)}
-                      className="flex w-full items-center justify-between px-3.5 py-2 text-left transition-colors hover:bg-veil"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span className="w-5 font-mono-num text-small text-ink-3">
-                          {String(idx + 1).padStart(2, '0')}
-                        </span>
-                        <FactionSigil faction={entry.faction} className="h-3.5 w-3.5 shrink-0" />
-                        <span className="truncate text-ink">{entry.account}</span>
-                      </div>
-                      <div className="ml-2 flex shrink-0 items-center gap-2.5 font-mono-num text-small">
-                        <span className="font-semibold text-ink">{entry.castles}x</span>
-                        <span className="w-12 text-right text-ink-3">
-                          {formatNumber(entry.totalCommanders)}
-                        </span>
-                      </div>
-                    </button>
-                  ))}
+                  {leaderboard.length === 0 ? (
+                    <div className="p-6 text-center text-body text-ink-3">
+                      {loading
+                        ? locale === 'fr'
+                          ? 'Chargement…'
+                          : 'Loading…'
+                        : locale === 'fr'
+                          ? 'Aucune citadelle chargée pour cette ligue.'
+                          : 'No citadels loaded for this league.'}
+                    </div>
+                  ) : (
+                    leaderboard.slice(0, 50).map((entry, idx) => (
+                      <button
+                        key={entry.account}
+                        type="button"
+                        onClick={() => focusCastle(entry.strongestCastleIndex)}
+                        className="flex w-full items-center justify-between px-3.5 py-2 text-left transition-colors hover:bg-veil"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="w-5 font-mono-num text-small text-ink-3">
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <FactionSigil faction={entry.faction} className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate text-ink">{entry.account}</span>
+                        </div>
+                        <div className="ml-2 flex shrink-0 items-center gap-2.5 font-mono-num text-small">
+                          <span className="font-semibold text-ink">{entry.castles}x</span>
+                          <span className="w-12 text-right text-ink-3">
+                            {formatNumber(entry.totalCommanders)}
+                          </span>
+                        </div>
+                      </button>
+                    ))
+                  )}
                 </div>
               )}
 
               {rightTab === 'events' && (
                 <div>
-                  {events.length > 0 && (
+                  {events.length === 0 && recentCaptures.length === 0 ? (
+                    <div className="p-6 text-center text-body text-ink-3">
+                      {loading
+                        ? locale === 'fr'
+                          ? 'Chargement…'
+                          : 'Loading…'
+                        : locale === 'fr'
+                          ? 'Aucun événement ou capture récente disponible.'
+                          : 'No live events or recent captures available.'}
+                    </div>
+                  ) : (
                     <>
-                      <div className="border-b border-line bg-inset px-3.5 py-1.5 text-small font-medium text-ink-2">
-                        {t.war.liveEventsHeader} ({events.length})
+                      {events.length > 0 && (
+                        <>
+                          <div className="border-b border-line bg-inset px-3.5 py-1.5 text-small font-medium text-ink-2">
+                            {t.war.liveEventsHeader} ({events.length})
+                          </div>
+                          <div className="divide-y divide-line">
+                            {events.slice(0, 30).map((ev) => (
+                              <button
+                                key={ev.id}
+                                type="button"
+                                onClick={() => focusCastle(ev.castleIndex)}
+                                className="w-full px-3.5 py-2 text-left transition-colors hover:bg-veil"
+                              >
+                                <div className="flex items-center justify-between font-mono-num text-small">
+                                  <span className="font-semibold text-ink">
+                                    {t.war.citadel} #{ev.castleIndex}
+                                  </span>
+                                  <span className="text-ink-3">
+                                    {formatRelativeTime(ev.timestamp, locale)}
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 text-body text-ink-2">
+                                  {ev.eventType === 'captured' ? (
+                                    <>
+                                      <strong className="text-ink">
+                                        {ev.newAccount || ev.newFaction}
+                                      </strong>{' '}
+                                      {t.war.capturedEvent} #{ev.castleIndex}
+                                      {ev.oldFaction ? ` (${ev.oldFaction} → ${ev.newFaction})` : ''}
+                                    </>
+                                  ) : ev.eventType === 'blood_moon_started' ? (
+                                    <span className="text-loss-hi">
+                                      {t.war.bloodMoonEvent} #{ev.castleIndex}
+                                    </span>
+                                  ) : (
+                                    <span className="text-warn-hi">
+                                      {t.war.citadel} #{ev.castleIndex} {t.war.underAttackEvent}
+                                    </span>
+                                  )}
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+
+                      <div className="border-y border-line bg-inset px-3.5 py-1.5 text-small font-medium text-ink-3">
+                        {t.war.recentCapturesHeader} ({recentCaptures.length})
                       </div>
                       <div className="divide-y divide-line">
-                        {events.slice(0, 30).map((ev) => (
+                        {recentCaptures.map((c) => (
                           <button
-                            key={ev.id}
+                            key={`cap-${c.index}`}
                             type="button"
-                            onClick={() => focusCastle(ev.castleIndex)}
-                            className="w-full px-3.5 py-2 text-left transition-colors hover:bg-veil"
+                            onClick={() => focusCastle(c.index)}
+                            className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left transition-colors hover:bg-veil"
                           >
-                            <div className="flex items-center justify-between font-mono-num text-small">
-                              <span className="font-semibold text-ink">
-                                {t.war.citadel} #{ev.castleIndex}
-                              </span>
-                              <span className="text-ink-3">
-                                {formatRelativeTime(ev.timestamp, locale)}
-                              </span>
+                            <div className="flex min-w-0 items-center gap-2">
+                              <FactionSigil faction={c.faction} className="h-3.5 w-3.5 shrink-0" />
+                              <div className="min-w-0">
+                                <div className="truncate text-ink">{c.account}</div>
+                                <div className="font-mono-num text-small text-ink-3">
+                                  #{c.index} · {c.faction} · {formatNumber(c.commanders)} cmd
+                                </div>
+                              </div>
                             </div>
-                            <div className="mt-0.5 text-body text-ink-2">
-                              {ev.eventType === 'captured' ? (
-                                <>
-                                  <strong className="text-ink">
-                                    {ev.newAccount || ev.newFaction}
-                                  </strong>{' '}
-                                  {t.war.capturedEvent} #{ev.castleIndex}
-                                  {ev.oldFaction ? ` (${ev.oldFaction} → ${ev.newFaction})` : ''}
-                                </>
-                              ) : ev.eventType === 'blood_moon_started' ? (
-                                <span className="text-loss-hi">
-                                  {t.war.bloodMoonEvent} #{ev.castleIndex}
-                                </span>
-                              ) : (
-                                <span className="text-warn-hi">
-                                  {t.war.citadel} #{ev.castleIndex} {t.war.underAttackEvent}
-                                </span>
-                              )}
-                            </div>
+                            <span className="shrink-0 font-mono-num text-small text-ink-3">
+                              {formatRelativeTime(c.captured, locale)}
+                            </span>
                           </button>
                         ))}
                       </div>
                     </>
                   )}
-
-                  <div className="border-y border-line bg-inset px-3.5 py-1.5 text-small font-medium text-ink-3">
-                    {t.war.recentCapturesHeader} ({recentCaptures.length})
-                  </div>
-                  <div className="divide-y divide-line">
-                    {recentCaptures.map((c) => (
-                      <button
-                        key={`cap-${c.index}`}
-                        type="button"
-                        onClick={() => focusCastle(c.index)}
-                        className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left transition-colors hover:bg-veil"
-                      >
-                        <div className="flex min-w-0 items-center gap-2">
-                          <FactionSigil faction={c.faction} className="h-3.5 w-3.5 shrink-0" />
-                          <div className="min-w-0">
-                            <div className="truncate text-ink">{c.account}</div>
-                            <div className="font-mono-num text-small text-ink-3">
-                              #{c.index} · {c.faction} · {formatNumber(c.commanders)} cmd
-                            </div>
-                          </div>
-                        </div>
-                        <span className="shrink-0 font-mono-num text-small text-ink-3">
-                          {formatRelativeTime(c.captured, locale)}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
                 </div>
               )}
 
               {rightTab === 'factions' && (
                 <div className="divide-y divide-line">
-                  {factionSummaries.map((fs) => (
+                  {factionSummaries.length === 0 ? (
+                    <div className="p-6 text-center text-body text-ink-3">
+                      {loading
+                        ? locale === 'fr'
+                          ? 'Chargement…'
+                          : 'Loading…'
+                        : locale === 'fr'
+                          ? 'Aucune donnée de faction disponible.'
+                          : 'No faction breakdown available.'}
+                    </div>
+                  ) : (
+                    factionSummaries.map((fs) => (
                     <div key={fs.faction} className="p-3.5">
                       <div className="flex items-center justify-between">
                         <span className="flex items-center gap-2">
@@ -781,7 +820,8 @@ export const WarMapView: React.FC<WarMapViewProps> = ({
                         </div>
                       </div>
                     </div>
-                  ))}
+                  ))
+                  )}
 
                   {hotspots.length > 0 && (
                     <div>

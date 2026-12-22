@@ -11,9 +11,11 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
+use tokio::sync::Notify;
 
 static CAPTURE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 static STATS_IN_FLIGHT: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+static STATS_NOTIFY: OnceLock<Notify> = OnceLock::new();
 static STATS_MEM_CACHE: OnceLock<Mutex<HashMap<String, (i64, Value)>>> = OnceLock::new();
 
 const TRADE2_LEAGUES_URL: &str = "https://www.pathofexile.com/api/trade2/data/leagues";
@@ -1264,10 +1266,12 @@ pub async fn capture_poe2_item_clipboard_for_hotkey(
     {
         return Ok(ClipboardCaptureOutcome::EmptyOrNotItem);
     }
-    let _in_flight = CaptureInFlightGuard;
+    let in_flight = CaptureInFlightGuard;
     let trigger_vk = parse_hotkey_trigger_vk(hotkey);
 
     tokio::task::spawn_blocking(move || {
+        // Keep guard inside spawn_blocking so async cancellation never releases CAPTURE_IN_FLIGHT early
+        let _in_flight = in_flight;
         let in_game = is_poe2_foreground();
         let prev_res = read_clipboard_text();
         let prev = prev_res.as_ref().ok().cloned();
@@ -1357,6 +1361,8 @@ impl Drop for StatsInFlightGuard {
         let map = STATS_IN_FLIGHT.get_or_init(|| Mutex::new(HashSet::new()));
         let mut set = map.lock().unwrap_or_else(|e| e.into_inner());
         set.remove(&self.0);
+        drop(set);
+        STATS_NOTIFY.get_or_init(Notify::new).notify_waiters();
     }
 }
 
@@ -1415,7 +1421,10 @@ pub async fn load_or_fetch_trade2_stats(
     locale: &str,
     force_refresh: bool,
 ) -> Result<Value, String> {
-    let (lang, _) = trade2_host_for_locale(Some(locale));
+    let (raw_lang, _) = trade2_host_for_locale(Some(locale));
+    // `ko` routes to the EN Trade2 stats host (`www.pathofexile.com`); alias to `en` so we never
+    // download or store a duplicate 1.5 MB dictionary under `trade2_stats_ko_v1`.
+    let lang = if raw_lang == "ko" { "en" } else { raw_lang };
     let cache_key = format!("trade2_stats_{lang}_v1");
 
     let (mut stale_cached_val, is_fresh) = read_cached_trade2_stats_async(db_mutex, &cache_key).await;
@@ -1425,10 +1434,15 @@ pub async fn load_or_fetch_trade2_stats(
         }
     }
 
-    // Single-flight deduplication per locale with bounded wait timeout
+    // Event-driven single-flight deduplication per locale with bounded wait deadline
     let in_flight_set = STATS_IN_FLIGHT.get_or_init(|| Mutex::new(HashSet::new()));
-    let mut waited_ms = 0u64;
+    let notify = STATS_NOTIFY.get_or_init(Notify::new);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let mut waited = false;
     let guard = loop {
+        let notified = notify.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
         let acquired = {
             let mut set = in_flight_set.lock().unwrap_or_else(|e| e.into_inner());
             set.insert(lang.to_string())
@@ -1436,14 +1450,6 @@ pub async fn load_or_fetch_trade2_stats(
         if acquired {
             break StatsInFlightGuard(lang.to_string());
         }
-        if waited_ms >= 20_000 {
-            if let Some(stale) = stale_cached_val {
-                return Ok(stale);
-            }
-            return Err(format!("Timed out waiting for Trade2 stats ({lang}) download"));
-        }
-        tokio::time::sleep(Duration::from_millis(80)).await;
-        waited_ms += 80;
         if !force_refresh {
             let (peer_val, peer_fresh) = read_cached_trade2_stats_async(db_mutex, &cache_key).await;
             if peer_fresh {
@@ -1452,8 +1458,17 @@ pub async fn load_or_fetch_trade2_stats(
                 }
             }
         }
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            if let Some(stale) = stale_cached_val {
+                return Ok(stale);
+            }
+            return Err(format!("Timed out waiting for Trade2 stats ({lang}) download"));
+        }
+        waited = true;
+        let _ = tokio::time::timeout(deadline.saturating_duration_since(now), notified).await;
     };
-    if waited_ms > 0 && !force_refresh {
+    if waited && !force_refresh {
         let (peer_val, peer_fresh) = read_cached_trade2_stats_async(db_mutex, &cache_key).await;
         if peer_fresh {
             if let Some(val) = peer_val {
@@ -1481,34 +1496,20 @@ pub async fn load_or_fetch_trade2_stats(
             .send()
             .await
         {
-            Ok(mut resp) => {
+            Ok(resp) => {
                 let code = resp.status().as_u16();
                 if resp.status().is_success() {
-                    let mut buf = Vec::new();
-                    let mut read_ok = true;
-                    loop {
-                        match resp.chunk().await {
-                            Ok(Some(chunk)) => {
-                                if buf.len().saturating_add(chunk.len()) > MAX_STATS_BYTES {
-                                    last_err = "Trade2 stats exceeded 6 MB limit".to_string();
-                                    read_ok = false;
-                                    break;
-                                }
-                                buf.extend_from_slice(&chunk);
-                            }
-                            Ok(None) => break,
-                            Err(e) => {
-                                last_err = format!("Failed reading Trade2 stats chunk ({lang}): {e}");
-                                read_ok = false;
-                                break;
-                            }
+                    match ggg::read_bounded_bytes(resp, MAX_STATS_BYTES).await {
+                        Ok(buf) if !buf.is_empty() => {
+                            bytes_opt = Some(buf);
+                            break;
                         }
-                    }
-                    if read_ok && !buf.is_empty() {
-                        bytes_opt = Some(buf);
-                        break;
-                    } else if read_ok && buf.is_empty() {
-                        last_err = format!("Trade2 stats ({lang}) returned empty body");
+                        Ok(_) => {
+                            last_err = format!("Trade2 stats ({lang}) returned empty body");
+                        }
+                        Err(e) => {
+                            last_err = format!("Failed reading Trade2 stats ({lang}): {e}");
+                        }
                     }
                 } else {
                     last_err = format!("Trade2 stats HTTP {code}");

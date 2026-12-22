@@ -326,8 +326,9 @@ export async function queryAlvaOverview(
   const max7dBaselineTs = latestHourTs - 48 * 3600;
   const since24hTs = latestHourTs - 24 * 3600;
 
-  // Fast path (Migration 0004): read <=25 recent digest rows + <=6 baseline digest rows (no redundant COUNT(*) scan!)
+  // Fast path (Migration 0004): read up to clampedHours+1 digest rows + <=6 baseline digest rows (no redundant COUNT(*) scan!)
   // Check startsWith('{') so an empty '{}' digest never falls back to a 25k-row legacy scan
+  const recentDigestLimit = Math.min(169, clampedHours + 1);
   if (typeof latestDigest.items_json === 'string' && latestDigest.items_json.trim().startsWith('{')) {
     const [recentDigestsRes, baselineDigestsRes] = await Promise.all([
       db
@@ -336,9 +337,9 @@ export async function queryAlvaOverview(
            FROM alva_hourly_digests
            WHERE league = ? AND hour_ts >= ? AND items_json IS NOT NULL
            ORDER BY hour_ts DESC
-           LIMIT 25`
+           LIMIT ?`
         )
-        .bind(league, sinceHourTs)
+        .bind(league, sinceHourTs, recentDigestLimit)
         .all<{ hour_ts: number; items_json: string }>(),
       db
         .prepare(

@@ -69,6 +69,7 @@ export const HudWindow: React.FC = () => {
   const [locked, setLocked] = useState(false);
   const [hudVisible, setHudVisible] = useState(!isTauriRuntime());
   const [whisperTick, setWhisperTick] = useState(0);
+  const [confirmResetArmed, setConfirmResetArmed] = useState(false);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const snapshotRef = useRef(snapshot);
@@ -79,6 +80,7 @@ export const HudWindow: React.FC = () => {
   const castlesInFlightRef = useRef(false);
   const alvaInFlightRef = useRef(false);
   const hudCopyTimerRef = useRef<number | null>(null);
+  const resetConfirmTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const unsubLedger = subscribeSessionLedger(setLedger);
@@ -92,6 +94,7 @@ export const HudWindow: React.FC = () => {
       unsubLedger();
       unsubRates();
       if (hudCopyTimerRef.current !== null) window.clearTimeout(hudCopyTimerRef.current);
+      if (resetConfirmTimerRef.current !== null) window.clearTimeout(resetConfirmTimerRef.current);
     };
   }, []);
 
@@ -347,6 +350,29 @@ export const HudWindow: React.FC = () => {
     return null;
   }, [gameRunning, summary.whispers, dismissedWhisperSet, confirmedSaleSet, whisperTick]);
 
+  const handleResetButtonClick = () => {
+    if (!confirmResetArmed) {
+      setConfirmResetArmed(true);
+      if (resetConfirmTimerRef.current !== null) window.clearTimeout(resetConfirmTimerRef.current);
+      resetConfirmTimerRef.current = window.setTimeout(() => {
+        setConfirmResetArmed(false);
+        resetConfirmTimerRef.current = null;
+      }, 3500);
+      return;
+    }
+    if (resetConfirmTimerRef.current !== null) {
+      window.clearTimeout(resetConfirmTimerRef.current);
+      resetConfirmTimerRef.current = null;
+    }
+    setConfirmResetArmed(false);
+    clearSessionLedger();
+    void resetSession();
+  };
+
+  useEffect(() => {
+    if (locked && confirmResetArmed) setConfirmResetArmed(false);
+  }, [locked, confirmResetArmed]);
+
   const handleHudCopy = (tag: string, cmd: string) => {
     void copyClipboardText(cmd).catch(() => {});
     setHudCopied(tag);
@@ -464,7 +490,8 @@ export const HudWindow: React.FC = () => {
         {/* Top Header Strip (Draggable when unlocked) */}
         <div className="flex items-center justify-between gap-2 text-body">
           <div
-            onMouseDown={() => {
+            onMouseDown={(e) => {
+              if (e.buttons !== 1) return;
               if (!locked) void startDraggingCurrentWindow();
             }}
             className={`flex min-w-0 items-center gap-1.5 font-display font-semibold text-ink ${
@@ -501,12 +528,26 @@ export const HudWindow: React.FC = () => {
                   <>
                     <button
                       type="button"
-                      onClick={() => {
-                        clearSessionLedger();
-                        void resetSession();
-                      }}
-                      title={t.hud.resetSession}
-                      className="rounded-md p-1 text-ink-3 transition-colors hover:bg-white/10 hover:text-ink"
+                      onClick={handleResetButtonClick}
+                      title={
+                        confirmResetArmed
+                          ? settings.locale === 'fr'
+                            ? 'Cliquer encore pour confirmer le reset session & ledger'
+                            : 'Click again to confirm session & ledger reset'
+                          : t.hud.resetSession
+                      }
+                      aria-label={
+                        confirmResetArmed
+                          ? settings.locale === 'fr'
+                            ? 'Confirmer le reset session'
+                            : 'Confirm session reset'
+                          : t.hud.resetSession
+                      }
+                      className={`rounded-md p-1 transition-colors ${
+                        confirmResetArmed
+                          ? 'bg-loss/22 text-loss-hi ring-1 ring-loss/50'
+                          : 'text-ink-3 hover:bg-white/10 hover:text-ink'
+                      }`}
                     >
                       <RotateCcw className="h-3 w-3" />
                     </button>

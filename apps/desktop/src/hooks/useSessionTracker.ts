@@ -15,12 +15,13 @@ import {
   type Poe2GameStatusPayload,
   type SessionTrackerPrefs,
 } from '../lib/bridge';
+import { useWindowVisible } from './useWindowVisible';
 
 const MAX_TAIL_CHARS = 1_500_000;
 const FALLBACK_POLL_WHEN_STREAMING_MS = 10_000;
 const EMPTY_SUMMARY = parseClientLogLines('', { nowMs: 0, scope: 'current' });
 
-export interface UseSessionTrackerOptions {
+interface UseSessionTrackerOptions {
   clientLogPath: string;
   enabled?: boolean;
   pollIntervalMs?: number;
@@ -28,7 +29,7 @@ export interface UseSessionTrackerOptions {
   enableTick?: boolean;
 }
 
-export interface UseSessionTrackerResult {
+interface UseSessionTrackerResult {
   summary: ClientSessionSummary;
   liveZoneSec: number;
   liveSessionSec: number;
@@ -84,6 +85,9 @@ export function useSessionTracker({
     scope: 'current',
   });
 
+  const windowVisible = useWindowVisible();
+  const windowVisibleRef = useRef(windowVisible);
+  windowVisibleRef.current = windowVisible;
   const mountedRef = useRef(true);
   const knownSizeRef = useRef<number | null>(null);
   const knownModRef = useRef<string | null>(null);
@@ -414,37 +418,31 @@ export function useSessionTracker({
 
   // Fast metadata-gated polling loop (backs off to 10s heartbeat when delta stream is active; 0 IPC when closed or hidden)
   useEffect(() => {
-    if (!enabled || !autoPoll || !gameStatusReady || !gameRunning) return;
+    if (!enabled || !autoPoll || !gameStatusReady || !gameRunning || !windowVisible) return;
+    if (enableTick && !awaitingFreshLogRef.current) setTickNowMs(Date.now());
+    void pollLog(false);
     const effectivePollMs = streamActive
       ? Math.max(FALLBACK_POLL_WHEN_STREAMING_MS, pollIntervalMs)
       : Math.max(1000, pollIntervalMs);
     const id = window.setInterval(() => {
-      if (document.hidden) return;
+      if (!windowVisibleRef.current) return;
       void pollLog(false);
     }, effectivePollMs);
-    const onVis = () => {
-      if (!document.hidden) {
-        if (enableTick && !awaitingFreshLogRef.current) setTickNowMs(Date.now());
-        void pollLog(false);
-      }
-    };
-    document.addEventListener('visibilitychange', onVis);
     return () => {
       window.clearInterval(id);
-      document.removeEventListener('visibilitychange', onVis);
     };
-  }, [enabled, autoPoll, gameStatusReady, gameRunning, streamActive, pollIntervalMs, enableTick, pollLog]);
+  }, [enabled, autoPoll, gameStatusReady, gameRunning, windowVisible, streamActive, pollIntervalMs, enableTick, pollLog]);
 
   // Smooth 1-second local clock tick (pauses when PoE2 is closed, awaiting relaunch flush, or window hidden)
   useEffect(() => {
-    if (!enabled || !enableTick || !gameStatusReady || !gameRunning || awaitingFreshLog) return;
+    if (!enabled || !enableTick || !gameStatusReady || !gameRunning || awaitingFreshLog || !windowVisible) return;
     setTickNowMs(Date.now());
     const id = window.setInterval(() => {
-      if (document.hidden) return;
+      if (!windowVisibleRef.current) return;
       setTickNowMs(Date.now());
     }, 1000);
     return () => window.clearInterval(id);
-  }, [enabled, enableTick, gameStatusReady, gameRunning, awaitingFreshLog]);
+  }, [enabled, enableTick, gameStatusReady, gameRunning, awaitingFreshLog, windowVisible]);
 
   const closedAtMs = useMemo(() => {
     if (!gameClosedAt) return null;

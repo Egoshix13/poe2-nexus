@@ -99,7 +99,7 @@ export function rarityAccent(rarity: string): {
   switch (rarity) {
     case 'Unique':
       return {
-        border: 'border-[#af6025]/45',
+        border: 'border-warn/45',
         text: 'text-warn',
         bg: 'bg-surface',
         topBar: 'bg-warn',
@@ -128,7 +128,7 @@ export function rarityAccent(rarity: string): {
     case 'Gem':
       return {
         border: 'border-gain/40',
-        text: 'text-[#6fd4c9]',
+        text: 'text-gain-hi',
         bg: 'bg-surface',
         topBar: 'bg-gain',
       };
@@ -272,7 +272,7 @@ export const PriceCheckMiniSpark: React.FC<{ pts: number[] }> = React.memo(({ pt
     <svg viewBox="0 0 96 24" className="h-6 w-24 shrink-0">
       <polyline
         fill="none"
-        stroke={up ? '#8bca6a' : '#ec6a55'}
+        stroke={up ? 'var(--color-gain)' : 'var(--color-loss)'}
         strokeWidth="1.6"
         strokeLinecap="round"
         strokeLinejoin="round"

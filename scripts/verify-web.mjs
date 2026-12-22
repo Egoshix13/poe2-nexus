@@ -1,14 +1,18 @@
 #!/usr/bin/env node
 /**
- * Zero-dependency static verifier for apps/web/:
- *  - JS syntax check (node --check)
- *  - Zero inline style="..." attributes in index.html or app.js
- *  - Zero external Google Fonts CDN references (true zero-telemetry)
- *  - 100% EN/FR data-i18n key parity between index.html and app.js
- *  - Strict CSP directives in _headers (no 'unsafe-inline' in style-src)
- *  - HD <video> demo.mp4 usage (no eager demo.gif regression)
- *  - Valid JSON-LD SoftwareApplication matching root package.json version
- *  - Required static assets present (robots.txt, sitemap.xml, demo.mp4, logo.png, favicon.png)
+ * Zero-dependency static verifier & design-token/asset/SVG integrity gate for apps/web/:
+ *  1. Required static files, fonts, and EN/FR screenshots present on disk
+ *  2. JS syntax check (node --check)
+ *  3. Zero inline style="..." attributes and zero innerHTML sinks in app.js
+ *  4. Zero external Google Fonts CDN references (true zero-telemetry)
+ *  5. Strict CSP directives and static asset Cache-Control rules in _headers
+ *  6. HD <video> demo.mp4 usage (no eager demo.gif regression)
+ *  7. 100% EN/FR data-i18n key parity between index.html and app.js
+ *  8. Valid JSON-LD SoftwareApplication matching root package.json version
+ *  9. Complete version alignment across all 8 HTML sites & all runtime app.js sites
+ * 10. Accessibility baseline (:focus-visible, prefers-reduced-motion)
+ * 11. Byte-for-byte design-token parity with apps/desktop/src/styles.css (@theme) & FACTION_COLORS
+ * 12. Zero unused SVG <symbol> definitions and zero unused CSS custom properties
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -28,7 +32,21 @@ const rootPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf
 const expectedVersion = rootPkg.version;
 
 // 1. Required files
-for (const rel of ['index.html', 'app.js', 'styles.css', '_headers', 'robots.txt', 'sitemap.xml', 'demo.mp4', 'logo.png', 'favicon.png']) {
+for (const rel of [
+  'index.html',
+  'app.js',
+  'styles.css',
+  '_headers',
+  'robots.txt',
+  'sitemap.xml',
+  'demo.mp4',
+  'demo-fr.mp4',
+  'logo.png',
+  'favicon.png',
+  'shots/demo-poster-en.webp',
+  'shots/demo-poster-fr.webp',
+  'shots/war-map-canvas.webp',
+]) {
   const full = path.join(WEB_DIR, rel);
   if (!fs.existsSync(full)) {
     fail(`Missing required web asset: apps/web/${rel}`);
@@ -39,11 +57,37 @@ const indexPath = path.join(WEB_DIR, 'index.html');
 const appJsPath = path.join(WEB_DIR, 'app.js');
 const cssPath = path.join(WEB_DIR, 'styles.css');
 const headersPath = path.join(WEB_DIR, '_headers');
+const desktopCssPath = path.join(ROOT, 'apps', 'desktop', 'src', 'styles.css');
+const sharedTypesPath = path.join(ROOT, 'packages', 'shared', 'src', 'types.ts');
 
 const html = fs.readFileSync(indexPath, 'utf8');
 const appJs = fs.readFileSync(appJsPath, 'utf8');
 const css = fs.readFileSync(cssPath, 'utf8');
 const headers = fs.readFileSync(headersPath, 'utf8');
+
+// 1b. Verify all referenced fonts, shots, and screen captures exist on disk
+const screenKeys = [...new Set([...html.matchAll(/data-screen="([^"]+)"/g)].map((m) => m[1]))];
+for (const screen of screenKeys) {
+  for (const lang of ['en', 'fr']) {
+    const rel = `shots/${screen}-${lang}.webp`;
+    if (!fs.existsSync(path.join(WEB_DIR, rel))) {
+      fail(`Missing screen capture referenced by rail tab "${screen}": apps/web/${rel}`);
+    }
+  }
+}
+for (const match of css.matchAll(/url\(['"]?([^'")]+)['"]?\)/g)) {
+  const rel = match[1];
+  if (/^(?:data:|https?:)/i.test(rel)) continue;
+  if (!fs.existsSync(path.join(WEB_DIR, rel))) {
+    fail(`Missing asset referenced in apps/web/styles.css: apps/web/${rel}`);
+  }
+}
+for (const match of html.matchAll(/\b(?:src|href|poster)="(?:\.\/)?((?:fonts|shots)\/[^"]+|demo(?:-fr)?\.mp4|logo\.png|favicon\.png)"/g)) {
+  const rel = match[1];
+  if (!fs.existsSync(path.join(WEB_DIR, rel))) {
+    fail(`Missing asset referenced in apps/web/index.html: apps/web/${rel}`);
+  }
+}
 
 // 2. JS syntax check via node --check
 try {
@@ -52,12 +96,15 @@ try {
   fail(`Syntax error in apps/web/app.js: ${err.stderr?.toString() || err.message}`);
 }
 
-// 3. Zero inline style="..." attributes (required for strict style-src 'self')
+// 3. Zero inline style="..." attributes & zero innerHTML sinks
 if (/\sstyle\s*=/i.test(html)) {
   fail('Found inline style="..." attribute in apps/web/index.html (violates strict CSP style-src \'self\')');
 }
 if (/\bstyle\s*=\s*["'`]/i.test(appJs)) {
   fail('Found inline style="..." attribute in apps/web/app.js (violates strict CSP style-src \'self\')');
+}
+if (/\binnerHTML\b/.test(appJs)) {
+  fail('Found innerHTML sink in apps/web/app.js (use DOM node creation instead)');
 }
 
 // 4. Zero Google Fonts external CDN pings
@@ -67,7 +114,7 @@ for (const [label, text] of [['index.html', html], ['styles.css', css], ['_heade
   }
 }
 
-// 5. Strict CSP checks in _headers
+// 5. Strict CSP & asset Cache-Control checks in _headers
 const requiredHeaderPatterns = [
   /X-Content-Type-Options:\s*nosniff/i,
   /X-Frame-Options:\s*DENY/i,
@@ -81,22 +128,23 @@ const requiredHeaderPatterns = [
   /frame-ancestors\s+'none'/,
   /form-action\s+'none'/,
   /upgrade-insecure-requests/,
+  /^\/fonts\/\*\r?\n\s+Cache-Control:\s*public,\s*max-age=31536000,\s*immutable/m,
 ];
 for (const re of requiredHeaderPatterns) {
   if (!re.test(headers)) {
-    fail(`apps/web/_headers missing required security header/CSP directive matching ${re}`);
+    fail(`apps/web/_headers missing required security/cache header matching ${re}`);
   }
 }
 if (/unsafe-inline|unsafe-eval/i.test(headers)) {
   fail("apps/web/_headers must not contain 'unsafe-inline' or 'unsafe-eval'");
 }
 
-// 6. Demo reel uses HD <video> demo.mp4, not eager 2.5MB demo.gif
+// 6. Demo reel uses HD <video> demo.mp4, not eager demo.gif
 if (!/<video\b[^>]*>[\s\S]*demo\.mp4[\s\S]*<\/video>/i.test(html)) {
   fail('apps/web/index.html must embed demo.mp4 inside a <video> element');
 }
 if (/src=["']\.\/demo\.gif["']/i.test(html)) {
-  fail('apps/web/index.html still references eager 2.5 MB demo.gif');
+  fail('apps/web/index.html still references eager demo.gif');
 }
 
 // 7. i18n key parity between index.html and app.js COPY.{en,fr}
@@ -136,16 +184,35 @@ if (!ldMatch) {
   }
 }
 
-// 9. Version alignment across HTML & app.js
+// 9. Complete version alignment across all 8 HTML sites & all runtime app.js sites
 const verTag = `v${expectedVersion}`;
-if (!html.includes(`id="nav-version">${verTag}<`)) fail(`nav-version mismatch vs ${verTag}`);
-if (!html.includes(`id="footer-version">${verTag}<`)) fail(`footer-version mismatch vs ${verTag}`);
-if (!html.includes(`id="cmp-version">${verTag}<`)) fail(`cmp-version mismatch vs ${verTag}`);
-if (!appJs.includes(`hydratedVersion = '${expectedVersion}'`)) {
-  fail(`app.js hydratedVersion default does not match ${expectedVersion}`);
+const htmlVersionChecks = [
+  ['nav-version', `id="nav-version">${verTag}<`],
+  ['hero-download-meta', `id="hero-download-meta">${verTag} ·`],
+  ['shotsNote', `Captured in version ${expectedVersion}.`],
+  ['reelSub', `Recorded in the ${expectedVersion} desktop app`],
+  ['cmp-version', `id="cmp-version">${verTag}<`],
+  ['rm1-badge', `id="rm1-badge" data-i18n="rm1Badge">LIVE · ${verTag}<`],
+  ['footer-version', `id="footer-version">${verTag}<`],
+];
+for (const [label, needle] of htmlVersionChecks) {
+  if (!html.includes(needle)) {
+    fail(`apps/web/index.html ${label} version mismatch (expected ${needle})`);
+  }
 }
-if (!appJs.includes(`rm1Badge: 'LIVE · ${verTag}'`) || !appJs.includes(`rm1Badge: 'DISPO · ${verTag}'`)) {
-  fail(`app.js rm1Badge EN/FR does not match ${verTag}`);
+const jsVersionChecks = [
+  ['hydratedVersion', `hydratedVersion = '${expectedVersion}'`],
+  ['COPY.en.rm1Badge', `rm1Badge: 'LIVE · ${verTag}'`],
+  ['COPY.fr.rm1Badge', `rm1Badge: 'DISPO · ${verTag}'`],
+  ['COPY.en.shotsNote', `Captured in version ${expectedVersion}.`],
+  ['COPY.fr.shotsNote', `Captures de la version ${expectedVersion}.`],
+  ['COPY.en.reelSub', `Recorded in the ${expectedVersion} desktop app`],
+  ['COPY.fr.reelSub', `Enregistré dans l’app ${expectedVersion}`],
+];
+for (const [label, needle] of jsVersionChecks) {
+  if (!appJs.includes(needle)) {
+    fail(`apps/web/app.js ${label} version mismatch (expected ${needle})`);
+  }
 }
 
 // 10. Accessibility baseline checks
@@ -156,6 +223,72 @@ if (!css.includes('prefers-reduced-motion')) {
   fail('apps/web/styles.css missing @media (prefers-reduced-motion: reduce)');
 }
 
+// 11. Design-token parity: apps/desktop/src/styles.css (@theme) & FACTION_COLORS vs apps/web/styles.css (:root)
+const extractColorTokens = (src) => {
+  const out = new Map();
+  for (const hit of src.matchAll(/(--color-[a-z0-9-]+):\s*([^;]+);/g)) {
+    out.set(hit[1], hit[2].trim().toLowerCase());
+  }
+  return out;
+};
+let checkedSharedTokens = 0;
+if (fs.existsSync(desktopCssPath)) {
+  const desktopCss = fs.readFileSync(desktopCssPath, 'utf8');
+  const desktopTokens = extractColorTokens(desktopCss);
+  const webTokens = extractColorTokens(css);
+  for (const [name, webVal] of webTokens.entries()) {
+    if (desktopTokens.has(name)) {
+      checkedSharedTokens++;
+      const desktopVal = desktopTokens.get(name);
+      if (desktopVal !== webVal) {
+        fail(`Color token drift on ${name}: desktop=${desktopVal} vs web=${webVal}`);
+      }
+    }
+  }
+  if (checkedSharedTokens < 10) {
+    fail(`Expected >=10 shared @theme/:root color tokens, found ${checkedSharedTokens}`);
+  }
+} else {
+  fail('Missing apps/desktop/src/styles.css for design-token parity check');
+}
+if (fs.existsSync(sharedTypesPath)) {
+  const sharedTypes = fs.readFileSync(sharedTypesPath, 'utf8');
+  const webTokens = extractColorTokens(css);
+  for (const [faction, token] of [
+    ['Ezomyte', '--color-ezomyte'],
+    ['Maraketh', '--color-maraketh'],
+    ['Karui', '--color-karui'],
+  ]) {
+    const m = sharedTypes.match(new RegExp(`${faction}:\\s*\\{[\\s\\S]*?primary:\\s*'([^']+)'`));
+    const expected = m?.[1]?.toLowerCase();
+    const actual = webTokens.get(token);
+    if (!expected || actual !== expected) {
+      fail(`Faction color drift on ${token}: shared=${expected ?? 'missing'} vs web=${actual ?? 'missing'}`);
+    }
+  }
+}
+
+// 12. Zero unused SVG <symbol> definitions & zero unused CSS custom properties
+const svgSymbols = [...html.matchAll(/<symbol\s+id="([^"]+)"/g)].map((m) => m[1]);
+const unusedSymbols = svgSymbols.filter((id) => {
+  const short = id.replace(/^i-/, '');
+  return (
+    !html.includes(`#${id}`) &&
+    !appJs.includes(`icon('${short}')`) &&
+    !appJs.includes(`icon("${short}")`) &&
+    !appJs.includes(`#${id}`)
+  );
+});
+if (unusedSymbols.length > 0) {
+  fail(`Unused SVG <symbol> definitions in apps/web/index.html: ${unusedSymbols.join(', ')}`);
+}
+
+const webCssVars = [...css.matchAll(/(--[a-z0-9-]+):\s*[^;]+;/g)].map((m) => m[1]);
+const unusedCssVars = [...new Set(webCssVars)].filter((v) => !css.includes(`var(${v})`));
+if (unusedCssVars.length > 0) {
+  fail(`Unused CSS custom properties in apps/web/styles.css: ${unusedCssVars.join(', ')}`);
+}
+
 if (errors.length > 0) {
   console.error('Web verification FAILED:');
   for (const e of errors) console.error('  -', e);
@@ -163,5 +296,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `Web verification PASSED (version=${verTag}, i18nKeys=${htmlKeys.length}, strict CSP=OK, zero inline styles, JSON-LD=OK).`
+  `Web verification PASSED (version=${verTag}, i18nKeys=${htmlKeys.length}, tokens=${checkedSharedTokens}+3 factions, symbols=${svgSymbols.length}, strict CSP+cache=OK, zero inline styles/innerHTML, JSON-LD=OK).`
 );

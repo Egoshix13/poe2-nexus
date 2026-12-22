@@ -82,7 +82,7 @@ impl Poe2GameState {
 }
 
 pub struct AppState {
-    pub db: Mutex<Connection>,
+    pub db: Arc<Mutex<Connection>>,
     pub http: Client,
     pub trade2_cache: Mutex<trade2::Trade2QueryCache>,
     pub trade2_budget: Mutex<trade2::Trade2RateBudget>,
@@ -90,7 +90,22 @@ pub struct AppState {
     pub pob2_busy: Arc<AtomicBool>,
     pub poe2_game: Mutex<Poe2GameState>,
     pub hotkey_state: Mutex<(overlay::HotkeyConfig, bool)>,
+    pub client_log_path: Mutex<String>,
+    pub poe2_docs_path: Mutex<String>,
+    pub main_visible: AtomicBool,
     pub client_log_drain_needed: AtomicBool,
+}
+
+/// Emits `nexus://overlay-visibility` (`{ label: "main", visible }`) strictly to `"main"`
+/// on visibility transitions only (tray hide/show, minimize/restore) so normal resizes never spam.
+pub fn set_main_visibility(app: &tauri::AppHandle, visible: bool) {
+    if let Some(state) = app.try_state::<AppState>() {
+        let prev = state.main_visible.swap(visible, Ordering::SeqCst);
+        if prev != visible {
+            let payload = serde_json::json!({ "label": "main", "visible": visible });
+            let _ = app.emit_to("main", "nexus://overlay-visibility", &payload);
+        }
+    }
 }
 
 /// Samples PoE2 window presence INSIDE `state.poe2_game` mutex (eliminating TOCTOU/out-of-order
@@ -130,14 +145,14 @@ pub fn run_pob2_headless_worker(args: &[String]) -> i32 {
 }
 
 #[cfg(target_os = "windows")]
-struct SingleInstanceGuard(isize);
+struct SingleInstanceGuard(windows_sys::Win32::Foundation::HANDLE);
 
 #[cfg(target_os = "windows")]
 impl Drop for SingleInstanceGuard {
     fn drop(&mut self) {
-        if self.0 != 0 {
+        if !self.0.is_null() {
             unsafe {
-                windows_sys::Win32::Foundation::CloseHandle(self.0 as *mut _);
+                windows_sys::Win32::Foundation::CloseHandle(self.0);
             }
         }
     }
@@ -151,32 +166,24 @@ fn acquire_single_instance_or_focus_existing() -> Option<SingleInstanceGuard> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         FindWindowW, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
     };
-
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn CreateMutexW(
-            lp_mutex_attributes: *mut core::ffi::c_void,
-            b_initial_owner: i32,
-            lp_name: *const u16,
-        ) -> isize;
-    }
 
     let name: Vec<u16> = OsStr::new(r"Local\PoE2Nexus_SingleInstance_v1")
         .encode_wide()
         .chain(Some(0))
         .collect();
-    let handle = unsafe { CreateMutexW(std::ptr::null_mut(), 0, name.as_ptr()) };
-    if handle == 0 {
+    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+    if handle.is_null() {
         // Fail open if OS refuses mutex creation rather than blocking startup
-        return Some(SingleInstanceGuard(0));
+        return Some(SingleInstanceGuard(std::ptr::null_mut()));
     }
     let last_err = unsafe { GetLastError() };
     if last_err == ERROR_ALREADY_EXISTS {
         unsafe {
-            CloseHandle(handle as *mut _);
+            CloseHandle(handle);
             let title: Vec<u16> = OsStr::new("PoE2 Nexus — Command Center")
                 .encode_wide()
                 .chain(Some(0))
@@ -233,10 +240,10 @@ fn restore_main_window(app: &tauri::AppHandle) {
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
+        set_main_visibility(app, true);
     }
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let Some(_single_instance_guard) = acquire_single_instance_or_focus_existing() else {
         return;
@@ -266,10 +273,22 @@ pub fn run() {
         .and_then(|s| s.get("priceCheckOnlyInGame"))
         .and_then(|v| v.as_bool())
         .unwrap_or(true);
+    let initial_client_log_path = saved_settings
+        .as_ref()
+        .and_then(|s| s.get("clientLogPath"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let initial_poe2_docs_path = saved_settings
+        .as_ref()
+        .and_then(|s| s.get("poe2DocsPath"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
     let initial_poe2_running = trade2::is_poe2_game_running();
 
     let app_state = AppState {
-        db: Mutex::new(conn),
+        db: Arc::new(Mutex::new(conn)),
         http: ggg::build_http_client(),
         trade2_cache: Mutex::new(trade2::Trade2QueryCache::new()),
         trade2_budget: Mutex::new(trade2::Trade2RateBudget::new()),
@@ -277,6 +296,9 @@ pub fn run() {
         pob2_busy: Arc::new(AtomicBool::new(false)),
         poe2_game: Mutex::new(Poe2GameState::new(initial_poe2_running)),
         hotkey_state: Mutex::new((initial_hk.clone(), initial_pc_only_in_game)),
+        client_log_path: Mutex::new(initial_client_log_path),
+        poe2_docs_path: Mutex::new(initial_poe2_docs_path),
+        main_visible: AtomicBool::new(true),
         client_log_drain_needed: AtomicBool::new(false),
     };
 
@@ -284,36 +306,45 @@ pub fn run() {
         .manage(app_state)
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                let label = window.label();
-                if label == "main" {
-                    let minimize_to_tray = window
-                        .app_handle()
-                        .try_state::<AppState>()
-                        .and_then(|st| {
-                            st.db
-                                .lock()
-                                .ok()
-                                .and_then(|conn| db::get_kv(&conn, "app_settings").ok().flatten())
-                        })
-                        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-                        .and_then(|v| v.get("minimizeToTray").and_then(|b| b.as_bool()))
-                        .unwrap_or(true);
-                    if minimize_to_tray {
+            let label = window.label();
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    if label == "main" {
+                        let minimize_to_tray = window
+                            .app_handle()
+                            .try_state::<AppState>()
+                            .and_then(|st| {
+                                st.db
+                                    .lock()
+                                    .ok()
+                                    .and_then(|conn| db::get_kv(&conn, "app_settings").ok().flatten())
+                            })
+                            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+                            .and_then(|v| v.get("minimizeToTray").and_then(|b| b.as_bool()))
+                            .unwrap_or(true);
+                        if minimize_to_tray {
+                            api.prevent_close();
+                            let _ = window.hide();
+                            set_main_visibility(window.app_handle(), false);
+                        } else {
+                            pob2::shutdown_pob2_daemon();
+                            window.app_handle().exit(0);
+                        }
+                    } else {
+                        // Never destroy auxiliary overlay/hud/pricecheck/toast windows on Alt+F4 — always hide!
                         api.prevent_close();
                         let _ = window.hide();
-                    } else {
-                        pob2::shutdown_pob2_daemon();
-                        window.app_handle().exit(0);
-                    }
-                } else {
-                    // Never destroy auxiliary overlay/hud/pricecheck/toast windows on Alt+F4 — always hide!
-                    api.prevent_close();
-                    let _ = window.hide();
-                    if label == "overlay" || label == "hud" {
-                        overlay::emit_overlay_visibility(window.app_handle(), label, false);
+                        if label == "overlay" || label == "hud" {
+                            overlay::emit_overlay_visibility(window.app_handle(), label, false);
+                        }
                     }
                 }
+                WindowEvent::Resized(_) | WindowEvent::Focused(_) if label == "main" => {
+                    let is_vis = window.is_visible().unwrap_or(true)
+                        && !window.is_minimized().unwrap_or(false);
+                    set_main_visibility(window.app_handle(), is_vis);
+                }
+                _ => {}
             }
         })
         .setup(move |app| {
@@ -405,9 +436,11 @@ pub fn run() {
                     let state = game_handle.state::<AppState>();
                     let _ = sync_poe2_game_status(&game_handle, &state);
                     ticks = ticks.wrapping_add(1);
-                    // Check idle PoB2 daemon every ~30s
+                    // Check idle PoB2 daemon every ~30s and reap gracefully off the async runtime
                     if ticks.is_multiple_of(12) {
-                        pob2::reap_idle_pob2_daemon();
+                        if let Some(expired) = pob2::take_expired_pob2_daemon() {
+                            let _ = tokio::task::spawn_blocking(move || expired.shutdown_graceful()).await;
+                        }
                     }
                 }
             });
@@ -434,17 +467,10 @@ pub fn run() {
                         continue;
                     }
                     let log_override = state
-                        .db
+                        .client_log_path
                         .lock()
-                        .ok()
-                        .and_then(|conn| db::get_kv(&conn, "app_settings").ok().flatten())
-                        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-                        .and_then(|s| {
-                            s.get("clientLogPath")
-                                .and_then(|v| v.as_str())
-                                .map(|u| u.to_string())
-                        })
-                        .unwrap_or_default();
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone();
 
                     let watcher_clone = watcher.clone();
                     let delta_opt = tokio::task::spawn_blocking(move || {

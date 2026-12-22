@@ -1,14 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "main-and-overlay",
-  "description": "Least-privilege capabilities for main and overlay interactive windows",
-  "windows": ["main", "overlay"],
+  "identifier": "main-window",
+  "description": "Least-privilege capabilities for the main interactive Command Center window",
+  "windows": ["main"],
   "permissions": [
-    "core:default",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
     "core:window:allow-start-dragging",
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",
-    "core:window:allow-close",
-    "core:event:default"
+    "core:window:allow-close"
   ]
 }
