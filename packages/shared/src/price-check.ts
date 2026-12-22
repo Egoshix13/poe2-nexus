@@ -1314,6 +1314,9 @@ export function parsePoe2ClipboardItem(rawText: string): ParsedClipboardItem | n
 
       if (
         /^(?:Note|Notiz|Nota|Примечание|메모)\s*:/i.test(line) ||
+        /^(?:Monster Level|Revives Available|Waystone Drop Chance|Item Rarity|Item Quantity|Pack Size|Monster Rarity|Monster Pack Size|Magic Monsters|Rare Monsters|Charm Slots|Radius|Uses|Niveau des monstres|Résurrections disponibles|Chances de trouver une pierre de voie|Rareté des objets|Quantité d['’]objets|Taille des groupes|Rareté des monstres|Monsterstufe|Verfügbare Wiederbelebungen|Gegenstandsseltenheit|Gegenstandsmenge|Monstergruppengröße|Nivel de monstruos|Reanimaciones disponibles|Rareza de objetos|Cantidad de objetos|Tamaño de grupo|Уровень монстров|Доступно возрождений|Редкость предметов|Количество предметов|Размер групп монстров|Nível dos Monstros|Ressurreições Disponíveis|Raridade de itens|Quantidade de itens|Tamanho do grupo)\s*:/i.test(
+          line
+        ) ||
         /^(?:Place into |Right click |Shift click |Can be socketed|Requirements:|Prérequis|Anforderungen:|Requisitos:|Требования:|Reload Time:|Temps de rechargement|Nachladezeit:|Tiempo de recarga:|Время перезарядки:|Tempo de Recarga:|Clic droit|Maj \+ clic|Placez |Hold Alt|Maintenez Alt|Rechtsklick|Umschalt|Platzier|Alt gedrückt|Haz clic|Mantén Alt|Coloca |Нажмите|Поместите|Зажмите Alt|Clique com|Segure Alt|Coloque )/i.test(
           line
         )
