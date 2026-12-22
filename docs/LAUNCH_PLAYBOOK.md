@@ -1,29 +1,29 @@
 # PoE2 Nexus — Public Launch Playbook (`Egoshix13/poe2-nexus`)
 
-Tout est déjà codé, sécurisé et prêt dans ce dépôt. Suis ces 5 étapes dans l'ordre pour lancer **PoE2 Nexus v1.6.0** publiquement et maximiser tes installations dès le premier jour.
+Tout est déjà codé, sécurisé et prêt dans ce dépôt. Suis ces 5 étapes dans l'ordre pour lancer **PoE2 Nexus v1.7.0** publiquement et maximiser tes installations dès le premier jour.
 
 ---
 
-## Étape 1 — Créer le dépôt GitHub & publier automatiquement `v1.6.0` (3 minutes)
+## Étape 1 — Créer le dépôt GitHub & publier automatiquement `v1.7.0` (3 minutes)
 
 1. Va sur **<https://github.com/new>** (connecté en tant que **Egoshix13**).
    - **Repository name :** `poe2-nexus`
    - **Visibility :** `Public`
    - **Ne coche PAS** *Add a README / .gitignore / license* (tout est déjà commité en local !).
 2. *(Optionnel — annonces auto sur ton Discord)* : dans **Settings → Secrets and variables → Actions**, ajoute le secret `DISCORD_RELEASES_WEBHOOK` (URL webhook de ton salon `#releases`).
-3. Ouvre PowerShell dans `c:\Users\tonyh\Documents\POE2APPS` et pousse le code + le tag `v1.6.0` :
+3. Ouvre PowerShell dans `c:\Users\tonyh\Documents\POE2APPS` et pousse le code + le tag `v1.7.0` :
 
 ```powershell
 git push -u origin main
-git tag v1.6.0
-git push origin v1.6.0
+git tag v1.7.0
+git push origin v1.7.0
 ```
 
 **Ce qui se passe automatiquement dans GitHub Actions (`.github/workflows/release.yml`) :**
 - Lance tous les tests (`shared`, `worker`, `typecheck`, `npm audit`, `cargo test`).
 - Compile les installateurs Windows **NSIS `.exe`** et **MSI `.msi`** publiquement sur `windows-latest`.
 - Génère `SHA256SUMS.txt`.
-- Crée la **GitHub Release `v1.6.0`** avec les téléchargements directs + annonce Discord !
+- Crée la **GitHub Release `v1.7.0`** avec les téléchargements directs + annonce Discord !
 
 ---
 
@@ -71,7 +71,7 @@ I am registering an open-source, read-only desktop companion app for Path of Exi
 - Contact Email: egoshix30@gmail.com
 - Client Type: Public Client (Native Windows Desktop — PKCE S256, no client secret)
 - Redirect URI: http://127.0.0.1:48291/callback
-- User-Agent: poe2-nexus/1.6.0 (contact: egoshix30@gmail.com; https://github.com/Egoshix13/poe2-nexus)
+- User-Agent: poe2-nexus/1.7.0 (contact: egoshix30@gmail.com; https://github.com/Egoshix13/poe2-nexus)
 - Requested PoE2 Scopes:
   - account:profile
   - account:characters

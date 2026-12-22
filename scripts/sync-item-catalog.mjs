@@ -34,7 +34,7 @@ const MAX_RETRIES = 2;
 
 async function readAppVersion() {
   const pkg = JSON.parse(await fs.readFile(ROOT_PKG_PATH, 'utf8'));
-  return typeof pkg?.version === 'string' && pkg.version.trim() ? pkg.version.trim() : '1.6.0';
+  return typeof pkg?.version === 'string' && pkg.version.trim() ? pkg.version.trim() : '1.7.0';
 }
 
 class SecurityPolicyError extends Error {

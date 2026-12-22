@@ -2,7 +2,7 @@
 
 All notable changes to **PoE2 Nexus** are documented in this file.
 
-## [Unreleased]
+## [1.7.0] — 2026-12-22 — New Interface, Upgrade Sniper Repaired & One Copy per `Ctrl+E`
 
 ### Fixed
 - **Upgrade Sniper — searches were refused when signed out:** GGG's trade API answers "Query is too complex" to any Weighted Sum search sent without a login. The background scan now sends a "at least N of these stats" search that GGG accepts. Links that open the trade website still use the Weighted Sum and need you to be signed in there.
