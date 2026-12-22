@@ -15,157 +15,149 @@
       navRoadmap: 'Roadmap',
       navFaq: 'ToS & FAQ',
       navDownload: 'Download',
-      heroEyebrow: 'PATH OF EXILE 2 (1.0) · CONQUERORS OF WRAECLAST · GPLv3 OPEN SOURCE',
-      heroTitle: 'The <span class="gold">~5.2 MB Native Rust</span> Command Center for Path of Exile 2',
+      heroNote: 'Free and open source, for Path of Exile 2 (1.0) and Conquerors of Wraeclast',
+      heroTitle: 'The ~5.2 MB native command center for Path of Exile 2',
       heroLead:
-        'Zero Overwolf. Zero ads. Zero telemetry. Instant <strong>Ctrl+E</strong> sub-stat price checking with <strong>Headless PoB2 DPS/EHP deltas</strong>, <strong>Alva Craft Advisor</strong>, <strong>Upgrade Sniper</strong>, <strong>&lt;1ms Waystone Radar</strong>, and <strong>Conquerors War Map + Timelapse</strong> in one featherweight overlay.',
+        'Press <strong>Ctrl+E</strong> on an item and get its price, its <strong>PoB2 DPS/EHP delta</strong> and its craft cost at your cursor. Waystone radar, war map, Alva economy and session tracking live in the same window. No Overwolf, no ads, no telemetry.',
       heroDownload: 'Download for Windows',
-      heroGithub: 'Open Source',
+      heroGithub: 'Source code',
       heroDiscord: 'Join Discord',
-      trustSize: '~5.2 MB Native Rust (Tauri v2)',
-      trustAds: 'No Overwolf · Zero Telemetry',
-      trustTos: 'Read-Only, No Memory Reading',
-      trustBilingual: '6-Lang PoB2 + Multi-Locale Trade2',
-      heroHypeText:
-        '<strong>Coming Soon:</strong> 24/7 Discord Alerts & Conquerors Guild Bot · Help fund SmartScreen signing (€15/mo goal)',
-      heroHypeRoadmap: 'Roadmap →',
-      demoHint: 'INTERACTIVE PREVIEW · CLICK TO TEST',
-      demoRareBtn: 'Rare + Craft',
-      demoPob2Btn: 'PoB2 DPS',
+      trustAds: 'No Overwolf, no telemetry',
+      trustTos: 'Never reads game memory',
+      trustBilingual: 'PoB2 in 6 languages',
+      heroHypeText: '<strong>Coming next:</strong> 24/7 Discord alerts and a guild bot.',
+      heroHypeRoadmap: 'See the roadmap',
+      demoHint: 'Try it: sample items',
+      demoRareBtn: 'Rare item',
+      demoPob2Btn: 'PoB2',
       demoWaystoneBtn: 'Waystone',
-      demoOpenPrefix: '+1 OPEN PREFIX',
-      demoMedianLabel: 'LIVE TRADE2 MEDIAN',
-      demoNoFixers: '✓ No price-fixers detected',
-      demoCraftTag: 'ALVA CRAFT ADVISOR',
-      demoCraftNote: 'Open Prefix · Greater Exalt Slam ≈ 0.14 Div',
-      demoSubstatsLabel: 'SUB-STATS (CLICK OR SPACE)',
+      demoOpenPrefix: '+1 Open P',
+      demoOpenSuffix: '+1 Open S',
+      demoCraftTag: 'CRAFT POTENTIAL',
+      demoCraftHead: '3× T1 base with open affix',
+      demoCraftNote: '+1 Open Prefix (Max Life ≈ +3.6% EHP)',
+      demoCraftBtn: 'Craft Alva · 1E',
+      demoAnyBase: 'Any Base',
+      demoCorr: 'Corr: Any',
+      demoInstant: 'Instant',
+      demoAny: 'Any',
+      demoSearch: 'Search',
+      demoSubstatsLabel: 'Active filters',
       demoAll: 'All',
       demoNone: 'None',
-      demoAge1: '2m ago',
-      demoAge2: '6m ago',
-      demoAge3: '11m ago',
-      demoTagInstant: 'INSTANT',
-      demoTagOnline: 'ONLINE',
-      demoPob2DpsLbl: 'FULL DPS DELTA',
-      demoPob2EhpLbl: 'EHP DELTA',
-      demoPob2ScoreLbl: 'SNIPER VALUE',
-      demoPob2PickLbl: 'COMPARE CANDIDATE',
-      demoCandWeapon: 'Weapon',
-      demoCandRing: 'Ring',
-      demoCandBoots: 'Boots',
-      demoPob2FooterLbl: '1-CLICK POBB.IN IMPORT · EQUIP LOCALLY',
-      demoWaystoneSub: 'Waystone (Tier 15) · Corrupted · +142% Waystone Drop',
-      demoArchLabel: 'BUILD ARCHETYPE',
-      demoRegexLabel: 'SYNCED STASH REGEX (250-CHAR SAFE)',
-      demoLocalMs: '<1ms LOCAL',
-      pulseLabel: 'LIVE WRAECLAST PULSE · CONQUERORS SC',
-      pulseDivineKey: '1 DIVINE',
-      pulseWarKey: 'WAR MAP',
-      pulseBmKey: 'BLOOD MOON',
-      statInstaller: 'Windows NSIS Installer',
-      statDict: 'PoB2 + Multi-Locale Trade2',
-      statAlva: 'Live Alva Markets Tracked',
-      statTree: 'Official PoE2 1.0 Tree Nodes',
-      statFree: 'Free · GPLv3 Open Source',
-      reelKicker: 'REAL APP · 10-SECOND HD LOOP',
-      reelTitle: 'See PoE2 Nexus in action before you download',
-      reelSub:
-        'Captured straight from the live desktop UI: Ctrl+E Rare T1 tiers & open affixes, <1ms Waystone Hazard Radar, 96-frame War Map Timelapse, and the ticking Mini-HUD Chrono.',
-      reelPause: 'Pause',
-      reelPill1: '1. Ctrl+E Rare T1 & PoB2',
-      reelPill2: '2. <1ms Waystone Radar',
-      reelPill3: '3. Live War Map Timelapse',
-      reelPill4: '4. Always-On-Top Mini-HUD',
-      reelHdLink: 'Open HD MP4 (293 KB) ↗',
-      featKicker: 'ONE OVERLAY · EVERY ENDGAME WORKFLOW',
-      featTitle: 'Built from scratch for Path of Exile 2 (1.0)',
+      demoMedianLabel: 'Fair price (Alva median)',
+      demoWsMods: 'Mods on this Waystone',
+      demoWsTip: 'Pick your build above: the verdict changes with it.',
+      demoFoot: 'ESC close · Ctrl+E · Click row = whisper',
+      pulseLabel: 'Live in Conquerors, softcore',
+      pulseDivineKey: '1 Divine',
+      pulseWarKey: 'Citadels',
+      pulseBmKey: 'Blood Moons',
+      featTitle: 'One window for the whole endgame',
       featSub:
-        'Stop juggling 5 browser tabs, bloated Electron overlays, and spreadsheets. Everything runs locally in Rust with optional 24/7 cloud history.',
-      ftabPrice: 'Price Check (Ctrl+E)',
-      ftabPob2: 'PoB2 & Upgrade Sniper',
-      ftabWar: 'Conquerors War Map',
-      ftabAlva: 'Alva Arbitrage',
-      ftabRegex: 'Regex & Cheat Sheets',
-      ftabBuilds: 'Builds, Filters & MCP',
-      cmpKicker: 'WHY SWITCH TO POE2 NEXUS',
-      cmpTitle: 'Native Rust speed vs. heavy legacy overlays',
-      cmpColFeature: 'Capability',
-      cmpColOthers: 'Typical Electron / Overwolf Overlays',
-      cmpRow1: 'Installer & Memory Footprint',
+        'Every screen sits in the left rail, under a strip that shows who holds the citadels right now. Pick one to look at it.',
+      appSearch: 'Search an item, a citadel, an action',
+      railMap: 'Map',
+      railAlva: 'Alva',
+      railPrice: 'Price',
+      railSession: 'Session',
+      railRegex: 'Regex',
+      railBuilds: 'Builds',
+      railFilters: 'Filters',
+      railNews: 'News',
+      railAlerts: 'Alerts',
+      railAccount: 'Account',
+      railSettings: 'Settings',
+      shotsNote: 'Captured in version 1.7.0. The checked item and the session log are samples; seller names are hidden.',
+      reelTitle: 'Watch it run before you download',
+      reelSub: 'Recorded in the 1.7.0 desktop app with live Trade2, citadel and Alva data.',
+      reelPill1: 'Ctrl+E on a rare armour',
+      reelPill2: 'Waystone radar by build',
+      reelPill3: 'War map timelapse',
+      reelPill4: 'Alva prices',
+      reelHdLink: 'Open the video (0.6 MB)',
+      statInstaller: 'Windows installer',
+      statDictVal: '6 languages',
+      statDict: 'PoB2 and Trade2 stats',
+      statAlvaVal: '3,300+',
+      statAlva: 'Alva markets tracked',
+      statTreeVal: '5,593',
+      statTree: 'Official PoE2 1.0 tree nodes',
+      statFree: 'Free, GPLv3',
+      cmpTitle: 'Native Rust next to heavier overlays',
+      cmpColFeature: 'Feature',
+      cmpColOthers: 'Typical Electron or Overwolf overlay',
+      cmpRow1: 'Installer size',
       cmpRow1Nexus: '~5.2 MB native Rust (Tauri v2)',
-      cmpRow1Other: '90–150 MB Electron / Overwolf',
-      cmpRow2: 'Ads, Overwolf, Paid Tiers, Telemetry',
-      cmpRow2Nexus: 'Zero — 100% Free & GPLv3 Open Source',
+      cmpRow1Other: '90–150 MB',
+      cmpRow2: 'Ads, paid tiers, telemetry',
+      cmpRow2Nexus: 'None, free and GPLv3',
       cmpRow2Other: 'Ads, subscriptions or background trackers',
-      cmpRow7: 'Headless PoB2 DPS/EHP & Upgrade Sniper',
-      cmpRow7Nexus: 'Built-in LuaJIT deltas + 1-click pobb.in + Craft Advisor',
-      cmpRow7Other: 'Manual copy-paste into separate PoB2 window',
-      cmpRow3: 'Multi-Language Price Check & PoB2',
-      cmpRow3Nexus: '6-Lang PoB2 (FR/DE/ES/RU/PT → EN) + 7-Locale Trade2',
-      cmpRow3Other: 'Single-language or broken non-EN client parsing',
-      cmpRow4: 'Conquerors of Wraeclast War Map',
-      cmpRow4Nexus: 'Full Canvas 2D Map + Timelapse + Blood Moon Alerts',
+      cmpRow7: 'PoB2 DPS/EHP and Upgrade Sniper',
+      cmpRow7Nexus: 'Built-in LuaJIT deltas, 1-click pobb.in import, craft advisor',
+      cmpRow7Other: 'Manual copy-paste into a separate PoB2 window',
+      cmpRow3: 'Game language',
+      cmpRow3Nexus: 'PoB2 from FR/DE/ES/RU/PT to EN, 7 Trade2 locales',
+      cmpRow3Other: 'One language, or broken parsing outside English',
+      cmpRow4: 'Conquerors of Wraeclast war map',
+      cmpRow4Nexus: 'Full map, timelapse and Blood Moon alerts',
       cmpRow4Other: 'Not included',
-      cmpRow5: 'Alva Arbitrage & Dump Tab Div/h',
-      cmpRow5Nexus: 'Spreads + Triangular Arbitrage + Auto-Loot Stash Div/h',
-      cmpRow5Other: 'Basic unit lookup only',
-      cmpRow8: 'AI / Automation Integration',
-      cmpRow8Nexus: 'Included @poe2-nexus/mcp stdio server (17 tools)',
+      cmpRow5: 'Alva arbitrage and dump tab Div/h',
+      cmpRow5Nexus: 'Spreads, triangular arbitrage, stash value per hour',
+      cmpRow5Other: 'Unit prices only',
+      cmpRow8: 'AI and automation',
+      cmpRow8Nexus: '@poe2-nexus/mcp stdio server included (17 tools)',
       cmpRow8Other: 'Closed, no local API or MCP server',
-      cmpRow6: 'Public Transparent CI Builds',
-      cmpRow6Nexus: 'GitHub Actions + SHA256SUMS.txt every release',
+      cmpRow6: 'Public builds',
+      cmpRow6Nexus: 'GitHub Actions, SHA256SUMS.txt with every release',
       cmpRow6Other: 'Opaque binary installers',
-      hkKicker: 'INSTANT IN-GAME FLOW',
-      hkTitle: 'Built for Windowed Fullscreen muscle memory',
-      hk1Title: 'Quick Price Check & PoB2',
+      hkTitle: 'Six shortcuts, no Alt-Tab',
+      hkSub: 'Play in windowed fullscreen. Every shortcut can be changed in Settings.',
+      hk1Title: 'Price check and PoB2',
       hk1Desc:
-        'Hover any item or Waystone in PoE2 for cursor-anchored Trade2 + Alva valuation, PoB2 DPS/EHP delta, Craft Advisor & Hazard Radar.',
-      hk2Title: 'Full Transparent Overlay',
-      hk2Desc: 'Summon or dismiss the full Command Center directly over your game without Alt-Tabbing.',
-      hk3Title: 'Conquerors War Map',
-      hk3Desc: 'Jump straight to live faction territories, frontlines, Blood Moon citadels & Timelapse.',
-      hk4Title: 'Alva Economy & Spreads',
-      hk4Desc: 'Check live Divine/Exalted/Chaos ratios, 24h movers, spreads and triangular arbitrage.',
-      hk5Title: 'Floating Mini-HUD',
-      hk5Desc: 'Compact always-on-top faction, Session Div/h & watch counter bar with click-through lock support.',
-      hk6Title: 'Instant Dismiss',
-      hk6Desc: 'Close any popup or overlay immediately and return focus straight back to combat.',
-      rmKicker: "PUBLIC ROADMAP · WHAT'S COMING NEXT",
-      rmTitle: 'Built with the community — 24/7 Guild Bot & Cloud Alerts incoming',
-      rmSub:
-        'The desktop overlay stays 100% free, GPLv3 open-source, and ad-free forever. Here is what we are shipping next.',
+        'Hover any item or Waystone in PoE2: Trade2 and Alva prices, PoB2 DPS/EHP delta, craft costs and hazard radar open at your cursor.',
+      hk2Title: 'Full overlay',
+      hk2Desc: 'Show or hide the whole command center over the game, without Alt-Tab.',
+      hk3Title: 'War map',
+      hk3Desc: 'Go straight to faction territories, frontlines, Blood Moon citadels and the timelapse.',
+      hk4Title: 'Alva economy',
+      hk4Desc: 'Check Divine, Exalted and Chaos rates, 24h movers, spreads and triangular arbitrage.',
+      hk5Title: 'Mini-HUD',
+      hk5Desc:
+        'Small always-on-top bar with factions, session Div/h and watched citadels. It can be locked so clicks go through.',
+      hk6Title: 'Close',
+      hk6Desc: 'Close the popup or the overlay and go back to the fight.',
+      rmTitle: 'What comes next',
+      rmSub: 'The desktop overlay stays free, GPLv3 and ad-free. Here is what we are working on.',
       rm1Badge: 'LIVE · v1.7.0',
-      rmFreeTag: '100% FREE',
-      rm1Title: 'Core Command Center & Overlay',
-      rm1Li1: 'Ctrl+E Price Check + PoB2 Headless DPS/EHP Deltas (EN/FR/DE/ES/RU/PT)',
-      rm1Li2: '1-Click pobb.in Import, Alva Craft Advisor & PoB2-Scored Upgrade Sniper',
-      rm1Li3: 'Dump Tab Auto-Loot Div/h (OAuth Stash) + @poe2-nexus/mcp (17 tools)',
-      rm1Li4: 'War Map + Timelapse, Alva Arbitrage, Session HUD, .build & .filter',
-      rm2Badge: 'NEXT · FREE',
-      rmFreeTag2: '100% FREE',
-      rm2Title: 'Global Expansion & 1-Click OAuth',
+      rmFreeTag: 'Free',
+      rm1Title: 'Command center and overlay',
+      rm1Li1: 'Ctrl+E price check with headless PoB2 DPS/EHP deltas (EN/FR/DE/ES/RU/PT)',
+      rm1Li2: '1-click pobb.in import, Alva craft advisor and PoB2-scored Upgrade Sniper',
+      rm1Li3: 'Dump tab Div/h (OAuth stash) and @poe2-nexus/mcp (17 tools)',
+      rm1Li4: 'War map with timelapse, Alva arbitrage, session HUD, .build and .filter',
+      rm2Badge: 'Next',
+      rmFreeTag2: 'Free',
+      rm2Title: 'More languages and 1-click OAuth',
       rm2Li1: 'GGG OAuth 2.1 1-click sign-in (on hold: GGG is not processing new app registrations)',
-      rm2Li2: 'Expanded regional stat aliases & PoE2 1.x patch presets',
+      rm2Li2: 'Expanded regional stat aliases and PoE2 1.x patch presets',
       rm2Li3: 'Official WinGet package (winget install Egoshix13.PoE2Nexus)',
-      rm2Li4: 'Signed Windows installers (zero SmartScreen warning)',
-      rm3Badge: 'COMING SOON · CLOUD BOT',
-      rm3Tag: 'EARLY ACCESS',
-      rm3Title: '24/7 Discord Alerts & Conquerors Guild Bot',
-      rm3Li1: '24/7 Discord DM alerts (Alva price targets & Blood Moon — even PC off)',
-      rm3Li2: 'Private Guild War Map Bot (live citadel defense & frontline pings)',
-      rm3Li3: '90-day full-league Alva history + CSV/JSON trader exports',
-      rm3Li4: 'Multi-PC Cloud sync for watchlists, Regex presets & alerts',
-      supKicker: 'TRANSPARENT COMMUNITY GOAL · ZERO ADS · ZERO OVERWOLF',
-      supTitle: 'Help fund Windows SmartScreen signing & the 24/7 Guild Bot',
+      rm2Li4: 'Signed Windows installers (no SmartScreen warning)',
+      rm3Badge: 'Later, cloud bot',
+      rm3Tag: 'Early access',
+      rm3Title: '24/7 Discord alerts and guild bot',
+      rm3Li1: '24/7 Discord DM alerts for Alva price targets and Blood Moons, even with your PC off',
+      rm3Li2: 'Private guild war map bot (live citadel defense and frontline pings)',
+      rm3Li3: '90-day full-league Alva history with CSV/JSON exports',
+      rm3Li4: 'Multi-PC cloud sync for watchlists, regex presets and alerts',
+      supTitle: 'Help fund installer signing and the guild bot',
       supBody:
-        'Goal #1 (€15/mo): Official Azure Trusted Signing certificate (removes Windows SmartScreen warnings) + poe2nexus.gg domain. Supporters get VIP #supporters roadmap votes on Discord, 48h early Beta builds & Guild Bot early preview.',
+        'First goal, €15 per month: an official Azure Trusted Signing certificate, which removes the Windows SmartScreen warning, and the poe2nexus.gg domain.',
       supKofiBtn: 'Support on Ko-fi',
-      supGhBtn: 'GitHub Sponsors',
-      perk1: '★ Goal #1: €15/mo SmartScreen Cert',
-      perk2: '★ VIP #supporters Roadmap Votes',
-      perk3: '★ 48h Early Beta + Guild Bot Preview',
-      faqKicker: 'TRANSPARENCY & SAFETY',
-      faqTitle: 'GGG Third-Party Policy & FAQ',
+      perk1: 'Roadmap votes in #supporters',
+      perk2: 'Beta builds 48h early',
+      perk3: 'Guild bot preview',
+      faqTitle: 'GGG policy and questions',
       faq1Q: 'Is PoE2 Nexus allowed by Grinding Gear Games?',
       faq1A:
         'GGG does not certify third-party tools, and PoE2 Nexus is not affiliated with or endorsed by Grinding Gear Games in any way. The War Map and Currency Exchange use public APIs documented by GGG (web.poecdn.com). Price checks use the trade website’s own endpoints (pathofexile.com/api/trade2), which are not part of GGG’s documented developer API. It performs zero memory reading, zero DLL injection, zero game-file modification, and zero gameplay macros: one Ctrl+E press sends one item copy (Ctrl+Alt+C).',
@@ -178,8 +170,8 @@
       faq4Q: 'Does PoE2 Nexus require an account, login, or external server?',
       faq4A:
         'No. Everything works immediately out of the box with zero registration in Direct GGG + local SQLite mode. Connecting your Path of Exile account via official OAuth 2.1 PKCE (tokens encrypted locally with Windows DPAPI) is 100% optional.',
-      bannerTitle: 'Ready to upgrade your Path of Exile 2 (1.0) setup?',
-      bannerSub: 'Free forever. Open source. Built by Exiles, for Exiles.',
+      bannerTitle: 'Try it on your next map',
+      bannerSub: 'Free forever, open source, made by Exiles for Exiles.',
       footerDisclaimer: 'Fan-made open-source project, not affiliated with or endorsed by Grinding Gear Games in any way.',
     },
     fr: {
@@ -190,157 +182,149 @@
       navRoadmap: 'Roadmap',
       navFaq: 'ToS & FAQ',
       navDownload: 'Télécharger',
-      heroEyebrow: 'PATH OF EXILE 2 (1.0) · CONQUERORS OF WRAECLAST · OPEN SOURCE GPLv3',
-      heroTitle: 'Le Command Center <span class="gold">Natif Rust ~5,2 Mo</span> pour Path of Exile 2',
+      heroNote: 'Gratuit et open source, pour Path of Exile 2 (1.0) et Conquerors of Wraeclast',
+      heroTitle: 'Le command center natif de ~5,2 Mo pour Path of Exile 2',
       heroLead:
-        'Zéro Overwolf. Zéro pub. Zéro tracking. Price Check <strong>Ctrl+E</strong> avec <strong>deltas DPS/EHP PoB2 Headless</strong>, <strong>Craft Advisor Alva</strong>, <strong>Upgrade Sniper</strong>, <strong>Radar Waystone &lt;1ms</strong> et <strong>War Map Conquerors + Timelapse</strong> dans un seul overlay ultra-léger.',
+        'Appuyez sur <strong>Ctrl+E</strong> sur un objet : son prix, son <strong>delta DPS/EHP PoB2</strong> et son coût de craft s’affichent au curseur. Radar Waystone, carte de guerre, économie Alva et suivi de session tiennent dans la même fenêtre. Sans Overwolf, sans pub, sans télémétrie.',
       heroDownload: 'Télécharger pour Windows',
-      heroGithub: 'Code Open Source',
+      heroGithub: 'Code source',
       heroDiscord: 'Rejoindre Discord',
-      trustSize: '~5,2 Mo Natif Rust (Tauri v2)',
-      trustAds: 'Sans Overwolf · Zéro Tracking',
-      trustTos: 'Lecture seule, sans lecture mémoire',
-      trustBilingual: 'PoB2 6 Langues + Trade2 Multi-Locales',
-      heroHypeText:
-        '<strong>Bientôt :</strong> Alertes Discord 24/7 & Bot Guilde Conquerors · Aidez à financer le certif SmartScreen (objectif 15 €/mois)',
-      heroHypeRoadmap: 'Voir Roadmap →',
-      demoHint: 'APERÇU INTERACTIF · CLIQUEZ POUR TESTER',
-      demoRareBtn: 'Rare + Craft',
-      demoPob2Btn: 'PoB2 DPS',
+      trustAds: 'Sans Overwolf ni télémétrie',
+      trustTos: 'Ne lit jamais la mémoire du jeu',
+      trustBilingual: 'PoB2 en 6 langues',
+      heroHypeText: '<strong>À venir :</strong> alertes Discord 24/7 et bot de guilde.',
+      heroHypeRoadmap: 'Voir la roadmap',
+      demoHint: 'À essayer : objets d’exemple',
+      demoRareBtn: 'Objet rare',
+      demoPob2Btn: 'PoB2',
       demoWaystoneBtn: 'Waystone',
-      demoOpenPrefix: '+1 PRÉFIXE LIBRE',
-      demoMedianLabel: 'MÉDIANE TRADE2 LIVE',
-      demoNoFixers: '✓ Aucun price-fixer détecté',
-      demoCraftTag: 'CRAFT ADVISOR ALVA',
-      demoCraftNote: 'Préfixe libre · Slam Exalt Supérieur ≈ 0,14 Div',
-      demoSubstatsLabel: 'SOUS-STATS (CLIC OU ESPACE)',
+      demoOpenPrefix: '+1 Open P',
+      demoOpenSuffix: '+1 Open S',
+      demoCraftTag: 'POTENTIEL CRAFT',
+      demoCraftHead: 'Base 3× T1 avec affixe libre',
+      demoCraftNote: '+1 Préfixe libre (Vie max ≈ +3.6% EHP)',
+      demoCraftBtn: 'Coûts Alva · 1E',
+      demoAnyBase: 'Toute base',
+      demoCorr: 'Corr : Tous',
+      demoInstant: 'Direct',
+      demoAny: 'Tous',
+      demoSearch: 'Chercher',
+      demoSubstatsLabel: 'Mods comparés',
       demoAll: 'Tout',
       demoNone: 'Aucun',
-      demoAge1: 'il y a 2m',
-      demoAge2: 'il y a 6m',
-      demoAge3: 'il y a 11m',
-      demoTagInstant: 'INSTANT',
-      demoTagOnline: 'EN LIGNE',
-      demoPob2DpsLbl: 'DELTA FULL DPS',
-      demoPob2EhpLbl: 'DELTA EHP',
-      demoPob2ScoreLbl: 'SCORE SNIPER',
-      demoPob2PickLbl: 'COMPARER UN OBJET',
-      demoCandWeapon: 'Arme',
-      demoCandRing: 'Anneau',
-      demoCandBoots: 'Bottes',
-      demoPob2FooterLbl: 'IMPORT 1-CLIC POBB.IN · ÉQUIPER LOCALEMENT',
-      demoWaystoneSub: 'Waystone (Tier 15) · Corrompue · +142 % Butin Waystone',
-      demoArchLabel: 'ARCHÉTYPE DE BUILD',
-      demoRegexLabel: 'REGEX COFFRE SYNCHRONISÉE (250 CAR.)',
-      demoLocalMs: '<1ms LOCAL',
-      pulseLabel: 'POULS WRAECLAST EN DIRECT · CONQUERORS SC',
-      pulseDivineKey: '1 DIVINE',
-      pulseWarKey: 'WAR MAP',
-      pulseBmKey: 'LUNE DE SANG',
-      statInstaller: 'Installateur Windows NSIS',
-      statDict: 'PoB2 + Trade2 Multi-Langues',
-      statAlva: 'Marchés Alva suivis en direct',
-      statTree: 'Nœuds Arbre PoE2 1.0 officiel',
-      statFree: 'Gratuit · Licence GPLv3',
-      reelKicker: 'VRAIE APP · BOUCLE HD 10 SECONDES',
-      reelTitle: 'Découvrez PoE2 Nexus en action avant de télécharger',
-      reelSub:
-        'Capturé directement sur l’interface desktop : Ctrl+E Rare T1 & affixes libres, Radar Waystone <1 ms, War Map Timelapse (96 frames live) et Mini-HUD Chrono en direct.',
-      reelPause: 'Pause',
-      reelPill1: '1. Ctrl+E Rare T1 & PoB2',
-      reelPill2: '2. Radar Waystone <1ms',
-      reelPill3: '3. War Map Timelapse Live',
-      reelPill4: '4. Mini-HUD Toujours Visible',
-      reelHdLink: 'Ouvrir MP4 HD (293 Ko) ↗',
-      featKicker: 'UN SEUL OVERLAY · TOUT VOTRE ENDGAME',
-      featTitle: 'Conçu nativement pour Path of Exile 2 (1.0)',
+      demoMedianLabel: 'Prix juste (médiane Alva)',
+      demoWsMods: 'Mods de cette Waystone',
+      demoWsTip: 'Choisissez votre build au-dessus : le verdict change avec lui.',
+      demoFoot: 'ESC fermer · Ctrl+E · Clic ligne = whisper',
+      pulseLabel: 'En direct dans Conquerors, softcore',
+      pulseDivineKey: '1 Divine',
+      pulseWarKey: 'Citadelles',
+      pulseBmKey: 'Lunes de sang',
+      featTitle: 'Une seule fenêtre pour tout l’endgame',
       featSub:
-        'Fini les 5 onglets navigateur, les overlays Electron lourds et les tableurs. Tout tourne localement en Rust avec historique cloud 24/7 optionnel.',
-      ftabPrice: 'Price Check (Ctrl+E)',
-      ftabPob2: 'PoB2 & Upgrade Sniper',
-      ftabWar: 'War Map Conquerors',
-      ftabAlva: 'Arbitrage Alva',
-      ftabRegex: 'Regex & Antisèches',
-      ftabBuilds: 'Builds, Filtres & MCP',
-      cmpKicker: 'POURQUOI CHOISIR POE2 NEXUS',
-      cmpTitle: 'Vitesse native Rust vs. overlays lourds classiques',
-      cmpColFeature: 'Fonctionnalité',
-      cmpColOthers: 'Overlays Electron / Overwolf classiques',
-      cmpRow1: 'Taille installateur & empreinte RAM',
+        'Chaque écran est dans le menu de gauche, sous une bande qui montre qui tient les citadelles en ce moment. Choisissez-en un pour le voir.',
+      appSearch: 'Chercher un objet, une citadelle, une action',
+      railMap: 'Carte',
+      railAlva: 'Alva',
+      railPrice: 'Prix',
+      railSession: 'Session',
+      railRegex: 'Regex',
+      railBuilds: 'Builds',
+      railFilters: 'Filtres',
+      railNews: 'Actus',
+      railAlerts: 'Alertes',
+      railAccount: 'Compte',
+      railSettings: 'Réglages',
+      shotsNote: 'Captures de la version 1.7.0. L’objet vérifié et le journal de session sont des exemples ; les noms des vendeurs sont masqués.',
+      reelTitle: 'Voyez-le tourner avant de télécharger',
+      reelSub: 'Enregistré dans l’app 1.7.0, avec les données Trade2, citadelles et Alva en direct.',
+      reelPill1: 'Ctrl+E sur une armure rare',
+      reelPill2: 'Radar Waystone selon le build',
+      reelPill3: 'Timelapse de la carte de guerre',
+      reelPill4: 'Prix Alva',
+      reelHdLink: 'Ouvrir la vidéo (0,6 Mo)',
+      statInstaller: 'Installateur Windows',
+      statDictVal: '6 langues',
+      statDict: 'PoB2 et stats Trade2',
+      statAlvaVal: '3 300+',
+      statAlva: 'Marchés Alva suivis',
+      statTreeVal: '5 593',
+      statTree: 'Nœuds de l’arbre officiel PoE2 1.0',
+      statFree: 'Gratuit, GPLv3',
+      cmpTitle: 'Rust natif face aux overlays plus lourds',
+      cmpColFeature: 'Fonction',
+      cmpColOthers: 'Overlay Electron ou Overwolf classique',
+      cmpRow1: 'Taille de l’installateur',
       cmpRow1Nexus: '~5,2 Mo natif Rust (Tauri v2)',
-      cmpRow1Other: '90–150 Mo Electron / Overwolf',
-      cmpRow2: 'Pubs, Overwolf, Abonnements, Tracking',
-      cmpRow2Nexus: 'Zéro — 100 % Gratuit & Open Source GPLv3',
-      cmpRow2Other: 'Pubs, tiers payants ou télémétrie',
-      cmpRow7: 'PoB2 Headless DPS/EHP & Upgrade Sniper',
-      cmpRow7Nexus: 'Deltas LuaJIT intégrés + import pobb.in + Craft Advisor',
+      cmpRow1Other: '90–150 Mo',
+      cmpRow2: 'Pubs, abonnements, télémétrie',
+      cmpRow2Nexus: 'Aucun, gratuit et GPLv3',
+      cmpRow2Other: 'Pubs, abonnements ou traqueurs en arrière-plan',
+      cmpRow7: 'DPS/EHP PoB2 et Upgrade Sniper',
+      cmpRow7Nexus: 'Deltas LuaJIT intégrés, import pobb.in en 1 clic, conseiller de craft',
       cmpRow7Other: 'Copier-coller manuel dans une fenêtre PoB2 séparée',
-      cmpRow3: 'Price Check & PoB2 Multi-Langues',
-      cmpRow3Nexus: 'Traducteur PoB2 6 langues (FR/DE/ES/RU/PT → EN) + 7 locales Trade2',
-      cmpRow3Other: 'Une seule langue ou parsing client non-EN cassé',
-      cmpRow4: 'War Map Conquerors of Wraeclast',
-      cmpRow4Nexus: 'Carte Canvas 2D + Timelapse + Alertes Lune de Sang',
-      cmpRow4Other: 'Absent',
-      cmpRow5: 'Arbitrage Alva & Dump Tab Div/h',
-      cmpRow5Nexus: 'Spreads + Arbitrage Triangulaire + Auto-Loot Coffre Div/h',
-      cmpRow5Other: 'Prix unitaire basique uniquement',
-      cmpRow8: 'Intégration IA & Automatisation',
-      cmpRow8Nexus: 'Serveur MCP stdio @poe2-nexus/mcp inclus (17 outils)',
-      cmpRow8Other: 'Fermé, aucune API locale ni serveur MCP',
-      cmpRow6: 'Builds publics transparents par CI',
-      cmpRow6Nexus: 'GitHub Actions + SHA256SUMS.txt à chaque release',
+      cmpRow3: 'Langue du jeu',
+      cmpRow3Nexus: 'PoB2 depuis FR/DE/ES/RU/PT vers EN, 7 locales Trade2',
+      cmpRow3Other: 'Une seule langue, ou lecture cassée hors anglais',
+      cmpRow4: 'Carte de guerre Conquerors of Wraeclast',
+      cmpRow4Nexus: 'Carte complète, timelapse et alertes Lune de sang',
+      cmpRow4Other: 'Absente',
+      cmpRow5: 'Arbitrage Alva et Div/h de l’onglet dump',
+      cmpRow5Nexus: 'Spreads, arbitrage triangulaire, valeur du coffre par heure',
+      cmpRow5Other: 'Prix unitaires seulement',
+      cmpRow8: 'IA et automatisation',
+      cmpRow8Nexus: 'Serveur stdio @poe2-nexus/mcp inclus (17 outils)',
+      cmpRow8Other: 'Fermé, ni API locale ni serveur MCP',
+      cmpRow6: 'Builds publics',
+      cmpRow6Nexus: 'GitHub Actions, SHA256SUMS.txt à chaque release',
       cmpRow6Other: 'Installateurs binaires opaques',
-      hkKicker: 'FLUIDITÉ EN JEU',
-      hkTitle: 'Pensé pour le Plein Écran Fenêtré sans Alt-Tab',
-      hk1Title: 'Price Check & PoB2 Rapide',
+      hkTitle: 'Six raccourcis, sans Alt-Tab',
+      hkSub: 'Jouez en plein écran fenêtré. Tous les raccourcis se changent dans les Réglages.',
+      hk1Title: 'Prix et PoB2',
       hk1Desc:
-        'Survolez un objet ou Waystone en jeu : estimation Trade2 + Alva, delta DPS/EHP PoB2, Craft Advisor et Radar au curseur.',
-      hk2Title: 'Overlay Transparent Complet',
-      hk2Desc: 'Affichez ou masquez tout le Command Center par-dessus le jeu sans jamais quitter PoE2.',
-      hk3Title: 'War Map Conquerors',
-      hk3Desc: 'Accès direct aux territoires de factions, lignes de front, Lunes de Sang et Timelapse.',
-      hk4Title: 'Économie Alva & Spreads',
-      hk4Desc: 'Consultez les ratios Divine/Exalted/Chaos, hausses 24h, spreads et arbitrages triangulaires.',
-      hk5Title: 'Mini-HUD Flottant',
-      hk5Desc: 'Barre compacte toujours visible (factions, Div/h Session, alertes) avec verrouillage click-through.',
-      hk6Title: 'Fermeture Instantanée',
-      hk6Desc: 'Fermez instantanément le popup ou l’overlay pour reprendre le combat.',
-      rmKicker: 'ROADMAP PUBLIQUE · LA SUITE',
-      rmTitle: 'Construit avec la commu — Bot Guilde & Alertes Discord 24/7 en approche',
-      rmSub:
-        'L’overlay desktop reste 100 % gratuit, open-source GPLv3 et sans pub pour toujours. Voici ce qui arrive ensuite.',
+        'Survolez un objet ou une Waystone dans PoE2 : prix Trade2 et Alva, delta DPS/EHP PoB2, coûts de craft et radar s’ouvrent au curseur.',
+      hk2Title: 'Overlay complet',
+      hk2Desc: 'Affichez ou masquez tout le command center par-dessus le jeu, sans Alt-Tab.',
+      hk3Title: 'Carte de guerre',
+      hk3Desc: 'Allez droit aux territoires, aux lignes de front, aux Lunes de sang et à la timelapse.',
+      hk4Title: 'Économie Alva',
+      hk4Desc: 'Consultez les taux Divine, Exalted et Chaos, les variations 24h, les spreads et l’arbitrage triangulaire.',
+      hk5Title: 'Mini-HUD',
+      hk5Desc:
+        'Petite barre toujours visible : factions, Div/h de session et citadelles suivies. Elle se verrouille pour laisser passer les clics.',
+      hk6Title: 'Fermer',
+      hk6Desc: 'Fermez le popup ou l’overlay et reprenez le combat.',
+      rmTitle: 'La suite',
+      rmSub: 'L’overlay reste gratuit, GPLv3 et sans pub. Voici ce sur quoi on travaille.',
       rm1Badge: 'DISPO · v1.7.0',
-      rmFreeTag: '100 % GRATUIT',
-      rm1Title: 'Command Center & Overlay Natif',
-      rm1Li1: 'Price Check Ctrl+E + PoB2 Headless DPS/EHP (FR/DE/ES/RU/PT → EN)',
-      rm1Li2: 'Import 1-clic pobb.in, Craft Advisor Alva & Upgrade Sniper scoré PoB2',
-      rm1Li3: 'Auto-Loot Dump Tab Div/h (OAuth Stash) + serveur MCP (17 outils)',
-      rm1Li4: 'War Map + Timelapse, Arbitrage Alva, Mini-HUD, .build & .filter',
-      rm2Badge: 'BIENTÔT · GRATUIT',
-      rmFreeTag2: '100 % GRATUIT',
-      rm2Title: 'OAuth 1-clic & Multi-langues',
+      rmFreeTag: 'Gratuit',
+      rm1Title: 'Command center et overlay',
+      rm1Li1: 'Prix Ctrl+E avec deltas DPS/EHP PoB2 headless (EN/FR/DE/ES/RU/PT)',
+      rm1Li2: 'Import pobb.in en 1 clic, conseiller de craft Alva et Upgrade Sniper noté par PoB2',
+      rm1Li3: 'Div/h de l’onglet dump (coffre OAuth) et @poe2-nexus/mcp (17 outils)',
+      rm1Li4: 'Carte de guerre avec timelapse, arbitrage Alva, HUD de session, .build et .filter',
+      rm2Badge: 'Ensuite',
+      rmFreeTag2: 'Gratuit',
+      rm2Title: 'Plus de langues et OAuth en 1 clic',
       rm2Li1: 'Connexion GGG OAuth 2.1 en 1 clic (en attente : GGG ne traite pas les nouvelles demandes)',
-      rm2Li2: 'Alias régionaux étendus & presets patchs PoE2 1.x',
-      rm2Li3: 'Installation WinGet officielle (winget install Egoshix13.PoE2Nexus)',
-      rm2Li4: 'Installateurs Windows signés (zéro alerte SmartScreen)',
-      rm3Badge: 'À VENIR · BOT CLOUD',
-      rm3Tag: 'ACCÈS ANTICIPÉ',
-      rm3Title: 'Alertes Discord 24/7 & Bot Guilde Conquerors',
-      rm3Li1: 'Alertes Discord DM 24/7 (prix Alva & Lune de Sang — même PC éteint)',
-      rm3Li2: 'Bot Discord privé pour guildes (défense citadelles & alertes front)',
-      rm3Li3: 'Historique ligue complète 90 jours + exports CSV/JSON',
-      rm3Li4: 'Synchro Cloud multi-PC (watchlists, presets Regex & alertes)',
-      supKicker: 'OBJECTIF COMMUNAUTAIRE TRANSPARENT · ZÉRO PUB · ZÉRO OVERWOLF',
-      supTitle: 'Aidez à financer le certificat SmartScreen & le Bot Guilde 24/7',
+      rm2Li2: 'Alias régionaux étendus et presets pour les patchs PoE2 1.x',
+      rm2Li3: 'Paquet WinGet officiel (winget install Egoshix13.PoE2Nexus)',
+      rm2Li4: 'Installateurs Windows signés (sans alerte SmartScreen)',
+      rm3Badge: 'Plus tard, bot cloud',
+      rm3Tag: 'Accès anticipé',
+      rm3Title: 'Alertes Discord 24/7 et bot de guilde',
+      rm3Li1: 'Alertes Discord en MP 24/7 pour les prix Alva et les Lunes de sang, même PC éteint',
+      rm3Li2: 'Bot privé de carte de guerre pour les guildes (défense des citadelles, alertes de front)',
+      rm3Li3: 'Historique Alva de la ligue sur 90 jours avec exports CSV/JSON',
+      rm3Li4: 'Synchro cloud multi-PC des suivis, presets regex et alertes',
+      supTitle: 'Aidez à financer la signature de l’installateur et le bot de guilde',
       supBody:
-        'Objectif n°1 (15 €/mois) : Certificat officiel Azure Trusted Signing (supprime l’avertissement Windows SmartScreen) + domaine poe2nexus.gg. Les Supporters débloquent le salon VIP #supporters (vote prioritaire roadmap), les Bêtas 48h en avance et l’aperçu du Bot Guilde.',
+        'Premier objectif, 15 € par mois : un certificat officiel Azure Trusted Signing, qui supprime l’avertissement Windows SmartScreen, et le domaine poe2nexus.gg.',
       supKofiBtn: 'Soutenir sur Ko-fi',
-      supGhBtn: 'GitHub Sponsors',
-      perk1: '★ Objectif n°1 : 15 €/mois Certif SmartScreen',
-      perk2: '★ Votes VIP #supporters Roadmap',
-      perk3: '★ Bêta 48h avant + Aperçu Bot Guilde',
-      faqKicker: 'TRANSPARENCE & SÉCURITÉ',
-      faqTitle: 'Politique Tiers GGG & FAQ',
+      perk1: 'Votes sur la roadmap dans #supporters',
+      perk2: 'Bêtas 48h en avance',
+      perk3: 'Aperçu du bot de guilde',
+      faqTitle: 'Politique de GGG et questions',
       faq1Q: 'PoE2 Nexus est-il autorisé par Grinding Gear Games ?',
       faq1A:
         'GGG ne certifie pas les outils tiers, et PoE2 Nexus n’est ni affilié à Grinding Gear Games, ni approuvé par Grinding Gear Games. La War Map et le Currency Exchange utilisent des APIs publiques documentées par GGG (web.poecdn.com). Le Price Check utilise les endpoints du site de trade (pathofexile.com/api/trade2), qui ne font pas partie de l’API documentée par GGG. Zéro lecture mémoire, zéro injection DLL, zéro modification des fichiers du jeu, zéro macro gameplay : un appui sur Ctrl+E envoie une seule copie d’objet (Ctrl+Alt+C).',
@@ -353,381 +337,276 @@
       faq4Q: 'Faut-il un compte ou un serveur externe pour utiliser PoE2 Nexus ?',
       faq4A:
         'Non. Tout fonctionne immédiatement sans compte en mode GGG Direct + SQLite local. La connexion OAuth 2.1 PKCE officielle GGG (jetons chiffrés localement via Windows DPAPI) est 100 % optionnelle.',
-      bannerTitle: 'Prêt à passer votre setup Path of Exile 2 (1.0) au niveau supérieur ?',
-      bannerSub: 'Gratuit pour toujours. Open source. Fait par des Exilés, pour les Exilés.',
+      bannerTitle: 'Essayez-le sur votre prochaine map',
+      bannerSub: 'Gratuit pour toujours, open source, fait par des Exilés pour les Exilés.',
       footerDisclaimer: 'Projet communautaire open-source, ni affilié à Grinding Gear Games, ni approuvé par Grinding Gear Games.',
     },
   };
 
+  // Ctrl+E popup, first tab. Sample armour shipped with the app; prices are the real Trade2 results
+  // shown by PoE2 Nexus 1.7.0 for each combination of its automatic filters on 2026-12-22
+  // (key = one digit per filter).
   const SIM_MODS = [
-    { id: 'phys', tier: 'P·T1', kind: 'pre', text: '174% increased Physical Damage', min: '148', weight: 6.2, on: true },
-    { id: 'flat', tier: 'P·T1', kind: 'pre', text: 'Adds 28 to 54 Physical Damage', min: '35', weight: 4.1, on: true },
-    { id: 'aspd', tier: 'S·T1', kind: 'suf', text: '24% increased Attack Speed', min: '20', weight: 2.9, on: true },
-    { id: 'melee', tier: 'S·T2', kind: 'suf', text: '+3 to Level of all Melee Skills', min: '3', weight: 1.8, on: false },
+    { id: 'ele', tier: 'pseu', kind: 'pseudo', text: '+82% Total Elemental Resistance (Pseudo)', min: '69', on: true },
+    { id: 'life', tier: 'P·T1', kind: 'pre', text: '+106 to maximum Life', roll: '67%', min: '90', on: true },
+    { id: 'es', tier: 'P·T1', kind: 'pre', text: '+64 to maximum Energy Shield', roll: '90%', min: '54', on: true },
   ];
 
+  // [listings, median, range, bars [height, label], cheapest listings [price, item level, age]]
+  const SIM_PRICES = {
+    "000": ['10000','1 Ex','[1 – 1]',[[7,'0.9'],[4,'0.9'],[4,'0.9'],[4,'1'],[4,'1'],[26,'1']],[['1 regal','i82','13m'],['1 regal','i80','15m'],['1 exalted','i81','40m']]],
+    "001": ['5698','1 Ex','[1 – 1.8]',[[26,'1'],[4,'1.2'],[4,'1.3'],[4,'1.5'],[4,'1.7'],[11,'1.8']],[['1 exalted','i81','2h'],['1 exalted','i81','1d'],['1 exalted','i80','13h']]],
+    "010": ['10000','1 Ex','[1 – 1]',[[26,'1']],[['1 exalted','i80','1d'],['1 exalted','i81','11h'],['1 exalted','i80','3h']]],
+    "011": ['887','2 Ex','[1.3 – 2.8]',[[20,'1'],[26,'1.7'],[4,'2.3'],[7,'3'],[7,'3.6'],[7,'4.3']],[['1 exalted','i81','1d'],['1 exalted','i80','3h'],['1 exalted','i81','2d']]],
+    "100": ['10000','5 Ex','[4.1 – 5]',[[9,'3'],[4,'3.3'],[4,'3.7'],[4,'4'],[4,'4.3'],[26,'4.7']],[['3 exalted','i80','14h'],['3 exalted','i81','4h'],['4 exalted','i80','3h']]],
+    "101": ['1299','11.3 Ex','[11.3 – 18.8]',[[26,'11.3'],[4,'13.6'],[4,'15.9'],[4,'18.1'],[4,'20.4'],[4,'22.7']],[['1 chaos','i80','2d'],['1 chaos','i82','24m'],['1 chaos','i80','9h']]],
+    "110": ['4048','11.3 Ex','[10.3 – 11.3]',[[4,'3'],[4,'4.4'],[4,'5.8'],[4,'7.1'],[4,'8.5'],[26,'9.9']],[['3 exalted','i80','14h'],['5 exalted','i80','1h'],['10 exalted','i81','1h']]],
+    "111": ['188','44.4 Ex','[16.9 – 56.4]',[[26,'1'],[4,'14'],[17,'27'],[4,'40'],[26,'53'],[17,'66']],[['2 chance','i81','1d'],['1 chaos','i80','2d'],['1 chaos','i82','8h']]],
+  };
+
+  // Second tab: example deltas, laid out like the app's PoB2 strip.
   const POB2_CANDIDATES = {
     weapon: {
-      name: 'Stormrend Greatblade',
-      subEn: 'Headless LuaJIT · FR/DE/ES/RU/PT → EN · Local Sandbox',
-      subFr: 'LuaJIT Headless · FR/DE/ES/RU/PT → EN · Sandbox Locale',
-      verdictEn: 'EQUIP UPGRADE',
-      verdictFr: 'AMÉLIORATION',
-      verdictClass: 'brass-badge',
-      dps: '+18.4%',
-      dpsPos: true,
-      ehp: '+412',
-      ehpPos: true,
-      score: '9.4 / 10',
-      priceEn: '1.8 Div · Trade2 Sniper',
-      priceFr: '1,8 Div · Sniper Trade2',
-      rowsEn: [
-        { k: 'Full DPS (Cyclone)', v: '+142,800 (+18.4%)', cls: 'pos' },
-        { k: 'Effective Hit Pool', v: '+412 EHP (+1.9%)', cls: 'pos' },
-        { k: 'Elemental Res Cap', v: '75 / 75 / 75 ✓', cls: 'neutral' },
-        { k: 'DPS per Divine', v: '+79,333 / Div', cls: 'pos' },
-      ],
-      rowsFr: [
-        { k: 'Full DPS (Cyclone)', v: '+142 800 (+18,4 %)', cls: 'pos' },
-        { k: 'Effective Hit Pool', v: '+412 EHP (+1,9 %)', cls: 'pos' },
-        { k: 'Cap Résistances Élém.', v: '75 / 75 / 75 ✓', cls: 'neutral' },
-        { k: 'DPS par Divine', v: '+79 333 / Div', cls: 'pos' },
+      name: 'Rapture Cleaver',
+      base: 'Flamberge',
+      slot: 'Weapon 1',
+      box: 'equip',
+      up: true,
+      en: { badge: 'MAJOR UPGRADE', head: '+18.4% DPS · +1.9% EHP on Weapon 1.' },
+      fr: { badge: 'UPGRADE MAJEUR', head: '+18.4% DPS · +1.9% EHP sur Weapon 1.' },
+      deltas: ['+18.4% DPS', '+412 (+1.9%) EHP'],
+      mods: [
+        { tier: 'P·T1', kind: 'pre', text: '174% increased Physical Damage', roll: '44%', min: '147', on: true },
+        { tier: 'P·T1', kind: 'pre', text: 'Adds 28 to 54 Physical Damage', roll: '47%', min: '34', on: true },
+        { tier: 'S·T1', kind: 'suf', text: '24% increased Attack Speed', roll: '50%', min: '20', on: true },
+        { tier: 'S·T2', kind: 'suf2', text: '+3 to Level of all Melee Skills', min: '3', on: true },
       ],
     },
     ring: {
-      name: 'Vortex Coil Breach Ring',
-      subEn: 'Slot: Ring 2 · Live Resistance + Flat Phys Check',
-      subFr: 'Emplacement : Anneau 2 · Vérif Résistances + Phys Plat',
-      verdictEn: 'BEST VALUE',
-      verdictFr: 'MEILLEUR RATIO',
-      verdictClass: 'safe-badge',
-      dps: '+9.7%',
-      dpsPos: true,
-      ehp: '+1,180',
-      ehpPos: true,
-      score: '9.1 / 10',
-      priceEn: '0.9 Div · Pinned Slot',
-      priceFr: '0,9 Div · Slot Épinglé',
-      rowsEn: [
-        { k: 'Full DPS (Cyclone)', v: '+75,200 (+9.7%)', cls: 'pos' },
-        { k: 'Effective Hit Pool', v: '+1,180 EHP (+5.4%)', cls: 'pos' },
-        { k: 'Chaos Resistance', v: '+34% → 75% Cap ✓', cls: 'pos' },
-        { k: 'Attribute Req.', v: 'All Met ✓', cls: 'neutral' },
-      ],
-      rowsFr: [
-        { k: 'Full DPS (Cyclone)', v: '+75 200 (+9,7 %)', cls: 'pos' },
-        { k: 'Effective Hit Pool', v: '+1 180 EHP (+5,4 %)', cls: 'pos' },
-        { k: 'Résistance Chaos', v: '+34 % → Cap 75 % ✓', cls: 'pos' },
-        { k: 'Prérequis Attributs', v: 'Tous validés ✓', cls: 'neutral' },
+      name: 'Vortex Coil',
+      base: 'Breach Ring',
+      slot: 'Ring 2',
+      box: 'equip',
+      up: true,
+      en: { badge: 'EQUIP', head: '+9.7% DPS · +5.4% EHP on Ring 2.' },
+      fr: { badge: 'ÉQUIPER', head: '+9.7% DPS · +5.4% EHP sur Ring 2.' },
+      deltas: ['+9.7% DPS', '+1180 (+5.4%) EHP', '+34% Ch'],
+      mods: [
+        { tier: 'P·T1', kind: 'pre', text: 'Adds 14 to 23 Physical Damage to Attacks', min: '15', on: true },
+        { tier: 'P·T2', kind: 'pre', text: '+94 to maximum Life', min: '79', on: true },
+        { tier: 'S·T2', kind: 'suf2', text: '+34% to Chaos Resistance', min: '28', on: true },
       ],
     },
     boots: {
-      name: 'Gale Stride Greaves',
-      subEn: 'Slot: Boots · +35% Move Speed · Resistance Warning',
-      subFr: 'Emplacement : Bottes · +35 % Vit. Dépl. · Alerte Rés.',
-      verdictEn: 'RES UNCAP',
-      verdictFr: 'RÉS. PERDUE',
-      verdictClass: 'danger-badge',
-      dps: '+2.1%',
-      dpsPos: true,
-      ehp: '-2,340',
-      ehpPos: false,
-      score: '4.2 / 10',
-      priceEn: '2.4 Div · Skip / Recraft',
-      priceFr: '2,4 Div · À éviter',
-      rowsEn: [
-        { k: 'Movement Speed', v: '+35% (+10% net)', cls: 'pos' },
-        { k: 'Effective Hit Pool', v: '-2,340 EHP (-10.6%)', cls: 'neg' },
-        { k: 'Lightning Resistance', v: '75% → 58% (UNCAP!)', cls: 'neg' },
-        { k: 'Alva Bench Fix', v: 'Open Suffix · Craft Res', cls: 'neutral' },
-      ],
-      rowsFr: [
-        { k: 'Vitesse de déplacement', v: '+35 % (+10 % net)', cls: 'pos' },
-        { k: 'Effective Hit Pool', v: '-2 340 EHP (-10,6 %)', cls: 'neg' },
-        { k: 'Résistance Foudre', v: '75 % → 58 % (HORS CAP !)', cls: 'neg' },
-        { k: 'Correctif Établi', v: 'Suffixe libre · Craft Rés.', cls: 'neutral' },
+      name: 'Gale Stride',
+      base: 'Reefsteel Greaves',
+      slot: 'Boots',
+      box: 'skip',
+      up: false,
+      en: { badge: 'SKIP / VENDOR', head: 'Downgrade (+2.1% DPS · -10.6% EHP).' },
+      fr: { badge: 'JETER / RECYCLER', head: 'Moins bon (+2.1% DPS · -10.6% EHP).' },
+      deltas: ['+2.1% DPS', '-2340 (-10.6%) EHP', '-17% L'],
+      mods: [
+        { tier: 'P·T1', kind: 'pre', text: '35% increased Movement Speed', min: '30', on: true },
+        { tier: 'P·T3', kind: 'pre', text: '+61 to maximum Life', min: '51', on: false },
+        { tier: 'S·T2', kind: 'suf2', text: '+38% to Cold Resistance', min: '32', on: true },
       ],
     },
   };
 
+  // Third tab: verdicts computed with the app's own engine (packages/shared, waystone hazards).
   const WAYSTONE_MODS = [
-    {
-      text: 'Players have 60% less Recovery Rate of Life and Energy Shield',
-      byArch: { bal: 'warn', es: 'critical', ar: 'warn', eva: 'warn', hc: 'critical' },
-      regex: 'recov',
-    },
-    {
-      text: 'Monsters have 45% increased Critical Hit Chance & +40% Crit Multiplier',
-      byArch: { bal: 'warn', es: 'warn', ar: 'safe', eva: 'warn', hc: 'critical' },
-      regex: 'crit',
-    },
-    {
-      text: 'Players are Cursed with Temporal Chains',
-      byArch: { bal: 'warn', es: 'warn', ar: 'warn', eva: 'warn', hc: 'warn' },
-      regex: 'temp',
-    },
-    {
-      text: 'Players have 40% less Armour / 30% reduced Block Chance',
-      byArch: { bal: 'safe', es: 'safe', ar: 'critical', eva: 'safe', hc: 'warn' },
-      regex: 'less arm',
-    },
-    {
-      text: 'Monsters have +40% to Accuracy Rating (Bypass Evasion)',
-      byArch: { bal: 'safe', es: 'safe', ar: 'safe', eva: 'critical', hc: 'warn' },
-      regex: 'accur',
-    },
+    'Players have 40% less Recovery Rate of Life and Energy Shield',
+    'Players have 30% less Armour',
+    'Area has patches of Burning Ground',
   ];
+  const WAYSTONE_LABELS = {
+    recovery: { en: 'Less Recovery Rate of Life & Energy Shield', fr: 'Taux de récupération de Vie / ES réduit' },
+    armour: { en: 'Players have less Armour', fr: 'Armure des joueurs réduite' },
+    burning: { en: 'Patches of Burning Ground', fr: 'Zones de Sol enflammé' },
+  };
+  const WAYSTONE_VERDICTS = {
+    bal: { fatal: ['recovery'], warn: ['armour', 'burning'] },
+    es: { fatal: ['recovery', 'burning'], warn: [] },
+    ar: { fatal: ['recovery', 'armour'], warn: ['burning'] },
+    eva: { fatal: [], warn: ['recovery', 'burning'], score: 72 },
+    hc: { fatal: ['recovery', 'burning'], warn: ['armour'] },
+  };
 
-  const FEATURE_PANELS = {
-    price: {
+  const SCREENS = {
+    map: {
       en: {
-        title: 'Surgical Sub-Stat Price Checking & Alva Craft Advisor',
-        desc: 'Press Ctrl+E over any item in Path of Exile 2. PoE2 Nexus captures Advanced Mods (Ctrl+Alt+C), highlights Prefix/Suffix tiers & open affixes, estimates slam costs with Alva Craft Advisor, and queries live Trade2 over HTTP/2 + Brotli.',
-        bullets: [
-          'Click or Space any mod row to toggle ON/OFF with immediate Trade2 re-query & 3 min LRU repeat cache.',
-          'Editable Min & Max roll bounds + Auto / All / None / -15% ↔ Exact buttons + anti-price-fixer outlier guard.',
-          'Multi-locale official GGG stat dictionaries (EN/FR/DE/ES/RU/PT/KO) — zero greyed-out checkboxes.',
-          'Instant Alva Craft Advisor: live Greater Exalt / Omen / Chaos slam costs whenever an affix slot is open.',
+        title: 'Conquerors of Wraeclast war map',
+        desc: 'Follow the faction war across softcore, hardcore, SSF and HC SSF, with territories, frontlines and a timelapse of past days.',
+        alt: 'War map screen: territories of the three factions, frontlines and the timelapse bar',
+        points: [
+          'Four views: factions and frontlines, commander density, relative strength, frontline risk.',
+          'Watch a citadel or an account and get a quiet in-game alert on Blood Moon, attack or capture.',
+          'The timelapse replays snapshots kept on your PC or by the 24/7 collector.',
         ],
-        visual: `<div class="fp-vis-head">TRADE2 LIVE PIPELINE · HTTP/2 + BROTLI</div>
-<div class="fp-vis-lines">
-  <div>1. Clipboard Capture <span class="t-ok">(Ctrl+Alt+C · 8ms)</span></div>
-  <div>2. Multi-Locale 3-Stage Stat Matcher <span class="t-ok">(7 GGG Locales)</span></div>
-  <div>3. Instant Alva Check + Craft Advisor <span class="t-ok">(&lt;1ms local)</span></div>
-  <div>4. Trade2 Search + Progressive Stream <span class="t-brass">(~110ms)</span></div>
-  <div>5. 3 min LRU Cache + 50% Rate-Budget Guard <span class="t-info">(&lt;1ms repeat)</span></div>
-</div>`,
       },
       fr: {
-        title: 'Price Check chirurgical par sous-stats & Craft Advisor Alva',
-        desc: 'Appuyez sur Ctrl+E sur un objet en jeu. PoE2 Nexus capture les mods avancés (Ctrl+Alt+C), affiche les tiers Préfixe/Suffixe et affixes libres, estime vos coûts de slam Alva et interroge Trade2 en direct (HTTP/2 + Brotli).',
-        bullets: [
-          'Cliquez n’importe quelle ligne de mod pour l’inclure/exclure avec re-recherche live et cache LRU 3 min.',
-          'Bornes Min ET Max éditables + boutons Auto / Tout / Aucun / -15 % ↔ Exact + détection anti price-fixers.',
-          'Dictionnaires officiels GGG multi-locales (EN/FR/DE/ES/RU/PT/KO) — zéro case bloquée.',
-          'Craft Advisor Alva intégré : coût temps réel des slams Exalt / Omen / Chaos sur chaque affixe libre.',
+        title: 'Carte de guerre Conquerors of Wraeclast',
+        desc: 'Suivez la guerre des factions en softcore, hardcore, SSF et HC SSF, avec territoires, lignes de front et timelapse des derniers jours.',
+        alt: 'Écran Carte : territoires des trois factions, lignes de front et barre de timelapse',
+        points: [
+          'Quatre vues : factions et frontières, densité de commandants, force relative, risque sur le front.',
+          'Suivez une citadelle ou un compte et recevez une alerte discrète en jeu : Lune de sang, attaque, capture.',
+          'La timelapse rejoue les relevés gardés sur votre PC ou par le collecteur 24/7.',
         ],
-        visual: `<div class="fp-vis-head">PIPELINE TRADE2 LIVE · HTTP/2 + BROTLI</div>
-<div class="fp-vis-lines">
-  <div>1. Capture Presse-Papiers <span class="t-ok">(Ctrl+Alt+C · 8ms)</span></div>
-  <div>2. Matcher 3 niveaux Multi-Locales <span class="t-ok">(7 Locales GGG)</span></div>
-  <div>3. Prix Alva + Craft Advisor <span class="t-ok">(&lt;1ms local)</span></div>
-  <div>4. Recherche Trade2 + Streaming <span class="t-brass">(~110ms)</span></div>
-  <div>5. Cache LRU 3 min + Budget 50 % <span class="t-info">(&lt;1ms)</span></div>
-</div>`,
-      },
-    },
-    pob2: {
-      en: {
-        title: 'Headless PoB2 DPS/EHP Deltas & Upgrade Sniper',
-        desc: 'Evaluate real Path of Building 2 DPS and EHP deltas directly inside your Ctrl+E popup via a sandboxed local LuaJIT bridge — no alt-tabbing, no external cloud, full 6-language deterministic item translation.',
-        bullets: [
-          '1-Click pobb.in URL or Base64+zlib build import stored safely inside %APPDATA% with instant Equip locally.',
-          'Deterministic FR/DE/ES/RU/PT → EN translator with numeric integrity verification for non-English game clients.',
-          'PoB2-Scored Upgrade Sniper: pin up to 3 gear slots & budget in Divines to score real Trade2 listings by DPS/Div.',
-          'Sandboxed LuaJIT execution confined to isolated temp directories with strict DLL & XML guards.',
-        ],
-        visual: `<div class="fp-vis-head">POB2 HEADLESS SANDBOX · LUAJIT BRIDGE</div>
-<div class="fp-vis-grid">
-  <div class="fp-vis-row fp-vis-row-div">
-    <span>Import Source</span><span class="t-brass">pobb.in · Base64+zlib · Local XML</span>
-  </div>
-  <div class="fp-vis-row">
-    <span>Item Translator</span><span class="t-ok">FR/DE/ES/RU/PT → EN (100% local)</span>
-  </div>
-  <div class="fp-vis-row">
-    <span>Upgrade Sniper</span><span class="t-ok">3 Pinned Slots · DPS/Div Ranked</span>
-  </div>
-  <div class="fp-vis-row">
-    <span>Security Boundary</span><span class="t-info">Sandboxed Lua · Zero Memory Read</span>
-  </div>
-</div>`,
-      },
-      fr: {
-        title: 'PoB2 Headless DPS/EHP & Upgrade Sniper Trade2',
-        desc: 'Calculez vos vrais deltas DPS et EHP Path of Building 2 directement dans le popup Ctrl+E via un pont LuaJIT local sandboxé — sans Alt-Tab, sans serveur tiers, avec traduction déterministe 6 langues.',
-        bullets: [
-          'Import 1-clic pobb.in ou Base64+zlib confiné dans %APPDATA% + bouton Équiper localement instantané.',
-          'Traducteur déterministe FR/DE/ES/RU/PT → EN avec vérification numérique stricte pour clients non-anglais.',
-          'Upgrade Sniper scoré PoB2 : épinglez 3 emplacements et votre budget en Divines pour classer Trade2 en DPS/Div.',
-          'Exécution LuaJIT sandboxée dans un dossier temporaire isolé avec protections DLL et XML strictes.',
-        ],
-        visual: `<div class="fp-vis-head">SANDBOX POB2 HEADLESS · PONT LUAJIT</div>
-<div class="fp-vis-grid">
-  <div class="fp-vis-row fp-vis-row-div">
-    <span>Sources Import</span><span class="t-brass">pobb.in · Base64+zlib · XML Local</span>
-  </div>
-  <div class="fp-vis-row">
-    <span>Traducteur Items</span><span class="t-ok">FR/DE/ES/RU/PT → EN (100 % local)</span>
-  </div>
-  <div class="fp-vis-row">
-    <span>Upgrade Sniper</span><span class="t-ok">3 Slots Épinglés · Tri DPS/Div</span>
-  </div>
-  <div class="fp-vis-row">
-    <span>Sécurité</span><span class="t-info">Lua Sandboxé · Zéro Lecture Mémoire</span>
-  </div>
-</div>`,
-      },
-    },
-    war: {
-      en: {
-        title: 'Conquerors of Wraeclast — Tactical Atlas War Map',
-        desc: 'Track the global faction war across Standard, Hardcore, SSF, and HC SSF on a butter-smooth Canvas 2D map with territory halos, enemy frontline vectors, and historical Timelapse.',
-        bullets: [
-          '4 tactical heatmaps: Factions & Frontlines, Commander Density, Relative Strength, Frontline Risk.',
-          'Watch any Citadel or Commander account and receive discreet in-game toast alerts (Blood Moon, Under Attack, Captured).',
-          'Historical Timelapse scrubbing powered by local SQLite snapshots or 24/7 Cloudflare D1 collector.',
-        ],
-        visual: `<svg viewBox="0 0 360 190" class="fp-vis-svg" aria-label="War Map tactical preview">
-  <rect width="360" height="190" fill="#0d0d0b"/>
-  <circle cx="95" cy="88" r="54" fill="rgba(108,166,212,0.12)" stroke="rgba(108,166,212,0.4)" stroke-dasharray="4 3"/>
-  <circle cx="255" cy="78" r="56" fill="rgba(201,156,94,0.12)" stroke="rgba(201,156,94,0.4)" stroke-dasharray="4 3"/>
-  <circle cx="182" cy="142" r="46" fill="rgba(216,92,92,0.14)" stroke="rgba(216,92,92,0.48)" stroke-dasharray="4 3"/>
-  <line x1="95" y1="88" x2="182" y2="142" stroke="#d85c5c" stroke-width="1.5" stroke-dasharray="3 3"/>
-  <line x1="255" y1="78" x2="182" y2="142" stroke="#dfb478" stroke-width="1.5" stroke-dasharray="3 3"/>
-  <line x1="95" y1="88" x2="255" y2="78" stroke="rgba(236,233,226,0.22)" stroke-width="1"/>
-  <circle cx="95" cy="88" r="7" fill="#6ca6d4"/><text x="58" y="72" fill="#6ca6d4" font-size="10">EZOMYTE · 41%</text>
-  <circle cx="255" cy="78" r="7" fill="#c99c5e"/><text x="216" y="60" fill="#dfb478" font-size="10">MARAKETH · 34%</text>
-  <circle cx="182" cy="142" r="8" fill="#d85c5c" stroke="#ece9e2" stroke-width="1.5"/><text x="128" y="176" fill="#ea7878" font-size="10">BLOOD MOON #18 · KARUI</text>
-</svg>`,
-      },
-      fr: {
-        title: 'Conquerors of Wraeclast — War Map Tactique',
-        desc: 'Suivez la guerre mondiale des factions sur les 4 ligues (SC, HC, SSF, HC SSF) via une carte Canvas 2D fluide avec halos de territoires, lignes de front ennemies et Timelapse historique.',
-        bullets: [
-          '4 cartes thermiques : Factions & Frontières, Densité de Commandants, Force Relative, Vulnérabilité.',
-          'Épinglez n’importe quelle Citadelle ou Compte pour recevoir des toasts discrets en jeu (Lune de Sang, Attaque, Capture).',
-          'Timelapse historique alimenté par SQLite local ou le collecteur 24/7 Cloudflare D1.',
-        ],
-        visual: `<svg viewBox="0 0 360 190" class="fp-vis-svg" aria-label="Aperçu War Map">
-  <rect width="360" height="190" fill="#0d0d0b"/>
-  <circle cx="95" cy="88" r="54" fill="rgba(108,166,212,0.12)" stroke="rgba(108,166,212,0.4)" stroke-dasharray="4 3"/>
-  <circle cx="255" cy="78" r="56" fill="rgba(201,156,94,0.12)" stroke="rgba(201,156,94,0.4)" stroke-dasharray="4 3"/>
-  <circle cx="182" cy="142" r="46" fill="rgba(216,92,92,0.14)" stroke="rgba(216,92,92,0.48)" stroke-dasharray="4 3"/>
-  <line x1="95" y1="88" x2="182" y2="142" stroke="#d85c5c" stroke-width="1.5" stroke-dasharray="3 3"/>
-  <line x1="255" y1="78" x2="182" y2="142" stroke="#dfb478" stroke-width="1.5" stroke-dasharray="3 3"/>
-  <line x1="95" y1="88" x2="255" y2="78" stroke="rgba(236,233,226,0.22)" stroke-width="1"/>
-  <circle cx="95" cy="88" r="7" fill="#6ca6d4"/><text x="58" y="72" fill="#6ca6d4" font-size="10">EZOMYTE · 41%</text>
-  <circle cx="255" cy="78" r="7" fill="#c99c5e"/><text x="216" y="60" fill="#dfb478" font-size="10">MARAKETH · 34%</text>
-  <circle cx="182" cy="142" r="8" fill="#d85c5c" stroke="#ece9e2" stroke-width="1.5"/><text x="124" y="176" fill="#ea7878" font-size="10">LUNE DE SANG #18 · KARUI</text>
-</svg>`,
       },
     },
     alva: {
       en: {
-        title: 'Alva Currency Exchange — Spreads & Triangular Arbitrage',
-        desc: 'Powered directly by GGG’s official hourly Currency Exchange digest across 3,300+ markets and 1,715 bilingual PoE2 1.0 items with official icons.',
-        bullets: [
-          'Live VWAP prices in Divine / Exalted / Chaos, 24h & 7d Top Gainers/Losers strip, and hourly price + volume charts.',
-          'Spread Scanner with automatic fat-finger outlier rejection — spot liquid buy-low / sell-high margins.',
-          'Triangular Arbitrage loop detector (e.g. Divine → Soul Core → Exalted → Divine) + custom price alert triggers.',
+        title: 'Alva currency exchange',
+        desc: 'Prices come from GGG’s official hourly Currency Exchange data, over 3,300+ markets and 1,715 PoE2 1.0 items.',
+        alt: 'Alva screen: market price table, 24h movers and the price chart of an omen',
+        points: [
+          'Prices in Divine, Exalted or Chaos, 24h and 7d movers, hourly price and volume charts.',
+          'Spread scanner that ignores mispriced outliers, so the margins shown are tradable.',
+          'Triangular arbitrage finder and price alerts.',
         ],
-        visual: `<div class="fp-vis-head">ALVA LIVE EXCHANGE · CONQUERORS SC</div>
-<div class="fp-vis-grid">
-  <div class="fp-vis-row fp-vis-row-div">
-    <span>1 Divine Orb</span><span class="t-brass">224.5 Ex · 25.2 Chaos</span>
-  </div>
-  <div class="fp-vis-row">
-    <span>Omen of Whittling</span><span class="t-ok">+18.4% (24h) · 3.9 Div</span>
-  </div>
-  <div class="fp-vis-row">
-    <span>Spread · Perfect Jeweller</span><span class="t-ok">+9.2% net · Vol 410 Div</span>
-  </div>
-  <div class="fp-vis-row">
-    <span>Triangular · DIV→EX→CHA</span><span class="t-info">+4.1% edge · Liquid</span>
-  </div>
-</div>`,
       },
       fr: {
-        title: 'Économie Alva — Spreads & Arbitrage Triangulaire',
-        desc: 'Alimenté en direct par l’API officielle horaire du Currency Exchange GGG sur 3 300+ marchés et 1 715 objets PoE2 1.0 bilingues avec icônes officielles.',
-        bullets: [
-          'Prix VWAP en Divine / Exalted / Chaos, ruban Top Hausses/Baisses 24h & 7j et graphiques prix + volume.',
-          'Scanner de Spreads avec filtrage automatique anti fat-finger pour repérer les marges liquides.',
-          'Détecteur d’Arbitrage Triangulaire (ex. Divine → Soul Core → Exalted → Divine) + alertes de seuil de prix.',
+        title: 'Bourse de devises Alva',
+        desc: 'Les prix viennent des données horaires officielles du Currency Exchange de GGG, sur 3 300+ marchés et 1 715 objets PoE2 1.0.',
+        alt: 'Écran Alva : table des prix du marché, variations 24h et courbe de prix d’un présage',
+        points: [
+          'Prix en Divine, Exalted ou Chaos, variations 24h et 7j, courbes horaires de prix et de volume.',
+          'Scanner de spreads qui écarte les prix aberrants, pour n’afficher que des marges réalisables.',
+          'Recherche d’arbitrage triangulaire et alertes de prix.',
         ],
-        visual: `<div class="fp-vis-head">MARCHÉ ALVA LIVE · CONQUERORS SC</div>
-<div class="fp-vis-grid">
-  <div class="fp-vis-row fp-vis-row-div">
-    <span>1 Orbe Divin</span><span class="t-brass">224,5 Ex · 25,2 Chaos</span>
-  </div>
-  <div class="fp-vis-row">
-    <span>Omen of Whittling</span><span class="t-ok">+18,4 % (24h) · 3,9 Div</span>
-  </div>
-  <div class="fp-vis-row">
-    <span>Spread · Perfect Jeweller</span><span class="t-ok">+9,2 % net · Vol 410 Div</span>
-  </div>
-  <div class="fp-vis-row">
-    <span>Boucle Triangulaire</span><span class="t-info">+4,1 % marge · Liquide</span>
-  </div>
-</div>`,
+      },
+    },
+    price: {
+      en: {
+        title: 'Price check by sub-stat',
+        desc: 'The same check as the Ctrl+E popup, with more room: filters on the left, live Trade2 listings and the fair price on the right.',
+        alt: 'Price screen: sample rare armour, its open affixes and live Trade2 listings with the fair price',
+        points: [
+          'Click a mod to include it or leave it out, and set its min and max. Trade2 is asked again at once.',
+          'Prefix and suffix tiers, open affixes, and what an Exalt, Omen or Chaos would cost with Alva prices.',
+          'Trade2 stat dictionaries in 7 locales, and a median that ignores price fixers.',
+        ],
+      },
+      fr: {
+        title: 'Prix par sous-stat',
+        desc: 'La même vérification que le popup Ctrl+E, avec plus de place : filtres à gauche, annonces Trade2 en direct et prix juste à droite.',
+        alt: 'Écran Prix : armure rare d’exemple, ses affixes libres et les annonces Trade2 en direct avec le prix juste',
+        points: [
+          'Cliquez sur un mod pour l’inclure ou l’écarter, et réglez son min et son max. Trade2 est interrogé aussitôt.',
+          'Tiers des préfixes et suffixes, affixes libres, et coût d’un Exalt, d’un Omen ou d’un Chaos aux prix Alva.',
+          'Dictionnaires de stats Trade2 en 7 locales, et une médiane qui ignore les price-fixers.',
+        ],
+      },
+    },
+    session: {
+      en: {
+        title: 'Session tracker',
+        desc: 'Reads the game’s Client.txt log, and only reads it: maps per hour, time per map, hideout time, deaths and trade whispers.',
+        alt: 'Session screen: map timer, average map time, maps per hour, clear time chart and trade whispers',
+        points: [
+          'Pauses by itself when the game is closed.',
+          'Answers trade whispers with ready-made replies, copied in one click.',
+          'Values your dump tab in Div/h with the optional GGG sign-in, and shows the timer in the Mini-HUD.',
+        ],
+      },
+      fr: {
+        title: 'Suivi de session',
+        desc: 'Lit le journal Client.txt du jeu, sans jamais y écrire : maps par heure, temps par map, temps au hideout, morts et whispers de trade.',
+        alt: 'Écran Session : chrono de map, durée moyenne, maps par heure, graphique des temps et whispers de trade',
+        points: [
+          'Se met en pause tout seul quand le jeu est fermé.',
+          'Répond aux whispers de trade avec des réponses prêtes, copiées en un clic.',
+          'Estime votre onglet dump en Div/h avec la connexion GGG optionnelle, et affiche le chrono dans le Mini-HUD.',
+        ],
       },
     },
     regex: {
       en: {
-        title: 'Waystone Regex Builder & Bilingual Endgame Cheat Sheets',
-        desc: 'Roll 50 Waystones in 10 seconds without bricking your build. Pick your danger mods once — they power both your Stash Regex and your Ctrl+E Hazard Radar.',
-        bullets: [
-          'Live 250-character PoE2 stash search limit meter with 1-click clipboard copy.',
-          'Vendor & Stash Regex Builder (movement speed, +skills, sockets, rarity, quality).',
-          'Built-in EN/FR cheat sheets: Trial of the Sekhemas, Trial of Chaos, iLvl & Omen Crafting, Endgame Caps.',
+        title: 'Regex studio and cheat sheets',
+        desc: 'Tick the mods your build cannot run. They make the stash search regex and also drive the hazard radar of the Ctrl+E popup.',
+        alt: 'Regex screen: generated stash search, build danger profile and the list of mods to avoid',
+        points: [
+          'Live counter for the 250-character limit of the PoE2 search box, and one-click copy.',
+          'Vendor and stash regex: movement speed, +skills, sockets, rarity, quality.',
+          'EN/FR cheat sheets for Sekhemas, Trial of Chaos, item level crafting and endgame caps.',
         ],
-        visual: `<div class="fp-vis-head">WAYSTONE REGEX · 44 / 250 CHARS</div>
-<div class="fp-vis-code">!"recov|temp|ele weak|less arm|penetr" "quant"</div>
-<div class="fp-vis-foot">Synced live with Ctrl+E Hazard Radar · Sekhemas · Chaos Trials · iLvl Crafting</div>`,
       },
       fr: {
-        title: 'Générateur Regex Waystones & Antisèches Endgame',
-        desc: 'Rollez 50 Waystones en 10 secondes sans jamais brick votre build. Vos mods dangereux alimentent à la fois la Regex coffre et votre Radar Ctrl+E.',
-        bullets: [
-          'Compteur 250 caractères en temps réel (limite du coffre PoE2) avec copie 1-clic.',
-          'Constructeur Regex Marchands & Coffre (vitesse de déplacement, +niveaux, châsses, rareté).',
-          'Antisèches bilingues intégrées : Épreuve des Sekhemas, Épreuve du Chaos, Craft iLvl/Omens et Caps Endgame.',
+        title: 'Studio regex et antisèches',
+        desc: 'Cochez les mods que votre build ne supporte pas. Ils forment la regex du coffre et pilotent aussi le radar du popup Ctrl+E.',
+        alt: 'Écran Regex : recherche de coffre générée, profil de danger du build et liste des mods à éviter',
+        points: [
+          'Compteur en direct pour la limite de 250 caractères de la recherche PoE2, et copie en un clic.',
+          'Regex pour marchands et coffre : vitesse de déplacement, +niveaux, châsses, rareté, qualité.',
+          'Antisèches EN/FR : Sekhemas, Épreuve du Chaos, craft par niveau d’objet et caps endgame.',
         ],
-        visual: `<div class="fp-vis-head">REGEX WAYSTONE · 44 / 250 CAR.</div>
-<div class="fp-vis-code">!"recov|temp|ele weak|less arm|penetr" "quant"</div>
-<div class="fp-vis-foot">Synchronisé avec Radar Ctrl+E · Sekhemas · Chaos · Craft iLvl &amp; Caps</div>`,
       },
     },
     builds: {
       en: {
-        title: '.build Planner, .filter Advisor, Dump Tab Div/h & MCP',
-        desc: 'Tight, read-safe integration with your Path of Exile 2 Documents folder, optional OAuth Dump Tab stash valuation, and a built-in @poe2-nexus/mcp server for AI workflows.',
-        bullets: [
-          'Official GGG PoE2 1.0 Passive Tree (5,593 nodes) with BFS auto-pathing and 1-click install to BuildPlanner/.',
-          'Loot Filter Linter & Alva Advisor: flags valuable live items hidden by your .filter with automatic .nexus-backups/.',
-          'Auto-Loot Dump Tab Div/h (via optional OAuth account:stashes) + read-only Client.txt session tracker.',
-          'Built-in @poe2-nexus/mcp TypeScript stdio server (17 deterministic tools for Alva, War Map, Craft Plan, Item Verdict, PoB2 Translate, Regex & Filter Simulator).',
+        title: 'Build planner and PoB2',
+        desc: 'Plan on the official PoE2 1.0 tree and save the .build where the game reads it. PoB2 runs in the background to score items for you.',
+        alt: 'Builds screen: official passive tree in the planner, with the build name and ascendancy',
+        points: [
+          'Official 5,593-node tree with automatic pathing.',
+          '1-click import from pobb.in or a PoB2 code, kept on your PC.',
+          'Upgrade Sniper: pin up to 3 gear slots and a budget, and Trade2 listings are ranked by DPS per Divine.',
         ],
-        visual: `<div class="fp-vis-head">LOCAL POE2 INTEGRATION &amp; MCP SERVER</div>
-<div class="fp-vis-lines">
-  <div>▸ BuildPlanner/*.build <span class="t-ok">(5,593 GGG nodes · BFS)</span></div>
-  <div>▸ *.filter + .nexus-backups/ <span class="t-ok">(Alva Advisor &amp; Drop Simulator)</span></div>
-  <div>▸ Dump Tab Auto-Loot Div/h <span class="t-brass">(OAuth Stash · DPAPI)</span></div>
-  <div>▸ @poe2-nexus/mcp <span class="t-info">(17 Deterministic AI Tools)</span></div>
-</div>`,
       },
       fr: {
-        title: 'Build Planner, Conseiller .filter, Dump Tab Div/h & MCP',
-        desc: 'Intégration locale sécurisée avec votre dossier Documents PoE2, valorisation automatique de votre onglet Dump (OAuth) et serveur MCP stdio @poe2-nexus/mcp intégré.',
-        bullets: [
-          'Arbre passif officiel PoE2 1.0 (5 593 nœuds) avec chemin auto BFS et installation 1-clic dans BuildPlanner/.',
-          'Linter de Filtres & Conseiller Alva : détecte les items précieux masqués par votre .filter avec backup auto.',
-          'Auto-Loot Dump Tab Div/h (via OAuth account:stashes optionnel) + suivi Session Client.txt en lecture seule.',
-          'Serveur MCP stdio @poe2-nexus/mcp inclus (17 outils déterministes : Alva, War Map, Craft Plan, Verdict, Traducteur PoB2, Regex & Simulateur Filtre).',
+        title: 'Planificateur de build et PoB2',
+        desc: 'Planifiez sur l’arbre officiel PoE2 1.0 et enregistrez le .build là où le jeu le lit. PoB2 tourne en arrière-plan pour noter les objets.',
+        alt: 'Écran Builds : arbre passif officiel dans le planificateur, avec le nom du build et l’ascendance',
+        points: [
+          'Arbre officiel de 5 593 nœuds avec chemin automatique.',
+          'Import en 1 clic depuis pobb.in ou un code PoB2, gardé sur votre PC.',
+          'Upgrade Sniper : épinglez jusqu’à 3 emplacements et un budget, les annonces Trade2 sont classées en DPS par Divine.',
         ],
-        visual: `<div class="fp-vis-head">INTÉGRATION LOCALE POE2 &amp; SERVEUR MCP</div>
-<div class="fp-vis-lines">
-  <div>▸ BuildPlanner/*.build <span class="t-ok">(5 593 nœuds GGG · BFS)</span></div>
-  <div>▸ *.filter + .nexus-backups/ <span class="t-ok">(Conseiller Alva &amp; Simulateur)</span></div>
-  <div>▸ Auto-Loot Dump Tab Div/h <span class="t-brass">(OAuth Stash · DPAPI)</span></div>
-  <div>▸ @poe2-nexus/mcp <span class="t-info">(17 Outils IA Déterministes)</span></div>
-</div>`,
+      },
+    },
+    filters: {
+      en: {
+        title: 'Loot filter inspector',
+        desc: 'Opens your .filter files, shows each rule as it looks in game, and points out valuable drops they hide.',
+        alt: 'Filters screen: rule preview with the in-game look of Mirror of Kalandra and Exalted Orb',
+        points: [
+          'Alva advisor: items that are worth something now but hidden by your filter.',
+          'Drop simulator: paste an item and see which rule catches it.',
+          'A backup is made in .nexus-backups/ before every write.',
+        ],
+      },
+      fr: {
+        title: 'Inspecteur de filtres de loot',
+        desc: 'Ouvre vos fichiers .filter, montre chaque règle telle qu’elle apparaît en jeu, et signale les objets de valeur qu’ils cachent.',
+        alt: 'Écran Filtres : aperçu des règles avec l’apparence en jeu du Mirror of Kalandra et de l’Exalted Orb',
+        points: [
+          'Conseiller Alva : les objets qui valent quelque chose en ce moment mais que votre filtre cache.',
+          'Simulateur de drop : collez un objet et voyez quelle règle l’attrape.',
+          'Une sauvegarde est faite dans .nexus-backups/ avant chaque écriture.',
+        ],
       },
     },
   };
 
-  const FEATURE_KEYS = ['price', 'pob2', 'war', 'alva', 'regex', 'builds'];
+  // Labels read by screen readers only; the visible copy is in COPY above.
+  const ARIA = {
+    'primary-nav': { en: 'Primary', fr: 'Navigation principale' },
+    'mobile-nav-toggle': { en: 'Toggle navigation menu', fr: 'Ouvrir ou fermer le menu de navigation' },
+    'lang-toggle': { en: 'Switch language to French', fr: 'Passer la langue en anglais' },
+    'demo-tabs': { en: 'Popup examples', fr: 'Exemples du popup' },
+    'ws-arch-btns': { en: 'Build archetype', fr: 'Archétype de build' },
+    'pob2-cand-btns': { en: 'Recent items', fr: 'Objets récents' },
+    'rail-tabs': { en: 'App screens', fr: 'Écrans de l’app' },
+    'wraeclast-pulse': { en: 'Live figures', fr: 'Chiffres en direct' },
+    'demo-reel-video': {
+      en: 'PoE2 Nexus desktop app, 14-second loop without sound',
+      fr: 'App PoE2 Nexus, boucle de 14 secondes sans son',
+    },
+  };
+
+  const SCREEN_KEYS = Object.keys(SCREENS);
 
   function readSavedLang() {
     try {
@@ -750,49 +629,65 @@
   let lang = readSavedLang();
   let activeArch = 'es';
   let activePob2Cand = 'weapon';
-  let activeFeature = 'price';
+  let activeScreen = 'map';
+  let warCounts = null;
   let hydratedVersion = '1.7.0';
   let hydratedMb = '5.2';
 
-  function syncVersionAndSizeCopy() {
-    const navVer = document.getElementById('nav-version');
-    const footVer = document.getElementById('footer-version');
-    const cmpVer = document.getElementById('cmp-version');
-    const heroMeta = document.getElementById('hero-download-meta');
-    const statSize = document.getElementById('stat-size');
-    const rm1Badge = document.getElementById('rm1-badge');
-    const cmpSizeCell = document.getElementById('cmp-size-cell');
-    const mbFr = hydratedMb.replace('.', ',');
+  const byId = (id) => document.getElementById(id);
+  const make = (tag, className, text) => {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  };
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const icon = (name) => {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'ico');
+    svg.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS(SVG_NS, 'use');
+    use.setAttribute('href', `#i-${name}`);
+    svg.append(use);
+    return svg;
+  };
 
-    if (navVer) navVer.textContent = `v${hydratedVersion}`;
-    if (footVer) footVer.textContent = `v${hydratedVersion}`;
-    if (cmpVer) cmpVer.textContent = `v${hydratedVersion}`;
-    if (heroMeta) {
-      heroMeta.textContent =
-        lang === 'fr' ? `v${hydratedVersion} · ~${mbFr} Mo` : `v${hydratedVersion} · ~${hydratedMb} MB`;
-    }
-    if (statSize) {
-      statSize.textContent = lang === 'fr' ? `${mbFr} Mo` : `${hydratedMb} MB`;
-    }
-    if (rm1Badge) {
-      rm1Badge.textContent =
-        lang === 'fr' ? `DISPO · v${hydratedVersion}` : `LIVE · v${hydratedVersion}`;
-    }
-    if (cmpSizeCell) {
-      cmpSizeCell.textContent =
-        lang === 'fr'
-          ? `~${mbFr} Mo natif Rust (Tauri v2)`
-          : `~${hydratedMb} MB native Rust (Tauri v2)`;
-    }
+  function syncVersionAndSizeCopy() {
+    const fr = lang === 'fr';
+    const size = fr ? `${hydratedMb.replace('.', ',')} Mo` : `${hydratedMb} MB`;
+    const set = (id, text) => {
+      const el = byId(id);
+      if (el) el.textContent = text;
+    };
+    set('nav-version', `v${hydratedVersion}`);
+    set('footer-version', `v${hydratedVersion}`);
+    set('cmp-version', `v${hydratedVersion}`);
+    set('hero-download-meta', `v${hydratedVersion} · ~${size}`);
+    set('stat-size', size);
+    set('rm1-badge', `${fr ? 'DISPO' : 'LIVE'} · v${hydratedVersion}`);
+    set('cmp-size-cell', fr ? `~${size} natif Rust (Tauri v2)` : `~${size} native Rust (Tauri v2)`);
   }
 
   function syncReelToggleText() {
-    const video = document.getElementById('demo-reel-video');
-    const btn = document.getElementById('demo-reel-toggle');
+    const video = byId('demo-reel-video');
+    const btn = byId('demo-reel-toggle');
     if (!video || !btn) return;
-    const isPaused = video.paused;
-    btn.setAttribute('aria-pressed', isPaused ? 'true' : 'false');
-    btn.textContent = isPaused ? (lang === 'fr' ? 'Lecture' : 'Play') : 'Pause';
+    btn.textContent = video.paused ? (lang === 'fr' ? 'Lecture' : 'Play') : 'Pause';
+  }
+
+  // The app itself was recorded once per language
+  function syncReelSource() {
+    const video = byId('demo-reel-video');
+    const source = video?.querySelector('source');
+    if (!video || !source) return;
+    const file = lang === 'fr' ? './demo-fr.mp4' : './demo.mp4';
+    if (source.getAttribute('src') === file) return;
+    const wasPaused = video.paused && !video.autoplay;
+    source.setAttribute('src', file);
+    video.poster = `shots/demo-poster-${lang}.webp`;
+    byId('demo-reel-link')?.setAttribute('href', file);
+    video.load();
+    if (!wasPaused) void video.play().catch(() => {});
   }
 
   function applyTranslations() {
@@ -801,214 +696,190 @@
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       const key = el.getAttribute('data-i18n');
       if (!key || !(key in dict)) return;
-      if (key === 'heroTitle' || key === 'heroLead' || key === 'heroHypeText') {
+      if (key === 'heroLead' || key === 'heroHypeText') {
         el.innerHTML = dict[key];
       } else {
         el.textContent = dict[key];
       }
     });
-    const langBtn = document.getElementById('lang-toggle');
-    if (langBtn) {
-      langBtn.textContent = lang === 'en' ? 'FR' : 'EN';
-      langBtn.setAttribute(
-        'aria-label',
-        lang === 'en' ? 'Switch language to French' : 'Passer la langue en anglais'
-      );
-    }
-    const menuBtn = document.getElementById('mobile-nav-toggle');
-    if (menuBtn) {
-      menuBtn.setAttribute(
-        'aria-label',
-        lang === 'fr' ? 'Ouvrir ou fermer le menu de navigation' : 'Toggle navigation menu'
-      );
-    }
+    Object.entries(ARIA).forEach(([id, text]) => byId(id)?.setAttribute('aria-label', text[lang]));
+    const langBtn = byId('lang-toggle');
+    if (langBtn) langBtn.textContent = lang === 'en' ? 'FR' : 'EN';
     syncVersionAndSizeCopy();
+    syncReelSource();
     syncReelToggleText();
-    renderFeaturePanel();
+    renderWarFront();
+    renderScreen();
+    renderRareDemo();
     renderPob2Demo();
     renderWaystoneDemo();
   }
 
-  function renderRareDemo(focusModId = null) {
-    const list = document.getElementById('sim-mod-list');
-    if (!list) return;
-    list.innerHTML = '';
-    let score = 0.4;
-    let activeCount = 0;
-    let focusTarget = null;
+  const TIER_CLASS = { pre: 'accent', suf: 'accent', suf2: 'info', pseudo: 'gain' };
 
+  function fillModRow(row, m, on) {
+    const check = make('span', 'mod-check');
+    check.setAttribute('aria-hidden', 'true');
+    check.append(icon('check'));
+    row.append(check);
+    if (m.tier) row.append(make('span', `chip sm ${TIER_CLASS[m.kind] || ''}`, m.tier));
+    row.append(make('span', 'mod-text', m.text));
+    if (m.roll) row.append(make('span', 'mod-roll', m.roll));
+    if (m.min) row.append(make('span', 'mod-min', m.min));
+    row.classList.toggle('on', on);
+  }
+
+  function renderRareDemo(focusModId = null) {
+    const list = byId('sim-mod-list');
+    if (!list) return;
+    list.textContent = '';
     SIM_MODS.forEach((m) => {
-      if (m.on) {
-        score += m.weight;
-        activeCount++;
-      }
-      const row = document.createElement('button');
+      const row = make('button', 'mod-row');
       row.type = 'button';
-      row.className = `mod-row${m.on ? ' on' : ''}`;
-      row.setAttribute('data-mod-id', m.id);
       row.setAttribute('role', 'checkbox');
       row.setAttribute('aria-checked', m.on ? 'true' : 'false');
-      row.innerHTML = `
-        <span class="mod-check" aria-hidden="true">${m.on ? '✓' : ''}</span>
-        <span class="tier-tag ${m.kind === 'suf' ? 'suf' : ''}">${m.tier}</span>
-        <span class="mod-text">${m.text}</span>
-        <span class="mod-min">≥${m.min}</span>
-      `;
+      fillModRow(row, m, m.on);
       row.addEventListener('click', () => {
         m.on = !m.on;
         renderRareDemo(m.id);
       });
-      list.appendChild(row);
-      if (focusModId && m.id === focusModId) {
-        focusTarget = row;
-      }
+      list.append(row);
+      if (m.id === focusModId) row.focus();
     });
-    if (focusTarget) focusTarget.focus();
 
-    const priceEl = document.getElementById('sim-price');
-    const matchesEl = document.getElementById('sim-matches');
-    const l1 = document.getElementById('sim-l1');
-    const l2 = document.getElementById('sim-l2');
-    const l3 = document.getElementById('sim-l3');
+    const [count, median, range, bars, listings] = SIM_PRICES[SIM_MODS.map((m) => (m.on ? 1 : 0)).join('')];
+    byId('sim-count').textContent = String(SIM_MODS.filter((m) => m.on).length);
+    byId('sim-matches').textContent = count;
+    byId('sim-price').textContent = median;
+    byId('sim-range').textContent = range;
 
-    const est = Math.max(0.2, Number(score.toFixed(1)));
-    const count =
-      activeCount === 0 ? 4820 : activeCount === 1 ? 610 : activeCount === 2 ? 94 : activeCount === 3 ? 18 : 4;
-    const ms = activeCount === 0 ? 78 : activeCount === 3 ? 112 : 96;
+    const hist = byId('sim-hist');
+    hist.textContent = '';
+    bars.forEach(([h, label], i) => {
+      const rect = document.createElementNS(SVG_NS, 'rect');
+      const text = document.createElementNS(SVG_NS, 'text');
+      Object.entries({ x: i * 21 + 2, y: 27 - h, width: 16, height: h, rx: 2 }).forEach(([k, v]) => rect.setAttribute(k, v));
+      Object.entries({ x: i * 21 + 10, y: 39, 'text-anchor': 'middle' }).forEach(([k, v]) => text.setAttribute(k, v));
+      text.textContent = label;
+      hist.append(rect, text);
+    });
 
-    if (priceEl) priceEl.innerHTML = `${est.toFixed(1)} <span class="unit">Div</span>`;
-    if (matchesEl) {
-      matchesEl.textContent =
-        lang === 'fr' ? `${count} annonces · ${ms}ms` : `${count} listings · ${ms}ms`;
-    }
-    if (l1) l1.textContent = `${(est * 0.9).toFixed(1)} Div`;
-    if (l2) l2.textContent = `${est.toFixed(1)} Div`;
-    if (l3) l3.textContent = `${(est * 1.12).toFixed(1)} Div`;
+    const box = byId('sim-listings');
+    box.textContent = '';
+    listings.forEach(([price, ilvl, age]) => {
+      const row = make('div', 'pc-listing');
+      row.append(icon('zap'), make('b', '', price), make('span', 'pc-seller', ilvl), make('span', 'pc-age', lang === 'fr' ? age.replace(/d$/, 'j') : age));
+      box.append(row);
+    });
   }
 
   function renderPob2Demo() {
     const c = POB2_CANDIDATES[activePob2Cand] || POB2_CANDIDATES.weapon;
-    const nameEl = document.getElementById('pob2-item-name');
-    const subEl = document.getElementById('pob2-item-sub');
-    const verdictEl = document.getElementById('pob2-verdict');
-    const dpsEl = document.getElementById('pob2-dps');
-    const ehpEl = document.getElementById('pob2-ehp');
-    const scoreEl = document.getElementById('pob2-score');
-    const priceTag = document.getElementById('pob2-price-tag');
-    const list = document.getElementById('pob2-detail-list');
+    const list = byId('pob2-mod-list');
+    if (!list) return;
+    byId('pob2-item-name').textContent = c.name;
+    byId('pob2-item-base').textContent = c.base;
+    byId('pob2-verdict-box').className = `pc-verdict ${c.box}`;
+    byId('pob2-verdict').textContent = c[lang].badge;
+    byId('pob2-headline').textContent = c[lang].head;
+    byId('pob2-src').className = `chip sm ${c.up ? 'gain' : 'loss'}`;
+    byId('pob2-slot').textContent = c.slot;
+    byId('pob2-equip').textContent = `${lang === 'fr' ? 'Équiper' : 'Equip'} (${c.slot})`;
+    const deltas = byId('pob2-deltas');
+    deltas.textContent = '';
+    c.deltas.forEach((d) => deltas.append(make('span', d.startsWith('-') ? 't-loss' : 't-gain', d)));
+    list.textContent = '';
+    c.mods.forEach((m) => {
+      const row = make('div', 'mod-row');
+      fillModRow(row, m, m.on);
+      list.append(row);
+    });
+  }
 
-    if (nameEl) nameEl.textContent = c.name;
-    if (subEl) subEl.textContent = lang === 'fr' ? c.subFr : c.subEn;
-    if (verdictEl) {
-      verdictEl.className = `kbd-badge ${c.verdictClass}`;
-      verdictEl.textContent = lang === 'fr' ? c.verdictFr : c.verdictEn;
-    }
-    if (dpsEl) {
-      dpsEl.className = `pob2-delta ${c.dpsPos ? 'ok' : 'warn'}`;
-      dpsEl.textContent = c.dps;
-    }
-    if (ehpEl) {
-      ehpEl.className = `pob2-delta ${c.ehpPos ? 'ok' : 'warn'}`;
-      ehpEl.textContent = c.ehp;
-    }
-    if (scoreEl) scoreEl.textContent = c.score;
-    if (priceTag) priceTag.textContent = lang === 'fr' ? c.priceFr : c.priceEn;
-
-    if (list) {
-      list.innerHTML = '';
-      const rows = lang === 'fr' ? c.rowsFr : c.rowsEn;
-      rows.forEach((r) => {
-        const div = document.createElement('div');
-        div.className = `pob2-detail-row ${r.cls === 'pos' ? 'pos' : r.cls === 'neg' ? 'neg' : ''}`;
-        const kSpan = document.createElement('span');
-        kSpan.textContent = r.k;
-        const vSpan = document.createElement('span');
-        vSpan.className = `pob2-detail-val ${r.cls}`;
-        vSpan.textContent = r.v;
-        div.appendChild(kSpan);
-        div.appendChild(vSpan);
-        list.appendChild(div);
+  function renderWaystoneDemo() {
+    const box = byId('ws-radar');
+    const chips = byId('ws-hazard-list');
+    const list = byId('ws-mod-list');
+    if (!box || !chips || !list) return;
+    const v = WAYSTONE_VERDICTS[activeArch] || WAYSTONE_VERDICTS.bal;
+    const fatal = v.fatal.length;
+    box.className = `pc-radar ${fatal ? 'rippy' : 'caution'}`;
+    byId('ws-verdict').textContent = fatal
+      ? lang === 'fr'
+        ? `Dangereux — ${fatal} mod(s) mortel(s)`
+        : `Rippy — ${fatal} fatal mod(s)`
+      : lang === 'fr'
+        ? `Prudence (${v.score}/100)`
+        : `Caution (${v.score}/100)`;
+    chips.textContent = '';
+    v.fatal.forEach((k) => chips.append(make('span', 'chip loss', WAYSTONE_LABELS[k][lang])));
+    v.warn.forEach((k) => chips.append(make('span', 'chip warn', WAYSTONE_LABELS[k][lang])));
+    if (!list.childElementCount) {
+      WAYSTONE_MODS.forEach((text) => {
+        const row = make('div', 'mod-row');
+        row.append(make('span', 'chip sm off', 'expl'), make('span', 'mod-text', text));
+        list.append(row);
       });
     }
   }
 
-  function renderWaystoneDemo() {
-    const list = document.getElementById('ws-hazard-list');
-    const verdict = document.getElementById('ws-verdict');
-    const regexCode = document.getElementById('ws-regex-code');
-    if (!list) return;
-
-    list.innerHTML = '';
-    let hasCrit = false;
-    let hasWarn = false;
-    const blocked = [];
-
-    WAYSTONE_MODS.forEach((m) => {
-      const sev = m.byArch[activeArch] || 'safe';
-      if (sev === 'critical') {
-        hasCrit = true;
-        blocked.push(m.regex);
-      } else if (sev === 'warn') {
-        hasWarn = true;
-        blocked.push(m.regex);
-      }
-      const label =
-        sev === 'critical'
-          ? 'BRICK'
-          : sev === 'warn'
-            ? lang === 'fr'
-              ? 'RISQUE'
-              : 'WARN'
-            : 'OK';
-      const row = document.createElement('div');
-      row.className = `hazard-row ${sev}`;
-      row.innerHTML = `<span>${m.text}</span><span class="hazard-pill">${label}</span>`;
-      list.appendChild(row);
-    });
-
-    if (verdict) {
-      verdict.className = `kbd-badge ${hasCrit ? 'danger-badge' : hasWarn ? 'warn-badge' : 'safe-badge'}`;
-      verdict.textContent = hasCrit
-        ? lang === 'fr'
-          ? 'DANGER'
-          : 'BRICKED'
-        : hasWarn
-          ? lang === 'fr'
-            ? 'PRUDENCE'
-            : 'CAUTION'
-          : 'SAFE';
-    }
-    if (regexCode) {
-      regexCode.textContent = blocked.length ? `!"${blocked.join('|')}"` : '"quant"';
-    }
+  function renderScreen() {
+    const img = byId('screen-img');
+    const points = byId('screen-points');
+    if (!img || !points) return;
+    const data = SCREENS[activeScreen][lang];
+    const src = `shots/${activeScreen}-${lang}.webp`;
+    if (img.getAttribute('src') !== src) img.src = src;
+    img.alt = data.alt;
+    byId('screen-panel').setAttribute('aria-labelledby', `rail-${activeScreen}`);
+    byId('screen-title').textContent = data.title;
+    byId('screen-desc').textContent = data.desc;
+    points.textContent = '';
+    data.points.forEach((p) => points.append(make('li', '', p)));
   }
 
-  function renderFeaturePanel() {
-    const panel = document.getElementById('feature-panel');
-    if (!panel) return;
-    const data = (FEATURE_PANELS[activeFeature] || FEATURE_PANELS.price)[lang];
-    panel.setAttribute('aria-labelledby', `ftab-${activeFeature}`);
-    const bulletsHtml = data.bullets.map((b) => `<li><span>${b}</span></li>`).join('');
-    panel.innerHTML = `
-      <div>
-        <h3 class="fp-title">${data.title}</h3>
-        <p class="fp-desc">${data.desc}</p>
-        <ul class="fp-bullets">${bulletsHtml}</ul>
-      </div>
-      <div class="fp-visual">${data.visual}</div>
-    `;
+  function renderWarFront() {
+    const names = ['maraketh', 'ezomyte', 'karui'];
+    if (warCounts) {
+      document.querySelectorAll('[data-front]').forEach((el) => {
+        el.style.flexGrow = String(warCounts[el.getAttribute('data-front')] || 0);
+      });
+    }
+    const label = lang === 'fr' ? 'Citadelles tenues par chaque faction' : 'Citadels held by each faction';
+    const counts = warCounts
+      ? names.map((n) => `${n[0].toUpperCase()}${n.slice(1)} ${warCounts[n]}`).join(', ')
+      : '';
+    byId('war-front')?.setAttribute('aria-label', counts ? `${label}${lang === 'fr' ? ' ' : ''}: ${counts}` : label);
   }
 
-  function activateFeatureTab(key, focusTab = false) {
-    activeFeature = FEATURE_KEYS.includes(key) ? key : 'price';
-    document.querySelectorAll('.ftab').forEach((b) => {
-      const isActive = b.getAttribute('data-ftab') === activeFeature;
-      b.classList.toggle('active', isActive);
-      b.setAttribute('aria-selected', isActive ? 'true' : 'false');
-      b.setAttribute('tabindex', isActive ? '0' : '-1');
-      if (isActive && focusTab) b.focus();
+  // One roving-tabindex helper for both tab lists
+  function setupTabs(buttons, attr, keys, onSelect) {
+    const select = (key, focusTab) => {
+      buttons.forEach((b) => {
+        const isActive = b.getAttribute(attr) === key;
+        b.classList.toggle('active', isActive);
+        b.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        b.setAttribute('tabindex', isActive ? '0' : '-1');
+        if (isActive && focusTab) b.focus();
+      });
+      onSelect(key);
+    };
+    buttons.forEach((btn) => {
+      const key = btn.getAttribute(attr);
+      const idx = keys.indexOf(key);
+      btn.addEventListener('click', () => select(key, false));
+      btn.addEventListener('keydown', (e) => {
+        let next = -1;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % keys.length;
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + keys.length) % keys.length;
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = keys.length - 1;
+        if (next < 0) return;
+        e.preventDefault();
+        select(keys[next], true);
+      });
     });
-    renderFeaturePanel();
+    return select;
   }
 
   function readSessionCache(key, maxAgeMs) {
@@ -1123,13 +994,21 @@
     let anyVisible = false;
     if (pulse.exPerDiv > 0 && divWrap && divVal) {
       const exTxt = Math.round(pulse.exPerDiv).toString();
-      const chTxt = pulse.chPerDiv > 0 ? ` · ${pulse.chPerDiv.toFixed(1)} Chaos` : '';
-      divVal.textContent = `${exTxt} Ex${chTxt}`;
+      const chTxt = pulse.chPerDiv > 0 ? `, ${pulse.chPerDiv.toFixed(1)} Chaos` : '';
+      divVal.textContent = `${exTxt} Exalted${chTxt}`;
       divWrap.hidden = false;
       anyVisible = true;
     }
     if (pulse.totalCastles > 0 && warWrap && warVal) {
-      warVal.textContent = `Ezo ${pulse.ezomyte} · Mar ${pulse.maraketh} · Kar ${pulse.karui}`;
+      warVal.textContent = '';
+      ['maraketh', 'ezomyte', 'karui'].forEach((n) => {
+        const item = make('span', `pulse-faction c-${n}`);
+        const name = make('b', '', `${n[0].toUpperCase()}${n.slice(1)} ${pulse[n]}`);
+        item.append(name);
+        warVal.append(item);
+      });
+      warCounts = { maraketh: pulse.maraketh, ezomyte: pulse.ezomyte, karui: pulse.karui };
+      renderWarFront();
       warWrap.hidden = false;
       anyVisible = true;
     }
@@ -1201,8 +1080,8 @@
   }
 
   function setupDemoReelMotion() {
-    const video = document.getElementById('demo-reel-video');
-    const btn = document.getElementById('demo-reel-toggle');
+    const video = byId('demo-reel-video');
+    const btn = byId('demo-reel-toggle');
     if (!video || !btn) return;
 
     if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -1216,6 +1095,7 @@
       if (video.paused) {
         void video.play().catch(() => {});
       } else {
+        video.autoplay = false;
         video.pause();
       }
       syncReelToggleText();
@@ -1225,15 +1105,14 @@
   }
 
   // Event bindings
-  document.getElementById('lang-toggle')?.addEventListener('click', () => {
+  byId('lang-toggle')?.addEventListener('click', () => {
     lang = lang === 'en' ? 'fr' : 'en';
     saveLang(lang);
     applyTranslations();
-    renderRareDemo();
   });
 
-  const mobileNavBtn = document.getElementById('mobile-nav-toggle');
-  const primaryNav = document.getElementById('primary-nav');
+  const mobileNavBtn = byId('mobile-nav-toggle');
+  const primaryNav = byId('primary-nav');
   const closeMobileNav = (restoreFocus = false) => {
     if (!primaryNav || !primaryNav.classList.contains('open')) return;
     primaryNav.classList.remove('open');
@@ -1250,116 +1129,60 @@
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && primaryNav?.classList.contains('open')) {
-      const focusInsideNav = primaryNav.contains(document.activeElement);
-      closeMobileNav(focusInsideNav);
+      closeMobileNav(primaryNav.contains(document.activeElement));
     }
   });
 
   const DEMO_KEYS = ['rare', 'pob2', 'waystone'];
-  function activateDemoTab(target, focusTab = false) {
-    const chosen = DEMO_KEYS.includes(target) ? target : 'rare';
-    document.querySelectorAll('.demo-tab').forEach((b) => {
-      const isActive = b.getAttribute('data-demo') === chosen;
-      b.classList.toggle('active', isActive);
-      b.setAttribute('aria-selected', isActive ? 'true' : 'false');
-      b.setAttribute('tabindex', isActive ? '0' : '-1');
-      if (isActive && focusTab) b.focus();
+  setupTabs(document.querySelectorAll('.demo-tab'), 'data-demo', DEMO_KEYS, (key) => {
+    DEMO_KEYS.forEach((k) => byId(`demo-${k}`)?.classList.toggle('hidden', k !== key));
+    // The strip of recent items is what switches between the PoB2 examples
+    byId('pob2-cand-btns')?.classList.toggle('hidden', key !== 'pob2');
+  });
+  byId('pob2-cand-btns')?.classList.add('hidden');
+
+  const railButtons = document.querySelectorAll('[data-screen]');
+  setupTabs(railButtons, 'data-screen', SCREEN_KEYS, (key) => {
+    activeScreen = key;
+    renderScreen();
+  });
+  railButtons.forEach((btn) => {
+    // Load the capture as soon as the pointer or the focus reaches the button
+    const preload = () => {
+      new Image().src = `shots/${btn.getAttribute('data-screen')}-${lang}.webp`;
+    };
+    btn.addEventListener('pointerenter', preload, { once: true });
+  });
+
+  const setMods = (pick) => {
+    SIM_MODS.forEach((m) => (m.on = pick(m)));
+    renderRareDemo();
+  };
+  byId('sim-all')?.addEventListener('click', () => setMods(() => true));
+  byId('sim-none')?.addEventListener('click', () => setMods(() => false));
+
+  function setupChoice(groupId, attr, onPick) {
+    const buttons = document.querySelectorAll(`#${groupId} button`);
+    buttons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        buttons.forEach((b) => {
+          b.classList.toggle('accent', b === btn);
+          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+        });
+        onPick(btn.getAttribute(attr));
+      });
     });
-    document.getElementById('demo-rare')?.classList.toggle('hidden', chosen !== 'rare');
-    document.getElementById('demo-pob2')?.classList.toggle('hidden', chosen !== 'pob2');
-    document.getElementById('demo-waystone')?.classList.toggle('hidden', chosen !== 'waystone');
   }
-
-  document.querySelectorAll('.demo-tab').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      activateDemoTab(btn.getAttribute('data-demo') || 'rare');
-    });
-    btn.addEventListener('keydown', (e) => {
-      const idx = DEMO_KEYS.indexOf(btn.getAttribute('data-demo') || 'rare');
-      if (idx < 0) return;
-      if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        activateDemoTab(DEMO_KEYS[(idx + 1) % DEMO_KEYS.length], true);
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        activateDemoTab(DEMO_KEYS[(idx - 1 + DEMO_KEYS.length) % DEMO_KEYS.length], true);
-      } else if (e.key === 'Home') {
-        e.preventDefault();
-        activateDemoTab(DEMO_KEYS[0], true);
-      } else if (e.key === 'End') {
-        e.preventDefault();
-        activateDemoTab(DEMO_KEYS[DEMO_KEYS.length - 1], true);
-      }
-    });
+  setupChoice('pob2-cand-btns', 'data-cand', (key) => {
+    activePob2Cand = key;
+    renderPob2Demo();
   });
-
-  document.getElementById('sim-auto')?.addEventListener('click', () => {
-    SIM_MODS[0].on = true;
-    SIM_MODS[1].on = true;
-    SIM_MODS[2].on = true;
-    SIM_MODS[3].on = false;
-    renderRareDemo();
-  });
-
-  document.getElementById('sim-all')?.addEventListener('click', () => {
-    SIM_MODS.forEach((m) => (m.on = true));
-    renderRareDemo();
-  });
-
-  document.getElementById('sim-none')?.addEventListener('click', () => {
-    SIM_MODS.forEach((m) => (m.on = false));
-    renderRareDemo();
-  });
-
-  document.querySelectorAll('#pob2-cand-btns button').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      activePob2Cand = btn.getAttribute('data-cand') || 'weapon';
-      document.querySelectorAll('#pob2-cand-btns button').forEach((b) => {
-        const isActive = b === btn;
-        b.classList.toggle('active', isActive);
-        b.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-      });
-      renderPob2Demo();
-    });
-  });
-
-  document.querySelectorAll('#ws-arch-btns button').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      activeArch = btn.getAttribute('data-arch') || 'es';
-      document.querySelectorAll('#ws-arch-btns button').forEach((b) => {
-        const isActive = b === btn;
-        b.classList.toggle('active', isActive);
-        b.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-      });
-      renderWaystoneDemo();
-    });
-  });
-
-  document.querySelectorAll('.ftab').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      activateFeatureTab(btn.getAttribute('data-ftab') || 'price');
-    });
-    btn.addEventListener('keydown', (e) => {
-      const idx = FEATURE_KEYS.indexOf(btn.getAttribute('data-ftab') || 'price');
-      if (idx < 0) return;
-      if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        activateFeatureTab(FEATURE_KEYS[(idx + 1) % FEATURE_KEYS.length], true);
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        activateFeatureTab(FEATURE_KEYS[(idx - 1 + FEATURE_KEYS.length) % FEATURE_KEYS.length], true);
-      } else if (e.key === 'Home') {
-        e.preventDefault();
-        activateFeatureTab(FEATURE_KEYS[0], true);
-      } else if (e.key === 'End') {
-        e.preventDefault();
-        activateFeatureTab(FEATURE_KEYS[FEATURE_KEYS.length - 1], true);
-      }
-    });
+  setupChoice('ws-arch-btns', 'data-arch', (key) => {
+    activeArch = key;
+    renderWaystoneDemo();
   });
 
   applyTranslations();
-  renderRareDemo();
   setupDemoReelMotion();
   void hydrateLatestGitHubRelease();
   void hydrateWraeclastPulse();

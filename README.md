@@ -6,21 +6,21 @@
 
 *No Overwolf · No Ads · No Telemetry · 100% Open Source · No Memory Reading*
 
-[![Website](https://img.shields.io/badge/Website-PoE2%20Nexus-c8a258?style=for-the-badge&labelColor=0d0c10)](https://poe2-nexus.voltautonome.workers.dev)
-[![Latest Release](https://img.shields.io/github/v/release/Egoshix13/poe2-nexus?style=for-the-badge&color=c8a258&labelColor=0d0c10)](https://github.com/Egoshix13/poe2-nexus/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Egoshix13/poe2-nexus/total?style=for-the-badge&color=3db885&labelColor=0d0c10)](https://github.com/Egoshix13/poe2-nexus/releases)
-[![Discord](https://img.shields.io/badge/Discord-Join%20Community-5865F2?style=for-the-badge&logo=discord&logoColor=white&labelColor=0d0c10)](https://discord.gg/SF8yBt2559)
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Project-e4c580?style=for-the-badge&logo=ko-fi&logoColor=0d0c10&labelColor=0d0c10)](https://ko-fi.com/egoshix)
-[![GitHub Sponsors](https://img.shields.io/badge/GitHub-Sponsor-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white&labelColor=0d0c10)](https://github.com/sponsors/Egoshix13)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-e4c580?style=for-the-badge&labelColor=0d0c10)](LICENSE)
+[![Website](https://img.shields.io/badge/Website-PoE2%20Nexus-e6d8b8?style=for-the-badge&labelColor=0f1a1b)](https://poe2-nexus.voltautonome.workers.dev)
+[![Latest Release](https://img.shields.io/github/v/release/Egoshix13/poe2-nexus?style=for-the-badge&color=e6d8b8&labelColor=0f1a1b)](https://github.com/Egoshix13/poe2-nexus/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Egoshix13/poe2-nexus/total?style=for-the-badge&color=8bca6a&labelColor=0f1a1b)](https://github.com/Egoshix13/poe2-nexus/releases)
+[![Discord](https://img.shields.io/badge/Discord-Join%20Community-5865F2?style=for-the-badge&logo=discord&logoColor=white&labelColor=0f1a1b)](https://discord.gg/SF8yBt2559)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Project-e6d8b8?style=for-the-badge&logo=ko-fi&logoColor=0f1a1b&labelColor=0f1a1b)](https://ko-fi.com/egoshix)
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub-Sponsor-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white&labelColor=0f1a1b)](https://github.com/sponsors/Egoshix13)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-e6d8b8?style=for-the-badge&labelColor=0f1a1b)](LICENSE)
 
 [**Official Website**](https://poe2-nexus.voltautonome.workers.dev) · [**Download Windows Installer (`.exe` / `.msi`)**](https://github.com/Egoshix13/poe2-nexus/releases/latest) · [**Join Discord**](https://discord.gg/SF8yBt2559) · [**Support on Ko-fi**](https://ko-fi.com/egoshix) · [**Version Française (`README.fr.md`)**](README.fr.md) · [**Security & GGG ToS**](SECURITY.md)
 
 <br />
 
-<img src="apps/web/demo.gif" width="800" alt="PoE2 Nexus 10-second demo: Ctrl+E Rare T1, Waystone Hazard Radar, Live War Map Timelapse, and Mini-HUD Chrono" />
+<img src="apps/web/demo.gif" width="800" alt="PoE2 Nexus 1.7.0, 14-second demo: Ctrl+E on a rare armour, Waystone hazard radar by build, war map timelapse and Alva prices" />
 
-*10-second loop: `Ctrl+E` Rare T1 Tiers & Open Affixes → `<1ms` Waystone Hazard Radar → Live 96-Frame War Map Timelapse → Always-On-Top Mini-HUD Chrono*
+*14-second loop recorded in the 1.7.0 app: `Ctrl+E` on a rare armour → Waystone hazard radar by build → war map timelapse → Alva prices. The items are samples and seller names are hidden.*
 
 </div>
 
@@ -28,7 +28,7 @@
 
 ## Why PoE2 Nexus?
 
-Most ARPG overlays ship a 120 MB Electron browser or require Overwolf + ads just to price check an item. **PoE2 Nexus** is built from scratch in **Rust + Tauri v2 (~5 MB installer)** specifically for **Path of Exile 2 (1.0 — *Conquerors of Wraeclast*)**, combining every endgame tool into one ultra-fast obsidian & gold overlay:
+Most ARPG overlays ship a 120 MB Electron browser or require Overwolf + ads just to price check an item. **PoE2 Nexus** is built from scratch in **Rust + Tauri v2 (~5 MB installer)** specifically for **Path of Exile 2 (1.0 — *Conquerors of Wraeclast*)**, combining every endgame tool into one fast native window and overlay:
 
 | Feature | PoE2 Nexus (`v1.7.0`) | Typical Overlays |
 | :--- | :---: | :---: |

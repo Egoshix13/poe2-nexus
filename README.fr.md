@@ -6,21 +6,21 @@
 
 *Sans Overwolf · Sans Pub · Sans Télémétrie · 100 % Open Source · Sans Lecture Mémoire*
 
-[![Site Officiel](https://img.shields.io/badge/Site%20Officiel-PoE2%20Nexus-c8a258?style=for-the-badge&labelColor=0d0c10)](https://poe2-nexus.voltautonome.workers.dev)
-[![Dernière Release](https://img.shields.io/github/v/release/Egoshix13/poe2-nexus?style=for-the-badge&color=c8a258&labelColor=0d0c10)](https://github.com/Egoshix13/poe2-nexus/releases/latest)
-[![Téléchargements](https://img.shields.io/github/downloads/Egoshix13/poe2-nexus/total?style=for-the-badge&color=3db885&labelColor=0d0c10)](https://github.com/Egoshix13/poe2-nexus/releases)
-[![Discord](https://img.shields.io/badge/Discord-Rejoindre-5865F2?style=for-the-badge&logo=discord&logoColor=white&labelColor=0d0c10)](https://discord.gg/SF8yBt2559)
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-Soutenir-e4c580?style=for-the-badge&logo=ko-fi&logoColor=0d0c10&labelColor=0d0c10)](https://ko-fi.com/egoshix)
-[![GitHub Sponsors](https://img.shields.io/badge/GitHub-Sponsor-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white&labelColor=0d0c10)](https://github.com/sponsors/Egoshix13)
-[![Licence: GPL v3](https://img.shields.io/badge/Licence-GPLv3-e4c580?style=for-the-badge&labelColor=0d0c10)](LICENSE)
+[![Site Officiel](https://img.shields.io/badge/Site%20Officiel-PoE2%20Nexus-e6d8b8?style=for-the-badge&labelColor=0f1a1b)](https://poe2-nexus.voltautonome.workers.dev)
+[![Dernière Release](https://img.shields.io/github/v/release/Egoshix13/poe2-nexus?style=for-the-badge&color=e6d8b8&labelColor=0f1a1b)](https://github.com/Egoshix13/poe2-nexus/releases/latest)
+[![Téléchargements](https://img.shields.io/github/downloads/Egoshix13/poe2-nexus/total?style=for-the-badge&color=8bca6a&labelColor=0f1a1b)](https://github.com/Egoshix13/poe2-nexus/releases)
+[![Discord](https://img.shields.io/badge/Discord-Rejoindre-5865F2?style=for-the-badge&logo=discord&logoColor=white&labelColor=0f1a1b)](https://discord.gg/SF8yBt2559)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Soutenir-e6d8b8?style=for-the-badge&logo=ko-fi&logoColor=0f1a1b&labelColor=0f1a1b)](https://ko-fi.com/egoshix)
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub-Sponsor-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white&labelColor=0f1a1b)](https://github.com/sponsors/Egoshix13)
+[![Licence: GPL v3](https://img.shields.io/badge/Licence-GPLv3-e6d8b8?style=for-the-badge&labelColor=0f1a1b)](LICENSE)
 
 [**Site Officiel**](https://poe2-nexus.voltautonome.workers.dev) · [**Télécharger l'Installateur Windows (`.exe` / `.msi`)**](https://github.com/Egoshix13/poe2-nexus/releases/latest) · [**Rejoindre le Discord**](https://discord.gg/SF8yBt2559) · [**Soutenir sur Ko-fi**](https://ko-fi.com/egoshix) · [**English Version (`README.md`)**](README.md) · [**Sécurité & ToS GGG**](SECURITY.md)
 
 <br />
 
-<img src="apps/web/demo.gif" width="800" alt="Démo PoE2 Nexus en 10 secondes : Ctrl+E Rare T1, Radar Waystone, War Map Timelapse et Mini-HUD Chrono" />
+<img src="apps/web/demo-fr.gif" width="800" alt="PoE2 Nexus 1.7.0, démo de 14 secondes : Ctrl+E sur une armure rare, radar Waystone selon le build, timelapse de la carte de guerre et prix Alva" />
 
-*Boucle de 10 s : `Ctrl+E` Rare T1 & Affixes libres → Radar Waystone `<1 ms` → War Map Timelapse (96 frames live) → Mini-HUD Chrono*
+*Boucle de 14 s enregistrée dans l’app 1.7.0 : `Ctrl+E` sur une armure rare → radar Waystone selon le build → timelapse de la carte de guerre → prix Alva. Les objets sont des exemples et les noms de vendeurs sont masqués.*
 
 </div>
 

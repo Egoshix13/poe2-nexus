@@ -18,7 +18,7 @@
     content="~5.2 MB native Rust overlay. Zero Overwolf, zero ads, zero telemetry. Ctrl+E Trade2 + Headless PoB2 DPS/EHP deltas, Alva Craft Advisor, Upgrade Sniper, Waystone Radar &amp; Conquerors War Map."
   />
   <meta property="og:image" content="https://poe2-nexus.voltautonome.workers.dev/logo.png" />
-  <meta property="og:image:alt" content="PoE2 Nexus — Warm Obsidian and Burnished Brass emblem" />
+  <meta property="og:image:alt" content="PoE2 Nexus emblem: a stone ring split by a red crack" />
   <meta name="twitter:card" content="summary" />
   <meta name="twitter:title" content="PoE2 Nexus — ~5.2 MB Native Rust Overlay for Path of Exile 2 (1.0)" />
   <meta
@@ -26,8 +26,10 @@
     content="Ctrl+E Trade2 price check + Headless PoB2 DPS/EHP deltas, Alva Craft Advisor, Upgrade Sniper, <1ms Waystone Radar &amp; Conquerors War Map. Free &amp; GPLv3."
   />
   <meta name="twitter:image" content="https://poe2-nexus.voltautonome.workers.dev/logo.png" />
-  <meta name="theme-color" content="#111110" />
+  <meta name="theme-color" content="#0a1314" />
   <link rel="icon" type="image/png" href="favicon.png" />
+  <link rel="preload" href="fonts/fira-sans-condensed-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="fonts/grenze-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="styles.css" />
   <script type="application/ld+json">
   {
@@ -51,370 +53,357 @@
   </script>
 </head>
 <body>
+  <svg class="sprite" aria-hidden="true">
+    <symbol id="i-map" viewBox="0 0 24 24"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z" /><path d="M15 5.764v15" /><path d="M9 3.236v15" /></symbol>
+    <symbol id="i-coins" viewBox="0 0 24 24"><circle cx="8" cy="8" r="6" /><path d="M18.09 10.37A6 6 0 1 1 10.34 18" /><path d="M7 6h1v4" /><path d="m16.71 13.88.7.71-2.82 2.82" /></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" /><circle cx="7.5" cy="7.5" r=".5" fill="currentColor" /></symbol>
+    <symbol id="i-timer" viewBox="0 0 24 24"><line x1="10" x2="14" y1="2" y2="2" /><line x1="12" x2="15" y1="14" y2="11" /><circle cx="12" cy="14" r="8" /></symbol>
+    <symbol id="i-regex" viewBox="0 0 24 24"><path d="M17 3v10" /><path d="m12.67 5.5 8.66 5" /><path d="m12.67 10.5 8.66-5" /><path d="M9 17a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2v-2z" /></symbol>
+    <symbol id="i-hammer" viewBox="0 0 24 24"><path d="m15 12-8.373 8.373a1 1 0 1 1-3-3L12 9" /><path d="m18 15 4-4" /><path d="m21.5 11.5-1.914-1.914A2 2 0 0 1 19 8.172V7l-2.26-2.26a6 6 0 0 0-4.202-1.756L9 2.96l.92.82A6.18 6.18 0 0 1 12 8.4V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5" /></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" /></symbol>
+    <symbol id="i-newspaper" viewBox="0 0 24 24"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2" /><path d="M18 14h-8" /><path d="M15 18h-5" /><path d="M10 6h8v4h-8V6Z" /></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" /></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" /></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /><circle cx="12" cy="12" r="3" /></symbol>
+    <symbol id="i-layout-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1" /><rect width="7" height="7" x="14" y="3" rx="1" /><rect width="7" height="7" x="14" y="14" rx="1" /><rect width="7" height="7" x="3" y="14" rx="1" /></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+    <symbol id="i-square" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><line x1="4" x2="20" y1="12" y2="12" /><line x1="4" x2="20" y1="6" y2="6" /><line x1="4" x2="20" y1="18" y2="18" /></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" /></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+    <symbol id="i-pin-off" viewBox="0 0 24 24"><path d="M12 17v5" /><path d="M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89" /><path d="m2 2 20 20" /><path d="M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11" /></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l4 2" /></symbol>
+    <symbol id="i-external-link" viewBox="0 0 24 24"><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></symbol>
+    <symbol id="i-shield-alert" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="M12 8v4" /><path d="M12 16h.01" /></symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" /></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.09 3.29 9.4 7.86 10.92.58.11.79-.25.79-.55 0-.27-.01-1.18-.02-2.14-3.2.69-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.69 5.4-5.25 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.67.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" /></symbol>
+  </svg>
+
   <a href="#top" class="skip-link" data-i18n="skipToContent">Skip to main content</a>
 
-  <!-- Top Navigation -->
-  <header class="topbar">
-    <div class="container topbar-inner">
-      <a href="#top" class="brand-lockup">
-        <img src="logo.png" alt="PoE2 Nexus" class="brand-icon" width="30" height="30" />
-        <span class="brand-name">POE2 NEXUS</span>
-        <span class="version-pill" id="nav-version">v1.7.0</span>
-      </a>
+  <!-- Title bar and war front, laid out like the app's own window -->
+  <header class="chrome">
+    <div class="topbar">
+      <div class="container topbar-inner">
+        <a href="#top" class="brand-lockup">
+          <img src="logo.png" alt="" class="brand-icon" width="28" height="28" />
+          <span class="brand-name">PoE2 Nexus</span>
+          <span class="version-pill" id="nav-version">v1.7.0</span>
+        </a>
 
-      <nav class="nav-links" id="primary-nav" aria-label="Primary">
-        <a href="#features" data-i18n="navFeatures">Features</a>
-        <a href="#compare" data-i18n="navCompare">Why Nexus</a>
-        <a href="#hotkeys" data-i18n="navHotkeys">Hotkeys</a>
-        <a href="#roadmap" data-i18n="navRoadmap">Roadmap</a>
-        <a href="#faq" data-i18n="navFaq">ToS &amp; FAQ</a>
-      </nav>
+        <nav class="nav-links" id="primary-nav" aria-label="Primary">
+          <a href="#features" data-i18n="navFeatures">Features</a>
+          <a href="#compare" data-i18n="navCompare">Why Nexus</a>
+          <a href="#hotkeys" data-i18n="navHotkeys">Hotkeys</a>
+          <a href="#roadmap" data-i18n="navRoadmap">Roadmap</a>
+          <a href="#faq" data-i18n="navFaq">ToS &amp; FAQ</a>
+        </nav>
 
-      <div class="topbar-actions">
-        <button
-          type="button"
-          id="mobile-nav-toggle"
-          class="mobile-menu-btn"
-          aria-expanded="false"
-          aria-controls="primary-nav"
-          aria-label="Toggle navigation menu"
-        >
-          <span aria-hidden="true">☰</span>
-        </button>
-        <button type="button" id="lang-toggle" class="lang-btn" aria-label="Switch language to French">FR</button>
-        <a
-          href="https://ko-fi.com/egoshix"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="btn btn-kofi-nav btn-sm"
-        >
-          <span aria-hidden="true">♥</span>
-          <span>Ko-fi</span>
-        </a>
-        <a
-          href="https://discord.gg/SF8yBt2559"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="btn btn-ghost btn-sm"
-        >
-          Discord
-        </a>
-        <a
-          id="nav-download"
-          href="https://github.com/Egoshix13/poe2-nexus/releases/latest"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="btn btn-gold btn-sm"
-          data-i18n="navDownload"
-        >
-          Download
-        </a>
+        <div class="topbar-actions">
+          <button type="button" id="lang-toggle" class="lang-btn" aria-label="Switch language to French">FR</button>
+          <a href="https://ko-fi.com/egoshix" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">Ko-fi</a>
+          <a href="https://discord.gg/SF8yBt2559" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">Discord</a>
+          <a id="nav-download" href="https://github.com/Egoshix13/poe2-nexus/releases/latest" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" data-i18n="navDownload">Download</a>
+          <button type="button" id="mobile-nav-toggle" class="mobile-menu-btn" aria-expanded="false" aria-controls="primary-nav" aria-label="Toggle navigation menu">
+            <svg class="ico" aria-hidden="true"><use href="#i-menu" /></svg>
+          </button>
+        </div>
       </div>
+    </div>
+    <div class="war-front" id="war-front" role="img" aria-label="Citadels held by each faction">
+      <span class="f-maraketh" data-front="maraketh"></span>
+      <span class="f-ezomyte" data-front="ezomyte"></span>
+      <span class="f-karui" data-front="karui"></span>
     </div>
   </header>
 
   <main id="top">
-    <!-- Hero Section -->
     <section class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
-          <div class="hero-emblem-row">
-            <img src="logo.png" alt="PoE2 Nexus emblem" class="hero-emblem" width="52" height="52" />
-            <div class="eyebrow">
-              <span class="dot-live" aria-hidden="true"></span>
-              <span data-i18n="heroEyebrow">PATH OF EXILE 2 (1.0) · CONQUERORS OF WRAECLAST · GPLv3 OPEN SOURCE</span>
-            </div>
-          </div>
+          <p class="hero-note" data-i18n="heroNote">Free and open source, for Path of Exile 2 (1.0) and Conquerors of Wraeclast</p>
 
-          <h1 data-i18n="heroTitle">
-            The <span class="gold">~5.2 MB Native Rust</span> Command Center for Path of Exile 2
-          </h1>
+          <h1 data-i18n="heroTitle">The ~5.2 MB native command center for Path of Exile 2</h1>
 
           <p class="hero-lead" data-i18n="heroLead">
-            Zero Overwolf. Zero ads. Zero telemetry. Instant <strong>Ctrl+E</strong> sub-stat price checking with
-            <strong>Headless PoB2 DPS/EHP deltas</strong>, <strong>Alva Craft Advisor</strong>,
-            <strong>Upgrade Sniper</strong>, <strong>&lt;1ms Waystone Radar</strong>, and
-            <strong>Conquerors War Map + Timelapse</strong> in one featherweight overlay.
+            Press <strong>Ctrl+E</strong> on an item and get its price, its <strong>PoB2 DPS/EHP delta</strong> and its craft cost at your cursor.
+            Waystone radar, war map, Alva economy and session tracking live in the same window. No Overwolf, no ads, no telemetry.
           </p>
 
           <div class="hero-ctas">
-            <a
-              id="hero-download-btn"
-              href="https://github.com/Egoshix13/poe2-nexus/releases/latest"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="btn btn-gold btn-lg"
-            >
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="7 10 12 15 17 10" />
-                <line x1="12" y1="15" x2="12" y2="3" />
-              </svg>
+            <a id="hero-download-btn" href="https://github.com/Egoshix13/poe2-nexus/releases/latest" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-lg">
+              <svg class="ico" aria-hidden="true"><use href="#i-download" /></svg>
               <span data-i18n="heroDownload">Download for Windows</span>
               <span class="cta-meta" id="hero-download-meta">v1.7.0 · ~5.2 MB</span>
             </a>
-
-            <a
-              href="https://github.com/Egoshix13/poe2-nexus"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="btn btn-outline btn-lg"
-            >
-              <svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.09 3.29 9.4 7.86 10.92.58.11.79-.25.79-.55 0-.27-.01-1.18-.02-2.14-3.2.69-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.69 5.4-5.25 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.67.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
-              </svg>
-              <span data-i18n="heroGithub">Open Source</span>
+            <a href="https://github.com/Egoshix13/poe2-nexus" target="_blank" rel="noopener noreferrer" class="btn btn-lg">
+              <svg class="ico ico-fill" aria-hidden="true"><use href="#i-github" /></svg>
+              <span data-i18n="heroGithub">Source code</span>
             </a>
-
-            <a
-              href="https://discord.gg/SF8yBt2559"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="btn btn-discord btn-lg"
-            >
-              <span data-i18n="heroDiscord">Join Discord</span>
-            </a>
+            <a href="https://discord.gg/SF8yBt2559" target="_blank" rel="noopener noreferrer" class="btn btn-lg" data-i18n="heroDiscord">Join Discord</a>
           </div>
 
-          <div class="trust-strip">
-            <div class="trust-item"><span class="ok" aria-hidden="true">✓</span> <span data-i18n="trustSize">~5.2 MB Native Rust (Tauri v2)</span></div>
-            <div class="trust-item"><span class="ok" aria-hidden="true">✓</span> <span data-i18n="trustAds">No Overwolf · Zero Telemetry</span></div>
-            <div class="trust-item"><span class="ok" aria-hidden="true">✓</span> <span data-i18n="trustTos">Read-Only, No Memory Reading</span></div>
-            <div class="trust-item"><span class="ok" aria-hidden="true">✓</span> <span data-i18n="trustBilingual">6-Lang PoB2 + Multi-Locale Trade2</span></div>
-          </div>
+          <ul class="trust-strip">
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check" /></svg> <span data-i18n="trustAds">No Overwolf, no telemetry</span></li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check" /></svg> <span data-i18n="trustTos">Never reads game memory</span></li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check" /></svg> <span data-i18n="trustBilingual">PoB2 in 6 languages</span></li>
+          </ul>
 
-          <div class="hero-hype-bar">
-            <div class="hero-hype-text">
-              <span class="hype-dot" aria-hidden="true"></span>
-              <span data-i18n="heroHypeText"><strong>Coming Soon:</strong> 24/7 Discord Alerts &amp; Conquerors Guild Bot · Help fund SmartScreen signing (€15/mo goal)</span>
-            </div>
-            <div class="hero-hype-links">
-              <a href="#roadmap" class="hype-link" data-i18n="heroHypeRoadmap">Roadmap →</a>
-              <a
-                href="https://ko-fi.com/egoshix"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="hype-kofi"
-              >
-                ♥ Ko-fi
-              </a>
-            </div>
-          </div>
+          <p class="hero-soon">
+            <span data-i18n="heroHypeText"><strong>Coming next:</strong> 24/7 Discord alerts and a guild bot.</span>
+            <a href="#roadmap" data-i18n="heroHypeRoadmap">See the roadmap</a>
+          </p>
         </div>
 
-        <!-- Interactive Live Ctrl+E Popup Simulator -->
+        <!-- Interactive copy of the app's Ctrl+E popup -->
         <div class="hero-demo">
           <div class="demo-mode-bar">
-            <span class="demo-hint" data-i18n="demoHint">INTERACTIVE PREVIEW · CLICK TO TEST</span>
-            <div class="demo-switcher" role="tablist" aria-label="Interactive simulator views">
-              <button type="button" role="tab" aria-selected="true" tabindex="0" aria-controls="demo-rare" id="dtab-rare" class="demo-tab active" data-demo="rare" data-i18n="demoRareBtn">Rare + Craft</button>
-              <button type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="demo-pob2" id="dtab-pob2" class="demo-tab" data-demo="pob2" data-i18n="demoPob2Btn">PoB2 DPS</button>
+            <div class="segment" role="tablist" id="demo-tabs" aria-label="Popup examples">
+              <button type="button" role="tab" aria-selected="true" tabindex="0" aria-controls="demo-rare" id="dtab-rare" class="demo-tab active" data-demo="rare" data-i18n="demoRareBtn">Rare item</button>
+              <button type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="demo-pob2" id="dtab-pob2" class="demo-tab" data-demo="pob2" data-i18n="demoPob2Btn">PoB2</button>
               <button type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="demo-waystone" id="dtab-waystone" class="demo-tab" data-demo="waystone" data-i18n="demoWaystoneBtn">Waystone</button>
             </div>
+            <span class="demo-hint" data-i18n="demoHint">Try it: sample items</span>
           </div>
 
-          <!-- Rare Price Check + Craft Advisor Interactive Card -->
-          <div class="popup-shell" id="demo-rare" role="tabpanel" aria-labelledby="dtab-rare">
-            <div class="rarity-edge rarity-rare"></div>
-            <div class="popup-header">
-              <div>
-                <div class="item-name rare">Rapture Cleaver</div>
-                <div class="item-sub">
-                  <span>Flamberge · iLvl 82 · 640 pDPS · </span>
-                  <span class="open-affix" data-i18n="demoOpenPrefix">+1 OPEN PREFIX</span>
+          <div class="pc">
+            <div class="pc-edge"></div>
+            <div class="pc-head">
+              <img src="logo.png" alt="" width="15" height="15" />
+              <span class="pc-title">Price Check</span>
+              <span class="pc-league">Conquerors of Wraeclast</span>
+              <span class="pc-tools" aria-hidden="true">
+                <span class="pc-tool"><svg class="ico" aria-hidden="true"><use href="#i-pin-off" /></svg></span>
+                <span class="pc-tool"><svg class="ico" aria-hidden="true"><use href="#i-x" /></svg></span>
+              </span>
+            </div>
+
+            <div class="pc-panel" id="demo-rare" role="tabpanel" aria-labelledby="dtab-rare">
+              <div class="pc-item">
+                <div class="pc-item-row">
+                  <div>
+                    <div class="pc-name">Gale Shroud</div>
+                    <div class="pc-base">Waxed Jacket</div>
+                  </div>
+                  <div class="pc-links" aria-hidden="true"><span class="chip">DB</span><span class="chip">Wiki</span><span class="chip">CoE</span></div>
+                </div>
+                <div class="pc-chips">
+                  <span class="chip">2/3P · 2/3S</span>
+                  <span class="chip gain" data-i18n="demoOpenPrefix">+1 Open P</span>
+                  <span class="chip info" data-i18n="demoOpenSuffix">+1 Open S</span>
+                  <span class="chip accent">3× T1</span>
+                  <span class="chip info">1× T2</span>
+                </div>
+                <div class="pc-verdict craft">
+                  <div class="pc-verdict-line">
+                    <span class="pc-badge" data-i18n="demoCraftTag">CRAFT POTENTIAL</span>
+                    <span data-i18n="demoCraftHead">3× T1 base with open affix</span>
+                  </div>
+                  <div class="pc-craft">
+                    <span><svg class="ico" aria-hidden="true"><use href="#i-hammer" /></svg><span data-i18n="demoCraftNote">+1 Open Prefix (Max Life ≈ +3.6% EHP)</span></span>
+                    <span class="chip sm info" data-i18n="demoCraftBtn">Craft Alva · 1E</span>
+                  </div>
+                </div>
+                <div class="pc-chips">
+                  <span class="chip off" data-i18n="demoAnyBase">Any Base</span>
+                  <span class="chip accent">iLvl 82</span>
+                  <span class="chip info">ES 262 Q20</span>
+                  <span class="chip off" data-i18n="demoCorr">Corr: Any</span>
                 </div>
               </div>
-              <div class="kbd-badge">Ctrl+E</div>
+              <div class="pc-actions" aria-hidden="true">
+                <span class="segment"><span class="active" data-i18n="demoInstant">Instant</span><span>Online+</span><span data-i18n="demoAny">Any</span></span>
+                <span class="pc-search"><svg class="ico" aria-hidden="true"><use href="#i-search" /></svg><span data-i18n="demoSearch">Search</span></span>
+              </div>
+              <div class="pc-mods">
+                <div class="pc-mods-head">
+                  <span><span data-i18n="demoSubstatsLabel">Active filters</span> (<b id="sim-count">3</b>/3)</span>
+                  <span class="pc-mods-btns">
+                    <button type="button" class="chip" id="sim-all" data-i18n="demoAll">All</button>
+                    <button type="button" class="chip" id="sim-none" data-i18n="demoNone">None</button>
+                  </span>
+                </div>
+                <div class="mod-list" id="sim-mod-list"></div>
+              </div>
+              <div class="pc-fair" aria-live="polite">
+                <div>
+                  <div class="pc-fair-label"><span data-i18n="demoMedianLabel">Fair price (Alva median)</span> · <span id="sim-matches">188</span></div>
+                  <div class="pc-fair-price"><span id="sim-price">44.4 Ex</span><span class="pc-fair-range" id="sim-range">[16.9 – 56.4]</span></div>
+                </div>
+                <svg class="pc-hist" id="sim-hist" viewBox="0 0 126 40" aria-hidden="true"></svg>
+              </div>
+              <div id="sim-listings"></div>
             </div>
 
-            <div class="popup-price-strip">
-              <div>
-                <div class="price-label" data-i18n="demoMedianLabel">LIVE TRADE2 MEDIAN</div>
-                <div class="price-big" id="sim-price">13.6 <span class="unit">Div</span></div>
+            <div class="pc-panel hidden" id="demo-pob2" role="tabpanel" aria-labelledby="dtab-pob2">
+              <div class="pc-item">
+                <div class="pc-item-row">
+                  <div>
+                    <div class="pc-name" id="pob2-item-name">Rapture Cleaver</div>
+                    <div class="pc-base" id="pob2-item-base">Flamberge</div>
+                  </div>
+                  <div class="pc-links" aria-hidden="true"><span class="chip">DB</span><span class="chip">Wiki</span><span class="chip">CoE</span></div>
+                </div>
+                <div class="pc-verdict equip" id="pob2-verdict-box">
+                  <div class="pc-verdict-line">
+                    <span class="pc-badge" id="pob2-verdict">MAJOR UPGRADE</span>
+                    <span id="pob2-headline">+18.4% DPS on Weapon 1</span>
+                  </div>
+                </div>
+                <div class="pc-pob">
+                  <div class="pc-pob-row">
+                    <span class="chip sm" id="pob2-src">PoB2</span>
+                    <span class="chip sm off">Cyclone</span>
+                    <span id="pob2-slot">Weapon 1</span>
+                    <span class="chip sm accent" id="pob2-equip">Equip (Weapon 1)</span>
+                  </div>
+                  <div class="pc-deltas" id="pob2-deltas"></div>
+                </div>
               </div>
-              <div class="price-meta">
-                <div class="mono-dim" id="sim-matches">18 listings · 112ms</div>
-                <div class="mono-green" id="sim-status" data-i18n="demoNoFixers">✓ No price-fixers detected</div>
+              <div class="pc-actions" aria-hidden="true">
+                <span class="segment"><span class="active" data-i18n="demoInstant">Instant</span><span>Online+</span><span data-i18n="demoAny">Any</span></span>
+                <span class="pc-search"><svg class="ico" aria-hidden="true"><use href="#i-search" /></svg><span data-i18n="demoSearch">Search</span></span>
               </div>
-            </div>
-
-            <div class="craft-advisor-bar">
-              <span class="craft-tag" data-i18n="demoCraftTag">ALVA CRAFT ADVISOR</span>
-              <span class="craft-note" data-i18n="demoCraftNote">Open Prefix · Greater Exalt Slam ≈ 0.14 Div</span>
-            </div>
-
-            <div class="popup-toolbar">
-              <span class="toolbar-label" data-i18n="demoSubstatsLabel">SUB-STATS (CLICK OR SPACE)</span>
-              <div class="toolbar-btns">
-                <button type="button" class="mini-btn" id="sim-auto">Auto</button>
-                <button type="button" class="mini-btn" id="sim-all" data-i18n="demoAll">All</button>
-                <button type="button" class="mini-btn" id="sim-none" data-i18n="demoNone">None</button>
-              </div>
-            </div>
-
-            <div class="mod-list" id="sim-mod-list"></div>
-
-            <div class="popup-listings">
-              <div class="listing-row">
-                <span class="l-price" id="sim-l1">12.2 Div</span>
-                <span class="l-age" data-i18n="demoAge1">2m ago</span>
-                <span class="l-seller">@ValkyrieCraft</span>
-                <span class="l-tag" data-i18n="demoTagInstant">INSTANT</span>
-              </div>
-              <div class="listing-row">
-                <span class="l-price" id="sim-l2">13.6 Div</span>
-                <span class="l-age" data-i18n="demoAge2">6m ago</span>
-                <span class="l-seller">@ExileForge_EU</span>
-                <span class="l-tag" data-i18n="demoTagOnline">ONLINE</span>
-              </div>
-              <div class="listing-row">
-                <span class="l-price" id="sim-l3">15.0 Div</span>
-                <span class="l-age" data-i18n="demoAge3">11m ago</span>
-                <span class="l-seller">@Kael_Wraeclast</span>
-                <span class="l-tag" data-i18n="demoTagOnline">ONLINE</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- PoB2 Headless DPS/EHP Delta Interactive Card -->
-          <div class="popup-shell hidden" id="demo-pob2" role="tabpanel" aria-labelledby="dtab-pob2">
-            <div class="rarity-edge rarity-pob2"></div>
-            <div class="popup-header">
-              <div>
-                <div class="item-name rare" id="pob2-item-name">Stormrend Greatblade</div>
-                <div class="item-sub" id="pob2-item-sub">Headless LuaJIT · FR/DE/ES/RU/PT → EN · Local Sandbox</div>
-              </div>
-              <div class="kbd-badge brass-badge" id="pob2-verdict">EQUIP UPGRADE</div>
-            </div>
-
-            <div class="pob2-metrics-strip">
-              <div class="pob2-metric">
-                <span class="price-label" data-i18n="demoPob2DpsLbl">FULL DPS DELTA</span>
-                <span class="pob2-delta ok" id="pob2-dps">+18.4%</span>
-              </div>
-              <div class="pob2-metric">
-                <span class="price-label" data-i18n="demoPob2EhpLbl">EHP DELTA</span>
-                <span class="pob2-delta ok" id="pob2-ehp">+412</span>
-              </div>
-              <div class="pob2-metric">
-                <span class="price-label" data-i18n="demoPob2ScoreLbl">SNIPER VALUE</span>
-                <span class="pob2-delta brass" id="pob2-score">9.4 / 10</span>
+              <div class="pc-mods">
+                <div class="pc-mods-head"><span data-i18n="demoSubstatsLabel">Active filters</span></div>
+                <div class="mod-list" id="pob2-mod-list"></div>
               </div>
             </div>
 
-            <div class="arch-bar">
-              <span class="toolbar-label" data-i18n="demoPob2PickLbl">COMPARE CANDIDATE</span>
-              <div class="arch-btns" id="pob2-cand-btns">
-                <button type="button" class="mini-btn active" aria-pressed="true" data-cand="weapon" data-i18n="demoCandWeapon">Weapon</button>
-                <button type="button" class="mini-btn" aria-pressed="false" data-cand="ring" data-i18n="demoCandRing">Ring</button>
-                <button type="button" class="mini-btn" aria-pressed="false" data-cand="boots" data-i18n="demoCandBoots">Boots</button>
+            <div class="pc-panel hidden" id="demo-waystone" role="tabpanel" aria-labelledby="dtab-waystone">
+              <div class="pc-item">
+                <div class="pc-name">Blighted Crucible</div>
+                <div class="pc-base">Waystone (Tier 15)</div>
               </div>
+              <div class="pc-radar rippy" id="ws-radar">
+                <div class="pc-radar-head">
+                  <span class="pc-radar-verdict" aria-live="polite"><svg class="ico" aria-hidden="true"><use href="#i-shield-alert" /></svg><span id="ws-verdict">Rippy — 2 fatal mod(s)</span></span>
+                  <span class="pc-archs" id="ws-arch-btns" role="group" aria-label="Build archetype">
+                    <button type="button" class="chip sm" aria-pressed="false" data-arch="bal" title="Balanced">BAL</button>
+                    <button type="button" class="chip sm accent" aria-pressed="true" data-arch="es" title="Energy shield, Chaos Inoculation">ES·CI</button>
+                    <button type="button" class="chip sm" aria-pressed="false" data-arch="ar" title="Life, armour">AR</button>
+                    <button type="button" class="chip sm" aria-pressed="false" data-arch="eva" title="Evasion">EVA</button>
+                    <button type="button" class="chip sm" aria-pressed="false" data-arch="hc" title="Hardcore">HC</button>
+                  </span>
+                </div>
+                <div class="pc-chips">
+                  <span class="chip">T15</span><span class="chip gain">WS +275%</span><span class="chip warn">Rarity +90%</span><span class="chip info">Pack +32%</span>
+                </div>
+                <div class="pc-chips" id="ws-hazard-list"></div>
+              </div>
+              <div class="pc-actions" aria-hidden="true">
+                <span class="segment"><span class="active" data-i18n="demoInstant">Instant</span><span>Online+</span><span data-i18n="demoAny">Any</span></span>
+                <span class="pc-search"><svg class="ico" aria-hidden="true"><use href="#i-search" /></svg><span data-i18n="demoSearch">Search</span></span>
+              </div>
+              <div class="pc-mods">
+                <div class="pc-mods-head"><span data-i18n="demoWsMods">Mods on this Waystone</span></div>
+                <div class="mod-list" id="ws-mod-list"></div>
+              </div>
+              <p class="pc-tip" data-i18n="demoWsTip">Pick your build above: the verdict changes with it.</p>
             </div>
 
-            <div class="pob2-detail-list" id="pob2-detail-list"></div>
-
-            <div class="regex-preview">
-              <div class="regex-head">
-                <span data-i18n="demoPob2FooterLbl">1-CLICK POBB.IN IMPORT · EQUIP LOCALLY</span>
-                <span class="mono-green" id="pob2-price-tag">1.8 Div · Trade2 Sniper</span>
-              </div>
+            <div class="pc-history" id="pob2-cand-btns" role="group" aria-label="Recent items">
+              <svg class="ico" aria-hidden="true"><use href="#i-history" /></svg>
+              <button type="button" class="chip sm accent" aria-pressed="true" data-cand="weapon">Rapture Cleaver</button>
+              <button type="button" class="chip sm" aria-pressed="false" data-cand="ring">Vortex Coil</button>
+              <button type="button" class="chip sm" aria-pressed="false" data-cand="boots">Gale Stride</button>
             </div>
-          </div>
-
-          <!-- Waystone Hazard Radar Interactive Card -->
-          <div class="popup-shell hidden" id="demo-waystone" role="tabpanel" aria-labelledby="dtab-waystone">
-            <div class="rarity-edge rarity-danger"></div>
-            <div class="popup-header">
-              <div>
-                <div class="item-name rare">Blighted Bastion</div>
-                <div class="item-sub" data-i18n="demoWaystoneSub">Waystone (Tier 15) · Corrupted · +142% Waystone Drop</div>
-              </div>
-              <div class="kbd-badge danger-badge" id="ws-verdict">BRICKED</div>
-            </div>
-
-            <div class="arch-bar">
-              <span class="toolbar-label" data-i18n="demoArchLabel">BUILD ARCHETYPE</span>
-              <div class="arch-btns" id="ws-arch-btns">
-                <button type="button" class="mini-btn" aria-pressed="false" data-arch="bal">BAL</button>
-                <button type="button" class="mini-btn active" aria-pressed="true" data-arch="es">ES·CI</button>
-                <button type="button" class="mini-btn" aria-pressed="false" data-arch="ar">AR</button>
-                <button type="button" class="mini-btn" aria-pressed="false" data-arch="eva">EVA</button>
-                <button type="button" class="mini-btn" aria-pressed="false" data-arch="hc">HC</button>
-              </div>
-            </div>
-
-            <div class="hazard-list" id="ws-hazard-list"></div>
-
-            <div class="regex-preview">
-              <div class="regex-head">
-                <span data-i18n="demoRegexLabel">SYNCED STASH REGEX (250-CHAR SAFE)</span>
-                <span class="mono-green" data-i18n="demoLocalMs">&lt;1ms LOCAL</span>
-              </div>
-              <code id="ws-regex-code">!"recov|crit|temp"</code>
+            <div class="pc-foot">
+              <span data-i18n="demoFoot">ESC close · Ctrl+E · Click row = whisper</span>
+              <span>19085 stats</span>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Live Read-Only Wraeclast Pulse Strip (edge-cached Worker, silently hidden if unreachable) -->
-    <section class="pulse-strip hidden" id="wraeclast-pulse" aria-label="Live Wraeclast market and faction pulse">
+    <!-- Live figures, hidden until the Worker answers -->
+    <section class="pulse-strip hidden" id="wraeclast-pulse" aria-label="Live figures">
       <div class="container pulse-inner">
-        <div class="pulse-title">
-          <span class="dot-live" aria-hidden="true"></span>
-          <span data-i18n="pulseLabel">LIVE WRAECLAST PULSE · CONQUERORS SC</span>
-        </div>
+        <span class="pulse-title" data-i18n="pulseLabel">Live in Conquerors, softcore</span>
         <div class="pulse-metrics">
           <div class="pulse-chip" id="pulse-divine" hidden>
-            <span class="pulse-k" data-i18n="pulseDivineKey">1 DIVINE</span>
+            <span class="pulse-k" data-i18n="pulseDivineKey">1 Divine</span>
             <span class="pulse-v" id="pulse-divine-val">—</span>
           </div>
           <div class="pulse-chip" id="pulse-war" hidden>
-            <span class="pulse-k" data-i18n="pulseWarKey">WAR MAP</span>
+            <span class="pulse-k" data-i18n="pulseWarKey">Citadels</span>
             <span class="pulse-v" id="pulse-war-val">—</span>
           </div>
-          <div class="pulse-chip pulse-chip-bm" id="pulse-bm" hidden>
-            <span class="pulse-k" data-i18n="pulseBmKey">BLOOD MOON</span>
+          <div class="pulse-chip" id="pulse-bm" hidden>
+            <span class="pulse-k" data-i18n="pulseBmKey">Blood Moons</span>
             <span class="pulse-v" id="pulse-bm-val">—</span>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Metrics Strip -->
-    <section class="stats-bar">
-      <div class="container stats-grid">
-        <div class="stat-cell">
-          <div class="stat-val" id="stat-size">5.2 MB</div>
-          <div class="stat-lbl" data-i18n="statInstaller">Windows NSIS Installer</div>
+    <!-- The app window: the rail switches between real captures -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-i18n="featTitle">One window for the whole endgame</h2>
+          <p class="section-sub" data-i18n="featSub">
+            Every screen sits in the left rail, under a strip that shows who holds the citadels right now. Pick one to look at it.
+          </p>
         </div>
-        <div class="stat-cell">
-          <div class="stat-val">6 Langs</div>
-          <div class="stat-lbl" data-i18n="statDict">PoB2 + Multi-Locale Trade2</div>
+
+        <div class="appwin">
+          <div class="appwin-bar" aria-hidden="true">
+            <span class="appwin-brand"><img src="logo.png" alt="" width="24" height="24" />PoE2 Nexus</span>
+            <span class="appwin-search"><svg class="ico" aria-hidden="true"><use href="#i-search" /></svg><span data-i18n="appSearch">Search an item, a citadel, an action</span><kbd>Ctrl+K</kbd></span>
+            <span class="appwin-controls"><svg class="ico" aria-hidden="true"><use href="#i-minus" /></svg><svg class="ico" aria-hidden="true"><use href="#i-square" /></svg><svg class="ico" aria-hidden="true"><use href="#i-x" /></svg></span>
+          </div>
+          <div class="war-front" aria-hidden="true">
+            <span class="f-maraketh" data-front="maraketh"></span>
+            <span class="f-ezomyte" data-front="ezomyte"></span>
+            <span class="f-karui" data-front="karui"></span>
+          </div>
+          <div class="appwin-body">
+            <div class="rail">
+              <div class="rail-group" role="tablist" aria-orientation="vertical" id="rail-tabs" aria-label="App screens">
+                <button type="button" role="tab" id="rail-map" aria-controls="screen-panel" aria-selected="true" tabindex="0" class="rail-btn active" data-screen="map"><svg class="ico" aria-hidden="true"><use href="#i-map" /></svg><span data-i18n="railMap">Map</span></button>
+                <button type="button" role="tab" id="rail-alva" aria-controls="screen-panel" aria-selected="false" tabindex="-1" class="rail-btn" data-screen="alva"><svg class="ico" aria-hidden="true"><use href="#i-coins" /></svg><span data-i18n="railAlva">Alva</span></button>
+                <button type="button" role="tab" id="rail-price" aria-controls="screen-panel" aria-selected="false" tabindex="-1" class="rail-btn" data-screen="price"><svg class="ico" aria-hidden="true"><use href="#i-tag" /></svg><span data-i18n="railPrice">Price</span></button>
+                <button type="button" role="tab" id="rail-session" aria-controls="screen-panel" aria-selected="false" tabindex="-1" class="rail-btn" data-screen="session"><svg class="ico" aria-hidden="true"><use href="#i-timer" /></svg><span data-i18n="railSession">Session</span></button>
+                <button type="button" role="tab" id="rail-regex" aria-controls="screen-panel" aria-selected="false" tabindex="-1" class="rail-btn" data-screen="regex"><svg class="ico" aria-hidden="true"><use href="#i-regex" /></svg><span data-i18n="railRegex">Regex</span></button>
+                <button type="button" role="tab" id="rail-builds" aria-controls="screen-panel" aria-selected="false" tabindex="-1" class="rail-btn" data-screen="builds"><svg class="ico" aria-hidden="true"><use href="#i-hammer" /></svg><span data-i18n="railBuilds">Builds</span></button>
+                <button type="button" role="tab" id="rail-filters" aria-controls="screen-panel" aria-selected="false" tabindex="-1" class="rail-btn" data-screen="filters"><svg class="ico" aria-hidden="true"><use href="#i-filter" /></svg><span data-i18n="railFilters">Filters</span></button>
+              </div>
+              <div class="rail-group rail-rest" aria-hidden="true">
+                <span class="rail-btn"><svg class="ico" aria-hidden="true"><use href="#i-newspaper" /></svg><span data-i18n="railNews">News</span></span>
+                <span class="rail-btn"><svg class="ico" aria-hidden="true"><use href="#i-bell" /></svg><span data-i18n="railAlerts">Alerts</span></span>
+                <span class="rail-btn"><svg class="ico" aria-hidden="true"><use href="#i-user" /></svg><span data-i18n="railAccount">Account</span></span>
+                <span class="rail-btn"><svg class="ico" aria-hidden="true"><use href="#i-settings" /></svg><span data-i18n="railSettings">Settings</span></span>
+              </div>
+            </div>
+            <div class="screen" id="screen-panel" role="tabpanel" aria-labelledby="rail-map" aria-describedby="screen-copy">
+              <img id="screen-img" src="shots/map-en.webp" width="1614" height="1006" alt="War map screen: territories of the three factions, frontlines and the timelapse bar" />
+            </div>
+          </div>
         </div>
-        <div class="stat-cell">
-          <div class="stat-val">3,300+</div>
-          <div class="stat-lbl" data-i18n="statAlva">Live Alva Markets Tracked</div>
+
+        <div class="screen-copy" id="screen-copy">
+          <div>
+            <h3 id="screen-title">Conquerors of Wraeclast war map</h3>
+            <p id="screen-desc">Follow the faction war across softcore, hardcore, SSF and HC SSF, with territories, frontlines and a timelapse of past days.</p>
+          </div>
+          <ul id="screen-points"></ul>
         </div>
-        <div class="stat-cell">
-          <div class="stat-val">5,593</div>
-          <div class="stat-lbl" data-i18n="statTree">Official PoE2 1.0 Tree Nodes</div>
-        </div>
-        <div class="stat-cell">
-          <div class="stat-val">0 €</div>
-          <div class="stat-lbl" data-i18n="statFree">Free · GPLv3 Open Source</div>
-        </div>
+        <p class="shots-note" data-i18n="shotsNote">Captured in version 1.7.0. The checked item and the session log are samples; seller names are hidden.</p>
       </div>
     </section>
 
-    <!-- 10-Second Live App Demo Reel (293 KB HD MP4 video instead of 2.59 MB GIF) -->
-    <section class="section demo-reel-section" id="demo-reel">
+    <section class="section section-alt" id="demo-reel">
       <div class="container">
         <div class="section-head">
-          <div class="section-kicker" data-i18n="reelKicker">REAL APP · 10-SECOND HD LOOP</div>
-          <h2 data-i18n="reelTitle">See PoE2 Nexus in action before you download</h2>
+          <h2 data-i18n="reelTitle">Watch it run before you download</h2>
           <p class="section-sub" data-i18n="reelSub">
-            Captured straight from the live desktop UI: Ctrl+E Rare T1 tiers &amp; open affixes, &lt;1ms Waystone Hazard Radar, 96-frame War Map Timelapse, and the ticking Mini-HUD Chrono.
+            Recorded in the 1.7.0 desktop app with live Trade2, citadel and Alva data.
           </p>
         </div>
 
@@ -427,198 +416,92 @@
             muted
             playsinline
             preload="metadata"
-            width="800"
-            height="450"
-            aria-label="PoE2 Nexus 10-second desktop demo loop"
+            width="1440"
+            height="810"
+            poster="shots/demo-poster-en.webp"
+            aria-label="PoE2 Nexus desktop app, 14-second loop without sound"
           >
             <source src="./demo.mp4" type="video/mp4" />
           </video>
-          <button type="button" id="demo-reel-toggle" class="reel-ctrl-btn" aria-pressed="false" data-i18n="reelPause">Pause</button>
+          <button type="button" id="demo-reel-toggle" class="reel-ctrl-btn">Pause</button>
         </div>
 
-        <div class="demo-reel-pills">
-          <span data-i18n="reelPill1">1. Ctrl+E Rare T1 &amp; PoB2</span>
-          <span data-i18n="reelPill2">2. &lt;1ms Waystone Radar</span>
-          <span data-i18n="reelPill3">3. Live War Map Timelapse</span>
-          <span data-i18n="reelPill4">4. Always-On-Top Mini-HUD</span>
-          <a href="./demo.mp4" target="_blank" rel="noopener noreferrer" class="demo-reel-hd" data-i18n="reelHdLink">Open HD MP4 (293 KB) ↗</a>
-        </div>
-      </div>
-    </section>
-
-    <!-- 6-Module Feature Showcase -->
-    <section class="section" id="features">
-      <div class="container">
-        <div class="section-head">
-          <div class="section-kicker" data-i18n="featKicker">ONE OVERLAY · EVERY ENDGAME WORKFLOW</div>
-          <h2 data-i18n="featTitle">Built from scratch for Path of Exile 2 (1.0)</h2>
-          <p class="section-sub" data-i18n="featSub">
-            Stop juggling 5 browser tabs, bloated Electron overlays, and spreadsheets. Everything runs locally in Rust with optional 24/7 cloud history.
-          </p>
-        </div>
-
-        <div class="feature-tabs" role="tablist" aria-label="Feature modules">
-          <button type="button" role="tab" id="ftab-price" aria-controls="feature-panel" aria-selected="true" tabindex="0" class="ftab active" data-ftab="price" data-i18n="ftabPrice">Price Check (Ctrl+E)</button>
-          <button type="button" role="tab" id="ftab-pob2" aria-controls="feature-panel" aria-selected="false" tabindex="-1" class="ftab" data-ftab="pob2" data-i18n="ftabPob2">PoB2 &amp; Upgrade Sniper</button>
-          <button type="button" role="tab" id="ftab-war" aria-controls="feature-panel" aria-selected="false" tabindex="-1" class="ftab" data-ftab="war" data-i18n="ftabWar">Conquerors War Map</button>
-          <button type="button" role="tab" id="ftab-alva" aria-controls="feature-panel" aria-selected="false" tabindex="-1" class="ftab" data-ftab="alva" data-i18n="ftabAlva">Alva Arbitrage</button>
-          <button type="button" role="tab" id="ftab-regex" aria-controls="feature-panel" aria-selected="false" tabindex="-1" class="ftab" data-ftab="regex" data-i18n="ftabRegex">Regex &amp; Cheat Sheets</button>
-          <button type="button" role="tab" id="ftab-builds" aria-controls="feature-panel" aria-selected="false" tabindex="-1" class="ftab" data-ftab="builds" data-i18n="ftabBuilds">Builds, Filters &amp; MCP</button>
-        </div>
-
-        <div class="feature-panel" id="feature-panel" role="tabpanel" aria-labelledby="ftab-price"></div>
-      </div>
-    </section>
-
-    <!-- Public Roadmap, Guild Bot Preview & Transparent Support -->
-    <section class="section section-alt" id="roadmap">
-      <div class="container">
-        <div class="section-head">
-          <div class="section-kicker" data-i18n="rmKicker">PUBLIC ROADMAP · WHAT'S COMING NEXT</div>
-          <h2 data-i18n="rmTitle">Built with the community — 24/7 Guild Bot &amp; Cloud Alerts incoming</h2>
-          <p class="section-sub" data-i18n="rmSub">
-            The desktop overlay stays 100% free, GPLv3 open-source, and ad-free forever. Here is what we are shipping next.
-          </p>
-        </div>
-
-        <div class="roadmap-grid">
-          <article class="rm-card">
-            <div class="rm-head">
-              <span class="rm-badge rm-live" id="rm1-badge" data-i18n="rm1Badge">LIVE · v1.7.0</span>
-              <span class="rm-tag" data-i18n="rmFreeTag">100% FREE</span>
-            </div>
-            <h3 data-i18n="rm1Title">Core Command Center &amp; Overlay</h3>
-            <ul class="rm-list">
-              <li data-i18n="rm1Li1">Ctrl+E Price Check + PoB2 Headless DPS/EHP Deltas (EN/FR/DE/ES/RU/PT)</li>
-              <li data-i18n="rm1Li2">1-Click pobb.in Import, Alva Craft Advisor &amp; PoB2-Scored Upgrade Sniper</li>
-              <li data-i18n="rm1Li3">Dump Tab Auto-Loot Div/h (OAuth Stash) + @poe2-nexus/mcp (17 tools)</li>
-              <li data-i18n="rm1Li4">War Map + Timelapse, Alva Arbitrage, Session HUD, .build &amp; .filter</li>
-            </ul>
-          </article>
-
-          <article class="rm-card">
-            <div class="rm-head">
-              <span class="rm-badge rm-next" data-i18n="rm2Badge">NEXT · FREE</span>
-              <span class="rm-tag" data-i18n="rmFreeTag2">100% FREE</span>
-            </div>
-            <h3 data-i18n="rm2Title">Global Expansion &amp; 1-Click OAuth</h3>
-            <ul class="rm-list">
-              <li data-i18n="rm2Li1">GGG OAuth 2.1 1-click sign-in (on hold: GGG is not processing new app registrations)</li>
-              <li data-i18n="rm2Li2">Expanded regional stat aliases &amp; PoE2 1.x patch presets</li>
-              <li data-i18n="rm2Li3">Official WinGet package (winget install Egoshix13.PoE2Nexus)</li>
-              <li data-i18n="rm2Li4">Signed Windows installers (zero SmartScreen warning)</li>
-            </ul>
-          </article>
-
-          <article class="rm-card rm-featured">
-            <div class="rm-head">
-              <span class="rm-badge rm-hype" data-i18n="rm3Badge">COMING SOON · CLOUD BOT</span>
-              <span class="rm-tag rm-tag-gold" data-i18n="rm3Tag">EARLY ACCESS</span>
-            </div>
-            <h3 data-i18n="rm3Title">24/7 Discord Alerts &amp; Conquerors Guild Bot</h3>
-            <ul class="rm-list">
-              <li data-i18n="rm3Li1">24/7 Discord DM alerts (Alva price targets &amp; Blood Moon — even PC off)</li>
-              <li data-i18n="rm3Li2">Private Guild War Map Bot (live citadel defense &amp; frontline pings)</li>
-              <li data-i18n="rm3Li3">90-day full-league Alva history + CSV/JSON trader exports</li>
-              <li data-i18n="rm3Li4">Multi-PC Cloud sync for watchlists, Regex presets &amp; alerts</li>
-            </ul>
-          </article>
-        </div>
-
-        <div class="support-card" id="support">
-          <div class="support-copy">
-            <div class="support-kicker" data-i18n="supKicker">TRANSPARENT COMMUNITY GOAL · ZERO ADS · ZERO OVERWOLF</div>
-            <h3 data-i18n="supTitle">Help fund Windows SmartScreen signing &amp; the 24/7 Guild Bot</h3>
-            <p data-i18n="supBody">
-              Goal #1 (€15/mo): Official Azure Trusted Signing certificate (removes Windows SmartScreen warnings) + poe2nexus.gg domain.
-              Supporters get VIP #supporters roadmap votes on Discord, 48h early Beta builds &amp; Guild Bot early preview.
-            </p>
-            <div class="sup-perks">
-              <span class="perk-chip" data-i18n="perk1">★ Goal #1: €15/mo SmartScreen Cert</span>
-              <span class="perk-chip" data-i18n="perk2">★ VIP #supporters Roadmap Votes</span>
-              <span class="perk-chip" data-i18n="perk3">★ 48h Early Beta + Guild Bot Preview</span>
-            </div>
-          </div>
-          <div class="support-actions">
-            <a
-              href="https://ko-fi.com/egoshix"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="btn btn-gold btn-lg"
-            >
-              <span aria-hidden="true">♥</span>
-              <span data-i18n="supKofiBtn">Support on Ko-fi</span>
-            </a>
-            <a
-              href="https://github.com/sponsors/Egoshix13"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="btn btn-sponsor btn-lg"
-            >
-              <span aria-hidden="true">♥</span>
-              <span data-i18n="supGhBtn">GitHub Sponsors</span>
-            </a>
-          </div>
+        <div class="demo-reel-bar">
+          <ol class="demo-reel-steps">
+            <li data-i18n="reelPill1">Ctrl+E on a rare armour</li>
+            <li data-i18n="reelPill2">Waystone radar by build</li>
+            <li data-i18n="reelPill3">War map timelapse</li>
+            <li data-i18n="reelPill4">Alva prices</li>
+          </ol>
+          <a href="./demo.mp4" id="demo-reel-link" target="_blank" rel="noopener noreferrer" class="text-link" data-i18n="reelHdLink">Open the video (0.6 MB)</a>
         </div>
       </div>
     </section>
 
-    <!-- Comparison Table -->
+    <section class="stats-bar" aria-label="Key figures">
+      <div class="container stats-grid">
+        <div><div class="stat-val" id="stat-size">5.2 MB</div><div class="stat-lbl" data-i18n="statInstaller">Windows installer</div></div>
+        <div><div class="stat-val" data-i18n="statDictVal">6 languages</div><div class="stat-lbl" data-i18n="statDict">PoB2 and Trade2 stats</div></div>
+        <div><div class="stat-val" data-i18n="statAlvaVal">3,300+</div><div class="stat-lbl" data-i18n="statAlva">Alva markets tracked</div></div>
+        <div><div class="stat-val" data-i18n="statTreeVal">5,593</div><div class="stat-lbl" data-i18n="statTree">Official PoE2 1.0 tree nodes</div></div>
+        <div><div class="stat-val">0 €</div><div class="stat-lbl" data-i18n="statFree">Free, GPLv3</div></div>
+      </div>
+    </section>
+
     <section class="section" id="compare">
       <div class="container">
         <div class="section-head">
-          <div class="section-kicker" data-i18n="cmpKicker">WHY SWITCH TO POE2 NEXUS</div>
-          <h2 data-i18n="cmpTitle">Native Rust speed vs. heavy legacy overlays</h2>
+          <h2 data-i18n="cmpTitle">Native Rust next to heavier overlays</h2>
         </div>
 
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Comparison">
           <table class="cmp-table">
             <thead>
               <tr>
-                <th data-i18n="cmpColFeature">Capability</th>
+                <th data-i18n="cmpColFeature">Feature</th>
                 <th class="col-nexus">PoE2 Nexus (<span id="cmp-version">v1.7.0</span>)</th>
-                <th data-i18n="cmpColOthers">Typical Electron / Overwolf Overlays</th>
+                <th data-i18n="cmpColOthers">Typical Electron or Overwolf overlay</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td data-i18n="cmpRow1">Installer &amp; Memory Footprint</td>
-                <td class="col-nexus ok-text" id="cmp-size-cell" data-i18n="cmpRow1Nexus">~5.2 MB native Rust (Tauri v2)</td>
-                <td class="dim-text" data-i18n="cmpRow1Other">90–150 MB Electron / Overwolf</td>
+                <td data-i18n="cmpRow1">Installer size</td>
+                <td class="col-nexus" id="cmp-size-cell" data-i18n="cmpRow1Nexus">~5.2 MB native Rust (Tauri v2)</td>
+                <td class="dim-text" data-i18n="cmpRow1Other">90–150 MB</td>
               </tr>
               <tr>
-                <td data-i18n="cmpRow2">Ads, Overwolf, Paid Tiers, Telemetry</td>
-                <td class="col-nexus ok-text" data-i18n="cmpRow2Nexus">Zero — 100% Free &amp; GPLv3 Open Source</td>
+                <td data-i18n="cmpRow2">Ads, paid tiers, telemetry</td>
+                <td class="col-nexus" data-i18n="cmpRow2Nexus">None, free and GPLv3</td>
                 <td class="dim-text" data-i18n="cmpRow2Other">Ads, subscriptions or background trackers</td>
               </tr>
               <tr>
-                <td data-i18n="cmpRow7">Headless PoB2 DPS/EHP &amp; Upgrade Sniper</td>
-                <td class="col-nexus ok-text" data-i18n="cmpRow7Nexus">Built-in LuaJIT deltas + 1-click pobb.in + Craft Advisor</td>
-                <td class="dim-text" data-i18n="cmpRow7Other">Manual copy-paste into separate PoB2 window</td>
+                <td data-i18n="cmpRow7">PoB2 DPS/EHP and Upgrade Sniper</td>
+                <td class="col-nexus" data-i18n="cmpRow7Nexus">Built-in LuaJIT deltas, 1-click pobb.in import, craft advisor</td>
+                <td class="dim-text" data-i18n="cmpRow7Other">Manual copy-paste into a separate PoB2 window</td>
               </tr>
               <tr>
-                <td data-i18n="cmpRow3">Multi-Language Price Check &amp; PoB2</td>
-                <td class="col-nexus ok-text" data-i18n="cmpRow3Nexus">6-Lang PoB2 (FR/DE/ES/RU/PT → EN) + 7-Locale Trade2</td>
-                <td class="dim-text" data-i18n="cmpRow3Other">Single-language or broken non-EN client parsing</td>
+                <td data-i18n="cmpRow3">Game language</td>
+                <td class="col-nexus" data-i18n="cmpRow3Nexus">PoB2 from FR/DE/ES/RU/PT to EN, 7 Trade2 locales</td>
+                <td class="dim-text" data-i18n="cmpRow3Other">One language, or broken parsing outside English</td>
               </tr>
               <tr>
-                <td data-i18n="cmpRow4">Conquerors of Wraeclast War Map</td>
-                <td class="col-nexus ok-text" data-i18n="cmpRow4Nexus">Full Canvas 2D Map + Timelapse + Blood Moon Alerts</td>
+                <td data-i18n="cmpRow4">Conquerors of Wraeclast war map</td>
+                <td class="col-nexus" data-i18n="cmpRow4Nexus">Full map, timelapse and Blood Moon alerts</td>
                 <td class="dim-text" data-i18n="cmpRow4Other">Not included</td>
               </tr>
               <tr>
-                <td data-i18n="cmpRow5">Alva Arbitrage &amp; Dump Tab Div/h</td>
-                <td class="col-nexus ok-text" data-i18n="cmpRow5Nexus">Spreads + Triangular Arbitrage + Auto-Loot Stash Div/h</td>
-                <td class="dim-text" data-i18n="cmpRow5Other">Basic unit lookup only</td>
+                <td data-i18n="cmpRow5">Alva arbitrage and dump tab Div/h</td>
+                <td class="col-nexus" data-i18n="cmpRow5Nexus">Spreads, triangular arbitrage, stash value per hour</td>
+                <td class="dim-text" data-i18n="cmpRow5Other">Unit prices only</td>
               </tr>
               <tr>
-                <td data-i18n="cmpRow8">AI / Automation Integration</td>
-                <td class="col-nexus ok-text" data-i18n="cmpRow8Nexus">Included @poe2-nexus/mcp stdio server (17 tools)</td>
+                <td data-i18n="cmpRow8">AI and automation</td>
+                <td class="col-nexus" data-i18n="cmpRow8Nexus">@poe2-nexus/mcp stdio server included (17 tools)</td>
                 <td class="dim-text" data-i18n="cmpRow8Other">Closed, no local API or MCP server</td>
               </tr>
               <tr>
-                <td data-i18n="cmpRow6">Public Transparent CI Builds</td>
-                <td class="col-nexus ok-text" data-i18n="cmpRow6Nexus">GitHub Actions + SHA256SUMS.txt every release</td>
+                <td data-i18n="cmpRow6">Public builds</td>
+                <td class="col-nexus" data-i18n="cmpRow6Nexus">GitHub Actions, SHA256SUMS.txt with every release</td>
                 <td class="dim-text" data-i18n="cmpRow6Other">Opaque binary installers</td>
               </tr>
             </tbody>
@@ -627,55 +510,137 @@
       </div>
     </section>
 
-    <!-- Hotkeys Reference -->
     <section class="section section-alt" id="hotkeys">
       <div class="container">
         <div class="section-head">
-          <div class="section-kicker" data-i18n="hkKicker">INSTANT IN-GAME FLOW</div>
-          <h2 data-i18n="hkTitle">Built for Windowed Fullscreen muscle memory</h2>
+          <h2 data-i18n="hkTitle">Six shortcuts, no Alt-Tab</h2>
+          <p class="section-sub" data-i18n="hkSub">Play in windowed fullscreen. Every shortcut can be changed in Settings.</p>
         </div>
 
-        <div class="hotkey-grid">
-          <div class="hk-card">
+        <div class="hotkey-list">
+          <div class="hk-row">
             <kbd>Ctrl + E</kbd>
-            <div class="hk-title" data-i18n="hk1Title">Quick Price Check &amp; PoB2</div>
-            <div class="hk-desc" data-i18n="hk1Desc">Hover any item or Waystone in PoE2 for cursor-anchored Trade2 + Alva valuation, PoB2 DPS/EHP delta, Craft Advisor &amp; Hazard Radar.</div>
+            <div>
+              <h3 class="hk-title" data-i18n="hk1Title">Price check and PoB2</h3>
+              <p class="hk-desc" data-i18n="hk1Desc">Hover any item or Waystone in PoE2: Trade2 and Alva prices, PoB2 DPS/EHP delta, craft costs and hazard radar open at your cursor.</p>
+            </div>
           </div>
-          <div class="hk-card">
+          <div class="hk-row">
             <kbd>Alt + Shift + N</kbd>
-            <div class="hk-title" data-i18n="hk2Title">Full Transparent Overlay</div>
-            <div class="hk-desc" data-i18n="hk2Desc">Summon or dismiss the full Command Center directly over your game without Alt-Tabbing.</div>
+            <div>
+              <h3 class="hk-title" data-i18n="hk2Title">Full overlay</h3>
+              <p class="hk-desc" data-i18n="hk2Desc">Show or hide the whole command center over the game, without Alt-Tab.</p>
+            </div>
           </div>
-          <div class="hk-card">
+          <div class="hk-row">
             <kbd>Alt + W</kbd>
-            <div class="hk-title" data-i18n="hk3Title">Conquerors War Map</div>
-            <div class="hk-desc" data-i18n="hk3Desc">Jump straight to live faction territories, frontlines, Blood Moon citadels &amp; Timelapse.</div>
+            <div>
+              <h3 class="hk-title" data-i18n="hk3Title">War map</h3>
+              <p class="hk-desc" data-i18n="hk3Desc">Go straight to faction territories, frontlines, Blood Moon citadels and the timelapse.</p>
+            </div>
           </div>
-          <div class="hk-card">
+          <div class="hk-row">
             <kbd>Alt + E</kbd>
-            <div class="hk-title" data-i18n="hk4Title">Alva Economy &amp; Spreads</div>
-            <div class="hk-desc" data-i18n="hk4Desc">Check live Divine/Exalted/Chaos ratios, 24h movers, spreads and triangular arbitrage.</div>
+            <div>
+              <h3 class="hk-title" data-i18n="hk4Title">Alva economy</h3>
+              <p class="hk-desc" data-i18n="hk4Desc">Check Divine, Exalted and Chaos rates, 24h movers, spreads and triangular arbitrage.</p>
+            </div>
           </div>
-          <div class="hk-card">
+          <div class="hk-row">
             <kbd>Alt + H</kbd>
-            <div class="hk-title" data-i18n="hk5Title">Floating Mini-HUD</div>
-            <div class="hk-desc" data-i18n="hk5Desc">Compact always-on-top faction, Session Div/h &amp; watch counter bar with click-through lock support.</div>
+            <div>
+              <h3 class="hk-title" data-i18n="hk5Title">Mini-HUD</h3>
+              <p class="hk-desc" data-i18n="hk5Desc">Small always-on-top bar with factions, session Div/h and watched citadels. It can be locked so clicks go through.</p>
+            </div>
           </div>
-          <div class="hk-card">
+          <div class="hk-row">
             <kbd>Esc</kbd>
-            <div class="hk-title" data-i18n="hk6Title">Instant Dismiss</div>
-            <div class="hk-desc" data-i18n="hk6Desc">Close any popup or overlay immediately and return focus straight back to combat.</div>
+            <div>
+              <h3 class="hk-title" data-i18n="hk6Title">Close</h3>
+              <p class="hk-desc" data-i18n="hk6Desc">Close the popup or the overlay and go back to the fight.</p>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Trust & FAQ -->
-    <section class="section" id="faq">
-      <div class="container faq-wrap">
+    <section class="section" id="roadmap">
+      <div class="container">
         <div class="section-head">
-          <div class="section-kicker" data-i18n="faqKicker">TRANSPARENCY &amp; SAFETY</div>
-          <h2 data-i18n="faqTitle">GGG Third-Party Policy &amp; FAQ</h2>
+          <h2 data-i18n="rmTitle">What comes next</h2>
+          <p class="section-sub" data-i18n="rmSub">
+            The desktop overlay stays free, GPLv3 and ad-free. Here is what we are working on.
+          </p>
+        </div>
+
+        <div class="roadmap-grid">
+          <article class="rm-card rm-now">
+            <div class="rm-head">
+              <span class="rm-badge" id="rm1-badge" data-i18n="rm1Badge">LIVE · v1.7.0</span>
+              <span data-i18n="rmFreeTag">Free</span>
+            </div>
+            <h3 data-i18n="rm1Title">Command center and overlay</h3>
+            <ul class="rm-list">
+              <li data-i18n="rm1Li1">Ctrl+E price check with headless PoB2 DPS/EHP deltas (EN/FR/DE/ES/RU/PT)</li>
+              <li data-i18n="rm1Li2">1-click pobb.in import, Alva craft advisor and PoB2-scored Upgrade Sniper</li>
+              <li data-i18n="rm1Li3">Dump tab Div/h (OAuth stash) and @poe2-nexus/mcp (17 tools)</li>
+              <li data-i18n="rm1Li4">War map with timelapse, Alva arbitrage, session HUD, .build and .filter</li>
+            </ul>
+          </article>
+
+          <article class="rm-card">
+            <div class="rm-head">
+              <span class="rm-badge" data-i18n="rm2Badge">Next</span>
+              <span data-i18n="rmFreeTag2">Free</span>
+            </div>
+            <h3 data-i18n="rm2Title">More languages and 1-click OAuth</h3>
+            <ul class="rm-list">
+              <li data-i18n="rm2Li1">GGG OAuth 2.1 1-click sign-in (on hold: GGG is not processing new app registrations)</li>
+              <li data-i18n="rm2Li2">Expanded regional stat aliases and PoE2 1.x patch presets</li>
+              <li data-i18n="rm2Li3">Official WinGet package (winget install Egoshix13.PoE2Nexus)</li>
+              <li data-i18n="rm2Li4">Signed Windows installers (no SmartScreen warning)</li>
+            </ul>
+          </article>
+
+          <article class="rm-card">
+            <div class="rm-head">
+              <span class="rm-badge" data-i18n="rm3Badge">Later, cloud bot</span>
+              <span data-i18n="rm3Tag">Early access</span>
+            </div>
+            <h3 data-i18n="rm3Title">24/7 Discord alerts and guild bot</h3>
+            <ul class="rm-list">
+              <li data-i18n="rm3Li1">24/7 Discord DM alerts for Alva price targets and Blood Moons, even with your PC off</li>
+              <li data-i18n="rm3Li2">Private guild war map bot (live citadel defense and frontline pings)</li>
+              <li data-i18n="rm3Li3">90-day full-league Alva history with CSV/JSON exports</li>
+              <li data-i18n="rm3Li4">Multi-PC cloud sync for watchlists, regex presets and alerts</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="support-card" id="support">
+          <div class="support-copy">
+            <h3 data-i18n="supTitle">Help fund installer signing and the guild bot</h3>
+            <p data-i18n="supBody">
+              First goal, €15 per month: an official Azure Trusted Signing certificate, which removes the Windows SmartScreen warning, and the poe2nexus.gg domain.
+            </p>
+            <ul class="sup-perks">
+              <li data-i18n="perk1">Roadmap votes in #supporters</li>
+              <li data-i18n="perk2">Beta builds 48h early</li>
+              <li data-i18n="perk3">Guild bot preview</li>
+            </ul>
+          </div>
+          <div class="support-actions">
+            <a href="https://ko-fi.com/egoshix" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-lg"><svg class="ico" aria-hidden="true"><use href="#i-heart" /></svg><span data-i18n="supKofiBtn">Support on Ko-fi</span></a>
+            <a href="https://github.com/sponsors/Egoshix13" target="_blank" rel="noopener noreferrer" class="btn btn-lg">GitHub Sponsors</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="faq">
+      <div class="container faq-wrap">
+        <div>
+          <h2 data-i18n="faqTitle">GGG policy and questions</h2>
         </div>
 
         <div class="faq-list">
@@ -692,11 +657,7 @@
 
           <details>
             <summary data-i18n="faq2Q">Why does Windows SmartScreen warn when launching a new open-source .exe?</summary>
-            <p data-i18n="faq2A">
-              Microsoft Defender SmartScreen flags brand-new independent open-source executables until signing reputation builds up.
-              Every PoE2 Nexus installer is compiled transparently on public GitHub Actions directly from the open-source GPLv3 repo,
-              accompanied by SHA256SUMS.txt so anyone can audit the code or compile from source locally in 2 minutes.
-            </p>
+            <p data-i18n="faq2A">Microsoft Defender SmartScreen flags brand-new independent open-source executables until signing reputation builds up. Every PoE2 Nexus installer is compiled transparently on public GitHub Actions directly from the open-source GPLv3 repo, accompanied by SHA256SUMS.txt so anyone can verify or compile from source locally.</p>
           </details>
 
           <details>
@@ -718,42 +679,15 @@
       </div>
     </section>
 
-    <!-- Bottom CTA Banner -->
     <section class="cta-banner">
       <div class="container cta-box">
         <div>
-          <h2 data-i18n="bannerTitle">Ready to upgrade your Path of Exile 2 (1.0) setup?</h2>
-          <p data-i18n="bannerSub">Free forever. Open source. Built by Exiles, for Exiles.</p>
+          <h2 data-i18n="bannerTitle">Try it on your next map</h2>
+          <p data-i18n="bannerSub">Free forever, open source, made by Exiles for Exiles.</p>
         </div>
         <div class="cta-box-actions">
-          <a
-            id="footer-download-btn"
-            href="https://github.com/Egoshix13/poe2-nexus/releases/latest"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="btn btn-gold btn-lg"
-            data-i18n="heroDownload"
-          >
-            Download for Windows
-          </a>
-          <a
-            href="https://discord.gg/SF8yBt2559"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="btn btn-discord btn-lg"
-            data-i18n="heroDiscord"
-          >
-            Join Discord
-          </a>
-          <a
-            href="https://ko-fi.com/egoshix"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="btn btn-outline btn-lg"
-          >
-            <span aria-hidden="true">♥</span>
-            <span data-i18n="supKofiBtn">Support on Ko-fi</span>
-          </a>
+          <a id="footer-download-btn" href="https://github.com/Egoshix13/poe2-nexus/releases/latest" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-lg" data-i18n="heroDownload">Download for Windows</a>
+          <a href="https://discord.gg/SF8yBt2559" target="_blank" rel="noopener noreferrer" class="btn btn-lg" data-i18n="heroDiscord">Join Discord</a>
         </div>
       </div>
     </section>
@@ -761,10 +695,10 @@
 
   <footer class="footer">
     <div class="container footer-inner">
-      <div class="footer-left">
-        <strong>PoE2 Nexus</strong> · <span id="footer-version">v1.7.0</span> · © 2026 Egoshix13 · GPLv3 License ·
+      <p class="footer-left">
+        <strong>PoE2 Nexus</strong> <span id="footer-version">v1.7.0</span>, © 2026 Egoshix13, GPLv3.
         <span data-i18n="footerDisclaimer">Fan-made open-source project, not affiliated with or endorsed by Grinding Gear Games in any way.</span>
-      </div>
+      </p>
       <div class="footer-links">
         <a href="https://github.com/Egoshix13/poe2-nexus" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="https://github.com/Egoshix13/poe2-nexus/releases" target="_blank" rel="noopener noreferrer">Releases</a>
