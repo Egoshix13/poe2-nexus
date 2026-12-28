@@ -2,6 +2,29 @@
 
 All notable changes to **PoE2 Nexus** are documented in this file.
 
+## [1.8.0] — 2026-12-28 — Price Check v2, PoE2 1.0.1 Catalog, Upgrade Sniper Thresholds & PoB2 Progression, Alva Craft Watchlist & Session Card v2
+
+### Added
+- **Price Check v2 & Side-by-Side Item Comparator (`usePriceCheckEngine.ts`, `ItemCompareModal.tsx`, `PriceCheckView.tsx`, `PriceCheckPopup.tsx`, `ModFilterMatrix.tsx`):**
+  - **PoB2-weighted smart mod auto-select:** Automatically pre-checks the 3–4 highest-impact affixes for your active PoB2 build on rare items instead of all-or-nothing selection.
+  - **Listing efficiency badges (`+X% DPS/Div`):** Displays direct DPS/EHP gain per Divine right on Trade2 listings.
+  - **Filterable 40-item history & 2-item Comparator (`ItemCompareModal.tsx`):** Search/filter recent price checks and compare any two items side by side with PoB2 delta highlights.
+  - **Taller in-game popup (`480×780`):** Expanded vertical height for cleaner visibility of Trade2 mods, listings, and PoB2 delta without crowding.
+- **Upgrade Sniper Thresholds & PoB2 Progression Tracker (`sniperStore.ts`, `useUpgradeSniperMonitor.ts`, `pob2ProgressStore.ts`, `BuildProgressCard.tsx`, `Pob2AuditPanel.tsx`):**
+  - Persistent Sniper alert thresholds (`DPS ≥ %`, `EHP ≥ %`, `≤ D` max price), optional Web Audio chime, gain/Divine toast callouts, and 1-click **`Test PoB2`** local equip on candidate cards.
+  - Per-build persistent **PoB2 Progression Tracker** (`BuildProgressCard.tsx`, max 30 snapshots/build with 10-min auto-dedupe + manual `+ Snapshot`), dual-series SVG sparkline (DPS & EHP), delta badges since snapshot #1, and row management.
+- **Alva Craft Watchlist & Smart Price Alerts (`alvaWatchlistStore.ts`, `AlvaView.tsx`):**
+  - Persistent **Craft Watchlist** pre-seeded with PoE2 `1.0.1` crafting staples (Divine, Exalted, Chaos, Annul, Fracturing, Perfect Jeweller's, Omens of Whittling / Greater / Sinistral / Dextral Exaltation), 1-click `★` pinning from rows or inspector, `★ Craft` table filter, and unified **Craft Costs / 24h Movers** strip.
+  - 1-click **`-10%` / `-5%` / `+5%` / `+10%`** price alert presets with live % delta vs market price, immediate-trigger warning, row alert-bell badges, and collapsible league-wide active alerts drawer.
+- **Session Share Card v2 & Discord Markdown Recap (`shareCards.ts`, `SessionTrackerView.tsx`):**
+  - Upgraded `1200×630` Discord PNG card with visual **Combat vs Hideout % bar**, labeled dashed average line (`Moy`/`Avg`), rolling 5-map trend badge, color legend, **Sales / Drops / Dump Tab** breakdown chips, and `SALE` / `DUMP` / `DROP` tags.
+  - Added 1-click **Preview Modal (`Eye`)** with PNG preview, **Copy PNG**, **Download PNG**, and **Copy Discord Text (Markdown)** (`buildSessionDiscordSummary`).
+
+### Changed & Fixed
+- **PoE2 Patch `1.0.1` item catalog sync (`packages/shared/src/data/items-catalog.json`):** Updated to `1,717` entries (`705/705` active Alva Currency Exchange items named, `616/705` icons + FR names).
+- **Waystone & Trade2 mod clarity (`price-check.ts`, `ModFilterMatrix.tsx`):** Filtered Waystone header properties (`Monster Level`, `Revives Available`, `Item Rarity`, `Pack Size`, `Monster Rarity`) out of `parsed.mods` and collapsed unmapped non-filterable Trade2 lines by default so real explicit mods stay visible without scrolling.
+- **Live Alva valuation for all Session currencies (`SessionTrackerView.tsx`):** Passed live `alvaOverview` into `computeSessionProfitSummary` so Annul, Vaal, Mirror, Chance, Alchemy, and Regal entries use live Alva Exchange rates instead of static fallbacks.
+
 ## [1.7.1] — 2026-12-22 — Full-Stack Audit, Tailwind v4 & WebView2 Fixes, PoB2 Job Object, Unified Price Check & 6-Locale Parity
 
 ### Fixed
