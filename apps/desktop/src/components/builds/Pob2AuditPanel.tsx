@@ -23,9 +23,11 @@ import {
   Activity,
   AlertTriangle,
   ArrowUpRight,
+  Bell,
   Check,
   Clock,
   Copy,
+  Cpu,
   Crosshair,
   Download,
   ExternalLink,
@@ -39,8 +41,19 @@ import {
   Swords,
   Trash2,
   Undo2,
+  Volume2,
+  VolumeX,
   Zap,
 } from 'lucide-react';
+import { BuildProgressCard } from './BuildProgressCard';
+import {
+  clearBuildProgressSnapshots,
+  loadBuildProgressSnapshots,
+  recordBuildProgressSnapshot,
+  removeBuildProgressSnapshot,
+  subscribeBuildProgress,
+  type Pob2ProgressSnapshot,
+} from '../../lib/pob2ProgressStore';
 import {
   copyCardPngToClipboard,
   downloadCardPng,
@@ -53,16 +66,22 @@ import {
 } from '../../hooks/useUpgradeSniperMonitor';
 import {
   MAX_SNIPER_PINS,
+  loadSniperAlertConfig,
   loadSniperPins,
+  saveSniperAlertConfig,
   saveSniperPins,
   setSniperUnreadCount,
+  subscribeSniperAlertConfig,
   subscribeSniperPins,
+  type SniperAlertConfig,
+  type SniperScoredCandidate,
   type UpgradeSniperPin,
 } from '../../lib/sniperStore';
 import {
   auditPob2BuildItems,
   copyClipboardText,
   detectPob2Info,
+  equipLocalPob2Item,
   getActivePob2Build,
   importPob2Build,
   listPob2Builds,
@@ -175,12 +194,17 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
   const [importName, setImportName] = useState('');
   const [importing, setImporting] = useState(false);
   const [sniperPins, setSniperPins] = useState<UpgradeSniperPin[]>(() => loadSniperPins());
+  const [alertConfig, setAlertConfig] = useState<SniperAlertConfig>(() => loadSniperAlertConfig());
   const [showAllBuildPins, setShowAllBuildPins] = useState(false);
   const [scanningPinId, setScanningPinId] = useState<string | null>(() => getActiveScanningPinId());
   const [copiedWhisperId, setCopiedWhisperId] = useState<string | null>(null);
+  const [equippingCandKey, setEquippingCandKey] = useState<string | null>(null);
+  const [equippedCandKey, setEquippedCandKey] = useState<string | null>(null);
+  const [progressSnapshots, setProgressSnapshots] = useState<Pob2ProgressSnapshot[]>([]);
   const [toastsEnabled, setToastsEnabled] = useState(true);
   const cardTimerRef = useRef<number | null>(null);
   const whisperTimerRef = useRef<number | null>(null);
+  const equipTimerRef = useRef<number | null>(null);
   const ownBuildActionUntilRef = useRef(0);
 
   // Separate sequence refs per async action so concurrent events never strand busy states!
@@ -204,13 +228,16 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
     mountedRef.current = true;
     setSniperUnreadCount(0);
     const unsubSniper = subscribeSniperPins(setSniperPins);
+    const unsubAlerts = subscribeSniperAlertConfig(setAlertConfig);
     const unsubScan = subscribeSniperScanState(setScanningPinId);
     return () => {
       mountedRef.current = false;
       unsubSniper();
+      unsubAlerts();
       unsubScan();
       if (cardTimerRef.current !== null) window.clearTimeout(cardTimerRef.current);
       if (whisperTimerRef.current !== null) window.clearTimeout(whisperTimerRef.current);
+      if (equipTimerRef.current !== null) window.clearTimeout(equipTimerRef.current);
     };
   }, []);
 
@@ -550,6 +577,64 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
   const weaponSetLabel = activeWeaponSet === 3 ? 'III' : activeWeaponSet === 2 ? 'II' : 'I';
   const weakestSlot = ratings.find((r) => !r.skipReason) ?? null;
 
+  // Subscribe & auto-record PoB2 build progression snapshots whenever active build stats update
+  useEffect(() => {
+    const bp = activeBuild?.path;
+    if (!bp) {
+      setProgressSnapshots([]);
+      return;
+    }
+    setProgressSnapshots(loadBuildProgressSnapshots(bp));
+    return subscribeBuildProgress(bp, setProgressSnapshots);
+  }, [activeBuild?.path]);
+
+  const effectiveDps =
+    safeFinite(effectiveStats.CombinedDPS) ||
+    safeFinite(effectiveStats.FullDPS) ||
+    safeFinite(effectiveStats.TotalDPS);
+
+  useEffect(() => {
+    if (!activeBuild?.path) return;
+    const next = recordBuildProgressSnapshot(
+      activeBuild.path,
+      {
+        level: activeBuild.level,
+        dps: effectiveDps,
+        ehp: safeFinite(effectiveStats.TotalEHP),
+        life: safeFinite(effectiveStats.Life),
+        es: safeFinite(effectiveStats.EnergyShield),
+        fireRes: safeFinite(effectiveStats.FireResist),
+        coldRes: safeFinite(effectiveStats.ColdResist),
+        lightRes: safeFinite(effectiveStats.LightningResist),
+        chaosRes: safeFinite(effectiveStats.ChaosResist),
+        source: 'auto',
+      },
+      false
+    );
+    setProgressSnapshots(next);
+  }, [activeBuild?.path, activeBuild?.level, effectiveDps, effectiveStats]);
+
+  const handleCaptureManualSnapshot = useCallback(() => {
+    if (!activeBuild?.path) return;
+    const next = recordBuildProgressSnapshot(
+      activeBuild.path,
+      {
+        level: activeBuild.level,
+        dps: effectiveDps,
+        ehp: safeFinite(effectiveStats.TotalEHP),
+        life: safeFinite(effectiveStats.Life),
+        es: safeFinite(effectiveStats.EnergyShield),
+        fireRes: safeFinite(effectiveStats.FireResist),
+        coldRes: safeFinite(effectiveStats.ColdResist),
+        lightRes: safeFinite(effectiveStats.LightningResist),
+        chaosRes: safeFinite(effectiveStats.ChaosResist),
+        source: 'manual',
+      },
+      true
+    );
+    setProgressSnapshots(next);
+  }, [activeBuild, effectiveDps, effectiveStats]);
+
   // Pre-compute weighted Trade2 queries once per build/weight/budget change instead of inside JSX map loops
   const weightedQueriesBySlot = useMemo(() => {
     const map = new Map<string, WeightedSlotUpgradeQueryResult>();
@@ -661,6 +746,41 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
       if (mountedRef.current) setCopiedWhisperId((cur) => (cur === id ? null : cur));
       whisperTimerRef.current = null;
     }, 1400);
+  };
+
+  const handleTestSniperCandidate = async (
+    pin: UpgradeSniperPin,
+    cand: SniperScoredCandidate,
+    key: string
+  ) => {
+    if (!cand.rawItemText) return;
+    setError(null);
+    setEquippingCandKey(key);
+    ownBuildActionUntilRef.current = Date.now() + 2500;
+    try {
+      await equipLocalPob2Item({
+        slot: pin.slot,
+        itemName: cand.itemName,
+        rawItemText: cand.rawItemText,
+        weaponSet: activeWeaponSet,
+      });
+      if (!mountedRef.current) return;
+      setEquippedCandKey(key);
+      if (equipTimerRef.current !== null) window.clearTimeout(equipTimerRef.current);
+      equipTimerRef.current = window.setTimeout(() => {
+        if (mountedRef.current) setEquippedCandKey((cur) => (cur === key ? null : cur));
+        equipTimerRef.current = null;
+      }, 2000);
+      const refreshed = await getActivePob2Build().catch(() => null);
+      if (mountedRef.current && refreshed?.build) {
+        setActiveBuild(refreshed.build);
+        setLocalChanges(refreshed.localChanges ?? []);
+      }
+    } catch (err) {
+      if (mountedRef.current) setError(String(err));
+    } finally {
+      if (mountedRef.current) setEquippingCandKey((cur) => (cur === key ? null : cur));
+    }
   };
 
   const scanSniperPin = useCallback(
@@ -1174,6 +1294,22 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
             </div>
           </div>
 
+          {/* Build Progression Snapshots & Dual-Series Sparkline */}
+          <BuildProgressCard
+            snapshots={progressSnapshots}
+            numLocale={numLocale}
+            isFr={isFr}
+            onCaptureManual={handleCaptureManualSnapshot}
+            onRemoveSnapshot={(snapId) => {
+              if (!activeBuild?.path) return;
+              setProgressSnapshots(removeBuildProgressSnapshot(activeBuild.path, snapId));
+            }}
+            onClearSnapshots={() => {
+              if (!activeBuild?.path) return;
+              setProgressSnapshots(clearBuildProgressSnapshots(activeBuild.path));
+            }}
+          />
+
           {/* PoB2 Stat Weights -> Trade2 Weighted Sum */}
           <section className="rounded-lg border border-line bg-surface px-4 py-3">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -1273,25 +1409,129 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                       : 'Auto-scans while PoE2 is running, even with this window hidden'}
                   </span>
                 </div>
-                {otherBuildSniperPins.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 font-mono-num text-micro">
+                  <span
+                    className="flex items-center gap-1 text-ink-3"
+                    title={
+                      isFr
+                        ? 'Notifier (toast + son) uniquement si un upgrade dépasse ces seuils'
+                        : 'Fire toast + sound alerts only when an upgrade meets these thresholds'
+                    }
+                  >
+                    <Bell className="h-3 w-3 text-accent" />
+                    {isFr ? 'Alerte :' : 'Alert:'}
+                  </span>
+                  <label className="flex items-center gap-1 rounded border border-line bg-inset px-1.5 py-0.5 text-ink-2">
+                    <span className="text-gain-hi">DPS ≥</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={200}
+                      step={0.5}
+                      value={alertConfig.minDpsGainPct}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        if (Number.isFinite(v)) {
+                          setAlertConfig(saveSniperAlertConfig({ minDpsGainPct: v }));
+                        }
+                      }}
+                      className="nx-no-spin w-9 bg-transparent text-right text-ink focus:outline-none"
+                    />
+                    <span className="text-ink-3">%</span>
+                  </label>
+                  <label className="flex items-center gap-1 rounded border border-line bg-inset px-1.5 py-0.5 text-ink-2">
+                    <span className="text-info-hi">EHP ≥</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={200}
+                      step={0.5}
+                      value={alertConfig.minEhpGainPct}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        if (Number.isFinite(v)) {
+                          setAlertConfig(saveSniperAlertConfig({ minEhpGainPct: v }));
+                        }
+                      }}
+                      className="nx-no-spin w-9 bg-transparent text-right text-ink focus:outline-none"
+                    />
+                    <span className="text-ink-3">%</span>
+                  </label>
+                  <label
+                    className="flex items-center gap-1 rounded border border-line bg-inset px-1.5 py-0.5 text-ink-2"
+                    title={
+                      isFr
+                        ? 'Prix max alerte en Divine (0 = budget du pin)'
+                        : 'Max alert price in Divine (0 = follow pin budget)'
+                    }
+                  >
+                    <span className="text-accent">≤</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={1000}
+                      step={0.5}
+                      value={alertConfig.maxPriceDivine}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        if (Number.isFinite(v)) {
+                          setAlertConfig(saveSniperAlertConfig({ maxPriceDivine: v }));
+                        }
+                      }}
+                      className="nx-no-spin w-9 bg-transparent text-right text-ink focus:outline-none"
+                    />
+                    <span className="text-ink-3">D</span>
+                  </label>
                   <button
                     type="button"
-                    onClick={() => setShowAllBuildPins((v) => !v)}
-                    className={`rounded-md border px-2.5 py-1 text-small font-medium transition-colors ${
-                      showAllBuildPins
-                        ? 'border-accent/55 bg-accent/16 text-accent-hi'
-                        : 'border-line-strong bg-inset text-ink-2 hover:text-ink'
+                    aria-pressed={alertConfig.soundEnabled}
+                    onClick={() =>
+                      setAlertConfig(
+                        saveSniperAlertConfig({ soundEnabled: !alertConfig.soundEnabled })
+                      )
+                    }
+                    title={
+                      alertConfig.soundEnabled
+                        ? isFr
+                          ? 'Son d’alerte Sniper activé'
+                          : 'Sniper alert sound enabled'
+                        : isFr
+                          ? 'Son d’alerte Sniper coupé'
+                          : 'Sniper alert sound muted'
+                    }
+                    className={`flex items-center gap-1 rounded border px-1.5 py-0.5 transition-colors ${
+                      alertConfig.soundEnabled
+                        ? 'border-gain/40 bg-gain/12 text-gain-hi'
+                        : 'border-line bg-inset text-ink-3 hover:text-ink'
                     }`}
                   >
-                    {showAllBuildPins
-                      ? isFr
-                        ? 'Build actif seul'
-                        : 'Active build only'
-                      : isFr
-                        ? `+${otherBuildSniperPins.length} autre(s) build(s)`
-                        : `+${otherBuildSniperPins.length} on other build(s)`}
+                    {alertConfig.soundEnabled ? (
+                      <Volume2 className="h-3 w-3" />
+                    ) : (
+                      <VolumeX className="h-3 w-3" />
+                    )}
+                    <span>{isFr ? 'Son' : 'Sound'}</span>
                   </button>
-                )}
+                  {otherBuildSniperPins.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllBuildPins((v) => !v)}
+                      className={`rounded-md border px-2.5 py-1 text-small font-medium transition-colors ${
+                        showAllBuildPins
+                          ? 'border-accent/55 bg-accent/16 text-accent-hi'
+                          : 'border-line-strong bg-inset text-ink-2 hover:text-ink'
+                      }`}
+                    >
+                      {showAllBuildPins
+                        ? isFr
+                          ? 'Build actif seul'
+                          : 'Active build only'
+                        : isFr
+                          ? `+${otherBuildSniperPins.length} autre(s) build(s)`
+                          : `+${otherBuildSniperPins.length} on other build(s)`}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {displayedSniperPins.length === 0 ? (
@@ -1449,29 +1689,60 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
                                       </span>
                                     )}
                                   </div>
-                                  {cand.whisper && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleCopySniperWhisper(wKey, cand.whisper!)}
-                                      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-micro transition-colors ${
-                                        copiedWhisperId === wKey
-                                          ? 'border-gain/45 bg-gain/16 text-gain-hi'
-                                          : 'border-line text-ink-2 hover:border-accent/50 hover:text-ink'
-                                      }`}
-                                    >
-                                      {copiedWhisperId === wKey ? (
-                                        <>
-                                          <Check className="h-2.5 w-2.5" />
-                                          {isFr ? 'Copié' : 'Copied'}
-                                        </>
-                                      ) : (
-                                        <>
-                                          <Copy className="h-2.5 w-2.5" />
-                                          Whisper
-                                        </>
-                                      )}
-                                    </button>
-                                  )}
+                                  <div className="flex items-center gap-1">
+                                    {!isOtherBuild && cand.rawItemText && (
+                                      <button
+                                        type="button"
+                                        disabled={equippingCandKey === wKey}
+                                        onClick={() => void handleTestSniperCandidate(pin, cand, wKey)}
+                                        title={
+                                          isFr
+                                            ? 'Équiper en local dans PoB2 (sandbox, annulable en 1 clic)'
+                                            : 'Test locally in PoB2 (sandboxed, 1-click undo)'
+                                        }
+                                        className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-micro transition-colors disabled:opacity-45 ${
+                                          equippedCandKey === wKey
+                                            ? 'border-gain/45 bg-gain/16 text-gain-hi'
+                                            : 'border-info/35 bg-info/10 text-info-hi hover:border-info/60'
+                                        }`}
+                                      >
+                                        {equippedCandKey === wKey ? (
+                                          <>
+                                            <Check className="h-2.5 w-2.5" />
+                                            {isFr ? 'Équipé' : 'Equipped'}
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Cpu className="h-2.5 w-2.5" />
+                                            {isFr ? 'Tester PoB2' : 'Test PoB2'}
+                                          </>
+                                        )}
+                                      </button>
+                                    )}
+                                    {cand.whisper && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleCopySniperWhisper(wKey, cand.whisper!)}
+                                        className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-micro transition-colors ${
+                                          copiedWhisperId === wKey
+                                            ? 'border-gain/45 bg-gain/16 text-gain-hi'
+                                            : 'border-line text-ink-2 hover:border-accent/50 hover:text-ink'
+                                        }`}
+                                      >
+                                        {copiedWhisperId === wKey ? (
+                                          <>
+                                            <Check className="h-2.5 w-2.5" />
+                                            {isFr ? 'Copié' : 'Copied'}
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Copy className="h-2.5 w-2.5" />
+                                            Whisper
+                                          </>
+                                        )}
+                                      </button>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
                             );

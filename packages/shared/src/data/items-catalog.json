@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-17T13:26:09.757Z",
-  "count": 1715,
+  "generatedAt": "2026-12-28T16:42:43.950Z",
+  "count": 1717,
   "items": {
     "Metadata/Items/AtlasExiles/AddModToRareCrusader": {
       "name": "Crusader's Exalted Orb",
@@ -166,7 +166,7 @@
     },
     "Metadata/Items/Currency/BindSpectreToken": {
       "name": "[DNT-UNUSED] Bind Spectre Token",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/Breach/BreachPinnacleKey": {
       "name": "Breachlord Sac",
@@ -177,7 +177,7 @@
     },
     "Metadata/Items/Currency/CastawayExplosive": {
       "name": "Rotten Satchel Charge",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/Conquerors/EzomyteKey": {
       "name": "Sevira's First Signet",
@@ -202,7 +202,10 @@
     },
     "Metadata/Items/Currency/ConquerorsBloodmoon": {
       "name": "Mark of Silas",
-      "category": "Forgemarks"
+      "nameFr": "Marque de Silas",
+      "category": "Currency",
+      "tradeId": "mark-of-silas",
+      "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ29ucXVlcm9yc29mV3JhZWNsYXN0L0Jsb29kbW9vbkN1cnJlbmN5SXRlbSIsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/18f951495b/BloodmoonCurrencyItem.png"
     },
     "Metadata/Items/Currency/ConquerorsReforgeArmour": {
       "name": "Incurable Hide",
@@ -227,9 +230,9 @@
     },
     "Metadata/Items/Currency/ConquerorsReforgeArmourModTier": {
       "name": "Sanguar Thread",
-      "nameFr": "Cuir cramoisi",
+      "nameFr": "Fil sanguar",
       "category": "Forgemarks",
-      "tradeId": "crimson-leather",
+      "tradeId": "sanguar-thread",
       "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ29ucXVlcm9yc29mV3JhZWNsYXN0L1Nhbmd1YXJUaHJlYWQiLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/0238cb87ab/SanguarThread.png"
     },
     "Metadata/Items/Currency/ConquerorsReforgeEzomyte": {
@@ -269,9 +272,9 @@
     },
     "Metadata/Items/Currency/ConquerorsReforgeJewelleryModTier": {
       "name": "Sanguar Oil",
-      "nameFr": "Argent cramoisi",
+      "nameFr": "Huile sanguar",
       "category": "Forgemarks",
-      "tradeId": "crimson-silver",
+      "tradeId": "sanguar-oil",
       "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ29ucXVlcm9yc29mV3JhZWNsYXN0L1Nhbmd1YXJPaWwiLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/65eb5ac9e4/SanguarOil.png"
     },
     "Metadata/Items/Currency/ConquerorsReforgeKarui": {
@@ -325,16 +328,16 @@
     },
     "Metadata/Items/Currency/ConquerorsReforgeWeaponLowQuest": {
       "name": "Sanguar Resin",
-      "nameFr": "Cuivre cramoisi",
+      "nameFr": "Résine sanguar",
       "category": "Forgemarks",
-      "tradeId": "crimson-copper",
+      "tradeId": "sanguar-resin",
       "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ29ucXVlcm9yc29mV3JhZWNsYXN0L1Nhbmd1YXJSZXNpbiIsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/28a9d4b76a/SanguarResin.png"
     },
     "Metadata/Items/Currency/ConquerorsReforgeWeaponModTier": {
       "name": "Sanguar Resin",
-      "nameFr": "Cuivre cramoisi",
+      "nameFr": "Résine sanguar",
       "category": "Forgemarks",
-      "tradeId": "crimson-copper",
+      "tradeId": "sanguar-resin",
       "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ29ucXVlcm9yc29mV3JhZWNsYXN0L1Nhbmd1YXJSZXNpbiIsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/28a9d4b76a/SanguarResin.png"
     },
     "Metadata/Items/Currency/CurrencyAddAtlasMod": {
@@ -534,6 +537,20 @@
     "Metadata/Items/Currency/CurrencyConflictOrb": {
       "name": "Orb of Conflict",
       "category": "Currency"
+    },
+    "Metadata/Items/Currency/CurrencyConquerorsBloodboundEssence": {
+      "name": "Bloodbound Essence",
+      "nameFr": "Essence sangliée",
+      "category": "Essences",
+      "tradeId": "bloodbound-essence",
+      "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvRXNzZW5jZS9CbG9vZGJvdW5kRXNzZW5jZSIsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/1d6fae9eaf/BloodboundEssence.png"
+    },
+    "Metadata/Items/Currency/CurrencyConquerorsSanguarEssence": {
+      "name": "Essence of the Sanguar",
+      "nameFr": "Essence des Sanguars",
+      "category": "Essences",
+      "tradeId": "essence-of-the-sanguar",
+      "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvRXNzZW5jZS9TYW5ndWFyRXNzZW5jZSIsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/779e8bde71/SanguarEssence.png"
     },
     "Metadata/Items/Currency/CurrencyConvertStrongboxToNormal": {
       "name": "[DNT-UNUSED] Box Scour",
@@ -1157,35 +1174,35 @@
     },
     "Metadata/Items/Currency/CurrencyIncubationArmour6Linked": {
       "name": "Geomancer's Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationArmour6LinkedStackable": {
       "name": "Geomancer's Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationArmourShaperElder": {
       "name": "Celestial Armoursmith's Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationArmourShaperElderStackable": {
       "name": "Celestial Armoursmith's Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationBestiary": {
       "name": "Feral Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationBestiaryStackable": {
       "name": "Feral Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationBlight": {
       "name": "Blighted Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationBlightStackable": {
       "name": "Blighted Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationBreach": {
       "name": "Obscured Incubator",
@@ -1197,19 +1214,19 @@
     },
     "Metadata/Items/Currency/CurrencyIncubationCurrency": {
       "name": "Fine Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationCurrencyMid": {
       "name": "Ornate Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationCurrencyMidStackable": {
       "name": "Ornate Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationCurrencyStackable": {
       "name": "Fine Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationDelirium": {
       "name": "Maddening Incubator",
@@ -1221,11 +1238,11 @@
     },
     "Metadata/Items/Currency/CurrencyIncubationDivination": {
       "name": "Diviner's Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationDivinationStackable": {
       "name": "Diviner's Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationEssence": {
       "name": "Whispering Incubator",
@@ -1245,147 +1262,147 @@
     },
     "Metadata/Items/Currency/CurrencyIncubationFossils": {
       "name": "Fossilised Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationFossilsStackable": {
       "name": "Fossilised Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationFragments": {
       "name": "Fragmented Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationFragmentsStackable": {
       "name": "Fragmented Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationGem": {
       "name": "Thaumaturge's Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationGemLow": {
       "name": "Gemcutter's Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationGemLowStackable": {
       "name": "Gemcutter's Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationGemStackable": {
       "name": "Thaumaturge's Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationGeneric": {
       "name": "Mysterious Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationGenericStackable": {
       "name": "Mysterious Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationHarbingerShard": {
       "name": "Foreboding Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationHarbingerShardStackable": {
       "name": "Foreboding Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationLabyrinthHelm": {
       "name": "Enchanted Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationLabyrinthHelmStackable": {
       "name": "Enchanted Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationMapElder": {
       "name": "Eldritch Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationMapElderStackable": {
       "name": "Eldritch Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationMaps": {
       "name": "Cartographer's Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationMapsStackable": {
       "name": "Cartographer's Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationMetamorph": {
       "name": "Morphing Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationMetamorphStackable": {
       "name": "Morphing Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationPerandus": {
       "name": "Kalguuran Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationPerandusStackable": {
       "name": "Kalguuran Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationScarabs": {
       "name": "Skittering Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationScarabsStackable": {
       "name": "Skittering Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationTalismans": {
       "name": "Primal Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationTalismansStackable": {
       "name": "Primal Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationTrinketShaperElder": {
       "name": "Celestial Jeweller's Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationTrinketShaperElderStackable": {
       "name": "Celestial Jeweller's Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationUniqueLeague": {
       "name": "Time-Lost Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationUniqueLeagueStackable": {
       "name": "Time-Lost Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationUniqueMaps": {
       "name": "Otherworldly Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationUniqueMapsStackable": {
       "name": "Otherworldly Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationUniques": {
       "name": "Singular Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationUniquesStackable": {
       "name": "Singular Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationWeaponShaperElder": {
       "name": "Celestial Blacksmith's Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncubationWeaponShaperElderStackable": {
       "name": "Celestial Blacksmith's Incubator",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/CurrencyIncursionAddModToRareEquipment": {
       "name": "[DNT] Not Shown To Players",
@@ -2719,7 +2736,10 @@
     },
     "Metadata/Items/Currency/Delirium/DeliriumPinnacleKey": {
       "name": "Raven's Reflection",
-      "category": "Delirium"
+      "nameFr": "Reflet du Corbeau",
+      "category": "Fragments",
+      "tradeId": "ravens-reflection",
+      "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvTWFwcy9UYW5nYW1henVLZXkiLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/cbef895b25/TangamazuKey.png"
     },
     "Metadata/Items/Currency/DistilledEmotion1": {
       "name": "Diluted Liquid Ire",
@@ -2905,11 +2925,17 @@
     },
     "Metadata/Items/Currency/Expedition/ExpeditionPinnacleKey": {
       "name": "The Triskelion Reforged",
-      "category": "Other"
+      "nameFr": "Le Triskèle reforgé",
+      "category": "Fragments",
+      "tradeId": "the-triskelion-reforged",
+      "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvUXVlc3RJdGVtcy9LYWxndXVyYW5Ucmlza2VsbGlvbiIsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/8a2221960b/KalguuranTriskellion.png"
     },
     "Metadata/Items/Currency/Expedition/ExpeditionPinnacleKeyShard": {
       "name": "Shattered Triskelion",
-      "category": "Currency"
+      "nameFr": "Triskèle brisé",
+      "category": "Fragments",
+      "tradeId": "shattered-triskelion",
+      "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvUXVlc3RJdGVtcy9EYW1hZ2VkS2FsZ3V1cmFuVHJpc2tlbGxpb24iLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/1acf3960cf/DamagedKalguuranTriskellion.png"
     },
     "Metadata/Items/Currency/GoldCoin": {
       "name": "Gold",
@@ -2936,7 +2962,7 @@
     },
     "Metadata/Items/Currency/MoltenLump": {
       "name": "Coalesced Essence",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/OmenGambleNoGoldCost": {
       "name": "Omen of Gambling",
@@ -3240,135 +3266,135 @@
     },
     "Metadata/Items/Currency/PrizeAmuletPinSet": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeBrutusPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeCelestialCatSocks": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeChaosOrbDeskPad": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeChaosOrbKeycap": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeChaosOrbPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeChaosOrbSocks": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeChiselPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeDivineOrbKeycap": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeDivineOrbPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeDominusPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeDuelistPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeExaltedOrbKeycap": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeExaltedOrbPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeHoodie": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeJewellersOrbPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeKitavaPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeLumeriusKeycap": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeMarauderDeskPad": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeMarauderPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeOrbofFusingPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizePietyPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizePortalScrollPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeQuicksilverFlaskPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeRangerDeskPad": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeRangerPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeRedMapPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeShadowPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeSolarAmuletPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeStellarAmuletPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeTShirt": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeTabulaRasaPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeTemplarPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeVaalOrbKeycap": {
       "name": "Convention Treasure",
@@ -3376,23 +3402,23 @@
     },
     "Metadata/Items/Currency/PrizeWhiteMapPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeWisdomScrollPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeWitchDeskPad": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeWitchPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/PrizeYellowMapPin": {
       "name": "Convention Treasure",
-      "category": "Other"
+      "category": "Currency"
     },
     "Metadata/Items/Currency/RandomFossilOutcome1": {
       "name": "Random Fossil Outcome 1",
@@ -5753,10 +5779,6 @@
       "name": "Bhatair's Vengeance",
       "category": "UncutGems"
     },
-    "Metadata/Items/Gems/SupportGemBrutusBrain": {
-      "name": "Brutus' Brain",
-      "category": "UncutGems"
-    },
     "Metadata/Items/Gems/SupportGemCorruptingCryThree": {
       "name": "Paquate's Pact",
       "category": "UncutGems"
@@ -6876,6 +6898,13 @@
       "tradeId": "emergent-vigour",
       "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvRXhwZWRpdGlvbjIvRXhwZWRpdGlvblJlbGlnaW9uQW5jaWVudEF1Z21lbnQiLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/508419c851/ExpeditionReligionAncientAugment.png"
     },
+    "Metadata/Items/SoulCores/IdolBat": {
+      "name": "Bat Idol",
+      "nameFr": "Idole chauve-souris",
+      "category": "Ritual",
+      "tradeId": "bat-idol",
+      "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvVG9ybWVudGVkU3Bpcml0U29ja2V0YWJsZXMvSWRvbG9mQmF0Iiwic2NhbGUiOjEsInJlYWxtIjoicG9lMiJ9XQ/52d5209933/IdolofBat.png"
+    },
     "Metadata/Items/SoulCores/IdolCorrupted1": {
       "name": "Idol of the Sycophant",
       "nameFr": "Idole du Sycophante",
@@ -6899,11 +6928,17 @@
     },
     "Metadata/Items/SoulCores/IdolHawk": {
       "name": "Hawk Idol",
-      "category": "SoulCores"
+      "nameFr": "Idole faucon",
+      "category": "Ritual",
+      "tradeId": "hawk-idol",
+      "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvVG9ybWVudGVkU3Bpcml0U29ja2V0YWJsZXMvQXptZXJpU29ja2V0YWJsZUhhd2siLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/da82362302/AzmeriSocketableHawk.png"
     },
     "Metadata/Items/SoulCores/IdolPanther": {
       "name": "Panther Idol",
-      "category": "SoulCores"
+      "nameFr": "Idole panthère",
+      "category": "Ritual",
+      "tradeId": "panther-idol",
+      "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvVG9ybWVudGVkU3Bpcml0U29ja2V0YWJsZXMvQXptZXJpU29ja2V0YWJsZVBhbnRoZXIiLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/81e28aeb30/AzmeriSocketablePanther.png"
     },
     "Metadata/Items/SoulCores/IdolSpecial1": {
       "name": "Idol of Greust",
@@ -6956,7 +6991,10 @@
     },
     "Metadata/Items/SoulCores/IdolStoat": {
       "name": "Stoat Idol",
-      "category": "SoulCores"
+      "nameFr": "Idole hermine",
+      "category": "Ritual",
+      "tradeId": "stoat-idol",
+      "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvVG9ybWVudGVkU3Bpcml0U29ja2V0YWJsZXMvQXptZXJpU29ja2V0YWJsZVN0b2F0Iiwic2NhbGUiOjEsInJlYWxtIjoicG9lMiJ9XQ/ce6512360f/AzmeriSocketableStoat.png"
     },
     "Metadata/Items/SoulCores/KurgalsGaze": {
       "name": "Kurgal's Gaze",
@@ -7436,18 +7474,21 @@
     },
     "Metadata/Items/SoulCores/RuneOfTheAncients27": {
       "name": "Ancient Rune of Extraction",
+      "nameFr": "Rune antique de l'Extraction",
       "category": "Runes",
       "tradeId": "ancient-rune-of-extraction",
       "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvRXhwZWRpdGlvbjIvRW5kZ2FtZVJ1bmUxIiwic2NhbGUiOjEsInJlYWxtIjoicG9lMiJ9XQ/c42839c4a9/EndgameRune1.png"
     },
     "Metadata/Items/SoulCores/RuneOfTheAncients28": {
       "name": "Ancient Rune of Blades",
+      "nameFr": "Rune antique des Lames",
       "category": "Runes",
       "tradeId": "ancient-rune-of-blades",
       "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvRXhwZWRpdGlvbjIvRW5kZ2FtZVJ1bmUyIiwic2NhbGUiOjEsInJlYWxtIjoicG9lMiJ9XQ/2ffedf320b/EndgameRune2.png"
     },
     "Metadata/Items/SoulCores/RuneOfTheAncients29": {
       "name": "Ancient Rune of Mechanism",
+      "nameFr": "Rune antique du Mécanisme",
       "category": "Runes",
       "tradeId": "ancient-rune-of-mechanism",
       "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvRXhwZWRpdGlvbjIvRW5kZ2FtZVJ1bmUzIiwic2NhbGUiOjEsInJlYWxtIjoicG9lMiJ9XQ/2f9ef606d4/EndgameRune3.png"

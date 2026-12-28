@@ -44,6 +44,7 @@ import {
   Timer,
   Trash2,
   TrendingUp,
+  X,
   Zap,
 } from 'lucide-react';
 import { useSessionTracker } from '../../hooks/useSessionTracker';
@@ -63,6 +64,7 @@ import {
   type SessionLedgerState,
 } from '../../lib/sessionLedger';
 import {
+  buildSessionDiscordSummary,
   copyCardPngToClipboard,
   downloadCardPng,
   renderSessionShareCard,
@@ -245,6 +247,9 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
   const [customDropLabel, setCustomDropLabel] = useState('');
   const [customDropAmount, setCustomDropAmount] = useState('1');
   const [customDropCurrency, setCustomDropCurrency] = useState<TradeCurrencyKind>('divine');
+  const [sharePreviewUrl, setSharePreviewUrl] = useState<string | null>(null);
+  const [shareTextCopied, setShareTextCopied] = useState(false);
+  const shareTextTimerRef = useRef<number | null>(null);
   const [dumpOpen, setDumpOpen] = useState(false);
   const [stashTabs, setStashTabs] = useState<PoeStashTabSummary[]>([]);
   const [selectedTabId, setSelectedTabId] = useState<string>(
@@ -477,10 +482,64 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
         confirmedSaleSet,
         ledger.manualDrops,
         alvaOverview?.coreRates,
-        liveSessionSec
+        liveSessionSec,
+        alvaOverview
       ),
     [summary, confirmedSaleSet, ledger.manualDrops, alvaOverview, liveSessionSec]
   );
+
+  useEffect(() => {
+    if (!sharePreviewUrl) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSharePreviewUrl(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [sharePreviewUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (shareTextTimerRef.current !== null) window.clearTimeout(shareTextTimerRef.current);
+    };
+  }, []);
+
+  const handleOpenSharePreview = () => {
+    try {
+      const canvas = renderSessionShareCard({
+        summary,
+        profit,
+        league,
+        locale,
+      });
+      setSharePreviewUrl(canvas.toDataURL('image/png'));
+    } catch {
+      // ignore canvas errors
+    }
+  };
+
+  const handleCopyDiscordMarkdown = async () => {
+    try {
+      const md = buildSessionDiscordSummary({
+        summary,
+        profit,
+        league,
+        locale,
+      });
+      await copyClipboardText(md);
+      if (!mountedRef.current) return;
+      setShareTextCopied(true);
+      if (shareTextTimerRef.current !== null) window.clearTimeout(shareTextTimerRef.current);
+      shareTextTimerRef.current = window.setTimeout(() => {
+        if (mountedRef.current) setShareTextCopied(false);
+        shareTextTimerRef.current = null;
+      }, 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const handleShareCard = async (mode: 'copy' | 'download') => {
     try {
@@ -926,6 +985,19 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                     : isFr
                       ? 'Carte Discord'
                       : 'Share Card'}
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenSharePreview}
+                title={
+                  isFr
+                    ? 'Aperçu de la carte Discord & copie texte Markdown'
+                    : 'Preview Discord card & copy Markdown recap'
+                }
+                aria-label={isFr ? 'Aperçu de la carte session' : 'Preview session card'}
+                className="flex h-8 w-7 items-center justify-center border border-r-0 border-accent/40 bg-inset text-accent transition-colors hover:bg-accent/16 hover:text-accent-hi"
+              >
+                <Eye className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
@@ -2037,6 +2109,97 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Session Discord Share Card Preview Modal */}
+      {sharePreviewUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={isFr ? 'Aperçu de la carte de session' : 'Session Share Card Preview'}
+          onClick={() => setSharePreviewUrl(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-inset/82 p-6 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex w-full max-w-4xl flex-col gap-3 rounded-xl border border-line-strong bg-surface p-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Image className="h-4 w-4 text-accent" />
+                <h3 className="font-display text-title font-semibold text-ink">
+                  {isFr ? 'Carte Session Discord (1200×630)' : 'Discord Session Card (1200×630)'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSharePreviewUrl(null)}
+                aria-label={isFr ? 'Fermer' : 'Close'}
+                className="rounded-md p-1.5 text-ink-3 hover:bg-veil hover:text-ink"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="overflow-hidden rounded-lg border border-line bg-inset">
+              <img
+                src={sharePreviewUrl}
+                alt={isFr ? 'Aperçu carte session PoE2 Nexus' : 'PoE2 Nexus Session Card Preview'}
+                className="block h-auto w-full"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-small text-ink-3">
+                {isFr
+                  ? 'Colle directement avec Ctrl+V dans Discord ou copie le résumé texte.'
+                  : 'Paste directly with Ctrl+V into Discord or copy the Markdown text recap.'}
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyDiscordMarkdown()}
+                  className={`flex h-8 items-center gap-1.5 rounded-md border px-3 text-body font-medium transition-colors ${
+                    shareTextCopied
+                      ? 'border-gain/45 bg-gain/16 text-gain-hi'
+                      : 'nx-btn'
+                  }`}
+                >
+                  {shareTextCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  {shareTextCopied
+                    ? isFr
+                      ? 'Texte copié'
+                      : 'Text copied'
+                    : isFr
+                      ? 'Copier texte Discord'
+                      : 'Copy Discord text'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleShareCard('download')}
+                  className="nx-btn flex h-8 items-center gap-1.5 px-3 text-body"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {isFr ? 'Télécharger PNG' : 'Download PNG'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleShareCard('copy')}
+                  className="nx-btn-primary flex h-8 items-center gap-1.5 px-3 text-body"
+                >
+                  {cardStatus !== 'idle' ? <Check className="h-3.5 w-3.5" /> : <Image className="h-3.5 w-3.5" />}
+                  {cardStatus === 'copied'
+                    ? isFr
+                      ? 'PNG copié !'
+                      : 'PNG copied!'
+                    : isFr
+                      ? 'Copier PNG'
+                      : 'Copy PNG'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
     </SessionClockProvider>
   );

@@ -30,12 +30,42 @@ import {
 } from '../lib/bridge';
 import {
   incrementSniperUnreadCount,
+  loadSniperAlertConfig,
   loadSniperPins,
+  matchesSniperAlertThreshold,
   saveSniperPins,
   subscribeSniperPins,
   type SniperScoredCandidate,
   type UpgradeSniperPin,
 } from '../lib/sniperStore';
+
+function playSniperChime(): void {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(660, now);
+    osc.frequency.setValueAtTime(880, now + 0.08);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.08, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.26);
+    osc.onended = () => {
+      void ctx.close().catch(() => {});
+    };
+  } catch {
+    // ignore Web Audio autoplay/hardware errors
+  }
+}
 
 // Module-level scan lock shared between background auto-monitor and Pob2AuditPanel manual Scan button
 let activeSniperScanPromise: Promise<void> | null = null;
@@ -224,6 +254,7 @@ export async function runSniperScanForPin(
           gainPerDiv: priceDiv === null ? 0 : computeSniperGainPerDivine(slotMatch.score, priceDiv),
           verdict: slotMatch.verdict,
           source: cmp.source,
+          rawItemText: synth.slice(0, 4000),
         });
       }
 
@@ -233,8 +264,9 @@ export async function runSniperScanForPin(
 
       scored.sort((a, b) => b.score - a.score);
       const prevSeen = new Set(livePin.seenListingIds);
+      const alertCfg = loadSniperAlertConfig();
       const freshUpgrades = scored.filter(
-        (c) => !prevSeen.has(c.id) && c.verdict === 'upgrade' && c.score >= 4.0
+        (c) => !prevSeen.has(c.id) && matchesSniperAlertThreshold(c, scanBudget, alertCfg)
       );
       const nextSeen = Array.from(
         new Set([...livePin.seenListingIds, ...scored.map((c) => c.id)])
@@ -268,9 +300,14 @@ export async function runSniperScanForPin(
           Math.abs(top.ehpDeltaPct) >= 0.1
             ? `${top.ehpDeltaPct > 0 ? '+' : ''}${top.ehpDeltaPct}% EHP`
             : '',
+          top.gainPerDiv > 0 ? `${top.gainPerDiv}/D` : '',
         ]
           .filter(Boolean)
           .join(' · ');
+
+        if (alertCfg.soundEnabled) {
+          playSniperChime();
+        }
 
         void pushAlertNotification(
           {

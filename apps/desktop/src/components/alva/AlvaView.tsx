@@ -17,14 +17,24 @@ import {
 import {
   ArrowLeftRight,
   ArrowRight,
+  Bell,
   BellPlus,
   Check,
   Info,
   RefreshCw,
+  RotateCcw,
   Search,
+  Star,
   Trash2,
   X,
 } from 'lucide-react';
+import {
+  isDefaultAlvaWatchlist,
+  loadAlvaWatchlist,
+  resetAlvaWatchlistDefaults,
+  subscribeAlvaWatchlist,
+  toggleAlvaWatchlistItem,
+} from '../../lib/alvaWatchlistStore';
 import { currencyLabel, formatNumber, formatPct, formatPrice } from '../../lib/format';
 import { AlvaHistoryChart, Sparkline } from './AlvaCharts';
 
@@ -117,6 +127,16 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
   const [alertThreshold, setAlertThreshold] = useState('');
   const [alertSavedFlash, setAlertSavedFlash] = useState(false);
 
+  // Persistent Craft Watchlist & active league alerts drawer
+  const [watchlistIds, setWatchlistIds] = useState<string[]>(() => loadAlvaWatchlist());
+  const [watchlistOnly, setWatchlistOnly] = useState(false);
+  const [stripMode, setStripMode] = useState<'craft' | 'movers'>('craft');
+  const [showLeagueAlerts, setShowLeagueAlerts] = useState(false);
+
+  useEffect(() => {
+    return subscribeAlvaWatchlist(setWatchlistIds);
+  }, []);
+
   useEffect(() => {
     return () => {
       if (alertFlashTimerRef.current !== null) window.clearTimeout(alertFlashTimerRef.current);
@@ -130,6 +150,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
     setSubTab('market');
     setInspectorDismissed(false);
     setCategory('ALL');
+    setWatchlistOnly(false);
     setSearch('');
     setSelectedItemId(externalSelectedItem.itemId);
     onConsumedExternalItem?.();
@@ -232,6 +253,34 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
     return { gainers, losers };
   }, [overview]);
 
+  const watchlistSet = useMemo(() => new Set(watchlistIds), [watchlistIds]);
+
+  const watchlistItems = useMemo(() => {
+    const items = overview?.items;
+    if (!items?.length || watchlistIds.length === 0) return [];
+    const byId = new Map<string, AlvaItemPrice>();
+    for (const item of items) byId.set(item.itemId, item);
+    const out: AlvaItemPrice[] = [];
+    for (const id of watchlistIds) {
+      const hit = byId.get(id);
+      if (hit) out.push(hit);
+    }
+    return out;
+  }, [overview, watchlistIds]);
+
+  const leagueAlerts = useMemo(
+    () => priceAlerts.filter((a) => a.league === league),
+    [priceAlerts, league]
+  );
+
+  const alertsByItemId = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const a of leagueAlerts) {
+      counts.set(a.itemId, (counts.get(a.itemId) || 0) + 1);
+    }
+    return counts;
+  }, [leagueAlerts]);
+
   const getPriceInRef = (item: AlvaItemPrice): number | null => {
     if (refCurrency === 'divine') return item.priceInDivine;
     if (refCurrency === 'exalted') return item.priceInExalted;
@@ -241,6 +290,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = (overview?.items || []).filter((item) => {
+      if (watchlistOnly && !watchlistSet.has(item.itemId)) return false;
       if (category !== 'ALL' && item.category !== category) return false;
       if (!q) return true;
       return (
@@ -260,7 +310,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
       if (sortBy === 'stock') return (a.stockHigh - b.stockHigh) * mult;
       return (a.volume24hDivine - b.volume24hDivine) * mult;
     });
-  }, [overview, search, category, sortBy, sortDesc]);
+  }, [overview, search, category, watchlistOnly, watchlistSet, sortBy, sortDesc]);
 
   const visibleItems = filteredItems;
 
@@ -279,7 +329,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
   useEffect(() => {
     setMarketScrollTop(0);
     if (marketScrollRef.current) marketScrollRef.current.scrollTop = 0;
-  }, [search, category, sortBy, sortDesc]);
+  }, [search, category, watchlistOnly, sortBy, sortDesc]);
 
   const MARKET_ROW_H = 42;
   const MARKET_OVERSCAN = 10;
@@ -398,6 +448,27 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
 
   const parsedQty = Math.max(0, Number(convertQty) || 0);
   const selectedUnitPriceInRef = selectedItem ? getPriceInRef(selectedItem) : null;
+  const parsedAlertVal = Number(alertThreshold);
+  const alertDeltaPct =
+    selectedUnitPriceInRef &&
+    selectedUnitPriceInRef > 0 &&
+    Number.isFinite(parsedAlertVal) &&
+    parsedAlertVal > 0
+      ? ((parsedAlertVal - selectedUnitPriceInRef) / selectedUnitPriceInRef) * 100
+      : null;
+  const alertTriggersImmediately =
+    alertDeltaPct !== null &&
+    ((alertDir === 'below' && parsedAlertVal >= selectedUnitPriceInRef!) ||
+      (alertDir === 'above' && parsedAlertVal <= selectedUnitPriceInRef!));
+
+  const applyAlertPreset = (pctOffset: number) => {
+    if (!selectedUnitPriceInRef || selectedUnitPriceInRef <= 0) return;
+    const nextDir: AlertDirection = pctOffset < 0 ? 'below' : 'above';
+    const rawTarget = selectedUnitPriceInRef * (1 + pctOffset / 100);
+    const formatted = Number(rawTarget.toPrecision(4));
+    setAlertDir(nextDir);
+    setAlertThreshold(String(formatted > 0 ? formatted : rawTarget.toFixed(4)));
+  };
 
   return (
     <div className="flex h-full w-full flex-col gap-3 overflow-hidden bg-ground p-4 text-ink">
@@ -457,20 +528,65 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
           )}
 
           {subTab === 'market' && (
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="nx-select h-8 px-2.5 text-body"
-            >
-              <option value="ALL">
-                {t.alva.allCategories} ({overview?.items.length ?? 0})
-              </option>
-              {categories.map(([cat, count]) => (
-                <option key={cat} value={cat}>
-                  {cat} ({count})
+            <>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="nx-select h-8 px-2.5 text-body"
+              >
+                <option value="ALL">
+                  {t.alva.allCategories} ({overview?.items.length ?? 0})
                 </option>
-              ))}
-            </select>
+                {categories.map(([cat, count]) => (
+                  <option key={cat} value={cat}>
+                    {cat} ({count})
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={() => setWatchlistOnly((v) => !v)}
+                title={
+                  locale === 'fr'
+                    ? 'Filtrer la table sur tes favoris Craft épinglés'
+                    : 'Filter market table to pinned Craft Watchlist items'
+                }
+                className={`flex h-8 items-center gap-1.5 px-2.5 text-body ${
+                  watchlistOnly ? 'nx-btn-primary' : 'nx-btn'
+                }`}
+              >
+                <Star
+                  className={`h-3.5 w-3.5 ${
+                    watchlistOnly ? 'fill-current' : 'text-accent'
+                  }`}
+                />
+                <span>{locale === 'fr' ? 'Craft' : 'Watchlist'}</span>
+                <span className="font-mono-num text-small opacity-75">
+                  {watchlistItems.length}
+                </span>
+              </button>
+
+              {leagueAlerts.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowLeagueAlerts((v) => !v)}
+                  title={
+                    locale === 'fr'
+                      ? 'Voir et gérer toutes tes alertes de prix actives sur cette ligue'
+                      : 'View and manage all active price alerts on this league'
+                  }
+                  className={`flex h-8 items-center gap-1.5 px-2.5 text-body ${
+                    showLeagueAlerts ? 'nx-btn-primary' : 'nx-btn'
+                  }`}
+                >
+                  <Bell className="h-3.5 w-3.5 text-accent" />
+                  <span className="font-mono-num text-small font-semibold">
+                    {leagueAlerts.length}
+                  </span>
+                </button>
+              )}
+            </>
           )}
 
           {subTab === 'spreads' && (
@@ -602,51 +718,228 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
         </div>
       </div>
 
-      {/* Slim 24h Top Movers Strip */}
-      {subTab === 'market' &&
-        (marketMovers.gainers.length > 0 || marketMovers.losers.length > 0) && (
-          <div className="flex shrink-0 items-center gap-2 overflow-x-auto px-0.5 text-body">
-            <span className="shrink-0 text-body text-ink-3">
-              {locale === 'fr' ? 'Tendances 24h' : '24h Movers'}
+      {/* Collapsible Active League Price Alerts Drawer */}
+      {subTab === 'market' && showLeagueAlerts && leagueAlerts.length > 0 && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-accent/30 bg-surface px-3.5 py-2 text-body">
+          <div className="flex items-center gap-1.5 text-small font-medium text-accent-hi">
+            <Bell className="h-3.5 w-3.5" />
+            <span>
+              {locale === 'fr'
+                ? `Alertes actives (${leagueAlerts.length})`
+                : `Active alerts (${leagueAlerts.length})`}
             </span>
-            {marketMovers.gainers.slice(0, 3).map((item) => {
-              const label = getLocalizedItemName(resolveCatalogItem(item.itemId), locale);
+          </div>
+          <div className="flex flex-1 flex-wrap items-center gap-1.5">
+            {leagueAlerts.map((a) => {
+              const info = catalogCache(a.itemId);
+              const liveItem = overview?.items.find((it) => it.itemId === a.itemId);
+              const livePrice = liveItem
+                ? a.refCurrency === 'divine'
+                  ? liveItem.priceInDivine
+                  : a.refCurrency === 'exalted'
+                    ? liveItem.priceInExalted
+                    : liveItem.priceInChaos
+                : null;
               return (
-                <button
-                  key={item.itemId}
-                  type="button"
-                  onClick={() => {
-                    setInspectorDismissed(false);
-                    setSelectedItemId(item.itemId);
-                  }}
-                  className="flex shrink-0 items-center gap-1.5 rounded-md border border-gain/25 bg-gain/[0.08] px-2.5 py-1 text-ink transition-colors hover:border-gain/50"
+                <div
+                  key={a.id}
+                  className="flex items-center gap-1.5 rounded-md border border-line bg-inset px-2 py-1 text-small"
                 >
-                  <span className="max-w-[120px] truncate text-body">{label}</span>
-                  <span className="font-mono-num font-semibold text-gain-hi">
-                    +{(item.change24hPct ?? 0).toFixed(1)}%
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInspectorDismissed(false);
+                      setSelectedItemId(a.itemId);
+                    }}
+                    className="flex items-center gap-1.5 text-left hover:text-accent-hi"
+                  >
+                    {info.icon && (
+                      <img src={info.icon} alt="" className="h-3.5 w-3.5 shrink-0 object-contain" />
+                    )}
+                    <span className="max-w-[130px] truncate font-medium text-ink">
+                      {getLocalizedItemName(info, locale)}
+                    </span>
+                    <span className="font-mono-num text-accent-hi">
+                      {a.direction === 'above' ? '≥' : '≤'} {a.threshold} {currencyLabel(a.refCurrency)}
+                    </span>
+                    {livePrice !== null && (
+                      <span className="font-mono-num text-ink-3">
+                        ({formatPrice(livePrice)})
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={locale === 'fr' ? 'Supprimer alerte' : 'Remove alert'}
+                    onClick={() => onRemovePriceAlert(a.id)}
+                    className="ml-0.5 text-ink-3 hover:text-loss-hi"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
               );
             })}
-            {marketMovers.losers.slice(0, 2).map((item) => {
-              const label = getLocalizedItemName(resolveCatalogItem(item.itemId), locale);
-              return (
-                <button
-                  key={item.itemId}
-                  type="button"
-                  onClick={() => {
-                    setInspectorDismissed(false);
-                    setSelectedItemId(item.itemId);
-                  }}
-                  className="flex shrink-0 items-center gap-1.5 rounded-md border border-loss/25 bg-loss/[0.08] px-2.5 py-1 text-ink transition-colors hover:border-loss/50"
-                >
-                  <span className="max-w-[120px] truncate text-body">{label}</span>
-                  <span className="font-mono-num font-semibold text-loss-hi">
-                    {(item.change24hPct ?? 0).toFixed(1)}%
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowLeagueAlerts(false)}
+            aria-label="Close alerts bar"
+            className="rounded p-1 text-ink-3 hover:bg-veil hover:text-ink"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Slim Craft Watchlist & 24h Top Movers Strip */}
+      {subTab === 'market' &&
+        (watchlistItems.length > 0 ||
+          marketMovers.gainers.length > 0 ||
+          marketMovers.losers.length > 0) && (
+          <div className="flex shrink-0 items-center gap-2 overflow-x-auto px-0.5 text-body">
+            <div className="nx-segment shrink-0">
+              <button
+                type="button"
+                onClick={() => setStripMode('craft')}
+                className={`flex items-center gap-1 rounded-[5px] px-2 py-0.5 text-small font-medium transition-colors ${
+                  stripMode === 'craft'
+                    ? 'bg-raised text-accent-hi'
+                    : 'text-ink-3 hover:text-ink'
+                }`}
+              >
+                <Star className="h-3 w-3 fill-current" />
+                <span>{locale === 'fr' ? 'Favoris Craft' : 'Craft Costs'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStripMode('movers')}
+                className={`rounded-[5px] px-2 py-0.5 text-small font-medium transition-colors ${
+                  stripMode === 'movers'
+                    ? 'bg-raised text-ink'
+                    : 'text-ink-3 hover:text-ink'
+                }`}
+              >
+                {locale === 'fr' ? 'Tendances 24h' : '24h Movers'}
+              </button>
+            </div>
+
+            {stripMode === 'craft' ? (
+              <>
+                {watchlistItems.length === 0 ? (
+                  <span className="text-small text-ink-3">
+                    {locale === 'fr'
+                      ? 'Épingle des devises ou présages avec ★ pour suivre tes coûts de craft.'
+                      : 'Star any currency or omen with ★ to pin live craft costs here.'}
                   </span>
-                </button>
-              );
-            })}
+                ) : (
+                  watchlistItems.map((item) => {
+                    const label = getLocalizedItemName(item, locale);
+                    const price = getPriceInRef(item);
+                    const isSel = selectedItem?.itemId === item.itemId;
+                    const alertCount = alertsByItemId.get(item.itemId) || 0;
+                    const pct = item.change24hPct;
+                    return (
+                      <button
+                        key={item.itemId}
+                        type="button"
+                        onClick={() => {
+                          setInspectorDismissed(false);
+                          setSelectedItemId(item.itemId);
+                        }}
+                        className={`flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 transition-colors ${
+                          isSel
+                            ? 'border-accent/60 bg-accent/14 text-ink'
+                            : 'border-line bg-surface text-ink hover:border-line-strong hover:bg-raised'
+                        }`}
+                      >
+                        {item.icon && (
+                          <img
+                            src={item.icon}
+                            alt=""
+                            className="h-4 w-4 shrink-0 object-contain"
+                            loading="lazy"
+                          />
+                        )}
+                        <span className="max-w-[116px] truncate text-small font-medium">
+                          {label}
+                        </span>
+                        <span className="font-mono-num text-small font-semibold text-accent-hi">
+                          {formatPrice(price)}
+                        </span>
+                        {pct !== null && Number.isFinite(pct) && (
+                          <span
+                            className={`font-mono-num text-micro font-semibold ${
+                              pct >= 0 ? 'text-gain-hi' : 'text-loss-hi'
+                            }`}
+                          >
+                            {pct >= 0 ? `+${pct.toFixed(1)}%` : `${pct.toFixed(1)}%`}
+                          </span>
+                        )}
+                        {alertCount > 0 && (
+                          <Bell className="h-3 w-3 shrink-0 text-accent" />
+                        )}
+                      </button>
+                    );
+                  })
+                )}
+                {!isDefaultAlvaWatchlist(watchlistIds) && (
+                  <button
+                    type="button"
+                    onClick={() => setWatchlistIds(resetAlvaWatchlistDefaults())}
+                    title={
+                      locale === 'fr'
+                        ? 'Restaurer les indispensables Craft PoE2 par défaut'
+                        : 'Restore default PoE2 craft staples'
+                    }
+                    className="nx-btn ml-auto flex shrink-0 items-center gap-1 px-2 py-1 text-small text-ink-3 hover:text-ink"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>{locale === 'fr' ? 'Défaut' : 'Reset'}</span>
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                {marketMovers.gainers.slice(0, 3).map((item) => {
+                  const label = getLocalizedItemName(resolveCatalogItem(item.itemId), locale);
+                  return (
+                    <button
+                      key={item.itemId}
+                      type="button"
+                      onClick={() => {
+                        setInspectorDismissed(false);
+                        setSelectedItemId(item.itemId);
+                      }}
+                      className="flex shrink-0 items-center gap-1.5 rounded-md border border-gain/25 bg-gain/[0.08] px-2.5 py-1 text-ink transition-colors hover:border-gain/50"
+                    >
+                      <span className="max-w-[120px] truncate text-body">{label}</span>
+                      <span className="font-mono-num font-semibold text-gain-hi">
+                        +{(item.change24hPct ?? 0).toFixed(1)}%
+                      </span>
+                    </button>
+                  );
+                })}
+                {marketMovers.losers.slice(0, 2).map((item) => {
+                  const label = getLocalizedItemName(resolveCatalogItem(item.itemId), locale);
+                  return (
+                    <button
+                      key={item.itemId}
+                      type="button"
+                      onClick={() => {
+                        setInspectorDismissed(false);
+                        setSelectedItemId(item.itemId);
+                      }}
+                      className="flex shrink-0 items-center gap-1.5 rounded-md border border-loss/25 bg-loss/[0.08] px-2.5 py-1 text-ink transition-colors hover:border-loss/50"
+                    >
+                      <span className="max-w-[120px] truncate text-body">{label}</span>
+                      <span className="font-mono-num font-semibold text-loss-hi">
+                        {(item.change24hPct ?? 0).toFixed(1)}%
+                      </span>
+                    </button>
+                  );
+                })}
+              </>
+            )}
           </div>
         )}
 
@@ -801,7 +1094,43 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                         }`}
                       >
                         <td className="px-4 py-1.5">
-                          <div className="flex items-center gap-2.5">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setWatchlistIds(toggleAlvaWatchlistItem(item.itemId));
+                              }}
+                              aria-label={
+                                watchlistSet.has(item.itemId)
+                                  ? locale === 'fr'
+                                    ? 'Retirer des favoris Craft'
+                                    : 'Remove from Craft Watchlist'
+                                  : locale === 'fr'
+                                    ? 'Épingler dans les favoris Craft'
+                                    : 'Pin to Craft Watchlist'
+                              }
+                              title={
+                                watchlistSet.has(item.itemId)
+                                  ? locale === 'fr'
+                                    ? 'Retirer des favoris Craft'
+                                    : 'Unpin from Craft Watchlist'
+                                  : locale === 'fr'
+                                    ? 'Épingler dans les favoris Craft'
+                                    : 'Pin to Craft Watchlist'
+                              }
+                              className={`shrink-0 rounded p-0.5 transition-colors ${
+                                watchlistSet.has(item.itemId)
+                                  ? 'text-accent hover:text-accent-hi'
+                                  : 'text-ink-3/45 hover:text-accent'
+                              }`}
+                            >
+                              <Star
+                                className={`h-3.5 w-3.5 ${
+                                  watchlistSet.has(item.itemId) ? 'fill-current' : ''
+                                }`}
+                              />
+                            </button>
                             {item.icon ? (
                               <img
                                 src={item.icon}
@@ -815,6 +1144,19 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                             <span className="truncate font-medium text-ink">
                               {getLocalizedItemName(item, locale)}
                             </span>
+                            {(alertsByItemId.get(item.itemId) ?? 0) > 0 && (
+                              <span
+                                title={
+                                  locale === 'fr'
+                                    ? `${alertsByItemId.get(item.itemId)} alerte(s) active(s)`
+                                    : `${alertsByItemId.get(item.itemId)} active alert(s)`
+                                }
+                                className="inline-flex shrink-0 items-center gap-0.5 rounded border border-accent/35 bg-accent/12 px-1.5 py-0.5 font-mono-num text-micro font-semibold text-accent-hi"
+                              >
+                                <Bell className="h-2.5 w-2.5" />
+                                {alertsByItemId.get(item.itemId)}
+                              </span>
+                            )}
                             <span className="hidden rounded-md bg-veil px-2 py-0.5 text-small text-ink-3 xl:inline">
                               {item.category}
                             </span>
@@ -879,15 +1221,50 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                       </div>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setInspectorDismissed(true)}
-                    aria-label="Close inspector"
-                    className="rounded-md p-1.5 text-ink-3 hover:bg-veil-strong hover:text-ink"
-                    title="Close"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setWatchlistIds(toggleAlvaWatchlistItem(selectedItem.itemId))}
+                      aria-label={
+                        watchlistSet.has(selectedItem.itemId)
+                          ? locale === 'fr'
+                            ? 'Retirer des favoris Craft'
+                            : 'Unpin from Craft Watchlist'
+                          : locale === 'fr'
+                            ? 'Épingler dans les favoris Craft'
+                            : 'Pin to Craft Watchlist'
+                      }
+                      title={
+                        watchlistSet.has(selectedItem.itemId)
+                          ? locale === 'fr'
+                            ? 'Épinglé dans Favoris Craft'
+                            : 'Pinned in Craft Watchlist'
+                          : locale === 'fr'
+                            ? 'Épingler dans Favoris Craft'
+                            : 'Pin to Craft Watchlist'
+                      }
+                      className={`rounded-md p-1.5 transition-colors hover:bg-veil-strong ${
+                        watchlistSet.has(selectedItem.itemId)
+                          ? 'text-accent'
+                          : 'text-ink-3 hover:text-accent'
+                      }`}
+                    >
+                      <Star
+                        className={`h-4 w-4 ${
+                          watchlistSet.has(selectedItem.itemId) ? 'fill-current' : ''
+                        }`}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInspectorDismissed(true)}
+                      aria-label="Close inspector"
+                      className="rounded-md p-1.5 text-ink-3 hover:bg-veil-strong hover:text-ink"
+                      title="Close"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
 
                 {/* Quote Cards */}
@@ -1091,8 +1468,32 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
 
                 {/* Inline Price Alert Builder */}
                 <div className="rounded-md border border-line bg-inset p-3 text-body">
-                  <div className="mb-2 text-body font-medium text-ink-3">
-                    {t.alva.createAlert} ({currencyLabel(refCurrency)})
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="text-body font-medium text-ink-3">
+                      {t.alva.createAlert} ({currencyLabel(refCurrency)})
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {([-10, -5, 5, 10] as const).map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          disabled={!selectedUnitPriceInRef || selectedUnitPriceInRef <= 0}
+                          onClick={() => applyAlertPreset(pct)}
+                          title={
+                            locale === 'fr'
+                              ? `Définir une alerte à ${pct > 0 ? `+${pct}` : pct}% du cours actuel`
+                              : `Set alert at ${pct > 0 ? `+${pct}` : pct}% from live price`
+                          }
+                          className={`rounded border px-1.5 py-0.5 font-mono-num text-micro font-medium transition-colors disabled:opacity-40 ${
+                            pct < 0
+                              ? 'border-gain/30 bg-gain/10 text-gain-hi hover:border-gain/55'
+                              : 'border-warn/30 bg-warn/10 text-warn-hi hover:border-warn/55'
+                          }`}
+                        >
+                          {pct > 0 ? `+${pct}%` : `${pct}%`}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <select
@@ -1142,6 +1543,22 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                       {alertSavedFlash ? t.settings.saved : t.alva.setBtn}
                     </button>
                   </div>
+
+                  {alertDeltaPct !== null && selectedUnitPriceInRef !== null && (
+                    <div
+                      className={`mt-1.5 font-mono-num text-micro ${
+                        alertTriggersImmediately ? 'text-warn-hi' : 'text-ink-3'
+                      }`}
+                    >
+                      {alertTriggersImmediately
+                        ? locale === 'fr'
+                          ? `Seuil déjà atteint au cours actuel (${formatPrice(selectedUnitPriceInRef)} ${currencyLabel(refCurrency)})`
+                          : `Already triggered at live price (${formatPrice(selectedUnitPriceInRef)} ${currencyLabel(refCurrency)})`
+                        : locale === 'fr'
+                          ? `Cible : ${alertDeltaPct >= 0 ? '+' : ''}${alertDeltaPct.toFixed(1)}% vs cours actuel (${formatPrice(selectedUnitPriceInRef)})`
+                          : `Target: ${alertDeltaPct >= 0 ? '+' : ''}${alertDeltaPct.toFixed(1)}% vs live (${formatPrice(selectedUnitPriceInRef)})`}
+                    </div>
+                  )}
 
                   {selectedItemAlerts.length > 0 && (
                     <div className="mt-2.5 space-y-1">

@@ -210,6 +210,42 @@ interface SessionShareCardInput {
   locale: Locale;
 }
 
+export function buildSessionDiscordSummary(input: SessionShareCardInput): string {
+  const { summary, profit, league, locale } = input;
+  const isFr = locale === 'fr';
+  const charPart = summary.characterName
+    ? `${summary.characterName}${summary.characterAscendancy ? ` (${summary.characterAscendancy})` : ''}${summary.characterLevel ? ` · Lv ${summary.characterLevel}` : ''}`
+    : isFr
+      ? 'Session PoE2'
+      : 'PoE2 Session';
+  const combatPct = Math.max(0, Math.min(100, 100 - summary.hideoutRatioPct));
+  const avgStr = summary.avgMapDurationSec > 0 ? formatClockDuration(summary.avgMapDurationSec) : '—';
+  const bestStr = summary.fastestMap ? formatClockDuration(summary.fastestMap.durationSec) : null;
+  const bossPart = summary.bossesRun > 0 ? ` (${summary.bossesRun} Boss)` : '';
+
+  const lines: string[] = [
+    `**PoE2 Nexus — ${charPart}** · \`${league}\``,
+    `> **Maps :** \`${summary.totalMapsRun}\`${bossPart} (${summary.mapsPerHour.toFixed(1)}/h) · ${isFr ? 'Moy' : 'Avg'} \`${avgStr}\`${bestStr ? ` · ${isFr ? 'Record' : 'Best'} \`${bestStr}\`` : ''}`,
+    `> **${isFr ? 'Gains' : 'Profit'} :** \`${profit.divPerHour.toFixed(1)} Div/h\` · Total \`${profit.totalDivine.toFixed(2)} Div\` (\`${profit.exaltedPerMap} Ex/map\`) · Combat \`${combatPct}%\` / HO \`${summary.hideoutRatioPct}%\` · \`${summary.deathsCount}\` ${isFr ? 'mort(s)' : 'death(s)'}`,
+  ];
+
+  if (profit.topEntries.length > 0) {
+    const topStr = profit.topEntries
+      .slice(0, 3)
+      .map((e) => {
+        const tag = e.kind === 'sale' ? 'SALE' : e.id.startsWith('dump:') ? 'DUMP' : 'DROP';
+        const val =
+          e.valueDivine >= 0.5
+            ? `${e.valueDivine.toFixed(2)} Div`
+            : `${Math.round(e.valueExalted)} Ex`;
+        return `\`${tag}\` ${e.label} (${val})`;
+      })
+      .join(' · ');
+    lines.push(`> **${isFr ? 'Top loots' : 'Top drops'} :** ${topStr}`);
+  }
+  return lines.join('\n');
+}
+
 export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvasElement {
   const { summary, profit, league, locale } = input;
   const isFr = locale === 'fr';
@@ -234,8 +270,8 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
   );
 
   // 4 Primary KPI Cards
-  const kpiY = 136;
-  const kpiH = 110;
+  const kpiY = 132;
+  const kpiH = 104;
   const gap = 16;
   const kpiW = (CARD_W - 88 - gap * 3) / 4;
 
@@ -297,10 +333,49 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
     summary.deathsCount === 0 ? COLORS.gainHi : COLORS.lossHi
   );
 
-  // Lower Panel Left: Pace Bar Chart (700px)
-  const lowerY = 268;
-  const lowerH = 276;
-  const leftW = 688;
+  // Combat vs Hideout Efficiency Strip
+  const effY = 248;
+  const effW = CARD_W - 88;
+  const combatPct = Math.max(0, Math.min(100, 100 - summary.hideoutRatioPct));
+  roundRect(ctx, 44, effY, effW, 24, 6);
+  ctx.fillStyle = COLORS.surface;
+  ctx.fill();
+  ctx.strokeStyle = COLORS.border;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  const barX = 186;
+  const barW = effW - 320;
+  const barY = effY + 8;
+  const barH = 8;
+  roundRect(ctx, barX, barY, barW, barH, 4);
+  ctx.fillStyle = COLORS.inset;
+  ctx.fill();
+  const combatW = Math.round((barW * combatPct) / 100);
+  if (combatW > 0) {
+    roundRect(ctx, barX, barY, combatW, barH, 4);
+    ctx.fillStyle = COLORS.gain;
+    ctx.fill();
+  }
+  if (barW - combatW > 2) {
+    roundRect(ctx, barX + combatW + 1, barY, Math.max(2, barW - combatW - 1), barH, 4);
+    ctx.fillStyle = 'rgba(230, 216, 184, 0.32)';
+    ctx.fill();
+  }
+
+  ctx.fillStyle = COLORS.gainHi;
+  ctx.font = '600 12px "Fira Sans Condensed", "Segoe UI", sans-serif';
+  ctx.fillText(`COMBAT ${combatPct}%`, 56, effY + 16);
+
+  const rightEffLabel = `HIDEOUT ${summary.hideoutRatioPct}%`;
+  const rEffW = ctx.measureText(rightEffLabel).width;
+  ctx.fillStyle = COLORS.accent;
+  ctx.fillText(rightEffLabel, 44 + effW - 12 - rEffW, effY + 16);
+
+  // Lower Panel Left: Pace Bar Chart
+  const lowerY = 284;
+  const lowerH = 264;
+  const leftW = 676;
   roundRect(ctx, 44, lowerY, leftW, lowerH, 10);
   ctx.fillStyle = COLORS.surface;
   ctx.fill();
@@ -312,7 +387,7 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
   ctx.fillText(
     isFr ? 'Régularité des dernières maps' : 'Recent Map Clear-Time Pace',
     64,
-    lowerY + 30
+    lowerY + 29
   );
 
   const bars: ClientMapRun[] = summary.mapRuns
@@ -320,10 +395,30 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
     .slice(0, 18)
     .reverse();
 
+  // Rolling 5-map delta badge in top-right of pace panel
+  if (bars.length >= 5 && summary.avgMapDurationSec > 0) {
+    const last5 = bars.slice(-5);
+    const avg5 = last5.reduce((acc, r) => acc + r.activeDurationSec, 0) / last5.length;
+    const deltaSec = Math.round(avg5 - summary.avgMapDurationSec);
+    const deltaLabel =
+      deltaSec <= 0
+        ? `${isFr ? '5 dernières' : 'Last 5'} ${deltaSec}s`
+        : `${isFr ? '5 dernières' : 'Last 5'} +${deltaSec}s`;
+    ctx.font = '600 11.5px "Fira Sans Condensed", "Segoe UI", sans-serif';
+    const dw = ctx.measureText(deltaLabel).width + 16;
+    roundRect(ctx, 44 + leftW - 20 - dw, lowerY + 12, dw, 22, 5);
+    ctx.fillStyle = deltaSec <= 0 ? 'rgba(139, 202, 106, 0.14)' : 'rgba(227, 165, 60, 0.14)';
+    ctx.fill();
+    ctx.strokeStyle = deltaSec <= 0 ? 'rgba(139, 202, 106, 0.45)' : 'rgba(227, 165, 60, 0.45)';
+    ctx.stroke();
+    ctx.fillStyle = deltaSec <= 0 ? COLORS.gainHi : COLORS.warn;
+    ctx.fillText(deltaLabel, 44 + leftW - 20 - dw + 8, lowerY + 27);
+  }
+
   const chartX = 64;
-  const chartY = lowerY + 52;
+  const chartY = lowerY + 48;
   const chartW = leftW - 40;
-  const chartH = lowerH - 96;
+  const chartH = lowerH - 92;
 
   if (bars.length === 0) {
     ctx.fillStyle = COLORS.inkMuted;
@@ -337,23 +432,6 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
     const maxSec = Math.max(60, summary.avgMapDurationSec || 0, ...bars.map((b) => b.activeDurationSec));
     const slotW = chartW / bars.length;
     const barW = Math.max(10, Math.min(34, slotW - 8));
-
-    // Average dashed line (clamped strictly inside chart bounds)
-    if (summary.avgMapDurationSec > 0) {
-      const avgY = Math.max(
-        chartY,
-        Math.min(chartY + chartH, chartY + chartH - (summary.avgMapDurationSec / maxSec) * chartH)
-      );
-      ctx.save();
-      ctx.setLineDash([6, 5]);
-      ctx.strokeStyle = 'rgba(230, 216, 184, 0.55)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(chartX, avgY);
-      ctx.lineTo(chartX + chartW, avgY);
-      ctx.stroke();
-      ctx.restore();
-    }
 
     bars.forEach((b, idx) => {
       const bh = Math.max(12, (b.activeDurationSec / maxSec) * chartH);
@@ -371,16 +449,61 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
       ctx.fill();
     });
 
-    ctx.fillStyle = COLORS.inkMuted;
+    // Average dashed line + pill label (drawn on top so always legible)
+    if (summary.avgMapDurationSec > 0) {
+      const avgY = Math.max(
+        chartY + 10,
+        Math.min(chartY + chartH - 10, chartY + chartH - (summary.avgMapDurationSec / maxSec) * chartH)
+      );
+      ctx.save();
+      ctx.setLineDash([6, 5]);
+      ctx.strokeStyle = 'rgba(230, 216, 184, 0.68)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(chartX, avgY);
+      ctx.lineTo(chartX + chartW, avgY);
+      ctx.stroke();
+      ctx.restore();
+
+      const avgTag = `${isFr ? 'Moy' : 'Avg'} ${formatClockDuration(summary.avgMapDurationSec)}`;
+      ctx.font = '600 11px "Fira Sans Condensed", "Segoe UI", sans-serif';
+      const tw = ctx.measureText(avgTag).width + 12;
+      roundRect(ctx, chartX + chartW - tw, avgY - 10, tw, 18, 4);
+      ctx.fillStyle = COLORS.inset;
+      ctx.fill();
+      ctx.strokeStyle = COLORS.borderStrong;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = COLORS.accentHi;
+      ctx.fillText(avgTag, chartX + chartW - tw + 6, avgY + 3);
+    }
+
+    // Compact bottom legend
+    const legendY = lowerY + lowerH - 16;
+    const legendItems: Array<[string, string]> = [
+      [COLORS.gain, isFr ? 'Rapide' : 'Fast'],
+      [COLORS.accent, isFr ? 'Standard' : 'Avg'],
+      [COLORS.boss, 'Boss'],
+      [COLORS.loss, isFr ? 'Mort' : 'Death'],
+    ];
+    let lx = chartX;
     ctx.font = '500 11.5px "Fira Sans Condensed", "Segoe UI", sans-serif';
-    ctx.fillText(
-      `${bars.length} runs · ${isFr ? 'Vert = plus rapide que la moyenne' : 'Green = faster than average'}`,
-      chartX,
-      lowerY + lowerH - 18
-    );
+    for (const [color, text] of legendItems) {
+      roundRect(ctx, lx, legendY - 8, 8, 8, 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.fillStyle = COLORS.inkMuted;
+      ctx.fillText(text, lx + 12, legendY);
+      lx += ctx.measureText(text).width + 26;
+    }
+
+    const runsTag = `${bars.length} runs`;
+    const rtw = ctx.measureText(runsTag).width;
+    ctx.fillStyle = COLORS.inkMuted;
+    ctx.fillText(runsTag, chartX + chartW - rtw, legendY);
   }
 
-  // Lower Panel Right: Top Sales & Drops
+  // Lower Panel Right: Top Sales, Drops & Dump Tab Breakdown
   const rightX = 44 + leftW + 18;
   const rightW = CARD_W - 44 - rightX;
   roundRect(ctx, rightX, lowerY, rightW, lowerH, 10);
@@ -394,8 +517,53 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
   ctx.fillText(
     isFr ? 'Meilleures ventes & drops' : 'Top Sales & Drops',
     rightX + 20,
-    lowerY + 30
+    lowerY + 29
   );
+
+  // Breakdown strip: Sales vs Drops vs Dump Tab
+  const dumpDivine = profit.entries
+    .filter((e) => e.id.startsWith('dump:'))
+    .reduce((acc, e) => acc + e.valueDivine, 0);
+  const manualDropsDivine = Math.max(0, profit.dropsDivine - dumpDivine);
+  const hasBreakdown = profit.totalDivine > 0;
+  let listStartY = lowerY + 48;
+
+  if (hasBreakdown) {
+    const chips: Array<{ label: string; color: string }> = [];
+    if (profit.salesDivine > 0) {
+      chips.push({
+        label: `${isFr ? 'Ventes' : 'Sales'} ${profit.salesDivine.toFixed(2)}D`,
+        color: COLORS.accentHi,
+      });
+    }
+    if (manualDropsDivine > 0) {
+      chips.push({
+        label: `Drops ${manualDropsDivine.toFixed(2)}D`,
+        color: COLORS.gainHi,
+      });
+    }
+    if (dumpDivine > 0) {
+      chips.push({
+        label: `Dump ${dumpDivine.toFixed(2)}D`,
+        color: COLORS.infoHi,
+      });
+    }
+    let cx = rightX + 20;
+    ctx.font = '600 11px "Fira Sans Condensed", "Segoe UI", sans-serif';
+    for (const chip of chips) {
+      const cw = ctx.measureText(chip.label).width + 14;
+      if (cx + cw > rightX + rightW - 16) break;
+      roundRect(ctx, cx, lowerY + 40, cw, 20, 5);
+      ctx.fillStyle = COLORS.inset;
+      ctx.fill();
+      ctx.strokeStyle = COLORS.border;
+      ctx.stroke();
+      ctx.fillStyle = chip.color;
+      ctx.fillText(chip.label, cx + 7, lowerY + 54);
+      cx += cw + 8;
+    }
+    listStartY = lowerY + 72;
+  }
 
   if (profit.topEntries.length === 0) {
     ctx.fillStyle = COLORS.inkMuted;
@@ -403,30 +571,37 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
     ctx.fillText(
       isFr ? 'Clique « Vendu ✓ » sur un whisper' : 'Click "Sold ✓" on a trade whisper',
       rightX + 20,
-      lowerY + 72
+      lowerY + 76
     );
     ctx.fillText(
-      isFr ? 'ou ajoute un drop pour calculer Div/h.' : 'or log a drop to track live Div/h.',
+      isFr ? 'ou scanne ton Dump Tab pour calculer Div/h.' : 'or diff your Dump Tab to track live Div/h.',
       rightX + 20,
-      lowerY + 94
+      lowerY + 98
     );
   } else {
-    profit.topEntries.slice(0, 5).forEach((entry, idx) => {
-      const ey = lowerY + 52 + idx * 42;
-      roundRect(ctx, rightX + 16, ey, rightW - 32, 34, 6);
+    const maxRows = hasBreakdown ? 4 : 5;
+    profit.topEntries.slice(0, maxRows).forEach((entry, idx) => {
+      const ey = listStartY + idx * 43;
+      roundRect(ctx, rightX + 16, ey, rightW - 32, 35, 6);
       ctx.fillStyle = COLORS.inset;
       ctx.fill();
       ctx.strokeStyle = 'rgba(176, 214, 205, 0.06)';
       ctx.stroke();
 
-      ctx.fillStyle = entry.kind === 'sale' ? COLORS.accentHi : COLORS.gainHi;
+      const isDump = entry.kind !== 'sale' && entry.id.startsWith('dump:');
+      ctx.fillStyle =
+        entry.kind === 'sale'
+          ? COLORS.accentHi
+          : isDump
+            ? COLORS.infoHi
+            : COLORS.gainHi;
       ctx.font = '600 11px "Fira Sans Condensed", "Segoe UI", sans-serif';
-      const tag = entry.kind === 'sale' ? 'SALE' : 'DROP';
-      ctx.fillText(tag, rightX + 26, ey + 21);
+      const tag = entry.kind === 'sale' ? 'SALE' : isDump ? 'DUMP' : 'DROP';
+      ctx.fillText(tag, rightX + 26, ey + 22);
 
       ctx.fillStyle = COLORS.ink;
       ctx.font = '500 12.5px "Fira Sans Condensed", "Segoe UI", sans-serif';
-      ctx.fillText(truncateText(ctx, entry.label, rightW - 190), rightX + 70, ey + 21);
+      ctx.fillText(truncateText(ctx, entry.label, rightW - 190), rightX + 70, ey + 22);
 
       const valStr =
         entry.valueDivine >= 0.5
@@ -435,7 +610,7 @@ export function renderSessionShareCard(input: SessionShareCardInput): HTMLCanvas
       ctx.font = '600 12px "Fira Sans Condensed", "Segoe UI", sans-serif';
       const vw = ctx.measureText(valStr).width;
       ctx.fillStyle = COLORS.accentHi;
-      ctx.fillText(valStr, rightX + rightW - 26 - vw, ey + 21);
+      ctx.fillText(valStr, rightX + rightW - 26 - vw, ey + 22);
     });
   }
 
