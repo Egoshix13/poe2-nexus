@@ -8,6 +8,7 @@ import {
   getDictionary,
   isBloodMoonActive,
   isUnderAttack,
+  type AlertNotification,
   type AlvaOverviewPayload,
   type AppSettings,
   type CastlesSnapshot,
@@ -25,6 +26,7 @@ import {
   Skull,
   Swords,
   Timer,
+  TrendingUp,
   X,
 } from 'lucide-react';
 import { FactionSigil } from '../components/chrome/Sigils';
@@ -48,6 +50,7 @@ import {
   type DesktopAppSettings,
 } from '../lib/bridge';
 import {
+  addSessionLootDrop,
   clearSessionLedger,
   dismissHudWhisper,
   loadSessionLedger,
@@ -55,6 +58,16 @@ import {
   toggleConfirmedSaleWhisper,
   type SessionLedgerState,
 } from '../lib/sessionLedger';
+
+function formatHudPaceDelta(deltaSec: number): string {
+  if (deltaSec === 0) return '0s';
+  const sign = deltaSec < 0 ? '-' : '+';
+  const abs = Math.abs(deltaSec);
+  if (abs < 60) return `${sign}${abs}s`;
+  const mins = Math.floor(abs / 60);
+  const secs = abs % 60;
+  return `${sign}${mins}m${secs > 0 ? `${String(secs).padStart(2, '0')}s` : ''}`;
+}
 
 export const HudWindow: React.FC = () => {
   const [settings, setSettings] = useState<DesktopAppSettings>(() => mergeSettings(DEFAULT_SETTINGS));
@@ -70,6 +83,8 @@ export const HudWindow: React.FC = () => {
   const [hudVisible, setHudVisible] = useState(!isTauriRuntime());
   const [whisperTick, setWhisperTick] = useState(0);
   const [confirmResetArmed, setConfirmResetArmed] = useState(false);
+  const [quickDropSaved, setQuickDropSaved] = useState(false);
+  const [hudAlert, setHudAlert] = useState<AlertNotification | null>(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const snapshotRef = useRef(snapshot);
@@ -81,6 +96,8 @@ export const HudWindow: React.FC = () => {
   const alvaInFlightRef = useRef(false);
   const hudCopyTimerRef = useRef<number | null>(null);
   const resetConfirmTimerRef = useRef<number | null>(null);
+  const quickDropTimerRef = useRef<number | null>(null);
+  const hudAlertTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const unsubLedger = subscribeSessionLedger(setLedger);
@@ -95,6 +112,8 @@ export const HudWindow: React.FC = () => {
       unsubRates();
       if (hudCopyTimerRef.current !== null) window.clearTimeout(hudCopyTimerRef.current);
       if (resetConfirmTimerRef.current !== null) window.clearTimeout(resetConfirmTimerRef.current);
+      if (quickDropTimerRef.current !== null) window.clearTimeout(quickDropTimerRef.current);
+      if (hudAlertTimerRef.current !== null) window.clearTimeout(hudAlertTimerRef.current);
     };
   }, []);
 
@@ -213,6 +232,21 @@ export const HudWindow: React.FC = () => {
           .catch(() => {});
       })
     );
+    registerUnsub(
+      subscribeTauriEvent<AlertNotification>('nexus://toast', (notif) => {
+        if (!active || !notif) return;
+        if (settingsRef.current.hud.showAlerts === false) return;
+        if (notif.kind !== 'price_alert' && !notif.id?.startsWith('sniper:')) return;
+        setHudAlert(notif);
+        if (hudAlertTimerRef.current !== null) {
+          window.clearTimeout(hudAlertTimerRef.current);
+        }
+        hudAlertTimerRef.current = window.setTimeout(() => {
+          if (active) setHudAlert(null);
+          hudAlertTimerRef.current = null;
+        }, 8000);
+      })
+    );
 
     // Persist HUD (x, y) coordinates via lightweight saveHudPosition (never toggles HUD visibility or re-registers hotkeys!)
     let moveTimer: number | null = null;
@@ -237,6 +271,10 @@ export const HudWindow: React.FC = () => {
     return () => {
       active = false;
       if (moveTimer) window.clearTimeout(moveTimer);
+      if (hudAlertTimerRef.current !== null) {
+        window.clearTimeout(hudAlertTimerRef.current);
+        hudAlertTimerRef.current = null;
+      }
       unsubs.forEach((fn) => fn());
     };
   }, []);
@@ -289,6 +327,7 @@ export const HudWindow: React.FC = () => {
 
   const showSessionTimer = settings.hud.showSessionTimer ?? true;
   const showFactions = settings.hud.showFactions ?? true;
+  const showAlerts = settings.hud.showAlerts ?? true;
 
   // Metadata-gated Client.txt stream/tail + 1s live chrono (completely idle when HUD is hidden or PoE2 is closed!)
   const {
@@ -333,6 +372,40 @@ export const HudWindow: React.FC = () => {
       ),
     [summary, confirmedSaleSet, ledger.manualDrops, alvaRates, liveSessionSec]
   );
+
+  // Rolling 5-map pace trend vs session average (negative = faster recent pace)
+  const recentFiveDeltaSec = useMemo(() => {
+    if (summary.avgMapDurationSec <= 0) return null;
+    const completed = summary.mapRuns.filter(
+      (r) =>
+        r.kind !== 'campaign' &&
+        r.status === 'completed' &&
+        r.activeDurationSec >= 10 &&
+        r.activeDurationSec <= 7200
+    );
+    if (completed.length < 5) return null;
+    const last5 = completed.slice(0, 5);
+    const avg5 = last5.reduce((acc, r) => acc + r.activeDurationSec, 0) / last5.length;
+    return Math.round(avg5 - summary.avgMapDurationSec);
+  }, [summary.mapRuns, summary.avgMapDurationSec]);
+
+  const handleQuickDivineDrop = () => {
+    addSessionLootDrop('Divine Orb', 1, 'divine');
+    setQuickDropSaved(true);
+    if (quickDropTimerRef.current !== null) window.clearTimeout(quickDropTimerRef.current);
+    quickDropTimerRef.current = window.setTimeout(() => {
+      setQuickDropSaved(false);
+      quickDropTimerRef.current = null;
+    }, 1200);
+  };
+
+  const dismissHudAlert = () => {
+    if (hudAlertTimerRef.current !== null) {
+      window.clearTimeout(hudAlertTimerRef.current);
+      hudAlertTimerRef.current = null;
+    }
+    setHudAlert(null);
+  };
 
   // Surface the newest unconfirmed incoming trade whisper from the last 5 minutes right on the Mini-HUD
   const activeTradeWhisper = useMemo(() => {
@@ -611,12 +684,12 @@ export const HudWindow: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="mt-1 flex items-center justify-between gap-2 font-mono-num text-small text-ink-3">
-                  <div className="flex items-center gap-2.5">
-                    <span>
+                <div className="mt-1 flex items-center justify-between gap-1.5 font-mono-num text-small text-ink-3">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="shrink-0">
                       {t.hud.maps} <strong className="text-ink">{summary.totalMapsRun}</strong>
                     </span>
-                    <span>
+                    <span className="shrink-0">
                       {t.hud.avg}{' '}
                       <strong className="text-gain-hi">
                         {summary.avgMapDurationSec > 0
@@ -624,26 +697,72 @@ export const HudWindow: React.FC = () => {
                           : '—'}
                       </strong>
                     </span>
-                    <span className="text-ink">
+                    {recentFiveDeltaSec !== null && (
+                      <span
+                        title={
+                          settings.locale === 'fr'
+                            ? 'Tendance des 5 dernières maps vs moyenne'
+                            : 'Rolling 5-map pace vs session avg'
+                        }
+                        className={`shrink-0 rounded border px-1 py-0 text-micro font-semibold leading-tight ${
+                          recentFiveDeltaSec <= 0
+                            ? 'border-gain/40 bg-gain/14 text-gain-hi'
+                            : 'border-warn/40 bg-warn/14 text-warn-hi'
+                        }`}
+                      >
+                        {formatHudPaceDelta(recentFiveDeltaSec)}
+                      </span>
+                    )}
+                    <span className="shrink-0 text-ink">
                       {summary.mapsPerHour > 0 ? `${summary.mapsPerHour.toFixed(1)}${t.hud.perHour}` : '—'}
                     </span>
                     {profit.totalDivine > 0 && (
                       <span
                         title={`${profit.totalDivine.toFixed(2)} Div · ${profit.exaltedPerMap} Ex/map`}
-                        className="inline-flex items-center gap-0.5 font-semibold text-accent-hi"
+                        className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-accent-hi"
                       >
                         <Coins className="h-2.5 w-2.5 text-accent" />
                         {profit.divPerHour.toFixed(1)} D/h
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {!locked && (
+                      <button
+                        type="button"
+                        onClick={handleQuickDivineDrop}
+                        title={
+                          settings.locale === 'fr'
+                            ? 'Enregistrer +1 Divine Orb (+Div/h)'
+                            : 'Log +1 Divine Orb (+Div/h)'
+                        }
+                        aria-label={
+                          settings.locale === 'fr'
+                            ? 'Enregistrer +1 Divine Orb'
+                            : 'Log +1 Divine Orb'
+                        }
+                        className={`inline-flex items-center gap-0.5 rounded border px-1 py-0 font-mono-num text-micro font-semibold leading-tight transition-colors ${
+                          quickDropSaved
+                            ? 'border-gain/50 bg-gain/18 text-gain-hi'
+                            : 'border-accent/40 bg-inset text-accent-hi hover:bg-accent/16'
+                        }`}
+                      >
+                        {quickDropSaved ? (
+                          <>
+                            <Check className="h-2.5 w-2.5" />
+                            1D
+                          </>
+                        ) : (
+                          '+1D'
+                        )}
+                      </button>
+                    )}
                     <span>
                       {t.hud.hideoutShort}{' '}
                       <strong className={hideoutColor}>{summary.hideoutRatioPct}%</strong>
                     </span>
                     {summary.deathsCount > 0 && (
-                      <span className="inline-flex items-center gap-0.5 font-semibold text-loss">
+                      <span className="inline-flex items-center gap-0.5 font-semibold text-loss-hi">
                         <Skull className="h-2.5 w-2.5" />
                         {summary.deathsCount}
                       </span>
@@ -680,6 +799,48 @@ export const HudWindow: React.FC = () => {
                 />
               ))}
             </div>
+          </div>
+        )}
+
+        {/* Ephemeral Price Alert / Upgrade Sniper Banner (auto-hides after 8s, click-to-dismiss) */}
+        {showAlerts && hudAlert && (
+          <div
+            role="status"
+            aria-live="polite"
+            onClick={!locked ? dismissHudAlert : undefined}
+            title={
+              !locked
+                ? settings.locale === 'fr'
+                  ? 'Cliquer pour masquer'
+                  : 'Click to dismiss'
+                : undefined
+            }
+            className={`flex items-center justify-between gap-2 rounded-md border px-2.5 py-1 text-small ${
+              hudAlert.severity === 'profit'
+                ? 'border-gain/45 bg-gain/14 text-gain-hi'
+                : hudAlert.severity === 'warning'
+                  ? 'border-warn/45 bg-warn/14 text-warn-hi'
+                  : 'border-accent/45 bg-accent/14 text-accent-hi'
+            } ${!locked ? 'cursor-pointer' : ''}`}
+          >
+            <div className="flex min-w-0 items-center gap-1.5">
+              <TrendingUp className="h-3 w-3 shrink-0" />
+              <span className="shrink-0 font-semibold">{hudAlert.title}</span>
+              <span className="truncate text-ink-2">{hudAlert.message}</span>
+            </div>
+            {!locked && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  dismissHudAlert();
+                }}
+                aria-label={settings.locale === 'fr' ? 'Fermer l’alerte' : 'Dismiss alert'}
+                className="shrink-0 rounded p-0.5 text-ink-3 hover:text-ink"
+              >
+                <X className="h-2.5 w-2.5" />
+              </button>
+            )}
           </div>
         )}
 

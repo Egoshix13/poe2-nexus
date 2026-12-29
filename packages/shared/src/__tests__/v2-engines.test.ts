@@ -17,17 +17,22 @@ import {
   synthesizePob2ItemTextFromTrade2Listing,
   targetGoodModsForLevel,
   verifyTranslatedItemNumbers,
+  type Pob2BuildDetail,
   type Pob2BuildStatWeights,
 } from '../build-audit.js';
 import {
   cleanPassiveStatText,
+  convertPob2DetailToNativeBuild,
   findShortestTreePath,
   parseBuildFileJson,
   sanitizeBuildFilename,
   serializeBuildFile,
   summarizeBuildPassives,
   normalizeBuildPassives,
+  validateNativeBuild,
+  type CompactSkillTree,
   type CompactTreeNode,
+  type NativePoe2Build,
 } from '../build-planner.js';
 import {
   ALVA_OVERRIDE_BEGIN_MARKER,
@@ -4115,4 +4120,261 @@ test('PoB2-weighted smart mod auto-select prioritizes active build high-weight a
   const castMod = matched.find((m) => m.statId === 'explicit.stat_cast');
   assert.ok(castMod?.pob2WeightPct && castMod.pob2WeightPct > 5);
   assert.ok(castMod?.autoReason?.includes('PoB2'));
+});
+
+test('GGG PoE2 1.0.0 veiledMods and forgemarked listing reconstruction for PoB2 & Sniper', () => {
+  // 1) Item with veiledMods + explicitMods + forgemarked=true reconstructs all mods cleanly
+  const text = synthesizePob2ItemTextFromTrade2Listing(
+    {
+      id: 'v10-listing-1',
+      amount: 3,
+      currency: 'divine',
+      account: 'ExileForge',
+      indexedAt: '2026-12-28T12:00:00Z',
+      itemName: 'Doom Crown Greathelm',
+      baseType: 'Greathelm',
+      rarity: 'Rare',
+      itemLevel: 82,
+      forgemarked: true,
+      explicitMods: ['+98 to maximum Life'],
+      veiledMods: [
+        '+25% to [Resistances|Fire and Chaos Resistance]',
+        'Veiled Suffix (veiled)',
+      ],
+    },
+    'armour.helmet'
+  );
+  assert.ok(text, 'listing with veiledMods must reconstruct item text');
+  assert.ok(text.includes('Item Class: Helmets'));
+  assert.ok(text.includes('+98 to maximum Life'));
+  assert.ok(text.includes('+25% to Fire and Chaos Resistance (veiled)'));
+  assert.ok(
+    text.includes('Veiled Suffix (veiled)') && !text.includes('(veiled) (veiled)'),
+    'must not double-tag veiled suffix'
+  );
+  assert.equal(text.includes('Forgemarked'), false, 'must not inject non-PoB2 footer line');
+
+  // 2) Item with ONLY veiledMods still passes mod presence check (never dropped to null!)
+  const veiledOnly = synthesizePob2ItemTextFromTrade2Listing(
+    {
+      id: 'v10-listing-2',
+      amount: 1,
+      currency: 'divine',
+      account: 'ExileVeil',
+      indexedAt: '2026-12-28T12:05:00Z',
+      itemName: 'Veiled Band Sapphire Ring',
+      baseType: 'Sapphire Ring',
+      rarity: 'Rare',
+      veiledMods: ['+18% increased Cast Speed'],
+    },
+    'accessory.ring'
+  );
+  assert.ok(veiledOnly, 'veiledMods-only listing must not return null');
+  assert.ok(veiledOnly.includes('+18% increased Cast Speed (veiled)'));
+});
+
+test('convertPob2DetailToNativeBuild produces strictly valid PoE2 1.0 .build with tree filtering, weapon sets, skills & gear', () => {
+  const miniTree: CompactSkillTree = {
+    version: 'poe2-1.0',
+    bounds: { minX: -500, minY: -500, maxX: 500, maxY: 500 },
+    classes: [
+      {
+        index: 2,
+        name: 'Ranger',
+        baseStr: 7,
+        baseDex: 15,
+        baseInt: 7,
+        ascendancies: [
+          { id: 'Ranger1', name: 'Deadeye' },
+          { id: 'Ranger3', name: 'Pathfinder' },
+        ],
+      },
+    ],
+    nodes: [
+      { skill: '100', id: 'ranger_start', name: 'Ranger Start', kind: 'classStart', x: 0, y: 0, stats: [], out: ['200'] },
+      { skill: '200', id: 'finesse_notable', name: 'Finesse', kind: 'notable', x: 50, y: 0, stats: ['12% increased Attack Speed'], out: ['300'] },
+      { skill: '300', id: 'bow_mastery_1', name: 'Bow Mastery', kind: 'notable', x: 100, y: 0, stats: ['20% increased Bow Damage'], out: [] },
+      { skill: '400', id: 'swap_spear_1', name: 'Spear Mastery', kind: 'notable', x: 100, y: 50, stats: ['20% increased Spear Damage'], out: [] },
+    ],
+  };
+
+  const detail: Pob2BuildDetail = {
+    path: 'C:/Builds/LA_Deadeye.xml',
+    name: 'LA Deadeye / Endgame *1.0*',
+    className: 'Ranger',
+    ascendancy: 'deadeye',
+    level: 94,
+    mainSocketGroup: 1,
+    activeWeaponSet: 1,
+    stats: {
+      FullDPS: 425000,
+      TotalEHP: 48500,
+      Life: 2450,
+      EnergyShield: 1120,
+      Spirit: 160,
+      FireResist: 75,
+      ColdResist: 75,
+      LightningResist: 75,
+      ChaosResist: 42,
+    },
+    items: [
+      {
+        slot: 'Weapon 1',
+        id: '1',
+        rarity: 'Rare',
+        name: 'Storm Wing',
+        baseType: 'Dualstring Bow',
+        rawText: '',
+        itemLevel: 82,
+        mods: ['+4 to Level of all Projectile Skills', '180% increased Physical Damage'],
+        implicits: ['Bow Attacks fire an additional Arrow'],
+      },
+      {
+        slot: 'Weapon 2',
+        id: '2',
+        rarity: 'Rare',
+        name: 'Viper Quiver',
+        baseType: 'Primed Quiver',
+        rawText: '',
+        mods: ['+2 to Level of all Projectile Skills'],
+        implicits: [],
+      },
+      {
+        slot: 'Weapon 1 Swap',
+        id: '3',
+        rarity: 'Unique',
+        name: 'Tangletongue',
+        baseType: 'Forked Spear',
+        rawText: '',
+        mods: ['+15% to Critical Hit Chance'],
+        implicits: [],
+      },
+      {
+        slot: 'Flask 1',
+        id: '4',
+        rarity: 'Magic',
+        name: 'Ultimate Life Flask',
+        baseType: 'Ultimate Life Flask',
+        rawText: '',
+        mods: ['Instant Recovery'],
+        implicits: [],
+      },
+    ],
+    localChangesCount: 0,
+    passives: [
+      'ranger_start',
+      200, // numeric skill hash resolves -> finesse_notable
+      { id: '300', weaponSet: 1, note: 'Bow set' },
+      'unknown_hash_99999', // must be filtered out and counted in passivesSkipped
+      '', // empty must be skipped
+    ],
+    weaponSet1Passives: ['200'], // upgrades finesse_notable to weapon_set: 1 without duplicating!
+    weaponSet2Passives: [400, 999999], // 400 maps -> swap_spear_1 (ws2); 999999 skipped
+    skills: [
+      {
+        label: 'Clear',
+        slot: 'Weapon 1',
+        enabled: true,
+        gems: [
+          { name: 'Lightning Arrow', level: 20, quality: 20, enabled: true, isSupport: false },
+          { name: 'Martial Tempo', enabled: true, isSupport: true },
+          { name: 'Primal Armament', enabled: true, isSupport: true },
+          { name: 'Disabled Support', enabled: false, isSupport: true },
+        ],
+      },
+      {
+        activeSkill: 'Lightning Rod',
+        supportGems: ['Scattershot', 'Scattershot', 'Lightning Infusion'],
+      },
+      {
+        label: 'Disabled Group',
+        enabled: false,
+        activeSkill: 'Ice Shot',
+        supportGems: ['Cold Infusion'],
+      },
+      'Herald of Thunder',
+    ],
+  };
+
+  const converted = convertPob2DetailToNativeBuild(detail, miniTree);
+  assert.equal(converted.filename, 'LA Deadeye _ Endgame _1.0_.build');
+  assert.equal(converted.build.ascendancy, 'Deadeye');
+  assert.equal(converted.stats.passivesMapped, 4);
+  assert.equal(converted.stats.passivesSkipped, 3); // unknown_hash_99999, '', 999999
+  assert.equal(converted.stats.skillsMapped, 3);
+
+  // Verify weapon sets preserved and numeric skill hashes resolved to canonical node IDs
+  const normPassives = normalizeBuildPassives(converted.build.passives);
+  assert.deepEqual(
+    normPassives.map((p) => [p.id, p.weaponSet]),
+    [
+      ['ranger_start', 0],
+      ['finesse_notable', 1],
+      ['bow_mastery_1', 1],
+      ['swap_spear_1', 2],
+    ]
+  );
+
+  // Verify skills + deduped enabled supports
+  const firstSkill = converted.build.skills?.[0];
+  assert.ok(firstSkill && typeof firstSkill === 'object');
+  assert.equal(firstSkill.id, 'Lightning Arrow');
+  assert.deepEqual(firstSkill.support_skills, ['Martial Tempo', 'Primal Armament']);
+  const secondSkill = converted.build.skills?.[1];
+  assert.ok(secondSkill && typeof secondSkill === 'object');
+  assert.equal(secondSkill.id, 'Lightning Rod');
+  assert.deepEqual(secondSkill.support_skills, ['Scattershot', 'Lightning Infusion']);
+
+  // Verify PoB2 slots mapped to official POE2_INVENTORY_SLOTS and Flask 1 routed to description
+  assert.deepEqual(
+    converted.build.inventory_slots?.map((s) => s.slot),
+    ['Weapon 1', 'Offhand 1', 'Weapon 2']
+  );
+  assert.ok(converted.build.description?.includes('Level 94 · Ranger · Deadeye'));
+  assert.ok(converted.build.description?.includes('425,000'));
+  assert.ok(converted.build.description?.includes('Flask 1: Ultimate Life Flask'));
+
+  // Strict schema compliance: 0 validation errors against miniTree AND round-trip parse
+  const validation = validateNativeBuild(converted.build, miniTree);
+  assert.equal(validation.valid, true, `Unexpected validation errors: ${validation.errors.join('; ')}`);
+  assert.deepEqual(validation.errors, []);
+
+  const roundTrip = parseBuildFileJson(serializeBuildFile(converted.build));
+  assert.deepEqual(roundTrip.errors, []);
+  assert.ok(roundTrip.build);
+
+  // Unascended / invalid PoE1 ascendancy & null tree fallback
+  const unascended = convertPob2DetailToNativeBuild(
+    {
+      path: 'C:/Builds/CON.xml',
+      name: 'CON',
+      className: 'Witch',
+      ascendancy: 'Necromancer', // PoE1 ascendancy -> must be omitted!
+      level: 45,
+      mainSocketGroup: 1,
+      activeWeaponSet: 1,
+      stats: {},
+      items: [],
+      localChangesCount: 0,
+      passives: ['custom_node_1', '   '],
+    },
+    null
+  );
+  assert.equal(unascended.filename, 'CON_build.build');
+  assert.equal(unascended.build.ascendancy, undefined);
+  assert.equal(unascended.stats.passivesMapped, 1);
+  assert.equal(unascended.stats.passivesSkipped, 1);
+  assert.equal(validateNativeBuild(unascended.build).valid, true);
+
+  // validateNativeBuild catches schema violations cleanly
+  const invalidBuild: NativePoe2Build = {
+    name: '',
+    ascendancy: 'Necromancer',
+    link: 'javascript:alert(1)',
+    passives: ['ranger_start', 'ranger_start', 'not_in_tree'],
+    inventory_slots: [{ slot: 'Flask 1', item_name: 'Bad Slot' }],
+  };
+  const badCheck = validateNativeBuild(invalidBuild, miniTree);
+  assert.equal(badCheck.valid, false);
+  assert.ok(badCheck.errors.length >= 5);
 });

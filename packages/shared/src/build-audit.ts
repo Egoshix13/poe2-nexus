@@ -172,6 +172,33 @@ export interface Pob2EquippedItem {
   implicits: string[];
 }
 
+export interface Pob2SkillGem {
+  name: string;
+  level?: number;
+  quality?: number;
+  enabled?: boolean;
+  isSupport?: boolean;
+}
+
+export interface Pob2SkillGroup {
+  label?: string;
+  slot?: string;
+  enabled?: boolean;
+  mainActiveSkill?: number;
+  activeSkill?: string;
+  supportGems?: string[];
+  gems?: Pob2SkillGem[];
+}
+
+export interface Pob2PassiveNodeEntry {
+  id: string | number;
+  weaponSet?: 0 | 1 | 2;
+  weapon_set?: 0 | 1 | 2;
+  level_interval?: [number, number] | number;
+  additional_text?: string;
+  note?: string;
+}
+
 export interface Pob2BuildDetail {
   path: string;
   name: string;
@@ -183,6 +210,10 @@ export interface Pob2BuildDetail {
   stats: Pob2StatSnapshot;
   items: Pob2EquippedItem[];
   localChangesCount: number;
+  passives?: Array<string | number | Pob2PassiveNodeEntry>;
+  weaponSet1Passives?: Array<string | number>;
+  weaponSet2Passives?: Array<string | number>;
+  skills?: Array<string | Pob2SkillGroup>;
 }
 
 export interface LocalEquipChange {
@@ -2950,6 +2981,7 @@ export function synthesizePob2ItemTextFromTrade2Listing(
       listing.enchantMods?.length ||
       listing.fracturedMods?.length ||
       listing.desecratedMods?.length ||
+      listing.veiledMods?.length ||
       listing.runeMods?.length ||
       listing.grantedSkills?.length
   );
@@ -3014,12 +3046,15 @@ export function synthesizePob2ItemTextFromTrade2Listing(
 
   const expandTaggedMods = (list: readonly string[] | undefined, suffix: string): string[] => {
     const out: string[] = [];
+    const suffixLow = suffix.toLowerCase();
     for (const rawMod of list ?? []) {
       const cleaned = stripBracketMarkup(rawMod);
       if (!cleaned) continue;
       for (const line of cleaned.split(/\r?\n/)) {
         const t = line.trim();
-        if (t) out.push(suffix ? `${t} ${suffix}` : t);
+        if (t) {
+          out.push(suffix && !t.toLowerCase().endsWith(suffixLow) ? `${t} ${suffix}` : t);
+        }
       }
     }
     return out;
@@ -3038,6 +3073,7 @@ export function synthesizePob2ItemTextFromTrade2Listing(
     ...expandTaggedMods(listing.fracturedMods, '(fractured)'),
     ...expandTaggedMods(listing.explicitMods, ''),
     ...expandTaggedMods(listing.desecratedMods, '(desecrated)'),
+    ...expandTaggedMods(listing.veiledMods, '(veiled)'),
   ];
   if (explicits.length > 0) sections.push(explicits.join('\n'));
 

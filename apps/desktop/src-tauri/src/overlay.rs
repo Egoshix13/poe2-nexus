@@ -497,6 +497,9 @@ pub fn show_toast_notification(app: &AppHandle, notification: &Value) {
         show_window_no_activate(&win);
         let _ = app.emit_to("toast", "nexus://toast", notification);
     }
+    if app.get_webview_window("hud").is_some() {
+        let _ = app.emit_to("hud", "nexus://toast", notification);
+    }
 }
 
 pub fn hide_pricecheck_window(app: &AppHandle) {

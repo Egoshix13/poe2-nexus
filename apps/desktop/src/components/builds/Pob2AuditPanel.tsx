@@ -3,11 +3,15 @@ import {
   SUPPORTED_TRADE2_LOCALES,
   buildUpgradeAdvice,
   buildWeightedSlotUpgradeQuery,
+  convertPob2DetailToNativeBuild,
   mergeEffectiveBuildWeights,
   rankBuildStatWeights,
   rateBuildGear,
+  serializeBuildFile,
+  validateNativeBuild,
   type AlvaOverviewPayload,
   type AppSettings,
+  type CompactSkillTree,
   type GearRatingTier,
   type LocalEquipChange,
   type Locale,
@@ -31,6 +35,7 @@ import {
   Crosshair,
   Download,
   ExternalLink,
+  FileCode2,
   FolderOpen,
   History,
   Image,
@@ -82,18 +87,30 @@ import {
   copyClipboardText,
   detectPob2Info,
   equipLocalPob2Item,
+  fetchPoe2SkillTree,
   getActivePob2Build,
   importPob2Build,
   listPob2Builds,
   loadSettings,
   mergeSettings,
   openPoeUrl,
+  saveLocalBuild,
   setActivePob2Build,
   subscribeTauriEvent,
   undoLocalPob2Changes,
   type DesktopAppSettings,
   type Pob2InstallInfoPayload,
 } from '../../lib/bridge';
+
+// Module-level skill tree cache so repeated PoB2 -> .build exports skip redundant IPC/network fetches
+let cachedSkillTree: CompactSkillTree | null = null;
+
+interface NativeBuildExportFeedback {
+  filename: string;
+  passivesMapped: number;
+  passivesSkipped: number;
+  skillsMapped: number;
+}
 
 interface Pob2AuditPanelProps {
   locale: Locale;
@@ -202,9 +219,12 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
   const [equippedCandKey, setEquippedCandKey] = useState<string | null>(null);
   const [progressSnapshots, setProgressSnapshots] = useState<Pob2ProgressSnapshot[]>([]);
   const [toastsEnabled, setToastsEnabled] = useState(true);
+  const [exportingBuild, setExportingBuild] = useState(false);
+  const [exportFeedback, setExportFeedback] = useState<NativeBuildExportFeedback | null>(null);
   const cardTimerRef = useRef<number | null>(null);
   const whisperTimerRef = useRef<number | null>(null);
   const equipTimerRef = useRef<number | null>(null);
+  const exportFeedbackTimerRef = useRef<number | null>(null);
   const ownBuildActionUntilRef = useRef(0);
 
   // Separate sequence refs per async action so concurrent events never strand busy states!
@@ -215,6 +235,7 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
   const buildsListSeqRef = useRef(0);
   const auditSeqRef = useRef(0);
   const undoSeqRef = useRef(0);
+  const exportSeqRef = useRef(0);
   const externalSyncSeqRef = useRef(0);
   const activeBuildPathRef = useRef<string | null>(null);
   activeBuildPathRef.current = activeBuild?.path ?? null;
@@ -238,6 +259,9 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
       if (cardTimerRef.current !== null) window.clearTimeout(cardTimerRef.current);
       if (whisperTimerRef.current !== null) window.clearTimeout(whisperTimerRef.current);
       if (equipTimerRef.current !== null) window.clearTimeout(equipTimerRef.current);
+      if (exportFeedbackTimerRef.current !== null) {
+        window.clearTimeout(exportFeedbackTimerRef.current);
+      }
     };
   }, []);
 
@@ -390,8 +414,11 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
     if (!buildPath) return;
     const seq = ++selectSeqRef.current;
     ++auditSeqRef.current;
+    ++exportSeqRef.current;
     ownBuildActionUntilRef.current = Date.now() + 2000;
     setAuditing(false);
+    setExportingBuild(false);
+    setExportFeedback(null);
     setSelectingPath(buildPath);
     setError(null);
     setLiveAudit(null);
@@ -460,8 +487,11 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
     const seq = ++importSeqRef.current;
     ++selectSeqRef.current;
     ++auditSeqRef.current;
+    ++exportSeqRef.current;
     ownBuildActionUntilRef.current = Date.now() + 2500;
     setAuditing(false);
+    setExportingBuild(false);
+    setExportFeedback(null);
     setImporting(true);
     setError(null);
     setLiveAudit(null);
@@ -822,6 +852,74 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
     ]
   );
 
+  const handleExportNativeBuild = async () => {
+    if (!activeBuild || exportingBuild) return;
+    const seq = ++exportSeqRef.current;
+    const targetPath = activeBuild.path;
+    setExportingBuild(true);
+    setError(null);
+    setExportFeedback(null);
+    try {
+      let tree = cachedSkillTree;
+      if (!tree) {
+        tree = await fetchPoe2SkillTree(false).catch(() => null);
+        if (tree) cachedSkillTree = tree;
+      }
+      if (
+        !mountedRef.current ||
+        seq !== exportSeqRef.current ||
+        activeBuildPathRef.current !== targetPath
+      ) {
+        return;
+      }
+      const { build, filename, stats } = convertPob2DetailToNativeBuild(activeBuild, tree);
+      const validation = validateNativeBuild(build, tree);
+      if (!validation.valid) {
+        throw new Error(
+          validation.errors[0] ||
+            (isFr ? 'Échec de validation du fichier .build.' : 'Native .build validation failed.')
+        );
+      }
+      await saveLocalBuild(
+        settingsRef.current.poe2DocsPath || '',
+        filename,
+        serializeBuildFile(build)
+      );
+      if (
+        !mountedRef.current ||
+        seq !== exportSeqRef.current ||
+        activeBuildPathRef.current !== targetPath
+      ) {
+        return;
+      }
+      setExportFeedback({
+        filename,
+        passivesMapped: stats.passivesMapped,
+        passivesSkipped: stats.passivesSkipped,
+        skillsMapped: stats.skillsMapped,
+      });
+      if (exportFeedbackTimerRef.current !== null) {
+        window.clearTimeout(exportFeedbackTimerRef.current);
+      }
+      exportFeedbackTimerRef.current = window.setTimeout(() => {
+        if (mountedRef.current) setExportFeedback(null);
+        exportFeedbackTimerRef.current = null;
+      }, 10_000);
+    } catch (err) {
+      if (mountedRef.current && seq === exportSeqRef.current) {
+        setError(
+          isFr
+            ? `Impossible d’exporter le .build : ${String(err)}`
+            : `Failed to export .build: ${String(err)}`
+        );
+      }
+    } finally {
+      if (mountedRef.current && seq === exportSeqRef.current) {
+        setExportingBuild(false);
+      }
+    }
+  };
+
   const handleShareAuditCard = async (mode: 'copy' | 'download') => {
     if (!activeBuild) return;
     try {
@@ -1022,6 +1120,39 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
             </div>
           )}
 
+          {activeBuild && (
+            <button
+              type="button"
+              disabled={exportingBuild}
+              onClick={() => void handleExportNativeBuild()}
+              title={
+                isFr
+                  ? 'Exporter ce build PoB2 au format officiel PoE2 (.build) dans BuildPlanner/'
+                  : 'Export this PoB2 build as an official in-game PoE2 (.build) file in BuildPlanner/'
+              }
+              className={`flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-body font-medium transition-colors disabled:opacity-45 ${
+                exportFeedback
+                  ? 'border-gain/45 bg-gain/16 text-gain-hi'
+                  : 'nx-btn'
+              }`}
+            >
+              {exportingBuild ? (
+                <RefreshCw className="h-3.5 w-3.5 animate-spin text-accent" />
+              ) : exportFeedback ? (
+                <Check className="h-3.5 w-3.5" />
+              ) : (
+                <FileCode2 className="h-3.5 w-3.5 text-accent" />
+              )}
+              {exportingBuild
+                ? isFr
+                  ? 'Export…'
+                  : 'Exporting…'
+                : isFr
+                  ? 'Exporter .build'
+                  : 'Export .build'}
+            </button>
+          )}
+
           <button
             type="button"
             disabled={!activeBuild || !(info?.installed && info?.hasLua51) || auditing}
@@ -1103,6 +1234,46 @@ export const Pob2AuditPanel: React.FC<Pob2AuditPanelProps> = ({
             type="button"
             onClick={() => setError(null)}
             className="text-body text-warn-hi/80 hover:text-ink"
+            aria-label={isFr ? 'Fermer' : 'Dismiss'}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {exportFeedback && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 rounded-lg border border-gain/40 bg-gain/12 px-3.5 py-2 text-body text-gain-hi"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <Check className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              {isFr ? 'Exporté dans BuildPlanner/ :' : 'Exported to BuildPlanner/:'}{' '}
+              <strong className="font-code text-ink">{exportFeedback.filename}</strong>
+              {' · '}
+              <span className="font-mono-num">
+                {exportFeedback.passivesMapped} {isFr ? 'passifs' : 'passives'}
+                {exportFeedback.passivesSkipped > 0
+                  ? isFr
+                    ? ` (${exportFeedback.passivesSkipped} ignorés)`
+                    : ` (${exportFeedback.passivesSkipped} skipped)`
+                  : ''}
+                {' · '}
+                {exportFeedback.skillsMapped} {isFr ? 'gemmes' : 'skills'}
+              </span>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (exportFeedbackTimerRef.current !== null) {
+                window.clearTimeout(exportFeedbackTimerRef.current);
+                exportFeedbackTimerRef.current = null;
+              }
+              setExportFeedback(null);
+            }}
+            className="text-body text-gain-hi/80 hover:text-ink"
             aria-label={isFr ? 'Fermer' : 'Dismiss'}
           >
             ✕

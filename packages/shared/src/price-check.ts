@@ -120,6 +120,7 @@ export interface Trade2ListingSummary {
   rarity?: string;
   itemLevel?: number;
   corrupted?: boolean;
+  forgemarked?: boolean;
   isInstantBuyout?: boolean;
   fee?: number;
   whisper?: string;
@@ -135,8 +136,11 @@ export interface Trade2ListingSummary {
   enchantMods?: string[];
   fracturedMods?: string[];
   desecratedMods?: string[];
+  veiledMods?: string[];
   runeMods?: string[];
 }
+
+export type Trade2Listing = Trade2ListingSummary;
 
 export interface Trade2PriceCheckResult {
   league: string;

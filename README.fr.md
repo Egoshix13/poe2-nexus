@@ -28,34 +28,38 @@
 
 ## Fonctionnalités clés
 
-1. **Quick Price Check In-Game (`Ctrl+E`) & Sous-Stats Min/Max**
-   - Survolez un objet dans PoE2 et appuyez sur **`Ctrl+E`** : le popup s'ouvre au curseur en quelques millisecondes.
-   - **Capture avancée (`Ctrl+Alt+C`)** : tiers Préfixe / Suffixe (`P·T1`, `S·T2`), perfection du roll `%` et compteur d'affixes ouverts (`+1 OPEN PREFIX`).
-   - **Sélection interactive des sous-stats** : cliquez n'importe où sur une ligne pour inclure/exclure une stat (re-recherche directe), réglez **`Min` ET `Max`** (clic droit pour vider), ou utilisez **`Auto` / `Tout` / `Aucun` / `-15% ↔ Exact`**.
-   - **Dictionnaires Trade2 7 langues (~19 085 stats GGG) & PoB2 6 langues** : charge les locales `EN/FR/DE/ES/RU/PT/KO`, traduit les objets `FR/DE/ES/RU/PT → EN` de manière déterministe en `0 ms` pour les deltas DPS/EHP PoB2 à chaud (`~31 ms`) et filtre les price-fixers via une médiane équitable.
-   - **Estimation Alva instantanée (`<1 ms`), Craft Advisor & Radar Waystone `<1 ms`** selon votre archétype (`BAL`, `ES·CI`, `AR`, `EVA`, `HC`).
+1. **Price Check v2 In-Game (`Ctrl+E`), Filtres PoB2 Auto & Comparateur 2 Objets**
+   - Survolez un objet dans PoE2 et appuyez sur **`Ctrl+E`** : popup `480×780` au curseur en quelques millisecondes.
+   - **Auto-sélection PoB2 & `+X% DPS/Div`** : pré-coche automatiquement les 3–4 affixes les plus impactants de votre build PoB2, affiche le gain **`+X% DPS/Div`** sur les annonces Trade2 et laisse ajuster `Min`/`Max` avec re-recherche immédiate.
+   - **Capture avancée (`Ctrl+Alt+C`) & Comparateur 2 objets** : tiers Préfixe / Suffixe (`P·T1`, `S·T2`), perfection `%`, affixes ouverts (`+1 OPEN PREFIX`), historique filtrable sur **40 objets** et comparaison côte à côte avec deltas PoB2.
+   - **Trade2 7 langues (~19 085 stats GGG) & PoB2 6 langues** : charge `EN/FR/DE/ES/RU/PT/KO`, traduit `FR/DE/ES/RU/PT → EN` de manière déterministe en `0 ms` pour le daemon PoB2 LuaJIT à chaud (`~31 ms`) et écarte les price-fixers via une médiane équitable.
+   - **Filtrage propre des Waystones & Radar `<1 ms`** : retire les en-têtes Waystone des mods, replie les lignes non filtrables par défaut et signale les mods fatals selon votre archétype (`BAL`, `ES·CI`, `AR`, `EVA`, `HC`).
+   - **Estimation Alva (`<1 ms`) & Craft Advisor** : coûts de slam en direct, liens 1 clic **PoE2DB / Wiki / Craft of Exile** et copie de whisper.
 2. **War Map *Conquerors of Wraeclast*** (4 ligues : SC, HC, SSF, HC SSF)
    - Carte tactique Canvas 2D (halos de territoires, lignes de front, 4 heatmaps, inspecteur, classements et **Timelapse**).
    - Suivi de forteresses et comptes avec **alertes toast discrètes en jeu** (Lune de Sang, attaque, capture).
-3. **Économie Alva (Currency Exchange officiel)**
-   - Catalogue bilingue EN/FR de **1 715 objets PoE2 1.0** avec icônes officielles `web.poecdn.com`.
-   - Prix VWAP (Divine / Exalted / Chaos), top hausses/baisses 24h, **Scanner de Spreads** (filtrage anti *fat-finger*) et **Arbitrage Triangulaire**.
+3. **Économie Alva, Watchlist Craft & Labo Craft (« Craft vs Achat »)**
+   - Catalogue bilingue EN/FR PoE2 `1.0.1` de **1 717 objets** sur **3 300+ marchés** avec icônes officielles `web.poecdn.com`.
+   - **Watchlist Craft & Alertes intelligentes** : pré-remplie avec les essentiels de craft (Divine, Exalted, Chaos, Annul, Fracture, Perfect Jeweller's, Présages), épinglage `★` en 1 clic, presets d'alertes `±5 %` / `±10 %` et tiroir d'alertes actives de ligue.
+   - **Labo Craft (« Craft vs Achat »)** : presets PoE2 1.0.1 et recettes personnalisées avec nombre d'essais moyens (`× N`), part de coût Alva par étape et verdict immédiat **Craft vs Achat sur Trade2**.
+   - Prix VWAP (Divine / Exalted / Chaos), top hausses/baisses 24h, **Scanner de Spreads** (anti *fat-finger*) et **Arbitrage Triangulaire**.
 4. **Générateur Regex & Antisèches Endgame**
-   - Constructeur Regex Waystones (compteur 250 caractères, synchronisé avec le Radar `Ctrl+E`), Regex Marchands/Coffre et antisèches bilingues (Sekhemas, Chaos, iLvl/Omens, Caps).
-5. **Build Planner Natif (`.build`), Filtres (`.filter`), Session `Client.txt` & OAuth 2.1**
-   - Arbre passif officiel PoE2 1.0 (5 593 nœuds), import 1-clic `pobb.in`, **Upgrade Sniper** noté par PoB2 et sauvegarde directe dans `BuildPlanner/`.
-   - Éditeur, linter, **simulateur de drop** et *Alva Advisor* pour vos `.filter` locaux avec sauvegardes automatiques (`.nexus-backups/`).
-   - Suivi de session en lecture seule sur `Client.txt` (pause auto hors jeu), coffre OAuth 2.1 PKCE chiffré via **Windows DPAPI** (Dump Tab `Div/h`) et serveur MCP `@poe2-nexus/mcp` (**17 outils**).
+   - Constructeur Regex Waystones (compteur 250 caractères, synchronisé avec le Radar `Ctrl+E`), Regex Marchands/Coffre en 6 langues et antisèches bilingues (Sekhemas, Chaos, iLvl/Présages, Caps).
+5. **Upgrade Sniper, Courbe PoB2, Export `.build`, `.filter` & Session v2**
+   - **Upgrade Sniper & Courbe de progression PoB2** : seuils personnalisés `DPS %` / `EHP %` / budget max en Divines, carillon optionnel, alertes HUD, bouton **`Test PoB2`** en local et graphique **DPS & EHP** persistant sur 30 snapshots par build.
+   - **Export `PoB2 → .build` en 1 clic & Arbre officiel** : convertissez tout build `pobb.in` ou PoB2 local en fichier `.build` officiel dans `BuildPlanner/`, en plus de l'arbre passif officiel PoE2 1.0 (**5 593 nœuds**).
+   - **Session v2, Archive multi-sessions & Mini-HUD v2** : suivi `Client.txt` en lecture seule avec pause auto hors jeu, **Archive multi-sessions** taguée par stratégie (`Breach`, `Delirium`, `Ritual`, `Expedition`, `Boss Rush`, `Citadelle`) avec `Div/h` par stratégie, **Carte Discord v2** (`1200×630` PNG barre Combat/Hideout, tendance 5 maps, Ventes/Drops/Dump, aperçu & Markdown Discord), **Mini-HUD v2** (tendance d'allure 5 maps, bouton `+1D` en 1 clic, bandeau d'alertes Sniper/Alva), taux Alva live sur toutes devises et coffre OAuth 2.1 DPAPI (Dump Tab `Div/h`).
+   - Inspecteur, linter, **simulateur de drop** et *Alva Advisor* `.filter` (`.nexus-backups/`), plus serveur MCP `@poe2-nexus/mcp` (**17 outils**).
 
 ## Raccourcis par défaut
 
 | Raccourci | Action |
 | :--- | :--- |
-| **`Ctrl + E`** | Price Check rapide au curseur sur l'objet survolé en jeu |
+| **`Ctrl + E`** | Price Check v2 au curseur (filtres PoB2 auto, `+X% DPS/Div`, comparateur, radar Waystone) |
 | **`Alt + Shift + N`** | Ouvrir / fermer l'Overlay transparent |
 | **`Alt + W`** | Ouvrir l'Overlay directement sur la War Map |
-| **`Alt + E`** | Ouvrir l'Overlay directement sur l'Économie Alva |
-| **`Alt + H`** | Afficher / masquer le Mini-HUD flottant |
+| **`Alt + E`** | Ouvrir l'Overlay sur l'Économie Alva, Watchlist & Labo Craft |
+| **`Alt + H`** | Afficher / masquer le Mini-HUD v2 (tendance 5 maps, `+1D`, alertes, verrouillable) |
 | **`Échap`** | Fermer le popup ou l'Overlay |
 
 *Conseil : utilisez Path of Exile 2 en mode **Plein écran fenêtré (Windowed Fullscreen)** pour que l'overlay s'affiche au-dessus du jeu.*
@@ -76,7 +80,12 @@ GGG n'approuve ni ne certifie les outils tiers. PoE2 Nexus n'est **ni affilié �
 
 L'application desktop reste **100 % gratuite, open-source GPLv3 et sans pub pour toujours** — aucun paywall sur le Price Check, la War Map, Alva ou le Radar Waystone. Voici la suite :
 
-- **Disponible (`v1.8.0` — Gratuit) :** **Nouvelle interface (tous les écrans dans un menu à gauche, bande du front en direct)**, **Upgrade Sniper réparé sans connexion GGG**, **Daemon PoB2 Headless persistant (~31 ms à chaud, comparaison par lot & emplacements de Joyaux)**, **Détection automatique PoE2 + pause chrono & suivi incrémental `Client.txt`**, **Palette de Commandes Globale (`Ctrl+K`)**, **Simulateur de Drop Loot Filter en direct**, **Regex Waystone & Marchands 6 langues (`EN/FR/DE/ES/RU/PT`)**, **Prix Médian Équitable anti price-fixers**, **Enregistreur de Raccourcis interactif + Upgrade Sniper en arrière-plan + protection mono-instance Tray**, **Traducteur déterministe Multi-Locales → EN pour PoB2 (`FR/DE/ES/RU/PT`, 0 LLM, 0 ms)** + `Équiper` local 1 clic non-EN, **Import 1-clic `pobb.in` / code PoB2**, **Craft Advisor & Calculateur de Slam Alva live** dans `Ctrl+E` (Craft vs Achat), **Auto-Loot Dump Tab `Div/h`** (snapshot GGG OAuth `account:stashes` valorisé via Alva), **Moteur de poids de stats réels PoB2 → Trade2 Weighted Sum**, **Verdict 1 seconde dans `Ctrl+E`**, **Trade Whisper Companion (`Client.txt`)** avec **onglet de réserve + mini-grille visuelle `(x, y)` 12×12/24×24**, **Cartes PNG partageables 2×** (Session & Audit PoB2), **boucle Build PoB2 → Loot Filter**, **Trade2 7 langues** avec double politique `search`/`fetch`, serveur MCP `@poe2-nexus/mcp` (**17 outils déterministes**), Radar Waystone `<1 ms`, War Map 2D + Timelapse, Spreads & Arbitrage Alva, Regex, Méta Builds 1.0, News PoE2 et Auto-Updater SHA-256.
+- **Disponible (`v1.8.0` — Gratuit) :**
+  - **Price Check v2 (`Ctrl+E`) :** auto-sélection PoB2 des mods, badges `+X% DPS/Div`, historique filtrable 40 objets, comparateur 2 objets côte à côte, filtrage propre des Waystones, daemon PoB2 LuaJIT à chaud (`~31 ms`), traducteur PoB2 6 langues (`FR/DE/ES/RU/PT → EN`), Trade2 7 langues et médiane équitable anti price-fixers.
+  - **Upgrade Sniper & Builds PoB2 :** seuils personnalisés `DPS %` / `EHP %` / budget max en Divines + carillon + `Test PoB2`, **Courbe de progression PoB2** (graphique DPS/EHP sur 30 snapshots), import `pobb.in` en 1 clic, **export `PoB2 → .build` en jeu en 1 clic** et arbre passif officiel PoE2 1.0 (5 593 nœuds).
+  - **Watchlist Craft & Labo Craft Alva :** catalogue PoE2 `1.0.1` (`1 717` objets), Watchlist Craft `★` + tiroir d'alertes `±5 %`/`±10 %`, **Labo Craft (« Craft vs Achat »)** multi-étapes, spreads et arbitrage triangulaire.
+  - **Session v2, Archive & Mini-HUD v2 :** **Archive multi-sessions** par stratégie, **Carte Discord v2** (`1200×630` PNG barre Combat/Hideout + aperçu + Markdown), **Mini-HUD v2** (tendance 5 maps, bouton `+1D`, bandeau alertes Sniper/Alva), taux Alva live, pause auto hors jeu, Trade Whisper `(x, y)` et Dump Tab `Div/h` OAuth optionnel.
+  - **Command Center & Écosystème :** War Map + Timelapse, Regex Waystone/Marchands 6 langues + Radar `<1 ms`, simulateur `.filter` & Alva Advisor, Palette `Ctrl+K`, serveur MCP `@poe2-nexus/mcp` (**17 outils**) et Auto-Updater SHA-256.
 - **Prochaine MÀJ (Gratuit) :** Connexion **OAuth 2.1 GGG en 1 clic** *(en attente : GGG ne traite pas les nouvelles demandes)*, support de clients de jeu supplémentaires (`DE / ES / RU / PT / KO`), et package **WinGet**.
 - **Bientôt — PoE2 Nexus Cloud & Bot Discord de Guilde :**
   - **Alertes Discord DM 24/7 (même PC éteint) :** notification instantanée sur seuil de prix Alva, Lune de Sang ou attaque de forteresse suivie.

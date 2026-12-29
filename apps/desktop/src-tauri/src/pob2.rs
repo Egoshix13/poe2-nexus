@@ -29,6 +29,9 @@ const MAX_POB2_RESP_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_POB2_PLAYER_STATS: usize = 512;
 const MAX_POB2_ITEMS: usize = 2048;
 const MAX_POB2_EQUIPPED_SLOTS: usize = 64;
+const MAX_POB2_PASSIVES: usize = 512;
+const MAX_POB2_SKILL_GROUPS: usize = 24;
+const MAX_POB2_GEMS_PER_GROUP: usize = 12;
 const MAX_POB2_CLONED_ITEM_BYTES: usize = 2 * 1024 * 1024;
 const MAX_POB2_LOCAL_CHANGES: usize = 32;
 const POB2_WORKER_TIMEOUT_SECS: u64 = 20;
@@ -105,6 +108,36 @@ pub struct Pob2LocalEquipChange {
     pub equipped_at: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Pob2SkillGem {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quality: Option<u32>,
+    pub enabled: bool,
+    pub is_support: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Pob2SkillGroup {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slot: Option<String>,
+    pub enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub main_active_skill: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_skill: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub support_gems: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gems: Vec<Pob2SkillGem>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pob2ParsedBuild {
@@ -117,6 +150,14 @@ pub struct Pob2ParsedBuild {
     pub active_weapon_set: i64,
     pub stats: HashMap<String, f64>,
     pub items: Vec<Pob2EquippedItem>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub passives: Vec<u32>,
+    #[serde(rename = "weaponSet1Passives", default, skip_serializing_if = "Vec::is_empty")]
+    pub weapon_set_1_passives: Vec<u32>,
+    #[serde(rename = "weaponSet2Passives", default, skip_serializing_if = "Vec::is_empty")]
+    pub weapon_set_2_passives: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<Pob2SkillGroup>,
 }
 
 struct TempDirGuard(PathBuf);
@@ -979,6 +1020,9 @@ pub fn parse_pob2_xml_summary(xml: &str, path: &Path) -> Result<Pob2ParsedBuild,
         spos = end;
     }
 
+    let (passives, weapon_set_1_passives, weapon_set_2_passives) = parse_pob2_xml_passives(xml);
+    let skills = parse_pob2_xml_skills(xml);
+
     let name = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -995,7 +1039,405 @@ pub fn parse_pob2_xml_summary(xml: &str, path: &Path) -> Result<Pob2ParsedBuild,
         active_weapon_set,
         stats,
         items: equipped,
+        passives,
+        weapon_set_1_passives,
+        weapon_set_2_passives,
+        skills,
     })
+}
+
+/// Quote-aware end-of-open-tag locator so attribute values containing `>` (e.g. `title="Lv 80 -> 95"`)
+/// never truncate tag extraction.
+fn find_tag_end(xml: &str, start: usize) -> Option<usize> {
+    let bytes = xml.as_bytes();
+    let mut i = start;
+    let mut in_quote: Option<u8> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = in_quote {
+            if b == q {
+                in_quote = None;
+            }
+        } else if b == b'"' || b == b'\'' {
+            in_quote = Some(b);
+        } else if b == b'>' {
+            return Some(i + 1);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn parse_node_id_csv(raw: &str, out: &mut Vec<u32>, seen: &mut HashSet<u32>, cap: usize) {
+    for tok in raw.split(|c: char| c == ',' || c.is_ascii_whitespace()) {
+        if out.len() >= cap {
+            break;
+        }
+        let t = tok.trim();
+        if t.is_empty() {
+            continue;
+        }
+        if let Ok(id) = t.parse::<u32>() {
+            if seen.insert(id) {
+                out.push(id);
+            }
+        }
+    }
+}
+
+/// Bounded extraction of active `<Spec>` passive nodes + weapon-set node lists from `<Tree>`.
+fn parse_pob2_xml_passives(xml: &str) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+    let Some(tree_start) = find_open_tag(xml, 0, "<Tree") else {
+        return (Vec::new(), Vec::new(), Vec::new());
+    };
+    let Some(tree_open_end) = find_tag_end(xml, tree_start) else {
+        return (Vec::new(), Vec::new(), Vec::new());
+    };
+    let tree_open_tag = &xml[tree_start..tree_open_end];
+    if tree_open_tag.trim_end().ends_with("/>") {
+        return (Vec::new(), Vec::new(), Vec::new());
+    }
+    let tree_end = xml[tree_open_end..]
+        .find("</Tree>")
+        .map(|rel| tree_open_end + rel)
+        .unwrap_or(xml.len());
+    let tree_block = &xml[tree_open_end..tree_end];
+
+    let active_spec_raw = extract_xml_attr(tree_open_tag, "activeSpec");
+    let active_spec_idx = active_spec_raw
+        .as_deref()
+        .and_then(|s| s.trim().parse::<usize>().ok())
+        .filter(|&n| n >= 1);
+
+    let mut chosen_spec: Option<(&str, &str)> = None;
+    let mut first_spec: Option<(&str, &str)> = None;
+    let mut pos = 0usize;
+    let mut spec_idx = 0usize;
+
+    while spec_idx < 32 {
+        let Some(s_start) = find_open_tag(tree_block, pos, "<Spec") else {
+            break;
+        };
+        let Some(s_open_end) = find_tag_end(tree_block, s_start) else {
+            break;
+        };
+        let open_tag = &tree_block[s_start..s_open_end];
+        let is_self_closing = open_tag.trim_end().ends_with("/>");
+        let (body, next_pos) = if is_self_closing {
+            ("", s_open_end)
+        } else {
+            let s_end = tree_block[s_open_end..]
+                .find("</Spec>")
+                .map(|rel| s_open_end + rel)
+                .unwrap_or(tree_block.len());
+            (
+                &tree_block[s_open_end..s_end],
+                if s_end < tree_block.len() {
+                    s_end + 7
+                } else {
+                    tree_block.len()
+                },
+            )
+        };
+        spec_idx += 1;
+        if first_spec.is_none() {
+            first_spec = Some((open_tag, body));
+        }
+        let id_match = active_spec_raw
+            .as_deref()
+            .zip(extract_xml_attr(open_tag, "id"))
+            .map(|(want, got)| want.trim() == got.trim())
+            .unwrap_or(false);
+        if id_match || active_spec_idx == Some(spec_idx) {
+            chosen_spec = Some((open_tag, body));
+            break;
+        }
+        pos = next_pos;
+    }
+
+    let Some((spec_tag, spec_body)) = chosen_spec.or(first_spec) else {
+        return (Vec::new(), Vec::new(), Vec::new());
+    };
+
+    let mut passives = Vec::new();
+    let mut seen_main = HashSet::new();
+    if let Some(nodes_csv) = extract_xml_attr(spec_tag, "nodes") {
+        parse_node_id_csv(&nodes_csv, &mut passives, &mut seen_main, MAX_POB2_PASSIVES);
+    }
+
+    let mut ws1 = Vec::new();
+    let mut seen_ws1 = HashSet::new();
+    let mut ws2 = Vec::new();
+    let mut seen_ws2 = HashSet::new();
+
+    if let Some(csv) = extract_xml_attr(spec_tag, "weaponSet1Nodes") {
+        parse_node_id_csv(&csv, &mut ws1, &mut seen_ws1, MAX_POB2_PASSIVES);
+    }
+    if let Some(csv) = extract_xml_attr(spec_tag, "weaponSet2Nodes")
+        .or_else(|| extract_xml_attr(spec_tag, "secondaryNodes"))
+    {
+        parse_node_id_csv(&csv, &mut ws2, &mut seen_ws2, MAX_POB2_PASSIVES);
+    }
+
+    // PoB2 XML saves weapon set passives as child `<WeaponSet1 nodes="..."/>` / `<WeaponSet2 nodes="..."/>`
+    for (tag_name, target, seen) in [
+        ("<WeaponSet1", &mut ws1, &mut seen_ws1),
+        ("<WeaponSet2", &mut ws2, &mut seen_ws2),
+    ] {
+        let mut wpos = 0usize;
+        let mut guard = 0usize;
+        while guard < 8 {
+            let Some(ws_start) = find_open_tag(spec_body, wpos, tag_name) else {
+                break;
+            };
+            let Some(ws_end) = find_tag_end(spec_body, ws_start) else {
+                break;
+            };
+            if let Some(csv) = extract_xml_attr(&spec_body[ws_start..ws_end], "nodes") {
+                parse_node_id_csv(&csv, target, seen, MAX_POB2_PASSIVES);
+            }
+            wpos = ws_end;
+            guard += 1;
+        }
+    }
+
+    // Also accept `<WeaponSet id="1" nodes="..."/>` / `<WeaponSet id="2" nodes="..."/>`
+    let mut wpos = 0usize;
+    let mut guard = 0usize;
+    while guard < 8 {
+        let Some(ws_start) = find_open_tag(spec_body, wpos, "<WeaponSet") else {
+            break;
+        };
+        let Some(ws_end) = find_tag_end(spec_body, ws_start) else {
+            break;
+        };
+        let wtag = &spec_body[ws_start..ws_end];
+        if let Some(csv) = extract_xml_attr(wtag, "nodes") {
+            match extract_xml_attr(wtag, "id").as_deref().map(str::trim) {
+                Some("1") => parse_node_id_csv(&csv, &mut ws1, &mut seen_ws1, MAX_POB2_PASSIVES),
+                Some("2") => parse_node_id_csv(&csv, &mut ws2, &mut seen_ws2, MAX_POB2_PASSIVES),
+                _ => {}
+            }
+        }
+        wpos = ws_end;
+        guard += 1;
+    }
+
+    (passives, ws1, ws2)
+}
+
+/// Bounded extraction of active `<SkillSet>` socket groups and enabled `<Gem>` entries from `<Skills>`.
+fn parse_pob2_xml_skills(xml: &str) -> Vec<Pob2SkillGroup> {
+    let Some(skills_start) = find_open_tag(xml, 0, "<Skills") else {
+        return Vec::new();
+    };
+    let Some(skills_open_end) = find_tag_end(xml, skills_start) else {
+        return Vec::new();
+    };
+    let skills_open_tag = &xml[skills_start..skills_open_end];
+    if skills_open_tag.trim_end().ends_with("/>") {
+        return Vec::new();
+    }
+    let skills_end = xml[skills_open_end..]
+        .find("</Skills>")
+        .map(|rel| skills_open_end + rel)
+        .unwrap_or(xml.len());
+    let skills_block = &xml[skills_open_end..skills_end];
+
+    let active_set_id = extract_xml_attr(skills_open_tag, "activeSkillSet");
+    let mut chosen_set: Option<&str> = None;
+    let mut first_set: Option<&str> = None;
+    let mut pos = 0usize;
+    let mut set_count = 0usize;
+
+    while set_count < 32 {
+        let Some(ss_start) = find_open_tag(skills_block, pos, "<SkillSet") else {
+            break;
+        };
+        let Some(ss_open_end) = find_tag_end(skills_block, ss_start) else {
+            break;
+        };
+        let open_tag = &skills_block[ss_start..ss_open_end];
+        let is_self_closing = open_tag.trim_end().ends_with("/>");
+        let (body, next_pos) = if is_self_closing {
+            ("", ss_open_end)
+        } else {
+            let ss_end = skills_block[ss_open_end..]
+                .find("</SkillSet>")
+                .map(|rel| ss_open_end + rel)
+                .unwrap_or(skills_block.len());
+            (
+                &skills_block[ss_open_end..ss_end],
+                if ss_end < skills_block.len() {
+                    ss_end + 11
+                } else {
+                    skills_block.len()
+                },
+            )
+        };
+        if first_set.is_none() {
+            first_set = Some(body);
+        }
+        if active_set_id.is_some()
+            && extract_xml_attr(open_tag, "id").as_deref().map(str::trim)
+                == active_set_id.as_deref().map(str::trim)
+        {
+            chosen_set = Some(body);
+            break;
+        }
+        pos = next_pos;
+        set_count += 1;
+    }
+
+    let skill_container = chosen_set.or(first_set).unwrap_or(skills_block);
+
+    let mut groups = Vec::new();
+    let mut spos = 0usize;
+    let mut scanned_groups = 0usize;
+
+    while groups.len() < MAX_POB2_SKILL_GROUPS && scanned_groups < 128 {
+        let Some(sk_start) = find_open_tag(skill_container, spos, "<Skill") else {
+            break;
+        };
+        let Some(sk_open_end) = find_tag_end(skill_container, sk_start) else {
+            break;
+        };
+        let open_tag = &skill_container[sk_start..sk_open_end];
+        let is_self_closing = open_tag.trim_end().ends_with("/>");
+        let (body, next_pos) = if is_self_closing {
+            ("", sk_open_end)
+        } else {
+            let sk_end = skill_container[sk_open_end..]
+                .find("</Skill>")
+                .map(|rel| sk_open_end + rel)
+                .unwrap_or(skill_container.len());
+            (
+                &skill_container[sk_open_end..sk_end],
+                if sk_end < skill_container.len() {
+                    sk_end + 8
+                } else {
+                    skill_container.len()
+                },
+            )
+        };
+        spos = next_pos;
+        scanned_groups += 1;
+
+        let enabled = extract_xml_attr(open_tag, "enabled")
+            .map(|v| !v.trim().eq_ignore_ascii_case("false"))
+            .unwrap_or(true);
+        let removed = extract_xml_attr(open_tag, "removed")
+            .map(|v| v.trim().eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+        if !enabled || removed || body.is_empty() {
+            continue;
+        }
+
+        let label = extract_xml_attr(open_tag, "label")
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let slot = extract_xml_attr(open_tag, "slot")
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let main_active_skill = extract_xml_attr(open_tag, "mainActiveSkill")
+            .and_then(|s| s.trim().parse::<u32>().ok())
+            .filter(|&n| n >= 1);
+
+        let mut gems = Vec::new();
+        let mut active_names: Vec<String> = Vec::new();
+        let mut support_gems: Vec<String> = Vec::new();
+        let mut seen_supports: HashSet<String> = HashSet::new();
+
+        let mut gpos = 0usize;
+        let mut scanned_gems = 0usize;
+        while gems.len() < MAX_POB2_GEMS_PER_GROUP && scanned_gems < 64 {
+            let Some(g_start) = find_open_tag(body, gpos, "<Gem") else {
+                break;
+            };
+            let Some(g_open_end) = find_tag_end(body, g_start) else {
+                break;
+            };
+            let g_tag = &body[g_start..g_open_end];
+            gpos = g_open_end;
+            scanned_gems += 1;
+
+            let gem_enabled = extract_xml_attr(g_tag, "enabled")
+                .map(|v| !v.trim().eq_ignore_ascii_case("false"))
+                .unwrap_or(true);
+            if !gem_enabled {
+                continue;
+            }
+
+            let skill_id = extract_xml_attr(g_tag, "skillId")
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let gem_id = extract_xml_attr(g_tag, "gemId")
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let name_spec = extract_xml_attr(g_tag, "nameSpec")
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+
+            let Some(name) = name_spec.or_else(|| skill_id.clone()) else {
+                continue;
+            };
+
+            let is_support = gem_id
+                .as_deref()
+                .map(|s| s.to_ascii_lowercase().contains("support"))
+                .unwrap_or(false)
+                || skill_id
+                    .as_deref()
+                    .map(|s| s.to_ascii_lowercase().contains("support"))
+                    .unwrap_or(false)
+                || name.to_ascii_lowercase().contains("support");
+
+            let level = extract_xml_attr(g_tag, "level")
+                .and_then(|s| s.trim().parse::<u32>().ok())
+                .filter(|&v| v > 0);
+            let quality = extract_xml_attr(g_tag, "quality")
+                .and_then(|s| s.trim().parse::<u32>().ok());
+
+            if is_support {
+                let low = name.to_ascii_lowercase();
+                if seen_supports.insert(low) {
+                    support_gems.push(name.clone());
+                }
+            } else {
+                active_names.push(name.clone());
+            }
+
+            gems.push(Pob2SkillGem {
+                name,
+                level,
+                quality,
+                enabled: true,
+                is_support,
+            });
+        }
+
+        if active_names.is_empty() {
+            continue;
+        }
+
+        let active_idx = main_active_skill
+            .map(|n| (n as usize).saturating_sub(1))
+            .filter(|&idx| idx < active_names.len())
+            .unwrap_or(0);
+        let active_skill = Some(active_names[active_idx].clone());
+
+        groups.push(Pob2SkillGroup {
+            label,
+            slot,
+            enabled: true,
+            main_active_skill,
+            active_skill,
+            support_gems,
+            gems,
+        });
+    }
+
+    groups
 }
 
 /// Strictly verifies every canonical number (including sign polarity & locale formats)
@@ -3363,5 +3805,97 @@ Implicits: 0
         let err = read_bounded_daemon_frame(&mut huge_cursor, &mut buf, 64).unwrap_err();
         assert!(err.contains("exceeded"));
         assert!(buf.len() <= 65);
+    }
+
+    #[test]
+    fn parses_pob2_xml_active_tree_passives_weapon_sets_and_skill_groups() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build className="Ranger" ascendClassName="Deadeye" level="92" mainSocketGroup="1"/>
+  <Tree activeSpec="2">
+    <Spec title="Leveling" nodes="10,20,30"/>
+    <Spec title="Endgame -> 92" nodes="100,200,300,200,400">
+      <WeaponSet1 nodes="200,300"/>
+      <WeaponSet2 nodes="400"/>
+    </Spec>
+  </Tree>
+  <Skills activeSkillSet="2">
+    <SkillSet id="1">
+      <Skill enabled="true">
+        <Gem nameSpec="Old Leveling Arrow" skillId="OldArrowPlayer" level="5" enabled="true"/>
+      </Skill>
+    </SkillSet>
+    <SkillSet id="2">
+      <Skill enabled="true" label="Main Clear" slot="Weapon 1" mainActiveSkill="1">
+        <Gem nameSpec="Lightning Arrow" skillId="LightningArrowPlayer" gemId="Metadata/Items/Gems/SkillGemLightningArrow" level="20" quality="20" enabled="true">
+          <StatSetIndex grantedEffect="LightningArrowPlayer" index="1"/>
+        </Gem>
+        <Gem nameSpec="Martial Tempo" skillId="SupportMartialTempoPlayer" gemId="Metadata/Items/Gems/SupportGemMartialTempo" level="20" quality="0" enabled="true"/>
+        <Gem nameSpec="Primal Armament" skillId="SupportPrimalArmamentPlayer" level="20" quality="10" enabled="true"/>
+        <Gem nameSpec="Disabled Support" skillId="SupportDisabledPlayer" enabled="false"/>
+      </Skill>
+      <Skill enabled="false" label="Bench">
+        <Gem nameSpec="Ice Shot" skillId="IceShotPlayer" enabled="true"/>
+      </Skill>
+      <Skill enabled="true" removed="true" label="Removed">
+        <Gem nameSpec="Gas Arrow" skillId="GasArrowPlayer" enabled="true"/>
+      </Skill>
+      <Skill enabled="true" label="Single Target">
+        <Gem nameSpec="Lightning Rod" skillId="LightningRodPlayer" level="19" enabled="true"/>
+        <Gem nameSpec="Scattershot Support" level="19" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items><ItemSet id="1"/></Items>
+</PathOfBuilding2>"#;
+
+        let parsed = parse_pob2_xml_summary(xml, Path::new("C:\\Builds\\LA_Deadeye.xml")).unwrap();
+
+        // Active Spec #2 selected (with `>` inside title attribute handled safely) + deduped nodes
+        assert_eq!(parsed.passives, vec![100, 200, 300, 400]);
+        assert_eq!(parsed.weapon_set_1_passives, vec![200, 300]);
+        assert_eq!(parsed.weapon_set_2_passives, vec![400]);
+
+        // Active SkillSet #2 selected; disabled & removed groups and disabled gems skipped
+        assert_eq!(parsed.skills.len(), 2);
+        assert_eq!(parsed.skills[0].label.as_deref(), Some("Main Clear"));
+        assert_eq!(parsed.skills[0].slot.as_deref(), Some("Weapon 1"));
+        assert_eq!(parsed.skills[0].active_skill.as_deref(), Some("Lightning Arrow"));
+        assert_eq!(
+            parsed.skills[0].support_gems,
+            vec!["Martial Tempo", "Primal Armament"]
+        );
+        assert_eq!(parsed.skills[0].gems.len(), 3);
+        assert!(!parsed.skills[0].gems[0].is_support);
+        assert!(parsed.skills[0].gems[1].is_support);
+        assert!(parsed.skills[0].gems[2].is_support);
+        assert_eq!(parsed.skills[1].active_skill.as_deref(), Some("Lightning Rod"));
+        assert_eq!(parsed.skills[1].support_gems, vec!["Scattershot Support"]);
+
+        // Exact wire JSON camelCase contract matching TypeScript `Pob2BuildDetail`
+        let wire = serde_json::to_value(&parsed).unwrap();
+        assert_eq!(wire["passives"], serde_json::json!([100, 200, 300, 400]));
+        assert_eq!(wire["weaponSet1Passives"], serde_json::json!([200, 300]));
+        assert_eq!(wire["weaponSet2Passives"], serde_json::json!([400]));
+        assert_eq!(wire["skills"][0]["activeSkill"], "Lightning Arrow");
+        assert_eq!(
+            wire["skills"][0]["supportGems"],
+            serde_json::json!(["Martial Tempo", "Primal Armament"])
+        );
+        assert_eq!(wire["skills"][0]["gems"][1]["isSupport"], true);
+
+        // Fallback when `<Skills>` contains `<Skill>` directly without `<SkillSet>` & self-closing `<Spec/>`
+        let direct_xml = r#"<PathOfBuilding2>
+            <Tree><Spec nodes="11,22"/></Tree>
+            <Skills><Skill enabled="true"><Gem nameSpec="Cyclone" skillId="CyclonePlayer" enabled="true"/></Skill></Skills>
+        </PathOfBuilding2>"#;
+        let direct = parse_pob2_xml_summary(direct_xml, Path::new("C:\\Builds\\Direct.xml")).unwrap();
+        assert_eq!(direct.passives, vec![11, 22]);
+        assert!(direct.weapon_set_1_passives.is_empty());
+        assert_eq!(direct.skills.len(), 1);
+        assert_eq!(direct.skills[0].active_skill.as_deref(), Some("Cyclone"));
+        let direct_wire = serde_json::to_value(&direct).unwrap();
+        assert!(direct_wire.get("weaponSet1Passives").is_none());
+        assert!(direct_wire.get("weaponSet2Passives").is_none());
     }
 }

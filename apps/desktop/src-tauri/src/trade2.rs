@@ -586,42 +586,144 @@ struct ListingMods {
     enchant: Vec<String>,
     fractured: Vec<String>,
     desecrated: Vec<String>,
+    veiled: Vec<String>,
     rune: Vec<String>,
+    forgemarked: bool,
+    #[cfg_attr(not(test), allow(dead_code))]
+    breach: bool,
 }
 
-/// Reads the mod lines of a Trade2 item. Each mod is an object holding its text in `description` and
-/// its kind in `domain`: fractured and desecrated mods are listed inside `explicitMods`. Plain strings
-/// in one array per kind, the older format, are still accepted.
+fn mod_entry_has_flag(entry: &Value, flag_names: &[&str]) -> bool {
+    match entry.get("flags") {
+        Some(Value::Object(map)) => map.iter().any(|(k, v)| {
+            v.as_bool() == Some(true)
+                && flag_names.iter().any(|name| k.eq_ignore_ascii_case(name))
+        }),
+        Some(Value::Array(arr)) => arr.iter().filter_map(|v| v.as_str()).any(|s| {
+            let trimmed = s.trim();
+            flag_names
+                .iter()
+                .any(|name| trimmed.eq_ignore_ascii_case(name))
+        }),
+        _ => false,
+    }
+}
+
+fn parse_frame_type_value(v: &Value) -> Option<u64> {
+    if let Some(n) = v.as_u64() {
+        return Some(n);
+    }
+    if let Some(s) = v.as_str() {
+        let trimmed = s.trim();
+        if let Ok(n) = trimmed.parse::<u64>() {
+            return Some(n);
+        }
+        return match trimmed.to_ascii_lowercase().as_str() {
+            "normal" => Some(0),
+            "magic" => Some(1),
+            "rare" => Some(2),
+            "unique" => Some(3),
+            "gem" => Some(4),
+            "currency" => Some(5),
+            "divination" | "divinationcard" | "divination_card" => Some(6),
+            "quest" => Some(7),
+            "prophecy" | "omen" => Some(8),
+            "foil" | "relic" => Some(9),
+            "necropolis" => Some(10),
+            _ => None,
+        };
+    }
+    None
+}
+
+/// Reads PoE2 1.0.0 `frameTypeId` with fallback to deprecated `frameType`.
+fn item_frame_type_id(item: Option<&Value>) -> Option<u64> {
+    let it = item?;
+    it.get("frameTypeId")
+        .and_then(parse_frame_type_value)
+        .or_else(|| it.get("frameType").and_then(parse_frame_type_value))
+}
+
+fn item_rarity_from_frame_type(item: Option<&Value>) -> &'static str {
+    match item_frame_type_id(item) {
+        Some(0) => "Normal",
+        Some(1) => "Magic",
+        Some(2) => "Rare",
+        Some(3 | 9 | 10) => "Unique",
+        _ => "Rare",
+    }
+}
+
+/// Reads the mod lines of a Trade2 item. Each mod is an object holding its text in `description`,
+/// its kind in `domain`, and optional PoE2 1.0.0 metadata in `flags`: fractured, desecrated, and
+/// veiled mods may appear in dedicated arrays or inside `explicitMods`. Plain strings in one array
+/// per kind (legacy format) are still accepted.
 fn collect_listing_mods(item: Option<&Value>) -> ListingMods {
     let mut out = ListingMods::default();
+    if let Some(it) = item {
+        if it.get("forgemarked").and_then(|v| v.as_bool()).unwrap_or(false)
+            || it.get("forgemark").and_then(|v| v.as_bool()).unwrap_or(false)
+        {
+            out.forgemarked = true;
+        }
+        if it.get("breach").and_then(|v| v.as_bool()).unwrap_or(false) {
+            out.breach = true;
+        }
+    }
     for (field, field_domain) in [
         ("implicitMods", "implicit"),
         ("explicitMods", "explicit"),
         ("enchantMods", "enchant"),
         ("fracturedMods", "fractured"),
         ("desecratedMods", "desecrated"),
+        ("veiledMods", "veiled"),
         ("runeMods", "rune"),
     ] {
         let Some(entries) = item.and_then(|i| i.get(field)).and_then(|v| v.as_array()) else {
             continue;
         };
         for entry in entries.iter().take(16) {
+            let domain = entry
+                .get("domain")
+                .and_then(|d| d.as_str())
+                .map(|s| s.trim().to_ascii_lowercase());
+            if mod_entry_has_flag(entry, &["forgemark", "forgemarked"])
+                || matches!(domain.as_deref(), Some("forgemark" | "forgemarked"))
+            {
+                out.forgemarked = true;
+            }
+            if mod_entry_has_flag(entry, &["breach"])
+                || matches!(domain.as_deref(), Some("breach"))
+            {
+                out.breach = true;
+            }
             let text = entry
                 .as_str()
                 .or_else(|| entry.get("description").and_then(|d| d.as_str()));
             let Some(text) = text.map(str::trim).filter(|t| !t.is_empty()) else {
                 continue;
             };
-            let bucket = match entry.get("domain").and_then(|d| d.as_str()) {
-                Some("fractured") => "fractured",
-                Some("desecrated") => "desecrated",
-                _ => field_domain,
+            let bucket = if matches!(domain.as_deref(), Some("fractured"))
+                || mod_entry_has_flag(entry, &["fractured"])
+            {
+                "fractured"
+            } else if matches!(domain.as_deref(), Some("desecrated"))
+                || mod_entry_has_flag(entry, &["desecrated"])
+            {
+                "desecrated"
+            } else if matches!(domain.as_deref(), Some("veiled"))
+                || mod_entry_has_flag(entry, &["veiled"])
+            {
+                "veiled"
+            } else {
+                field_domain
             };
             let list = match bucket {
                 "implicit" => &mut out.implicit,
                 "enchant" => &mut out.enchant,
                 "fractured" => &mut out.fractured,
                 "desecrated" => &mut out.desecrated,
+                "veiled" => &mut out.veiled,
                 "rune" => &mut out.rune,
                 _ => &mut out.explicit,
             };
@@ -629,6 +731,188 @@ fn collect_listing_mods(item: Option<&Value>) -> ListingMods {
         }
     }
     out
+}
+
+fn normalize_trade2_listing_entry(entry: &Value) -> Option<Value> {
+    let listing = entry.get("listing")?;
+    let price = listing.get("price")?;
+    let amount = price.get("amount")?.as_f64()?;
+    if !amount.is_finite() || amount <= 0.0 {
+        return None;
+    }
+    let currency = price.get("currency")?.as_str()?.to_string();
+    let fee = listing.get("fee").and_then(|v| v.as_u64());
+    let is_instant = fee.is_some();
+    let whisper = listing
+        .get("whisper")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let account_obj = listing.get("account");
+    let account = account_obj
+        .and_then(|a| a.get("name"))
+        .and_then(|n| n.as_str())
+        .unwrap_or("Unknown")
+        .to_string();
+    let online_val = account_obj.and_then(|a| a.get("online"));
+    let is_online_obj = online_val.map(|o| !o.is_null()).unwrap_or(false);
+    let online_status = online_val
+        .and_then(|o| o.get("status"))
+        .and_then(|s| s.as_str())
+        .unwrap_or("");
+    let seller_status = if is_instant {
+        "securable"
+    } else if !is_online_obj {
+        "offline"
+    } else if online_status.eq_ignore_ascii_case("afk") {
+        "afk"
+    } else {
+        "online"
+    };
+    let indexed_at = listing
+        .get("indexed")
+        .and_then(|i| i.as_str())
+        .unwrap_or("")
+        .to_string();
+    let item = entry.get("item");
+    let name = item
+        .and_then(|i| i.get("name"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let type_line = item
+        .and_then(|i| i.get("typeLine"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let base_type = item
+        .and_then(|i| i.get("baseType"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(type_line);
+    let item_name = if !name.is_empty() && !type_line.is_empty() {
+        format!("{name} {type_line}")
+    } else if !type_line.is_empty() {
+        type_line.to_string()
+    } else {
+        name.to_string()
+    };
+    let rarity = item_rarity_from_frame_type(item);
+    let mods = collect_listing_mods(item);
+    let sockets_count = item
+        .and_then(|i| i.get("sockets"))
+        .and_then(|v| v.as_array())
+        .map(|a| a.len() as u64)
+        .filter(|&n| n > 0);
+    let granted_skills: Vec<String> = item
+        .and_then(|i| i.get("grantedSkills"))
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .take(4)
+                .filter_map(|gs| {
+                    let val = gs
+                        .get("values")
+                        .and_then(|v| v.as_array())
+                        .and_then(|va| va.first())
+                        .and_then(|pair| pair.as_array())
+                        .and_then(|pa| pa.first())
+                        .and_then(|s| s.as_str())?;
+                    let clean = strip_poe_brackets(val);
+                    if clean.is_empty() {
+                        None
+                    } else {
+                        Some(format!("Grants Skill: {clean}"))
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let properties: Vec<Value> = item
+        .and_then(|i| i.get("properties"))
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|p| {
+                    let raw_name = p.get("name")?.as_str()?.trim();
+                    let canonical_name = canonicalize_trade2_property_name(raw_name)?;
+                    let vals: Vec<String> = p
+                        .get("values")
+                        .and_then(|v| v.as_array())
+                        .map(|va| {
+                            va.iter()
+                                .filter_map(|pair| {
+                                    pair.as_array()
+                                        .and_then(|pa| pa.first())
+                                        .and_then(|s| s.as_str())
+                                        .map(|s| s.trim().to_string())
+                                })
+                                .filter(|s| !s.is_empty())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    if vals.is_empty() {
+                        return None;
+                    }
+                    Some(serde_json::json!({
+                        "name": canonical_name,
+                        "value": vals.join(", "),
+                    }))
+                })
+                .take(14)
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut obj = serde_json::json!({
+        "id": entry.get("id").and_then(|v| v.as_str()).unwrap_or(""),
+        "amount": amount,
+        "currency": currency,
+        "account": account,
+        "indexedAt": indexed_at,
+        "itemName": item_name,
+        "baseType": base_type,
+        "rarity": rarity,
+        "itemLevel": item.and_then(|i| i.get("ilvl")).and_then(|v| v.as_u64()),
+        "corrupted": item.and_then(|i| i.get("corrupted")).and_then(|v| v.as_bool()).unwrap_or(false),
+        "isInstantBuyout": is_instant,
+        "fee": fee,
+        "whisper": whisper,
+        "sellerStatus": seller_status,
+    });
+    if let Some(m) = obj.as_object_mut() {
+        if mods.forgemarked {
+            m.insert("forgemarked".to_string(), Value::Bool(true));
+        }
+        if let Some(sc) = sockets_count {
+            m.insert("sockets".to_string(), Value::from(sc));
+        }
+        if !granted_skills.is_empty() {
+            m.insert("grantedSkills".to_string(), serde_json::json!(granted_skills));
+        }
+        if !properties.is_empty() {
+            m.insert("properties".to_string(), Value::Array(properties));
+        }
+        if !mods.implicit.is_empty() {
+            m.insert("implicitMods".to_string(), serde_json::json!(mods.implicit));
+        }
+        if !mods.explicit.is_empty() {
+            m.insert("explicitMods".to_string(), serde_json::json!(mods.explicit));
+        }
+        if !mods.enchant.is_empty() {
+            m.insert("enchantMods".to_string(), serde_json::json!(mods.enchant));
+        }
+        if !mods.fractured.is_empty() {
+            m.insert("fracturedMods".to_string(), serde_json::json!(mods.fractured));
+        }
+        if !mods.desecrated.is_empty() {
+            m.insert("desecratedMods".to_string(), serde_json::json!(mods.desecrated));
+        }
+        if !mods.veiled.is_empty() {
+            m.insert("veiledMods".to_string(), serde_json::json!(mods.veiled));
+        }
+        if !mods.rune.is_empty() {
+            m.insert("runeMods".to_string(), serde_json::json!(mods.rune));
+        }
+    }
+    Some(obj)
 }
 
 /// When GGG rejects an unknown/localized `query.type`, safely broaden the query by dropping
@@ -2712,188 +2996,7 @@ pub async fn query_trade2_price_check(
         .and_then(|v| v.as_array())
         .map(|arr| {
             arr.iter()
-                .filter_map(|entry| {
-                    let listing = entry.get("listing")?;
-                    let price = listing.get("price")?;
-                    let amount = price.get("amount")?.as_f64()?;
-                    if !amount.is_finite() || amount <= 0.0 {
-                        return None;
-                    }
-                    let currency = price.get("currency")?.as_str()?.to_string();
-                    let fee = listing.get("fee").and_then(|v| v.as_u64());
-                    let is_instant = fee.is_some();
-                    let whisper = listing
-                        .get("whisper")
-                        .and_then(|v| v.as_str())
-                        .map(|s| s.to_string());
-                    let account_obj = listing.get("account");
-                    let account = account_obj
-                        .and_then(|a| a.get("name"))
-                        .and_then(|n| n.as_str())
-                        .unwrap_or("Unknown")
-                        .to_string();
-                    let online_val = account_obj.and_then(|a| a.get("online"));
-                    let is_online_obj = online_val.map(|o| !o.is_null()).unwrap_or(false);
-                    let online_status = online_val
-                        .and_then(|o| o.get("status"))
-                        .and_then(|s| s.as_str())
-                        .unwrap_or("");
-                    let seller_status = if is_instant {
-                        "securable"
-                    } else if !is_online_obj {
-                        "offline"
-                    } else if online_status.eq_ignore_ascii_case("afk") {
-                        "afk"
-                    } else {
-                        "online"
-                    };
-                    let indexed_at = listing
-                        .get("indexed")
-                        .and_then(|i| i.as_str())
-                        .unwrap_or("")
-                        .to_string();
-                    let item = entry.get("item");
-                    let name = item
-                        .and_then(|i| i.get("name"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("");
-                    let type_line = item
-                        .and_then(|i| i.get("typeLine"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("");
-                    let base_type = item
-                        .and_then(|i| i.get("baseType"))
-                        .and_then(|v| v.as_str())
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or(type_line);
-                    let item_name = if !name.is_empty() && !type_line.is_empty() {
-                        format!("{name} {type_line}")
-                    } else if !type_line.is_empty() {
-                        type_line.to_string()
-                    } else {
-                        name.to_string()
-                    };
-                    let rarity = match item.and_then(|i| i.get("frameType")).and_then(|v| v.as_u64())
-                    {
-                        Some(0) => "Normal",
-                        Some(1) => "Magic",
-                        Some(2) => "Rare",
-                        Some(3 | 9 | 10) => "Unique",
-                        _ => "Rare",
-                    };
-                    let mods = collect_listing_mods(item);
-                    let sockets_count = item
-                        .and_then(|i| i.get("sockets"))
-                        .and_then(|v| v.as_array())
-                        .map(|a| a.len() as u64)
-                        .filter(|&n| n > 0);
-                    let granted_skills: Vec<String> = item
-                        .and_then(|i| i.get("grantedSkills"))
-                        .and_then(|v| v.as_array())
-                        .map(|arr| {
-                            arr.iter()
-                                .take(4)
-                                .filter_map(|gs| {
-                                    let val = gs
-                                        .get("values")
-                                        .and_then(|v| v.as_array())
-                                        .and_then(|va| va.first())
-                                        .and_then(|pair| pair.as_array())
-                                        .and_then(|pa| pa.first())
-                                        .and_then(|s| s.as_str())?;
-                                    let clean = strip_poe_brackets(val);
-                                    if clean.is_empty() {
-                                        None
-                                    } else {
-                                        Some(format!("Grants Skill: {clean}"))
-                                    }
-                                })
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    let properties: Vec<Value> = item
-                        .and_then(|i| i.get("properties"))
-                        .and_then(|v| v.as_array())
-                        .map(|arr| {
-                            arr.iter()
-                                .filter_map(|p| {
-                                    let raw_name = p.get("name")?.as_str()?.trim();
-                                    let canonical_name = canonicalize_trade2_property_name(raw_name)?;
-                                    let vals: Vec<String> = p
-                                        .get("values")
-                                        .and_then(|v| v.as_array())
-                                        .map(|va| {
-                                            va.iter()
-                                                .filter_map(|pair| {
-                                                    pair.as_array()
-                                                        .and_then(|pa| pa.first())
-                                                        .and_then(|s| s.as_str())
-                                                        .map(|s| s.trim().to_string())
-                                                })
-                                                .filter(|s| !s.is_empty())
-                                                .collect()
-                                        })
-                                        .unwrap_or_default();
-                                    if vals.is_empty() {
-                                        return None;
-                                    }
-                                    Some(serde_json::json!({
-                                        "name": canonical_name,
-                                        "value": vals.join(", "),
-                                    }))
-                                })
-                                .take(14)
-                                .collect()
-                        })
-                        .unwrap_or_default();
-
-                    let mut obj = serde_json::json!({
-                        "id": entry.get("id").and_then(|v| v.as_str()).unwrap_or(""),
-                        "amount": amount,
-                        "currency": currency,
-                        "account": account,
-                        "indexedAt": indexed_at,
-                        "itemName": item_name,
-                        "baseType": base_type,
-                        "rarity": rarity,
-                        "itemLevel": item.and_then(|i| i.get("ilvl")).and_then(|v| v.as_u64()),
-                        "corrupted": item.and_then(|i| i.get("corrupted")).and_then(|v| v.as_bool()).unwrap_or(false),
-                        "isInstantBuyout": is_instant,
-                        "fee": fee,
-                        "whisper": whisper,
-                        "sellerStatus": seller_status,
-                    });
-                    if let Some(m) = obj.as_object_mut() {
-                        if let Some(sc) = sockets_count {
-                            m.insert("sockets".to_string(), Value::from(sc));
-                        }
-                        if !granted_skills.is_empty() {
-                            m.insert("grantedSkills".to_string(), serde_json::json!(granted_skills));
-                        }
-                        if !properties.is_empty() {
-                            m.insert("properties".to_string(), Value::Array(properties));
-                        }
-                        if !mods.implicit.is_empty() {
-                            m.insert("implicitMods".to_string(), serde_json::json!(mods.implicit));
-                        }
-                        if !mods.explicit.is_empty() {
-                            m.insert("explicitMods".to_string(), serde_json::json!(mods.explicit));
-                        }
-                        if !mods.enchant.is_empty() {
-                            m.insert("enchantMods".to_string(), serde_json::json!(mods.enchant));
-                        }
-                        if !mods.fractured.is_empty() {
-                            m.insert("fracturedMods".to_string(), serde_json::json!(mods.fractured));
-                        }
-                        if !mods.desecrated.is_empty() {
-                            m.insert("desecratedMods".to_string(), serde_json::json!(mods.desecrated));
-                        }
-                        if !mods.rune.is_empty() {
-                            m.insert("runeMods".to_string(), serde_json::json!(mods.rune));
-                        }
-                    }
-                    Some(obj)
-                })
+                .filter_map(normalize_trade2_listing_entry)
                 .collect()
         })
         .unwrap_or_default();
@@ -3282,5 +3385,102 @@ mod tests {
             2,
             "Req B's in-flight reservation must be preserved when Req A's older response arrives"
         );
+    }
+
+    #[test]
+    fn parses_ggg_1_0_veiled_mods_forgemarked_flags_and_frame_type_id() {
+        // 1) GGG PoE2 1.0.0 object format: veiledMods, mod-level flags (forgemark/forgemarked/veiled/breach), item-level forgemarked
+        let item_v10 = serde_json::json!({
+            "forgemarked": false,
+            "veiledMods": [
+                { "description": "+25% to Fire and Chaos Resistance", "domain": "veiled", "flags": { "veiled": true } }
+            ],
+            "explicitMods": [
+                { "description": "+95 to maximum Life", "domain": "explicit", "flags": { "forgemark": true } },
+                { "description": "+15% to all Elemental Resistances", "domain": "explicit", "flags": { "breach": true } },
+                { "description": "Veiled Suffix", "domain": "explicit", "flags": { "veiled": true } }
+            ]
+        });
+        let mods_v10 = collect_listing_mods(Some(&item_v10));
+        assert_eq!(
+            mods_v10.veiled,
+            vec!["Veiled Suffix", "+25% to Fire and Chaos Resistance"]
+        );
+        assert_eq!(
+            mods_v10.explicit,
+            vec!["+95 to maximum Life", "+15% to all Elemental Resistances"]
+        );
+        assert!(mods_v10.forgemarked, "mod-level forgemark flag must set forgemarked=true");
+        assert!(mods_v10.breach, "mod-level breach flag must set breach=true");
+
+        // 2) Legacy string array veiledMods + item-level forgemarked boolean + array flags
+        let legacy_item = serde_json::json!({
+            "forgemarked": true,
+            "veiledMods": ["Veiled Prefix"],
+            "explicitMods": [
+                { "description": "+40 to Spirit", "domain": "explicit", "flags": ["forgemarked", "breach"] }
+            ]
+        });
+        let legacy_mods = collect_listing_mods(Some(&legacy_item));
+        assert_eq!(legacy_mods.veiled, vec!["Veiled Prefix"]);
+        assert_eq!(legacy_mods.explicit, vec!["+40 to Spirit"]);
+        assert!(legacy_mods.forgemarked);
+        assert!(legacy_mods.breach);
+
+        // 3) Normalized Trade2 listing exposes veiledMods (when non-empty), forgemarked (only when true), and prefers frameTypeId over frameType
+        let listing_forgemarked_unique = serde_json::json!({
+            "id": "abc-1",
+            "listing": {
+                "price": { "amount": 2.5, "currency": "divine" },
+                "fee": 500,
+                "indexed": "2026-12-28T12:00:00Z",
+                "account": { "name": "ExileForge", "online": {} }
+            },
+            "item": {
+                "name": "Conqueror's Crown",
+                "typeLine": "Greathelm",
+                "baseType": "Greathelm",
+                "frameTypeId": 3,
+                "frameType": 2,
+                "ilvl": 82,
+                "forgemarked": true,
+                "veiledMods": [
+                    { "description": "+1 to Level of all Minion Skills", "domain": "veiled", "flags": { "veiled": true } }
+                ],
+                "explicitMods": [
+                    { "description": "+88 to maximum Life", "domain": "explicit" }
+                ]
+            }
+        });
+        let norm1 = normalize_trade2_listing_entry(&listing_forgemarked_unique)
+            .expect("listing should normalize");
+        assert_eq!(norm1["rarity"], "Unique", "frameTypeId=3 must override deprecated frameType=2");
+        assert_eq!(norm1["forgemarked"], true);
+        assert_eq!(
+            norm1["veiledMods"],
+            serde_json::json!(["+1 to Level of all Minion Skills"])
+        );
+
+        // 4) Non-forgemarked legacy listing (frameType only, no veiledMods) omits forgemarked & veiledMods
+        let listing_legacy = serde_json::json!({
+            "id": "abc-2",
+            "listing": {
+                "price": { "amount": 50, "currency": "exalted" },
+                "indexed": "2026-12-28T12:00:00Z",
+                "account": { "name": "ExileLegacy", "online": {} }
+            },
+            "item": {
+                "name": "",
+                "typeLine": "Sapphire Ring",
+                "baseType": "Sapphire Ring",
+                "frameType": 1,
+                "explicitMods": ["+30% to Cold Resistance"]
+            }
+        });
+        let norm2 = normalize_trade2_listing_entry(&listing_legacy)
+            .expect("legacy listing should normalize");
+        assert_eq!(norm2["rarity"], "Magic", "must fall back to frameType=1 when frameTypeId is absent");
+        assert!(norm2.get("forgemarked").is_none(), "forgemarked must be omitted when false");
+        assert!(norm2.get("veiledMods").is_none(), "veiledMods must be omitted when empty");
     }
 }

@@ -730,7 +730,9 @@ pub async fn fetch_poe_character_detail(
         return Err("Invalid character name".to_string());
     }
     let path = format!("/character/poe2/{}", urlencoding::encode(trimmed));
-    fetch_authed_json_with_retry(client, db_mutex, &path).await
+    let mut detail = fetch_authed_json_with_retry(client, db_mutex, &path).await?;
+    backfill_character_item_frame_types(&mut detail);
+    Ok(detail)
 }
 
 pub async fn fetch_poe_cloud_filters(
@@ -952,6 +954,105 @@ pub async fn fetch_poe_stash_tabs(
     }))
 }
 
+/// Reads PoE2 1.0.0 `frameTypeId` with fallback to deprecated `frameType`.
+fn parse_oauth_item_frame_type(it: &Value) -> Option<u64> {
+    fn parse_val(v: &Value) -> Option<u64> {
+        if let Some(n) = v.as_u64() {
+            return Some(n);
+        }
+        if let Some(s) = v.as_str() {
+            let trimmed = s.trim();
+            if let Ok(n) = trimmed.parse::<u64>() {
+                return Some(n);
+            }
+            return match trimmed.to_ascii_lowercase().as_str() {
+                "normal" => Some(0),
+                "magic" => Some(1),
+                "rare" => Some(2),
+                "unique" => Some(3),
+                "gem" => Some(4),
+                "currency" => Some(5),
+                "divination" | "divinationcard" | "divination_card" => Some(6),
+                "quest" => Some(7),
+                "prophecy" | "omen" => Some(8),
+                "foil" | "relic" => Some(9),
+                "necropolis" => Some(10),
+                _ => None,
+            };
+        }
+        None
+    }
+
+    it.get("frameTypeId")
+        .and_then(parse_val)
+        .or_else(|| it.get("frameType").and_then(parse_val))
+}
+
+fn backfill_item_array_frame_types(items: &mut [Value]) {
+    for item in items.iter_mut() {
+        if let Some(ft) = parse_oauth_item_frame_type(item) {
+            if let Some(obj) = item.as_object_mut() {
+                obj.insert("frameType".to_string(), Value::from(ft));
+            }
+        }
+        if let Some(socketed) = item.get_mut("socketedItems").and_then(|v| v.as_array_mut()) {
+            backfill_item_array_frame_types(socketed);
+        }
+    }
+}
+
+fn backfill_character_item_frame_types(detail: &mut Value) {
+    fn visit_container(container: &mut Value) {
+        for key in ["equipment", "inventory", "jewels", "items"] {
+            if let Some(arr) = container.get_mut(key).and_then(|v| v.as_array_mut()) {
+                backfill_item_array_frame_types(arr);
+            }
+        }
+    }
+    visit_container(detail);
+    if let Some(character) = detail.get_mut("character") {
+        visit_container(character);
+    }
+}
+
+fn normalize_stash_item(it: &Value) -> Value {
+    let gem_level = it
+        .get("properties")
+        .and_then(|p| p.as_array())
+        .and_then(|props| {
+            props.iter().find_map(|pr| {
+                let nm = strip_stash_bracket_markup(
+                    pr.get("name").and_then(|v| v.as_str())?,
+                );
+                if nm.eq_ignore_ascii_case("Level")
+                    || nm.eq_ignore_ascii_case("Gem Level")
+                    || nm.eq_ignore_ascii_case("Skill Level")
+                {
+                    pr.get("values")
+                        .and_then(|vs| vs.as_array())
+                        .and_then(|vs| vs.first())
+                        .and_then(|pair| pair.as_array())
+                        .and_then(|pair| pair.first())
+                        .and_then(|s| s.as_str())
+                        .and_then(|s| s.split_whitespace().next())
+                        .and_then(|s| s.parse::<u32>().ok())
+                } else {
+                    None
+                }
+            })
+        });
+    serde_json::json!({
+        "id": it.get("id").and_then(|v| v.as_str()).unwrap_or(""),
+        "name": it.get("name").and_then(|v| v.as_str()).unwrap_or(""),
+        "typeLine": it.get("typeLine").and_then(|v| v.as_str()).unwrap_or(""),
+        "baseType": it.get("baseType").and_then(|v| v.as_str()).unwrap_or(""),
+        "stackSize": it.get("stackSize").and_then(|v| v.as_u64()).unwrap_or(1),
+        "frameType": parse_oauth_item_frame_type(it).unwrap_or(0),
+        "ilvl": it.get("ilvl").and_then(|v| v.as_u64()),
+        "gemLevel": gem_level,
+    })
+}
+
 pub async fn fetch_poe_stash_items(
     client: &Client,
     db_mutex: &Mutex<Connection>,
@@ -976,48 +1077,7 @@ pub async fn fetch_poe_stash_items(
     let raw_items_arr = stash.get("items").and_then(|v| v.as_array());
     let truncated = raw_items_arr.map(|a| a.len() > 600).unwrap_or(false);
     let items: Vec<Value> = raw_items_arr
-        .map(|arr| {
-            arr.iter()
-                .take(600)
-                .map(|it| {
-                    let gem_level = it
-                        .get("properties")
-                        .and_then(|p| p.as_array())
-                        .and_then(|props| {
-                            props.iter().find_map(|pr| {
-                                let nm = strip_stash_bracket_markup(
-                                    pr.get("name").and_then(|v| v.as_str())?,
-                                );
-                                if nm.eq_ignore_ascii_case("Level")
-                                    || nm.eq_ignore_ascii_case("Gem Level")
-                                    || nm.eq_ignore_ascii_case("Skill Level")
-                                {
-                                    pr.get("values")
-                                        .and_then(|vs| vs.as_array())
-                                        .and_then(|vs| vs.first())
-                                        .and_then(|pair| pair.as_array())
-                                        .and_then(|pair| pair.first())
-                                        .and_then(|s| s.as_str())
-                                        .and_then(|s| s.split_whitespace().next())
-                                        .and_then(|s| s.parse::<u32>().ok())
-                                } else {
-                                    None
-                                }
-                            })
-                        });
-                    serde_json::json!({
-                        "id": it.get("id").and_then(|v| v.as_str()).unwrap_or(""),
-                        "name": it.get("name").and_then(|v| v.as_str()).unwrap_or(""),
-                        "typeLine": it.get("typeLine").and_then(|v| v.as_str()).unwrap_or(""),
-                        "baseType": it.get("baseType").and_then(|v| v.as_str()).unwrap_or(""),
-                        "stackSize": it.get("stackSize").and_then(|v| v.as_u64()).unwrap_or(1),
-                        "frameType": it.get("frameType").and_then(|v| v.as_u64()).unwrap_or(0),
-                        "ilvl": it.get("ilvl").and_then(|v| v.as_u64()),
-                        "gemLevel": gem_level,
-                    })
-                })
-                .collect()
-        })
+        .map(|arr| arr.iter().take(600).map(normalize_stash_item).collect())
         .unwrap_or_default();
 
     Ok(serde_json::json!({
@@ -1116,5 +1176,77 @@ mod tests {
         let (slot3, wait3) = reserve_rate_slot_at(Some(slot2), t2, gap);
         assert_eq!(slot3, t0 + gap + gap);
         assert_eq!(wait3, StdDuration::from_millis(3598));
+    }
+
+    #[test]
+    fn oauth_items_read_frame_type_id_with_legacy_frame_type_fallback() {
+        // 1) GGG PoE2 1.0.0 stash item using frameTypeId only
+        let stash_v10 = normalize_stash_item(&serde_json::json!({
+            "id": "it-1",
+            "typeLine": "Divine Orb",
+            "baseType": "Divine Orb",
+            "stackSize": 3,
+            "frameTypeId": 5,
+            "ilvl": 80
+        }));
+        assert_eq!(stash_v10["frameType"], 5);
+        assert_eq!(stash_v10["stackSize"], 3);
+
+        // 2) frameTypeId takes precedence over deprecated frameType
+        let stash_both = normalize_stash_item(&serde_json::json!({
+            "id": "it-2",
+            "name": "Headhunter",
+            "typeLine": "Heavy Belt",
+            "baseType": "Heavy Belt",
+            "frameTypeId": 3,
+            "frameType": 2
+        }));
+        assert_eq!(stash_both["frameType"], 3);
+
+        // 3) Legacy stash item with only deprecated frameType
+        let stash_legacy = normalize_stash_item(&serde_json::json!({
+            "id": "it-3",
+            "typeLine": "Lightning Arrow",
+            "baseType": "Lightning Arrow",
+            "frameType": 4,
+            "properties": [
+                { "name": "[GemLevel|Gem Level]", "values": [["20 (Max)", 0]] }
+            ]
+        }));
+        assert_eq!(stash_legacy["frameType"], 4);
+        assert_eq!(stash_legacy["gemLevel"], 20);
+
+        // 4) Character detail backfills frameType from frameTypeId across equipment, jewels, and socketedItems
+        let mut char_detail = serde_json::json!({
+            "character": {
+                "name": "EGOsHIX",
+                "equipment": [
+                    {
+                        "id": "eq-1",
+                        "typeLine": "Broad Greatsword",
+                        "frameTypeId": 2,
+                        "socketedItems": [
+                            { "id": "gem-1", "typeLine": "Cyclone", "frameTypeId": 4 }
+                        ]
+                    },
+                    {
+                        "id": "eq-2",
+                        "typeLine": "Sapphire Ring",
+                        "frameType": 1
+                    }
+                ],
+                "jewels": [
+                    { "id": "jw-1", "typeLine": "Emerald", "frameTypeId": 3 }
+                ]
+            }
+        });
+        backfill_character_item_frame_types(&mut char_detail);
+        assert_eq!(char_detail["character"]["equipment"][0]["frameType"], 2);
+        assert_eq!(
+            char_detail["character"]["equipment"][0]["socketedItems"][0]["frameType"],
+            4
+        );
+        assert_eq!(char_detail["character"]["equipment"][1]["frameType"], 1);
+        assert_eq!(char_detail["character"]["jewels"][0]["frameType"], 3);
     }
 }

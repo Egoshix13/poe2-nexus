@@ -20,6 +20,7 @@ import {
   Bell,
   BellPlus,
   Check,
+  Hammer,
   Info,
   RefreshCw,
   RotateCcw,
@@ -37,6 +38,7 @@ import {
 } from '../../lib/alvaWatchlistStore';
 import { currencyLabel, formatNumber, formatPct, formatPrice } from '../../lib/format';
 import { AlvaHistoryChart, Sparkline } from './AlvaCharts';
+import { CraftLabPanel } from './CraftLabPanel';
 
 interface AlvaViewProps {
   league: AlvaLeague;
@@ -90,7 +92,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
   const alertFlashTimerRef = useRef<number | null>(null);
   const scrollRafRef = useRef<number | null>(null);
 
-  const [subTab, setSubTab] = useState<'market' | 'spreads' | 'arbitrage'>('market');
+  const [subTab, setSubTab] = useState<'market' | 'spreads' | 'arbitrage' | 'craft'>('market');
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<string>('ALL');
   const [sortBy, setSortBy] = useState<MarketSortKey>('volume24h');
@@ -461,6 +463,15 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
     ((alertDir === 'below' && parsedAlertVal >= selectedUnitPriceInRef!) ||
       (alertDir === 'above' && parsedAlertVal <= selectedUnitPriceInRef!));
 
+  const handleInspectCraftItem = (itemId: string) => {
+    setSubTab('market');
+    setInspectorDismissed(false);
+    setCategory('ALL');
+    setWatchlistOnly(false);
+    setSearch('');
+    setSelectedItemId(itemId);
+  };
+
   const applyAlertPreset = (pctOffset: number) => {
     if (!selectedUnitPriceInRef || selectedUnitPriceInRef <= 0) return;
     const nextDir: AlertDirection = pctOffset < 0 ? 'below' : 'above';
@@ -481,6 +492,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                 ['market', t.alva.tabMarket, overview?.items.length ?? 0],
                 ['spreads', t.alva.tabSpreads, filteredSpreads.length],
                 ['arbitrage', t.alva.tabArbitrage, filteredTriangular.length],
+                ['craft', locale === 'fr' ? 'Labo Craft' : 'Craft Lab', null],
               ] as const
             ).map(([id, label, count]) => (
               <button
@@ -489,8 +501,11 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
                 onClick={() => setSubTab(id)}
                 className={`nx-segment-btn ${subTab === id ? 'nx-segment-btn-active' : ''}`}
               >
+                {id === 'craft' && <Hammer className="h-3.5 w-3.5 text-accent" />}
                 <span>{label}</span>
-                <span className="font-mono-num text-small opacity-65">{count}</span>
+                {count !== null && (
+                  <span className="font-mono-num text-small opacity-65">{count}</span>
+                )}
               </button>
             ))}
           </div>
@@ -1727,7 +1742,7 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
               )}
             </div>
           </div>
-        ) : (
+        ) : subTab === 'arbitrage' ? (
           <div className="flex h-full flex-col overflow-hidden rounded-lg border border-line bg-surface">
             <div className="flex shrink-0 items-center gap-2 border-b border-line bg-bar px-4 py-2 text-body text-ink-3">
               <Info className="h-3.5 w-3.5 shrink-0 text-accent" />
@@ -1808,6 +1823,14 @@ export const AlvaView: React.FC<AlvaViewProps> = ({
               )}
             </div>
           </div>
+        ) : (
+          <CraftLabPanel
+            overview={overview}
+            refCurrency={refCurrency}
+            league={league}
+            locale={locale}
+            onInspectItem={handleInspectCraftItem}
+          />
         )}
       </div>
     </div>

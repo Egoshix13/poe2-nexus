@@ -34,12 +34,13 @@ Most ARPG overlays ship a 120 MB Electron browser or require Overwolf + ads just
 | :--- | :---: | :---: |
 | **Installer Size** | **~5.5 MB (Native Rust / Tauri v2)** | 90–150 MB (Electron / Overwolf) |
 | **Ads / Overwolf / Tracking** | **Zero** | Often bundled |
-| **Live `Ctrl+E` Price Check + Sub-Stat Min/Max** | **Yes** (7 Trade2 locales, ~19,085 stats, fair-median filter) | Partial / EN-only |
-| **Headless PoB2 DPS/EHP + Upgrade Sniper** | **Yes** (~31 ms warm LuaJIT daemon, 6-lang → EN, `pobb.in`) | Manual copy-paste |
-| **Instant `<1ms` Waystone Hazard Radar** | **Yes** (Build archetypes + 6-locale synced Regex Builder) | Basic or absent |
+| **Price Check v2 (`Ctrl+E`) & 2-Item Compare** | **Yes** (PoB2 smart mod auto-select, `+X% DPS/Div`, 40-item history, 7 Trade2 locales) | Partial / EN-only |
+| **Headless PoB2 + Upgrade Sniper & Progression** | **Yes** (~31 ms LuaJIT daemon, Sniper thresholds/chime, DPS/EHP curve, 6-lang → EN) | Manual copy-paste |
+| **Instant `<1ms` Waystone Hazard Radar** | **Yes** (Clean header filtering + build archetypes + 6-locale synced Regex) | Basic or absent |
 | **Conquerors of Wraeclast War Map + Timelapse** | **Yes** (4 leagues, Blood Moon alerts, frontlines) | No |
-| **Alva Currency Exchange Spreads & Arbitrage** | **Yes** (3,300+ markets, VWAP, triangular loops) | No |
-| **Native `.build` Planner + `.filter` Simulator** | **Yes** (Official 5,593-node tree + drop simulator & Alva advisor) | No |
+| **Alva Craft Watchlist, Craft Lab & Arbitrage** | **Yes** (3,300+ markets, 1,717 items, Craft vs Buy, ±5%/±10% alerts, spreads) | No |
+| **Session Card v2, Archive & Mini-HUD v2** | **Yes** (Strategy archive, 1200×630 PNG + Discord Markdown, 5-map trend, `+1D` drop) | No |
+| **1-Click `PoB2 → .build` + `.filter` Simulator** | **Yes** (Official 5,593-node tree, 1-click `.build` export, drop simulator & Alva advisor) | No |
 | **Local AI / Automation (`@poe2-nexus/mcp`)** | **Yes** (17 deterministic stdio MCP tools) | Closed |
 | **100% Open Source & Public CI Builds** | **Yes** (GitHub Actions + SHA-256 checksums) | Varies |
 
@@ -47,35 +48,35 @@ Most ARPG overlays ship a 120 MB Electron browser or require Overwolf + ads just
 
 ## Core Modules
 
-### 1. Instant In-Game Price Check (`Ctrl+E`) & Sub-Stat Picker
-- Hover any item in Path of Exile 2 and press **`Ctrl+E`** — pops up right at your cursor in milliseconds.
-- **Advanced Mod Capture (`Ctrl+Alt+C`)**: displays **Prefix / Suffix Tier (`P·T1` / `S·T2`)**, roll perfection `%`, and **open Prefix / Suffix slots** (`+1 OPEN PREFIX`).
-- **Interactive Sub-Stat Filtering**: click any mod row to toggle it ON/OFF with immediate live Trade2 re-query, adjust **both `Min` and `Max`** bounds (right-click to clear), or hit **`Auto` / `All` / `None` / `-15% ↔ Exact`**.
-- **Multi-Locale Trade2 Dictionaries (7 Locales) & 6-Language PoB2 Translator**: preloads ~19,085 official GGG Trade2 stat templates (`EN/FR/DE/ES/RU/PT/KO`) and deterministically translates `FR/DE/ES/RU/PT` clipboard items to English in `0ms` for warm headless PoB2 DPS/EHP evaluation (`~31 ms` warm LuaJIT compares).
-- **Alva Instant Valuation (`<1ms`) & Craft Advisor**: currencies, runes, soul cores, catalysts, omens & fragments price instantly from the live Alva Exchange, with Craft vs Buy slam cost guidance.
-- **Built-in `<1ms` Waystone Hazard Radar**: flags dangerous modifiers against your build archetype (`Balanced`, `ES / CI`, `Armour`, `Evasion`, `Hardcore`) and syncs with the Regex Builder.
-- 1-click **PoE2DB / Wiki / Craft of Exile** links, 1-click Trade2 whisper copy, price-fixer detection, and recent check history.
+### 1. Price Check v2 (`Ctrl+E`), Smart PoB2 Filters & 2-Item Comparator
+- Hover any item in Path of Exile 2 and press **`Ctrl+E`** — opens right at your cursor (`480×780` popup) in milliseconds.
+- **PoB2 Smart Mod Auto-Select & `+X% DPS/Div`:** automatically pre-ticks the 3–4 highest-impact affixes for your active PoB2 build, shows direct **`+X% DPS/Div`** efficiency badges on Trade2 listings, and lets you toggle mods or tweak `Min`/`Max` with immediate re-query.
+- **Advanced Mod Capture (`Ctrl+Alt+C`) & 2-Item Comparator:** displays **Prefix / Suffix Tier (`P·T1` / `S·T2`)**, roll perfection `%`, open affixes (`+1 OPEN PREFIX`), searchable **40-item history**, and a side-by-side **2-item Comparator** with PoB2 delta highlights.
+- **Multi-Locale Trade2 (7 Locales) & 6-Language PoB2 Translator:** preloads ~19,085 official GGG Trade2 stat templates (`EN/FR/DE/ES/RU/PT/KO`) and deterministically translates `FR/DE/ES/RU/PT` clipboard items to English in `0ms` for warm headless PoB2 evaluation (`~31 ms` warm LuaJIT compares).
+- **Clean Waystone Filtering & `<1ms` Hazard Radar:** strips Waystone header properties cleanly, collapses unmapped Trade2 lines by default, and flags lethal mods against your build archetype (`BAL`, `ES·CI`, `AR`, `EVA`, `HC`).
+- **Alva Instant Valuation (`<1ms`) & Craft Advisor:** live Craft vs Buy slam guidance, 1-click **PoE2DB / Wiki / Craft of Exile** links, 1-click Trade2 whisper copy, and anti-price-fixer fair median.
 
 ### 2. Conquerors of Wraeclast — Tactical War Map
 - Interactive **Canvas 2D** Atlas War Map across all 4 leagues (`SC`, `HC`, `SSF`, `HC SSF`).
 - Territory halos, enemy frontline vectors, 4 heatmap modes (Factions, Commanders, Strength, Frontline Risk), stronghold inspector, leaderboards, and **historical Timelapse**.
 - Pin any Citadel or Account for **non-intrusive in-game toast alerts** (Blood Moon, Under Attack, Captured).
 
-### 3. Alva Economy (Official Currency Exchange)
-- Bilingual EN/FR catalog of **1,715 PoE2 1.0 items** with official `web.poecdn.com` icons.
-- Live **VWAP** pricing in Divine / Exalted / Chaos, 24h Top Movers strip, hourly price & volume charts.
-- **Spread Scanner** (with automatic fat-finger outlier rejection) and **Triangular Arbitrage** finder.
+### 3. Alva Economy, Craft Watchlist & Craft Lab ("Craft vs Buy")
+- Bilingual EN/FR PoE2 `1.0.1` catalog of **1,717 items** across **3,300+ markets** with official `web.poecdn.com` icons.
+- **Craft Watchlist & Smart Alerts:** pre-seeded with crafting staples (Divine, Exalted, Chaos, Annul, Fracturing, Perfect Jeweller's, Omens), 1-click `★` pinning, `±5%` / `±10%` alert presets, and a collapsible league-wide active alerts drawer.
+- **Craft Lab ("Craft vs Buy"):** curated PoE2 1.0.1 craft presets and custom saved recipes with expected attempts (`× N`), per-step live Alva cost share, and instant **Craft vs Buy on Trade2** savings verdict.
+- Live **VWAP** pricing (Divine / Exalted / Chaos), 24h Top Movers, **Spread Scanner** (outlier rejection) and **Triangular Arbitrage** finder.
 
 ### 4. Regex Builder & Endgame Cheat Sheets
 - **Waystone Regex Builder** with live 250-character stash search meter (synced directly with your `Ctrl+E` Hazard Radar).
-- **Vendor / Stash Regex Builder** (links, sockets, movement speed, +skills, quality, rarity).
+- **Vendor / Stash Regex Builder** (links, sockets, movement speed, +skills, quality, rarity) across 6 locales.
 - Bilingual EN/FR quick references: **Trial of the Sekhemas**, **Trial of Chaos**, **iLvl & Omen Crafting**, and **Endgame Caps**.
 
-### 5. Native `.build` Planner, `.filter` Advisor & `Client.txt` Session
-- **Official GGG PoE2 1.0 Skill Tree** (5,593 nodes) with 1-click save directly into `Documents\My Games\Path of Exile 2\BuildPlanner\`.
-- **Loot Filter Inspector, Linter & Alva Advisor** with automatic `.nexus-backups/` snapshots before every write.
-- **Read-only `Client.txt` Session Tracker**: maps/hour, zone timings, deaths, and trade whispers with 1-click copy reply templates.
-- Optional **OAuth 2.1 PKCE** PoE2 account sync with **Windows DPAPI (`CryptProtectData`)** local token encryption.
+### 5. Upgrade Sniper, PoB2 Progression, `.build` Export, `.filter` & Session v2
+- **Upgrade Sniper & PoB2 Progression Curve:** pin up to 3 slots with custom `DPS %` / `EHP %` / max Divine thresholds, optional chime, HUD alert banners, 1-click **`Test PoB2`** local equip, and a persistent **PoB2 Progression Tracker** (dual DPS & EHP sparkline across up to 30 snapshots per build).
+- **1-Click `PoB2 → .build` Export & Official Tree:** convert any imported `pobb.in` or local PoB2 build into an official PoE2 `.build` file in `Documents\My Games\Path of Exile 2\BuildPlanner\`, alongside the official **5,593-node** passive tree planner.
+- **Session Tracker v2, Multi-Session Archive & Mini-HUD v2:** read-only `Client.txt` tracker with auto-pause, strategy-tagged **Multi-Session Archive** (`Breach`, `Delirium`, `Ritual`, `Expedition`, `Boss Rush`, `Citadel`) with per-strategy `Div/h`, **Session Discord Card v2** (`1200×630` PNG with Combat vs Hideout bar, 5-map trend, Sales/Drops/Dump breakdown, Preview modal & Markdown recap), **Mini-HUD v2** (5-map pace trend, 1-click `+1D` quick drop, Sniper/Alva alert banner), live Alva valuation across all currencies, and optional **OAuth 2.1 PKCE** DPAPI Dump Tab `Div/h`.
+- **Loot Filter Inspector, Drop Simulator & Alva Advisor** with automatic `.nexus-backups/` snapshots, plus the `@poe2-nexus/mcp` stdio server (**17 deterministic tools**).
 
 ---
 
@@ -83,11 +84,11 @@ Most ARPG overlays ship a 120 MB Electron browser or require Overwolf + ads just
 
 | Hotkey | Action |
 | :--- | :--- |
-| **`Ctrl + E`** | Instant Price Check popup at cursor (hover item in PoE2) |
+| **`Ctrl + E`** | Price Check v2 popup at cursor (smart PoB2 filters, `+X% DPS/Div`, compare, Waystone radar) |
 | **`Alt + Shift + N`** | Toggle full transparent in-game Overlay |
 | **`Alt + W`** | Jump straight to War Map overlay |
-| **`Alt + E`** | Jump straight to Alva Economy overlay |
-| **`Alt + H`** | Toggle floating Mini-HUD (supports click-through lock) |
+| **`Alt + E`** | Jump straight to Alva Economy, Craft Watchlist & Craft Lab |
+| **`Alt + H`** | Toggle Mini-HUD v2 (5-map pace trend, `+1D` drop, alert banner, click-through lock) |
 | **`Esc`** | Close active popup or overlay |
 
 *Tip: Run Path of Exile 2 in **Windowed Fullscreen** mode for overlays to render seamlessly over the game. All hotkeys are customizable in Settings.*
@@ -160,7 +161,12 @@ npm --workspace=@poe2-nexus/worker run deploy
 
 The **desktop overlay is 100% free, GPLv3 open-source, and ad-free forever** — no paywalls on Price Check, War Map, Alva, or Waystone Radar. Here is what is coming next:
 
-- **Now Live (`v1.8.0` — Free):** **New interface (every screen in one labelled rail, live war front strip)**, **Upgrade Sniper working again without a GGG login**, **Persistent Warm PoB2 Headless Daemon (~31 ms warm compares, batch compare & Jewel Socket evaluation)**, **Automatic PoE2 Game Presence Auto-Pause & Event-Driven `Client.txt` Delta Tailer**, **Global Command Palette (`Ctrl+K`)**, **Live Loot Filter Drop Simulator (`simulateFilterForItem`)**, **6-Locale Waystone & Vendor Regex (`EN/FR/DE/ES/RU/PT`)**, **Fair-Median Anti-Price-Fixer Pricing**, **Interactive Hotkey Recorder + Always-On Background Upgrade Sniper + Single-Instance Tray Guard**, **Deterministic Multi-Locale → EN PoB2 Translator (`FR/DE/ES/RU/PT`, 0 LLM, 0ms)** + 1-click non-EN local `Equip`, **1-Click `pobb.in` / PoB2 Export Code Importer**, **Live Alva Craft Advisor & Slam Cost Calculator** in `Ctrl+E` (Craft vs Buy), **Auto-Loot Dump Tab `Div/h` Snapshot** (GGG OAuth `account:stashes` + live Alva valuation), **PoB2 Marginal Stat-Weight Engine → 1-Click Trade2 Weighted Sum** (`Balanced / DPS / Tank` focus, 25 verified GGG stat IDs) + **1-Second `Ctrl+E` Decision Verdict**, **Trade Whisper Companion (`Client.txt`)** with **Stash Tab & `(x, y)` 12×12/24×24 visual locator**, **Shareable 2× PNG Cards** for Discord/Reddit, **PoB2 Build → Loot Filter BaseType loop**, smart **Trade2 dual-policy rate-limit & 12s auto-queue** (`EN/FR/DE/ES/RU/PT/KO`), `@poe2-nexus/mcp` TypeScript MCP server (**17 deterministic tools**), `<1ms` Waystone Hazard Radar, Flat 2D War Map + Timelapse, Alva Spreads & Arbitrage, Regex Builder, Meta Builds 1.0, PoE2 News Feed, and SHA-256 Auto-Updater.
+- **Now Live (`v1.8.0` — Free):**
+  - **Price Check v2 (`Ctrl+E`):** PoB2 smart mod auto-select, `+X% DPS/Div` listing badges, filterable 40-item history, 2-item side-by-side comparator, clean Waystone header filtering, warm LuaJIT PoB2 daemon (`~31 ms`), 6-language deterministic PoB2 translator (`FR/DE/ES/RU/PT → EN`), 7-locale Trade2 & anti-price-fixer fair median.
+  - **Upgrade Sniper & PoB2 Builds:** custom `DPS %` / `EHP %` / max Divine thresholds + chime + 1-click `Test PoB2`, **PoB2 Progression Curve** (30-snapshot DPS/EHP sparkline), 1-click `pobb.in` import, **1-click `PoB2 → .build` in-game export**, and official 5,593-node PoE2 1.0 skill tree.
+  - **Alva Craft Watchlist & Craft Lab:** `1,717`-item PoE2 `1.0.1` catalog, `★` Craft Watchlist + `±5%`/`±10%` league alerts drawer, **Craft Lab ("Craft vs Buy")** multi-step cost calculator, spreads & triangular arbitrage.
+  - **Session v2, Archive & Mini-HUD v2:** strategy-tagged **Multi-Session Archive**, **Session Discord Card v2** (`1200×630` PNG Combat/Hideout bar + Preview modal + Markdown recap), **Mini-HUD v2** (5-map pace trend, `+1D` quick drop, Sniper/Alva alert banner), live Alva valuation, PoE2 auto-pause, Trade Whisper `(x, y)` locator & optional OAuth Dump Tab `Div/h`.
+  - **Command Center & Ecosystem:** Conquerors War Map + Timelapse, 6-locale Waystone & Vendor Regex + `<1ms` Radar, `.filter` Drop Simulator & Alva Advisor, `Ctrl+K` Command Palette, `@poe2-nexus/mcp` (**17 deterministic tools**), and SHA-256 Auto-Updater.
 - **Coming Next (Free):** Built-in 1-click **GGG OAuth 2.1 Sign-In** *(on hold: GGG is not processing new app registrations)*, additional game client languages (`DE / ES / RU / PT / KO`), and official **WinGet** (`winget install Egoshix13.PoE2Nexus`).
 - **Upcoming — PoE2 Nexus Cloud & Guild Discord Bot *(Preview / Hype)*:**
   - **24/7 Discord DM Alerts (even when your PC is off):** Instant pings when an Alva currency hits your target price, a Blood Moon ignites, or a watched citadel is attacked.

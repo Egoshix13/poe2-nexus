@@ -18,8 +18,11 @@ import {
 } from '@poe2-nexus/shared';
 import {
   Activity,
+  Archive,
   ArrowUpCircle,
   Check,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Coffee,
   Coins,
@@ -50,6 +53,19 @@ import {
 import { useSessionTracker } from '../../hooks/useSessionTracker';
 import { useWindowVisible } from '../../hooks/useWindowVisible';
 import { copyClipboardText, fetchPoeStashItems, fetchPoeStashTabs } from '../../lib/bridge';
+import {
+  SESSION_STRATEGIES,
+  archiveSessionSnapshot,
+  clearSessionArchive,
+  computeSessionArchiveStats,
+  formatStrategyLabel,
+  loadSessionArchive,
+  removeArchivedSession,
+  subscribeSessionArchive,
+  updateArchivedSessionStrategy,
+  type ArchivedSession,
+  type SessionStrategy,
+} from '../../lib/sessionArchiveStore';
 import {
   addSessionLootDrop,
   clearSessionLedger,
@@ -265,17 +281,25 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
   dumpBusyRef.current = dumpBusy;
   const [dumpError, setDumpError] = useState<string | null>(null);
   const [cardStatus, setCardStatus] = useState<'idle' | 'copied' | 'downloaded'>('idle');
-  const [confirmResetTarget, setConfirmResetTarget] = useState<'session' | 'ledger' | null>(null);
+  const [confirmResetTarget, setConfirmResetTarget] = useState<'session' | 'ledger' | 'archive' | null>(null);
+  const [archivedSessions, setArchivedSessions] = useState<ArchivedSession[]>(() =>
+    loadSessionArchive()
+  );
+  const [strategy, setStrategy] = useState<SessionStrategy>('General');
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archiveStrategyFilter, setArchiveStrategyFilter] = useState<SessionStrategy | 'all'>('all');
+  const [archiveSavedFlash, setArchiveSavedFlash] = useState(false);
   const [coarseNowMs, setCoarseNowMs] = useState(() => Date.now());
   const windowVisible = useWindowVisible();
   const numLocale = isFr ? 'fr-FR' : 'en-US';
   const copyTimerRef = useRef<number | null>(null);
   const cardTimerRef = useRef<number | null>(null);
   const confirmTimerRef = useRef<number | null>(null);
+  const archiveFlashTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const dumpSeqRef = useRef(0);
 
-  const armResetConfirm = (target: 'session' | 'ledger') => {
+  const armResetConfirm = (target: 'session' | 'ledger' | 'archive') => {
     setConfirmResetTarget(target);
     if (confirmTimerRef.current !== null) window.clearTimeout(confirmTimerRef.current);
     confirmTimerRef.current = window.setTimeout(() => {
@@ -297,6 +321,7 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
   useEffect(() => {
     mountedRef.current = true;
     const unsubLedger = subscribeSessionLedger(setLedger);
+    const unsubArchive = subscribeSessionArchive(setArchivedSessions);
     const unsubBaseline = subscribeDumpTabBaseline((next) => {
       setDumpBaseline(next);
       if (!next) {
@@ -307,9 +332,11 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
     return () => {
       mountedRef.current = false;
       unsubLedger();
+      unsubArchive();
       unsubBaseline();
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       if (cardTimerRef.current !== null) window.clearTimeout(cardTimerRef.current);
+      if (archiveFlashTimerRef.current !== null) window.clearTimeout(archiveFlashTimerRef.current);
     };
   }, []);
 
@@ -487,6 +514,63 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
       ),
     [summary, confirmedSaleSet, ledger.manualDrops, alvaOverview, liveSessionSec]
   );
+
+  const canArchiveSession = summary.totalMapsRun > 0 || profit.totalDivine > 0;
+
+  const archiveCurrentSession = (showFlash = false) => {
+    if (!canArchiveSession) return;
+    const durationSec = Math.max(
+      liveSessionSec,
+      summary.sessionDurationSec,
+      summary.totalMapTimeSec + summary.totalHideoutTimeSec
+    );
+    const next = archiveSessionSnapshot({
+      league,
+      character: summary.characterName || '',
+      strategy,
+      durationSec,
+      mapsRun: summary.totalMapsRun,
+      bossesRun: summary.bossesRun,
+      deaths: summary.deathsCount,
+      avgMapDurationSec: summary.avgMapDurationSec,
+      hideoutRatioPct: summary.hideoutRatioPct,
+      totalDivine: profit.totalDivine,
+      divPerHour: profit.divPerHour,
+      exaltedPerMap: profit.exaltedPerMap,
+      topDrops: profit.topEntries.slice(0, 5).map((entry) => ({
+        label: entry.label,
+        valueDivine: Number(entry.valueDivine.toFixed(2)),
+      })),
+    });
+    setArchivedSessions(next);
+    if (showFlash) {
+      setArchiveSavedFlash(true);
+      if (archiveFlashTimerRef.current !== null) window.clearTimeout(archiveFlashTimerRef.current);
+      archiveFlashTimerRef.current = window.setTimeout(() => {
+        if (mountedRef.current) setArchiveSavedFlash(false);
+        archiveFlashTimerRef.current = null;
+      }, 1800);
+    }
+  };
+
+  const archiveStats = useMemo(
+    () => computeSessionArchiveStats(archivedSessions),
+    [archivedSessions]
+  );
+
+  const visibleArchivedSessions = useMemo(() => {
+    if (archiveStrategyFilter === 'all') return archivedSessions;
+    return archivedSessions.filter((s) => s.strategy === archiveStrategyFilter);
+  }, [archivedSessions, archiveStrategyFilter]);
+
+  useEffect(() => {
+    if (
+      archiveStrategyFilter !== 'all' &&
+      !archivedSessions.some((s) => s.strategy === archiveStrategyFilter)
+    ) {
+      setArchiveStrategyFilter('all');
+    }
+  }, [archivedSessions, archiveStrategyFilter]);
 
   useEffect(() => {
     if (!sharePreviewUrl) return;
@@ -898,6 +982,58 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
               </button>
             </div>
 
+            <div className="flex items-center gap-1">
+              <select
+                aria-label={isFr ? 'Stratégie de farm' : 'Farming strategy'}
+                title={
+                  isFr
+                    ? 'Stratégie de farm taguée lors de l’archivage'
+                    : 'Farming strategy tag saved on archive'
+                }
+                value={strategy}
+                onChange={(e) => setStrategy(e.target.value as SessionStrategy)}
+                className="nx-select h-8 px-2.5 text-body"
+              >
+                {SESSION_STRATEGIES.map((st) => (
+                  <option key={st} value={st}>
+                    {formatStrategyLabel(st, isFr)}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={!canArchiveSession}
+                onClick={() => archiveCurrentSession(true)}
+                title={
+                  canArchiveSession
+                    ? isFr
+                      ? 'Archiver cette session dans l’historique multi-sessions'
+                      : 'Archive this session snapshot into multi-session history'
+                    : isFr
+                      ? 'Terminez au moins 1 map ou ajoutez un gain pour archiver'
+                      : 'Complete at least 1 map or log earnings to archive'
+                }
+                className={`flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-body font-medium transition-colors disabled:opacity-45 ${
+                  archiveSavedFlash
+                    ? 'border-gain/45 bg-gain/16 text-gain-hi'
+                    : 'nx-btn'
+                }`}
+              >
+                {archiveSavedFlash ? (
+                  <Check className="h-3.5 w-3.5" />
+                ) : (
+                  <Archive className="h-3.5 w-3.5 text-accent" />
+                )}
+                {archiveSavedFlash
+                  ? isFr
+                    ? 'Archivée'
+                    : 'Archived'
+                  : isFr
+                    ? 'Archiver'
+                    : 'Archive'}
+              </button>
+            </div>
+
             {prefs.resetAtIso ? (
               <button
                 type="button"
@@ -922,6 +1058,9 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                       confirmTimerRef.current = null;
                     }
                     setConfirmResetTarget(null);
+                    if (summary.totalMapsRun > 0 || profit.totalDivine > 0) {
+                      archiveCurrentSession(false);
+                    }
                     clearSessionLedger();
                     setDumpBaseline(null);
                     setDumpLastDiff(null);
@@ -930,7 +1069,7 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                   className="flex h-8 items-center gap-1.5 rounded-md border border-loss/50 bg-loss/18 px-3 text-body font-semibold text-loss-hi transition-colors hover:bg-loss/28"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  {isFr ? 'Confirmer reset (efface gains)' : 'Confirm reset (clears loot)'}
+                  {isFr ? 'Confirmer reset (archive + efface)' : 'Confirm reset (archives & clears)'}
                 </button>
                 <button
                   type="button"
@@ -946,8 +1085,8 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
                 onClick={() => armResetConfirm('session')}
                 title={
                   isFr
-                    ? 'Démarrer un nouveau compteur de session (efface aussi les gains et le Dump Tab)'
-                    : 'Start a fresh session counter (also clears logged earnings & Dump Tab baseline)'
+                    ? 'Archiver la session en cours et démarrer un nouveau compteur (efface aussi les gains et le Dump Tab)'
+                    : 'Auto-archive current session and start a fresh counter (clears logged earnings & Dump Tab baseline)'
                 }
                 className="nx-btn flex h-8 items-center gap-1.5 px-3 text-body"
               >
@@ -2109,6 +2248,331 @@ export const SessionTrackerView: React.FC<SessionTrackerViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* 5) Collapsible Multi-Session Farming Archive */}
+      <section className="shrink-0 overflow-hidden rounded-lg border border-line bg-surface">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+          <button
+            type="button"
+            aria-expanded={archiveOpen}
+            onClick={() => setArchiveOpen((v) => !v)}
+            className="flex min-w-0 items-center gap-2 text-left text-ink transition-colors hover:text-accent-hi"
+          >
+            {archiveOpen ? (
+              <ChevronDown className="h-4 w-4 shrink-0 text-ink-3" />
+            ) : (
+              <ChevronRight className="h-4 w-4 shrink-0 text-ink-3" />
+            )}
+            <Archive className="h-3.5 w-3.5 shrink-0 text-accent" />
+            <span className="font-display text-lead font-semibold">
+              {isFr
+                ? `Historique des sessions (${archivedSessions.length})`
+                : `Session Archive (${archivedSessions.length})`}
+            </span>
+            {archivedSessions.length > 0 && (
+              <span className="hidden items-center gap-2 pl-1 font-mono-num text-small text-ink-3 sm:inline-flex">
+                <span>
+                  <strong className="text-accent-hi">{archiveStats.totalDivine.toFixed(1)}</strong> Div
+                </span>
+                <span>·</span>
+                <span>
+                  <strong className="text-gain-hi">{archiveStats.avgDivPerHour.toFixed(1)}</strong>{' '}
+                  Div/h
+                </span>
+                <span>·</span>
+                <span>
+                  <strong className="text-ink">{archiveStats.totalMaps}</strong> maps
+                </span>
+              </span>
+            )}
+          </button>
+
+          {archiveOpen && archivedSessions.length > 0 && (
+            <div className="flex items-center gap-1.5">
+              {confirmResetTarget === 'archive' ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (confirmTimerRef.current !== null) {
+                        window.clearTimeout(confirmTimerRef.current);
+                        confirmTimerRef.current = null;
+                      }
+                      setConfirmResetTarget(null);
+                      setArchivedSessions(clearSessionArchive());
+                    }}
+                    className="rounded-md border border-loss/50 bg-loss/18 px-2.5 py-1 text-small font-semibold text-loss-hi transition-colors hover:bg-loss/28"
+                  >
+                    {isFr ? 'Confirmer tout effacer' : 'Confirm clear all'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetTarget(null)}
+                    className="nx-btn px-2 py-1 text-small"
+                  >
+                    {isFr ? 'Annuler' : 'Cancel'}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => armResetConfirm('archive')}
+                  className="nx-btn flex items-center gap-1 px-2.5 py-1 text-small text-ink-2 hover:text-loss-hi"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  {isFr ? 'Tout effacer' : 'Clear all'}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {archiveOpen && (
+          <div className="space-y-3 border-t border-line px-4 py-3">
+            {archivedSessions.length === 0 ? (
+              <div className="rounded-md border border-dashed border-line bg-inset px-4 py-5 text-center text-body text-ink-3">
+                {isFr
+                  ? 'Aucune session archivée. Les sessions actives sont sauvegardées automatiquement lors d’un reset ou en 1 clic via « Archiver ».'
+                  : 'No archived sessions yet. Active sessions auto-archive before a reset or in 1 click via "Archive".'}
+              </div>
+            ) : (
+              <>
+                {/* Aggregate KPI Strip */}
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <div className="rounded-md border border-line bg-inset px-3 py-2">
+                    <div className="text-small text-ink-3">Total Div</div>
+                    <div className="mt-0.5 font-mono-num text-title font-semibold text-accent-hi">
+                      {archiveStats.totalDivine.toFixed(2)} Div
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-line bg-inset px-3 py-2">
+                    <div className="text-small text-ink-3">
+                      {isFr ? 'Moy Div/h' : 'Avg Div/h'}
+                    </div>
+                    <div className="mt-0.5 font-mono-num text-title font-semibold text-gain-hi">
+                      {archiveStats.avgDivPerHour.toFixed(1)} Div/h
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-line bg-inset px-3 py-2">
+                    <div className="text-small text-ink-3">Maps</div>
+                    <div className="mt-0.5 flex items-baseline gap-2 font-mono-num">
+                      <span className="text-title font-semibold text-ink">
+                        {archiveStats.totalMaps}
+                      </span>
+                      {archiveStats.totalBosses > 0 && (
+                        <span className="rounded bg-boss/16 px-1.5 py-0.5 text-micro font-medium text-boss-hi">
+                          {archiveStats.totalBosses} Boss
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-line bg-inset px-3 py-2">
+                    <div className="text-small text-ink-3">Best Div/h</div>
+                    <div className="mt-0.5 font-mono-num text-title font-semibold text-accent-hi">
+                      {archiveStats.bestDivPerHour.toFixed(1)} Div/h
+                    </div>
+                  </div>
+                </div>
+
+                {/* Per-strategy average Div/h pills */}
+                {archiveStats.byStrategy.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono-num text-small">
+                    <button
+                      type="button"
+                      onClick={() => setArchiveStrategyFilter('all')}
+                      className={`rounded-md border px-2 py-0.5 transition-colors ${
+                        archiveStrategyFilter === 'all'
+                          ? 'border-accent/50 bg-accent/16 font-semibold text-accent-hi'
+                          : 'border-line bg-inset text-ink-2 hover:border-line-strong hover:text-ink'
+                      }`}
+                    >
+                      {isFr ? 'Toutes' : 'All'} ({archivedSessions.length})
+                    </button>
+                    {archiveStats.byStrategy.map((st, idx) => {
+                      const activeFilter = archiveStrategyFilter === st.strategy;
+                      return (
+                        <button
+                          key={st.strategy}
+                          type="button"
+                          onClick={() =>
+                            setArchiveStrategyFilter((cur) =>
+                              cur === st.strategy ? 'all' : st.strategy
+                            )
+                          }
+                          title={`${formatStrategyLabel(st.strategy, isFr)} · ${st.totalDivine.toFixed(2)} Div · ${st.mapsRun} maps`}
+                          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 transition-colors ${
+                            activeFilter
+                              ? 'border-accent/55 bg-accent/18 font-semibold text-accent-hi'
+                              : idx === 0 && st.avgDivPerHour > 0
+                                ? 'border-gain/40 bg-gain/12 text-gain-hi hover:bg-gain/18'
+                                : 'border-line bg-inset text-ink-2 hover:border-line-strong hover:text-ink'
+                          }`}
+                        >
+                          <span className="font-sans font-medium">
+                            {formatStrategyLabel(st.strategy, isFr)}
+                          </span>
+                          <span className="font-semibold">{st.avgDivPerHour.toFixed(1)} D/h</span>
+                          <span className="text-micro text-ink-3">({st.count})</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Archived Sessions Table */}
+                <div className="max-h-[340px] overflow-x-auto overflow-y-auto rounded-md border border-line bg-inset">
+                  <table className="w-full text-left text-body">
+                    <thead className="sticky top-0 z-10 border-b border-line bg-bar text-small text-ink-3">
+                      <tr>
+                        <th className="px-3 py-2 font-medium">Date</th>
+                        <th className="px-3 py-2 font-medium">
+                          {isFr ? 'Stratégie' : 'Strategy'}
+                        </th>
+                        <th className="px-3 py-2 font-medium">
+                          {isFr ? 'Durée' : 'Duration'}
+                        </th>
+                        <th className="px-3 py-2 font-medium">Maps</th>
+                        <th className="px-3 py-2 font-medium">Hideout</th>
+                        <th className="px-3 py-2 font-medium">
+                          {isFr ? 'Gains' : 'Earnings'}
+                        </th>
+                        <th className="px-3 py-2 text-right font-medium">
+                          {isFr ? 'Suppr.' : 'Del'}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      {visibleArchivedSessions.map((sess) => {
+                        const topDrop = sess.topDrops[0];
+                        return (
+                          <tr key={sess.id} className="transition-colors hover:bg-veil">
+                            <td className="px-3 py-2">
+                              <div className="font-mono-num text-small font-medium text-ink">
+                                {new Date(sess.archivedAt).toLocaleString(numLocale, {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </div>
+                              <div className="truncate text-micro text-ink-3">
+                                {sess.character ? `${sess.character} · ` : ''}
+                                {sess.league}
+                              </div>
+                            </td>
+                            <td className="px-3 py-2">
+                              <select
+                                aria-label={
+                                  isFr
+                                    ? 'Modifier la stratégie de la session'
+                                    : 'Change session strategy'
+                                }
+                                value={sess.strategy}
+                                onChange={(e) =>
+                                  setArchivedSessions(
+                                    updateArchivedSessionStrategy(
+                                      sess.id,
+                                      e.target.value as SessionStrategy
+                                    )
+                                  )
+                                }
+                                className="nx-select h-7 px-2 text-small"
+                              >
+                                {SESSION_STRATEGIES.map((st) => (
+                                  <option key={st} value={st}>
+                                    {formatStrategyLabel(st, isFr)}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="px-3 py-2 font-mono-num text-small text-ink-2">
+                              {formatClockDuration(sess.durationSec)}
+                            </td>
+                            <td className="px-3 py-2 font-mono-num text-small">
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className="font-semibold text-ink">{sess.mapsRun}</span>
+                                {sess.bossesRun > 0 && (
+                                  <span className="rounded bg-boss/16 px-1 py-0.5 text-micro text-boss-hi">
+                                    {sess.bossesRun}B
+                                  </span>
+                                )}
+                                {sess.deaths > 0 && (
+                                  <span className="rounded bg-loss/16 px-1 py-0.5 text-micro text-loss-hi">
+                                    ☠{sess.deaths}
+                                  </span>
+                                )}
+                              </div>
+                              {sess.avgMapDurationSec > 0 && (
+                                <div className="text-micro text-ink-3">
+                                  {isFr ? 'moy.' : 'avg'}{' '}
+                                  {formatClockDuration(sess.avgMapDurationSec)}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 font-mono-num text-small">
+                              <span
+                                className={
+                                  sess.hideoutRatioPct <= 20
+                                    ? 'text-gain-hi'
+                                    : sess.hideoutRatioPct <= 35
+                                      ? 'text-ink-2'
+                                      : 'text-loss-hi'
+                                }
+                              >
+                                {sess.hideoutRatioPct}%
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 font-mono-num text-small">
+                              <div className="flex flex-wrap items-baseline gap-1.5">
+                                <span className="font-semibold text-accent-hi">
+                                  {sess.totalDivine.toFixed(2)} Div
+                                </span>
+                                <span className="text-gain-hi">
+                                  {sess.divPerHour.toFixed(1)} D/h
+                                </span>
+                                {sess.mapsRun > 0 && sess.exaltedPerMap > 0 && (
+                                  <span className="text-micro text-ink-3">
+                                    · {sess.exaltedPerMap} Ex/m
+                                  </span>
+                                )}
+                              </div>
+                              {topDrop && (
+                                <div
+                                  title={sess.topDrops
+                                    .map((d) => `${d.label} (${d.valueDivine.toFixed(2)}D)`)
+                                    .join(', ')}
+                                  className="max-w-[220px] truncate font-sans text-micro text-ink-3"
+                                >
+                                  Top: {topDrop.label} ({topDrop.valueDivine.toFixed(2)}D)
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setArchivedSessions(removeArchivedSession(sess.id))
+                                }
+                                title={isFr ? 'Supprimer cette session' : 'Delete this session'}
+                                aria-label={
+                                  isFr ? 'Supprimer la session archivée' : 'Delete archived session'
+                                }
+                                className="rounded p-1 text-ink-3 transition-colors hover:bg-veil-strong hover:text-loss-hi"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </section>
 
       {/* Session Discord Share Card Preview Modal */}
       {sharePreviewUrl && (
