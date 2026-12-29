@@ -2,6 +2,25 @@
 
 All notable changes to **PoE2 Nexus** are documented in this file.
 
+## [1.9.0] — 2026-12-29 — GGG PoE2 1.0.0 Schema Parity, 1-Click PoB2 → `.build` Export, Alva Craft Lab, Multi-Session Archive, Mini-HUD v2 & Node 24 CI
+
+### Added
+- **1-Click `PoB2 → .build` Official In-Game Build Planner Converter (`pob2.rs`, `build-planner.ts`, `Pob2AuditPanel.tsx`):**
+  - Added bounded, XXE-safe XML extraction in `pob2.rs` for active `<Tree>/<Spec>` passives (including `<WeaponSet1|2>` weapon sets) and active `<Skills>/<SkillSet>/<Skill>/<Gem>` skill + support groups directly from PoB2 `.xml` builds.
+  - Added `convertPob2DetailToNativeBuild` & `validateNativeBuild` in `@poe2-nexus/shared` (sanitizing PoE2 ascendancies, verifying passive node IDs against the official skill tree, mapping skills & gear notes) plus a 1-click **Export `.build`** button in `Pob2AuditPanel.tsx` writing straight into PoE2's `BuildPlanner/` directory.
+- **Alva Craft Lab & Live "Craft vs Buy" Calculator (`craftLabStore.ts`, `CraftLabPanel.tsx`, `AlvaView.tsx`):**
+  - Added a 4th **Craft Lab / Labo Craft** sub-tab inside Alva with 6 curated PoE2 `1.0.1` crafting presets (15 verified catalog metadata IDs: Fracturing, Omens of Whittling / Greater / Sinistral / Dextral Exaltation, Perfect Jeweller's, Corruption), persistent custom user recipes (max 20, cross-window synced), live cost per try & expected total (`× N` attempts) in Divine/Exalted/Chaos, step cost-share bars, 1-click jump to Alva Market inspector, and an instant **Craft vs Buy on Trade2** verdict with Divine/% savings and break-even tries.
+- **Multi-Session Farming Archive & Strategy Comparator (`sessionArchiveStore.ts`, `SessionTrackerView.tsx`):**
+  - Automatically archives active farming sessions before reset (plus manual 1-click **Archive**), supports strategy tags (`General`, `Breach`, `Delirium`, `Ritual`, `Expedition`, `Boss Rush`, `Citadel`), and adds a collapsible **Session Archive** panel with cumulative KPIs (`Total Div`, `Avg Div/h`, `Maps`, `Best Div/h`), clickable per-strategy `Div/h` comparison pills, inline strategy editing, and 2-click clear confirmation.
+- **Mini-HUD v2 (`HudWindow.tsx`, `overlay.rs`):**
+  - Added rolling 5-map clear-time trend pill, unobtrusive 1-click **`+1D`** quick-drop button (`addSessionLootDrop`), and an ephemeral Sniper/Alva alert banner delivered via targeted `emit_to("hud", "nexus://toast", ...)`.
+
+### Changed & Fixed
+- **GGG PoE2 `1.0.0` API schema parity (`trade2.rs`, `oauth.rs`, `price-check.ts`, `build-audit.ts`):**
+  - Upgraded Trade2 listing mod parsing to read `veiledMods` (both GGG `1.0.0` `{ description, domain, flags }` objects and legacy string arrays), detect `forgemarked` items and `forgemark`/`forgemarked`/`veiled`/`breach` mod flags, and read `frameTypeId` with fallback to deprecated `frameType` across Trade2 & OAuth stash/character parsers (138 automated tests passing).
+- **CI/CD Node.js 24 upgrade & Web/README parity (`.github/workflows/{ci,release}.yml`, `apps/web/`, `README*.md`):**
+  - Upgraded all 5 JavaScript GitHub Actions (`checkout`, `setup-node`, `upload-artifact`, `download-artifact`, `action-gh-release`) to verified 40-char Node 24 commit SHAs, eliminating Node.js 20 deprecation warnings while preserving all CI security invariants; refreshed EN/FR landing page & README highlights.
+
 ## [1.8.0] — 2026-12-28 — Price Check v2, PoE2 1.0.1 Catalog, Upgrade Sniper Thresholds & PoB2 Progression, Alva Craft Watchlist & Session Card v2
 
 ### Added

@@ -18,9 +18,9 @@
 
 <br />
 
-<img src="apps/web/demo.gif" width="800" alt="PoE2 Nexus 1.8.0, 14-second demo: Ctrl+E on a rare armour, Waystone hazard radar by build, war map timelapse and Alva prices" />
+<img src="apps/web/demo.gif" width="800" alt="PoE2 Nexus 1.9.0, 14-second demo: Ctrl+E on a rare armour, Waystone hazard radar by build, war map timelapse and Alva prices" />
 
-*14-second loop recorded in the 1.8.0 app: `Ctrl+E` on a rare armour → Waystone hazard radar by build → war map timelapse → Alva prices. The items are samples and seller names are hidden.*
+*14-second loop recorded in the 1.9.0 app: `Ctrl+E` on a rare armour → Waystone hazard radar by build → war map timelapse → Alva prices. The items are samples and seller names are hidden.*
 
 </div>
 
@@ -30,7 +30,7 @@
 
 Most ARPG overlays ship a 120 MB Electron browser or require Overwolf + ads just to price check an item. **PoE2 Nexus** is built from scratch in **Rust + Tauri v2 (~5.5 MB installer)** specifically for **Path of Exile 2 (1.0 — *Conquerors of Wraeclast*)**, combining every endgame tool into one fast native window and overlay:
 
-| Feature | PoE2 Nexus (`v1.8.0`) | Typical Overlays |
+| Feature | PoE2 Nexus (`v1.9.0`) | Typical Overlays |
 | :--- | :---: | :---: |
 | **Installer Size** | **~5.5 MB (Native Rust / Tauri v2)** | 90–150 MB (Electron / Overwolf) |
 | **Ads / Overwolf / Tracking** | **Zero** | Often bundled |
@@ -161,7 +161,7 @@ npm --workspace=@poe2-nexus/worker run deploy
 
 The **desktop overlay is 100% free, GPLv3 open-source, and ad-free forever** — no paywalls on Price Check, War Map, Alva, or Waystone Radar. Here is what is coming next:
 
-- **Now Live (`v1.8.0` — Free):**
+- **Now Live (`v1.9.0` — Free):**
   - **Price Check v2 (`Ctrl+E`):** PoB2 smart mod auto-select, `+X% DPS/Div` listing badges, filterable 40-item history, 2-item side-by-side comparator, clean Waystone header filtering, warm LuaJIT PoB2 daemon (`~31 ms`), 6-language deterministic PoB2 translator (`FR/DE/ES/RU/PT → EN`), 7-locale Trade2 & anti-price-fixer fair median.
   - **Upgrade Sniper & PoB2 Builds:** custom `DPS %` / `EHP %` / max Divine thresholds + chime + 1-click `Test PoB2`, **PoB2 Progression Curve** (30-snapshot DPS/EHP sparkline), 1-click `pobb.in` import, **1-click `PoB2 → .build` in-game export**, and official 5,593-node PoE2 1.0 skill tree.
   - **Alva Craft Watchlist & Craft Lab:** `1,717`-item PoE2 `1.0.1` catalog, `★` Craft Watchlist + `±5%`/`±10%` league alerts drawer, **Craft Lab ("Craft vs Buy")** multi-step cost calculator, spreads & triangular arbitrage.

@@ -18,9 +18,9 @@
 
 <br />
 
-<img src="apps/web/demo-fr.gif" width="800" alt="PoE2 Nexus 1.8.0, démo de 14 secondes : Ctrl+E sur une armure rare, radar Waystone selon le build, timelapse de la carte de guerre et prix Alva" />
+<img src="apps/web/demo-fr.gif" width="800" alt="PoE2 Nexus 1.9.0, démo de 14 secondes : Ctrl+E sur une armure rare, radar Waystone selon le build, timelapse de la carte de guerre et prix Alva" />
 
-*Boucle de 14 s enregistrée dans l’app 1.8.0 : `Ctrl+E` sur une armure rare → radar Waystone selon le build → timelapse de la carte de guerre → prix Alva. Les objets sont des exemples et les noms de vendeurs sont masqués.*
+*Boucle de 14 s enregistrée dans l’app 1.9.0 : `Ctrl+E` sur une armure rare → radar Waystone selon le build → timelapse de la carte de guerre → prix Alva. Les objets sont des exemples et les noms de vendeurs sont masqués.*
 
 </div>
 
@@ -80,7 +80,7 @@ GGG n'approuve ni ne certifie les outils tiers. PoE2 Nexus n'est **ni affilié �
 
 L'application desktop reste **100 % gratuite, open-source GPLv3 et sans pub pour toujours** — aucun paywall sur le Price Check, la War Map, Alva ou le Radar Waystone. Voici la suite :
 
-- **Disponible (`v1.8.0` — Gratuit) :**
+- **Disponible (`v1.9.0` — Gratuit) :**
   - **Price Check v2 (`Ctrl+E`) :** auto-sélection PoB2 des mods, badges `+X% DPS/Div`, historique filtrable 40 objets, comparateur 2 objets côte à côte, filtrage propre des Waystones, daemon PoB2 LuaJIT à chaud (`~31 ms`), traducteur PoB2 6 langues (`FR/DE/ES/RU/PT → EN`), Trade2 7 langues et médiane équitable anti price-fixers.
   - **Upgrade Sniper & Builds PoB2 :** seuils personnalisés `DPS %` / `EHP %` / budget max en Divines + carillon + `Test PoB2`, **Courbe de progression PoB2** (graphique DPS/EHP sur 30 snapshots), import `pobb.in` en 1 clic, **export `PoB2 → .build` en jeu en 1 clic** et arbre passif officiel PoE2 1.0 (5 593 nœuds).
   - **Watchlist Craft & Labo Craft Alva :** catalogue PoE2 `1.0.1` (`1 717` objets), Watchlist Craft `★` + tiroir d'alertes `±5 %`/`±10 %`, **Labo Craft (« Craft vs Achat »)** multi-étapes, spreads et arbitrage triangulaire.
